@@ -78,6 +78,60 @@ describe('a budget pause (#228)', () => {
     }
   });
 
+  test('the pause notice names the task, the cap and the numbers, and one direct resume clears it', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([
+      { text: 'working', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'missing.txt' } }], usage: { input: 1_500, output: 1 } },
+      { text: 'finished', toolCalls: [] },
+    ]);
+    const shell = pausedShell(dir, provider);
+    const pending: Array<{ id: string; command: string; args: string; reason: string }> = [];
+    shell.host.bus.on('companion_command_proposal', (event: { proposal?: { id: string; command: string; args: string; reason: string; status: string } }) => {
+      if (event.proposal?.command === 'continue' && event.proposal.status === 'pending') pending.push(event.proposal);
+    });
+    await shell.start();
+    try {
+      seedOpenAssignment(shell, 'do the thing');
+      await shell.submit('do the thing');
+      const suspension = shell.machine.runtime.suspension!;
+      await waitUntil(() => pending.length === 1);
+      expect(pending[0]).toMatchObject({ command: 'continue', args: suspension.id });
+      expect(pending[0]!.reason).toContain('do the thing');
+      expect(pending[0]!.reason).toContain('token 预算到顶');
+      expect(pending[0]!.reason).toContain('1501 token');
+      expect(pending[0]!.reason).toContain('/continue');
+
+      await shell.runCommand('continue');
+      await waitUntil(() => shell.state === 'IDLE' && shell.machine.runtime.suspension === undefined);
+      expect(shell.currentProposals().some((entry) => entry.command === 'continue')).toBe(false);
+      expect(pending).toHaveLength(1);
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('a turn-cap pause says which cap was hit', async () => {
+    const dir = makeTempDir();
+    const shell = makeShell(dir, new ScriptedProvider([
+      { text: 'working', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'missing.txt' } }], usage: { input: 10, output: 1 } },
+      { text: 'finished', toolCalls: [] },
+    ]), { budgets: TIGHT, workBudget: { maxTurnsPerRun: 1, maxTokensPerRun: 400_000 } });
+    await shell.start();
+    try {
+      const pending: string[] = [];
+      shell.host.bus.on('companion_command_proposal', (event: { proposal?: { command: string; status: string; reason: string } }) => {
+        if (event.proposal?.command === 'continue' && event.proposal.status === 'pending') pending.push(event.proposal.reason);
+      });
+      await shell.submit('do the thing');
+      expect(shell.machine.runtime.suspension?.budget?.violation).toBe('turn_budget');
+      await waitUntil(() => pending.length === 1);
+      expect(pending[0]).toContain('回合预算到顶');
+      expect(pending[0]).toContain('1 回合');
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('refusing the offer closes the task as budget_exceeded instead of leaving a pause', async () => {
     const dir = makeTempDir();
     const provider = new ScriptedProvider([
@@ -119,7 +173,7 @@ describe('a budget pause (#228)', () => {
       expect(second.state).toBe('SUSPENDED');
       expect(second.machine.runtime.suspension?.id).toBe(suspensionId);
       expect(second.currentStatus().suspended?.text).toContain('预算');
-      expect(second.currentProposals().some((entry) => entry.command === 'continue')).toBe(true);
+      expect(second.currentProposals().filter((entry) => entry.command === 'continue')).toHaveLength(1);
       expect(second.trace.read().some((record) => record.kind === 'suspension_restored')).toBe(true);
 
       await second.runCommand('continue');

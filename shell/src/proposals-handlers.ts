@@ -85,29 +85,22 @@ export class ProposalsHandlers {
 
   // ---- The suspension faces (#228): one pause object, three exits (approve, refuse, supersede). ----
 
-  /**
-   * Offer the owner the one way to continue a budget pause. It reuses the command-proposal shape —
-   * Enter confirms `/continue`, Esc refuses it — because that is the mechanism this shell already
-   * has for "the agent asks, the owner decides". The offer is re-made after a restart: the pause is
-   * durable, the in-memory proposal registry is not.
-   */
   offerResume(suspensionId: string): void {
     const suspension = this.shell.machine.runtime.suspension;
     if (!suspension || suspension.id !== suspensionId || suspension.kind !== 'budget') return;
+    const budget = suspension.budget;
+    const task = suspension.userText?.trim() ? `任务「${suspension.userText.trim().slice(0, 80)}」：` : '当前任务：';
+    const cap = budget?.violation === 'turn_budget' ? '回合' : budget?.violation === 'token_budget' ? 'token ' : '';
+    const reason = `${task}${cap}预算到顶（本轮 ${budget?.tokens ?? 0} token / ${budget?.turns ?? 0} 回合）；追加 ${budget?.additionalTokens ?? 0} token / ${budget?.additionalTurns ?? 0} 回合后可原地继续，确认提议或回复 /continue 即可批准。`;
     const { proposal } = this.shell.proposals.propose({
       command: 'continue',
       args: suspension.id,
-      reason: `预算到顶：再给 ${suspension.budget?.additionalTokens ?? 0} token / ${suspension.budget?.additionalTurns ?? 0} 回合就能继续（${suspension.budget?.basis ?? ''}）`,
+      reason,
     });
     this.suspensionProposalId = proposal.id;
+    void this.shell.host.bus.emit('terminal_print', { text: `预算到顶：${reason}\n` });
   }
 
-  /**
-   * `/continue`: the owner approves the estimate. The grant is written onto the assignment (so it
-   * survives a crash between approval and the run) and the pause is cleared in the same checkpoint
-   * write; the run itself is dispatched from the next tick of the event loop, like the plugin
-   * restart's resume, so the command's receipt reaches the socket first.
-   */
   continueSuspended(): CommandReply {
     const suspension = this.shell.machine.runtime.suspension;
     if (this.shell.machine.state !== 'SUSPENDED' || !suspension) return { text: '现在没有挂起的 run，不需要续跑。', receipt: true };
@@ -119,6 +112,7 @@ export class ProposalsHandlers {
       return { text: '挂起对象与当前任务对不上，没有续跑（痕迹已记）。', receipt: true };
     }
     const grant = { tokens: suspension.budget?.additionalTokens ?? 0, turns: suspension.budget?.additionalTurns ?? 0 };
+    if (this.suspensionProposalId) this.shell.proposals.discard(this.suspensionProposalId);
     this.suspensionProposalId = undefined;
     this.shell.machine.updateRuntime({
       ...(assignment ? { openAssignment: { ...assignment, grant, attempts: 0, nextResumeAt: undefined } } : {}),
