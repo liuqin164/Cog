@@ -14,6 +14,7 @@
 .channel-actions .primary { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
 .channel-form { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
 .channel-form input, .channel-token input { padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--bg-soft); color: var(--ink); font: inherit; }
-.channel-token { display: flex; gap: 8px; margin: 14px 26px; }
+.channel-token { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 26px; }
 .channel-token input { flex: 1; }
+.channel-token-help { flex-basis: 100%; margin: 0; color: var(--ink-3); font-size: 11px; overflow-wrap: anywhere; }
 .channel-error { margin: 14px 26px; color: var(--coral); }

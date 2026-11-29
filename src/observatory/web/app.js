@@ -99,6 +99,7 @@ function api(path, params = {}) {
 
 const WRITE_TOKEN_KEY = 'observatory-write-token';
 let writeToken = sessionStorage.getItem(WRITE_TOKEN_KEY) || null;
+const writeTokenHint = () => `配对码在安装或启动输出里；也可粘贴 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容。`;
 
 async function postJson(path, body) {
   if (!writeToken) throw new Error('没有写入令牌：把数据目录下 observatory-token 的内容粘贴到凭据或 Soul 页的令牌框。');
@@ -1369,7 +1370,7 @@ function candidateReviewSection() {
   section.append(el('h2', { class: 'head', text: '候选审核' }));
   section.append(el('p', { class: 'dim', text: '待确认候选按过期时间从近到远排列；批准、拒绝、延期都写同一审核账本，审计行 surface=observatory。' }));
   if (state.candidateNotice) section.append(el('p', { class: 'notice', text: state.candidateNotice }));
-  section.append(el('p', { class: 'hint', text: '写操作需要数据目录下 observatory-token 的令牌；令牌只留在本标签页。' }));
+  section.append(el('p', { class: 'hint', text: writeTokenHint() }));
   section.append(credentialTokenInput());
   if (state.candidatesLoading && !state.candidates) {
     section.append(el('div', { class: 'skeleton w60' }), el('div', { class: 'skeleton' }));
@@ -1702,7 +1703,7 @@ function renderSoul() {
     editor.append(proposal);
   }
 
-  editor.append(el('p', { class: 'hint', text: '写操作需要数据目录下 observatory-token 文件的令牌；令牌不经 HTTP 读取，只留在本标签页。' }));
+  editor.append(el('p', { class: 'hint', text: writeTokenHint() }));
   editor.append(tokenInput);
   editor.append(textarea);
   editor.append(el('div', { class: 'soul-toolbar' }, [
@@ -1773,6 +1774,7 @@ function renderCredentials() {
   const editor = el('div', { class: 'soul-editor' });
   editor.append(el('h2', { text: '凭据请求' }));
   editor.append(el('p', { class: 'hint', text: '接下来的输入不会进入对话与账本，模型看不到。账号正常回显，密码完全不回显。' }));
+  editor.append(el('p', { class: 'hint', text: writeTokenHint() }));
   editor.append(credentialTokenInput());
   if (state.credentialsError) editor.append(el('p', { class: 'soul-error', text: state.credentialsError }));
   if (state.credentialsLoading) {

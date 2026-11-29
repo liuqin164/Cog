@@ -99,6 +99,7 @@ async function openObservatory(
     db,
     handle: createObservatoryRoutes(observatory, events, soul, {
       token: readObservatoryToken(dirname(dbPath)),
+      dataDir: dirname(dbPath),
       credentials,
       channels,
       candidates: createObservatoryCandidateFace(kernel as MemoryKernel),

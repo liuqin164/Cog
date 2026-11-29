@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ChannelContract, createMemoryKernel, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
+import { ChannelContract, createMemoryKernel, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
 import { defaultShellConfig, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
 import { StateMachine } from './state/machine.ts';
 import { CheckpointStore, type InFlightToolCall } from './state/checkpoint.ts';
@@ -171,6 +171,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   private readonly terminalSession: ChannelSession;
   attach?: AttachServer;
   modelLabel = 'unknown';
+  startupPairingCode?: string;
   /** Present only when this process built its own provider; an injected test provider has no routes. */
   modelRouter?: ModelRouter;
   /** The request-side estimate, calibrated by the provider's reported prompt count. */
@@ -540,6 +541,7 @@ export class CompanionShell implements ShellControl, AttachShell {
 
   async start(): Promise<void> {
     if (this.started) return;
+    this.startupPairingCode = ensureObservatoryPairingCode(this.config.dataDir);
     const lock = this.lock.acquire(process.pid, this.now());
     if (lock.recoveredStalePid) this.trace.append('stale_lock_recovered', { pid: lock.recoveredStalePid });
     let restored: ReturnType<StateMachine['restore']>;

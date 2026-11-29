@@ -1032,7 +1032,7 @@ export {
   readJsonBody,
   refuseWrite,
 } from './observatory/routes.js';
-export { readObservatoryToken } from './observatory/token.js';
+export { ensureObservatoryPairingCode, mintObservatoryPairingCode, readObservatoryToken } from './observatory/token.js';
 export {
   buildGate,
   cogmemLauncherPath,
