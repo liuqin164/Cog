@@ -223,7 +223,10 @@ describe('the page is served from beside the route module', () => {
     const readDb = new Database(dbPath, { readonly: true });
     const observatory = new MemoryObservatory({ db: readDb });
     const withSlot = createObservatoryRoutes(observatory, undefined, undefined, {
-      uiSlots: () => [{ id: 'chat', label: '对话', script: '/channel/web/app.js', style: '/channel/web/view.css' }],
+      uiSlots: () => [
+        { id: 'chat', label: '对话', script: '/channel/web/app.js', style: '/channel/web/view.css', group: 'chat' },
+        { id: 'extra', label: '附加', script: '/channel/web/extra.js' },
+      ],
       companionName: () => '小海',
       companionAvatar: () => '小海',
     });
@@ -233,10 +236,20 @@ describe('the page is served from beside the route module', () => {
     expect(html).toContain('id="view-chat"');
     expect(html).toContain('/channel/web/app.js');
     expect(html).toContain('window.__COGMEM_COMPANION__={"name":"小海","avatar":"小海"}');
+    const navGroups = Object.fromEntries([...html.matchAll(/<div class="nav-group" data-group="([^"]+)">([\s\S]*?)<\/div>/gu)]
+      .map((match) => [match[1], match[2]]));
+    expect(navGroups.chat).toContain('id="tab-chat"');
+    expect(navGroups.memory).toContain('id="tab-starmap"');
+    expect(navGroups.settings).toContain('id="tab-extra"');
+    const barGroups = Object.fromEntries([...html.matchAll(/<div class="tabbar-sub" data-group-panel="([^"]+)" hidden>([\s\S]*?)<\/div>/gu)]
+      .map((match) => [match[1], match[2]]));
+    expect(barGroups.memory).toContain('data-view="starmap"');
+    expect(barGroups.settings).toContain('data-view="extra"');
 
     const bare = createObservatoryRoutes(observatory);
     const bareHtml = await (await bare(new Request('http://127.0.0.1/observatory/'), '127.0.0.1'))!.text();
     expect(bareHtml).not.toContain('id="tab-chat"');
+    expect(bareHtml).not.toContain('data-view="chat"');
     expect(bareHtml).toContain('id="tab-starmap"');
     readDb.close();
   });
