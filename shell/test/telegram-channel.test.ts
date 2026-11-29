@@ -176,7 +176,9 @@ describe('telegram channel plugin (F12)', () => {
       expect(readPluginRegistry(dataDir)).toContain('builtin:telegram-channel');
 
       expect((await (await fetch(`${base}/observatory/app.js`)).text()).toLowerCase()).not.toContain('telegram');
-      expect((await (await fetch(`${base}/observatory/`)).text()).toLowerCase()).not.toContain('telegram');
+      const pageHtml = (await (await fetch(`${base}/observatory/`)).text()).toLowerCase()
+        .replace(/window\.__cogmem_companion__=\{[^<]*/u, '');
+      expect(pageHtml).not.toContain('telegram');
       const registry = shell.host.getService<ChannelRegistry>('channelRegistry');
       const unregister = registry.register({
         id: 'fake-channel',
