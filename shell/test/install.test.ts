@@ -372,6 +372,12 @@ describe('the six-step install', () => {
     const tokenPath = join(harness.dataDir, 'observatory-token');
     expect(readFileSync(tokenPath, 'utf8').trim()).toMatch(/^[0-9a-f]{64}$/u);
     expect(statSync(tokenPath).mode & 0o777).toBe(0o600);
+    const pairingPath = join(harness.dataDir, 'pairing-code');
+    const pairing = JSON.parse(readFileSync(pairingPath, 'utf8')) as { code: string; expiresAt: number; failedAttempts: number };
+    expect(pairing.code).toMatch(/^[0-9a-f]{8}$/u);
+    expect(pairing.expiresAt).toBeGreaterThan(Date.now());
+    expect(pairing.failedAttempts).toBe(0);
+    expect(statSync(pairingPath).mode & 0o777).toBe(0o600);
     // mg is the built-in route: a default install writes no custom-route file at all.
     expect(existsSync(join(harness.dataDir, 'routes.json'))).toBe(false);
 
@@ -381,6 +387,7 @@ describe('the six-step install', () => {
     expect(output).toContain('探活通过');
     expect(output).toContain('doctor 全检');
     expect(output).toContain('星海（观测台）');
+    expect(output).toContain(`观测台配对码：${pairing.code}`);
     expect(output).toContain('/health');
     expect(output).toContain('召回对上');
     expect(output).toContain('安装完成');

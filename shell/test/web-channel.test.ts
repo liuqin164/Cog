@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { AttachClient } from '../src/attach/client.ts';
@@ -95,6 +95,9 @@ describe('web channel plugin (F12)', () => {
     });
     await shell.start();
     const base = shell.httpUrl!;
+    const pairing = JSON.parse(readFileSync(join(dataDir, 'pairing-code'), 'utf8')) as { code: string; failedAttempts: number };
+    expect(pairing.code).toMatch(/^[0-9a-f]{8}$/u);
+    expect(pairing.failedAttempts).toBe(0);
     const sse = new Sse((await fetch(`${base}/channel/web/events`)).body!.getReader());
     try {
       const page = await fetch(`${base}/channel/web/`, { redirect: 'manual' });
@@ -104,12 +107,21 @@ describe('web channel plugin (F12)', () => {
       expect(script).toContain('/observatory/#credentials');
       expect(script).toContain("document.getElementById('view-chat')");
       expect(script).toContain('__COGMEM_COMPANION__');
+      expect(script).toContain("fetch('/observatory/pair'");
+      expect(script).toContain('sessionStorage.setItem(TOKEN_KEY, token)');
       const style = await fetch(`${base}/channel/web/view.css`);
       expect(style.status).toBe(200);
       expect(style.headers.get('content-type')).toBe('text/css; charset=utf-8');
       const shellPage = await (await fetch(`${base}/observatory/`)).text();
       expect(shellPage).toContain('id="tab-chat"');
       expect(shellPage).toContain('window.__COGMEM_COMPANION__=');
+      expect(shellPage).toContain(join(dataDir, 'observatory-token'));
+      const paired = await fetch(`${base}/observatory/pair`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: pairing.code }),
+      });
+      expect(await paired.json()).toEqual({ token: TOKEN });
       const mainViews = ['chat', 'starmap', 'classification', 'soul', 'channels'];
       const navGroups = Object.fromEntries([...shellPage.matchAll(/<div class="nav-group" data-group="([^"]+)">([\s\S]*?)<\/div>/gu)]
         .map((match) => [match[1], match[2]]));

@@ -1,30 +1,21 @@
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { KernelEventStreamError, type KernelEvent, type KernelEventType, type KernelEventStream } from '../events/index.js';
 import type { CandidateReviewResult } from '../governance/CandidateReviewService.js';
 import { SoulError, type SoulSnapshot, type SoulVersion } from '../soul/index.js';
 import type { MemoryObservatory } from './MemoryObservatory.js';
-import { OBSERVATORY_TOKEN_HEADER, observatoryTokensMatch } from './token.js';
+import { OBSERVATORY_TOKEN_HEADER, exchangeObservatoryPairingCode, observatoryTokenPath, observatoryTokensMatch } from './token.js';
 
 export const OBSERVATORY_PREFIX = '/observatory';
-
-/**
- * The soul face the observatory borrows from the kernel. It is deliberately narrower than
- * `SoulService`: the page can read one agent's snapshot and call the owner's save/rollback, and
- * nothing else. The read path's own handle stays read-only.
- */
 export interface ObservatorySoulFace {
   snapshot(agentId: string): SoulSnapshot;
   save(input: { agentId: string; content: string; actor: 'user'; reason?: string }): SoulVersion;
   rollback(input: { agentId: string; version: number; actor: 'user'; reason?: string }): SoulVersion;
 }
-
 export interface ObservatoryRouteOptions {
-  /**
-   * The installer-minted soul-write token. Absent means an install that predates #283: writes are
-   * refused with `observatory_write_token_unavailable` rather than silently allowed.
-   */
   token?: string;
+  dataDir?: string;
   credentials?: ObservatoryCredentialFace;
   candidates?: ObservatoryCandidateFace;
   channels?: ObservatoryChannelFace;
@@ -32,9 +23,7 @@ export interface ObservatoryRouteOptions {
   companionName?: () => string;
   companionAvatar?: () => string;
 }
-
 export type ObservatoryUiGroup = 'chat' | 'memory' | 'settings';
-
 export interface ObservatoryUiSlot {
   id: string;
   label: string;
@@ -42,13 +31,11 @@ export interface ObservatoryUiSlot {
   style?: string;
   group?: ObservatoryUiGroup;
 }
-
 export interface ObservatoryCredentialField {
   name: string;
   label?: string;
   secret?: boolean;
 }
-
 export interface ObservatoryCredentialFace {
   pending(): Array<{ id: string; service: string; purpose: string; fields: ObservatoryCredentialField[]; requestedBy: string; createdAt: number; allowedOrigins?: string[] }>;
   refs(): Array<{ ref: string; service: string; createdAt: number; allowedOrigins?: string[] }>;
@@ -56,7 +43,6 @@ export interface ObservatoryCredentialFace {
   cancel(id: string, surface: string): boolean;
   revoke(ref: string): boolean;
 }
-
 export interface ObservatoryCandidate {
   candidateId: string;
   runId: string;
@@ -71,9 +57,7 @@ export interface ObservatoryCandidate {
   updatedAt: number;
   contentHash: string;
 }
-
 export type ObservatoryCandidateAction = 'promote' | 'reject' | 'defer';
-
 export interface ObservatoryCandidateReviewInput {
   candidateId: string;
   projectId: string;
@@ -82,7 +66,6 @@ export interface ObservatoryCandidateReviewInput {
   reviewAfter?: number;
   reason?: string;
 }
-
 export interface ObservatoryCandidateBatchInput {
   projectId: string;
   action: ObservatoryCandidateAction;
@@ -90,14 +73,12 @@ export interface ObservatoryCandidateBatchInput {
   reviewAfter?: number;
   reason?: string;
 }
-
 export interface ObservatoryCandidateFace {
   readonly readOnly?: boolean;
   list(input: { projectId?: string; limit?: number }): ObservatoryCandidate[];
   review(input: ObservatoryCandidateReviewInput): CandidateReviewResult;
   reviewBatch(input: ObservatoryCandidateBatchInput): CandidateReviewResult[];
 }
-
 export interface ObservatoryChannelCard {
   id: string;
   name: string;
@@ -107,7 +88,6 @@ export interface ObservatoryChannelCard {
   config: ObservatoryCredentialField[];
   connectable: boolean;
 }
-
 export interface ObservatoryChannelFace {
   list(): ObservatoryChannelCard[];
   begin(id: string): { ok: boolean; requestId?: string; error?: string };
@@ -115,7 +95,6 @@ export interface ObservatoryChannelFace {
   disconnect(id: string): { ok: boolean; channel?: ObservatoryChannelCard; error?: string };
 }
 
-/** Everything the page loads, by exact path: no directory walk, so no traversal to defend against. */
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/observatory/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/channels.js': { file: 'channels.js', type: 'text/javascript; charset=utf-8' },
@@ -130,11 +109,9 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/observatory/fonts/noto-serif-sc-600-latin.woff2': { file: 'fonts/noto-serif-sc-600-latin.woff2', type: 'font/woff2' },
   '/observatory/fonts/noto-serif-sc-600-chinese-simplified.woff2': { file: 'fonts/noto-serif-sc-600-chinese-simplified.woff2', type: 'font/woff2' },
 };
-
 function defaultWebRoot(): string {
   return fileURLToPath(new URL('./web/', import.meta.url));
 }
-
 export function isLoopbackAddress(address: string | undefined): boolean {
   if (!address) return false;
   const normalized = address.startsWith('::ffff:') ? address.slice('::ffff:'.length) : address;
@@ -143,10 +120,7 @@ export function isLoopbackAddress(address: string | undefined): boolean {
     || normalized === 'localhost'
     || normalized.startsWith('127.');
 }
-
-/** The host names a loopback page may legitimately carry in `Host` and `Origin`. */
 const LOCAL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1']);
-
 function hostnameFrom(authority: string | null | undefined): string | undefined {
   if (!authority) return undefined;
   if (authority.includes('@')) return undefined;
@@ -156,12 +130,10 @@ function hostnameFrom(authority: string | null | undefined): string | undefined 
     return undefined;
   }
 }
-
 export function isLocalAuthority(authority: string | null | undefined): boolean {
   const hostname = hostnameFrom(authority);
   return hostname !== undefined && LOCAL_HOSTNAMES.has(hostname);
 }
-
 function isLocalOrigin(origin: string): boolean {
   try {
     return LOCAL_HOSTNAMES.has(new URL(origin).hostname.replace(/^\[|\]$/gu, ''));
@@ -169,7 +141,6 @@ function isLocalOrigin(origin: string): boolean {
     return false;
   }
 }
-
 export function jsonResponse(body: unknown, status = 200, acceptEncoding?: string | null): Response {
   const bytes = Buffer.from(JSON.stringify(body), 'utf8');
   const gzip = (acceptEncoding ?? '').includes('gzip');
@@ -183,7 +154,6 @@ export function jsonResponse(body: unknown, status = 200, acceptEncoding?: strin
   });
 }
 
-/** Keeps an idle SSE connection (and any proxy in front of it) from being reaped. */
 const EVENT_STREAM_HEARTBEAT_MS = 15_000;
 
 function queryParam(url: URL, name: string): string | undefined {
@@ -191,7 +161,6 @@ function queryParam(url: URL, name: string): string | undefined {
   return value === null || value === '' ? undefined : value;
 }
 
-/** A JSON object body, or `null` for malformed/non-object JSON. An empty body is an empty object. */
 export async function readJsonBody(request: Request): Promise<Record<string, unknown> | null> {
   const text = await request.text();
   if (!text.trim()) return {};
@@ -205,11 +174,6 @@ export async function readJsonBody(request: Request): Promise<Record<string, unk
   }
 }
 
-/**
- * The three write-only locks (#283): a JSON body forces a CORS preflight, a same-page Origin
- * cannot be forged by another site, and the token is the credential a hostile page cannot read.
- * Returns the refusal, or null when the write may proceed.
- */
 export function refuseWrite(request: Request, token: string | undefined, acceptEncoding?: string | null): Response | null {
   const contentType = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
   if (contentType !== 'application/json') {
@@ -231,14 +195,6 @@ export function refuseWrite(request: Request, token: string | undefined, acceptE
   return null;
 }
 
-/**
- * One SSE connection over the kernel's event stream.
- *
- * The subscription is opened before the `Response` exists, because a cursor the stream refuses is an
- * HTTP status and a status cannot be changed after the body starts. `since` is exclusive and is the
- * reconnect contract: a client sends the `id` of the last frame it handled and gets exactly what
- * followed, in order, once.
- */
 function createEventStreamResponse(events: KernelEventStream, url: URL, signal: AbortSignal): Response {
   const types = queryParam(url, 'types')?.split(',').map((type) => type.trim()).filter(Boolean) as KernelEventType[] | undefined;
   const sinceParam = queryParam(url, 'since');
@@ -314,20 +270,12 @@ function createEventStreamResponse(events: KernelEventStream, url: URL, signal: 
   });
 }
 
-/**
- * Answers `/observatory…` and returns `null` for every other path, so the caller can answer those
- * with its own 404.
- *
- * `events` is required: the process that serves this surface always has the kernel that owns the
- * stream, and an optional source with a `503` for its absence was a branch nothing could reach.
- */
 export function createObservatoryRoutes(
   observatory: MemoryObservatory,
   events: KernelEventStream,
   soul?: ObservatorySoulFace,
   options: ObservatoryRouteOptions = {},
 ) {
-  // The page always ships beside this module: `bun run build` copies `src/observatory/web` into `dist`.
   const webRoot = defaultWebRoot();
   const indexFile = `${webRoot}index.html`;
 
@@ -338,7 +286,8 @@ export function createObservatoryRoutes(
     for (const slot of slots) grouped[slot.group === 'chat' || slot.group === 'memory' ? slot.group : 'settings'].push(slot);
     const name = options.companionName?.() ?? 'Cog';
     const avatar = options.companionAvatar?.() ?? 'C';
-    const data = JSON.stringify({ name, avatar }).replace(/</gu, '\\u003c');
+    const tokenPath = options.dataDir ? observatoryTokenPath(resolve(options.dataDir)) : undefined;
+    const data = JSON.stringify({ name, avatar, ...(tokenPath ? { tokenPath } : {}) }).replace(/</gu, '\\u003c');
     const tabs = (group: ObservatoryUiGroup) => grouped[group].map((slot) => `<button class="nav-item" id="tab-${slot.id}" role="tab" aria-controls="view-${slot.id}" aria-selected="false">${slot.label}</button>`).join('');
     const tabbar = (group: ObservatoryUiGroup) => grouped[group].map((slot) => `<button${group === 'chat' ? ' class="tabbar-group" data-group="chat"' : ''} data-view="${slot.id}">${slot.label}</button>`).join('');
     html = html
@@ -360,13 +309,25 @@ export function createObservatoryRoutes(
     if (!isLoopbackAddress(remoteAddress)) {
       return new Response('forbidden: the observatory answers on loopback only', { status: 403 });
     }
-    // Every route, read included: a DNS-rebinding page reaches the socket with its own Host name,
-    // and no route should answer it even with the corpus alone.
     if (!isLocalAuthority(request.headers.get('host') ?? url.host)) {
       return new Response('forbidden: unexpected Host (loopback only)', { status: 403 });
     }
 
     const acceptEncoding = request.headers.get('accept-encoding');
+    if (url.pathname === '/observatory/pair') {
+      if (request.method !== 'POST') return new Response('method_not_allowed', { status: 405, headers: { allow: 'POST' } });
+      const contentType = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+      if (contentType !== 'application/json') return jsonResponse({ error: 'unsupported_media_type', message: 'content-type must be application/json' }, 415, acceptEncoding);
+      const origin = request.headers.get('origin');
+      if (origin !== null && !isLocalOrigin(origin)) return jsonResponse({ error: 'cross_origin_write_refused' }, 403, acceptEncoding);
+      if (!options.dataDir) return jsonResponse({ error: 'pairing_refused', message: 'pairing code refused' }, 403, acceptEncoding);
+      const body = await readJsonBody(request);
+      if (!body) return jsonResponse({ error: 'invalid_json' }, 400, acceptEncoding);
+      const token = exchangeObservatoryPairingCode(options.dataDir, typeof body.code === 'string' ? body.code : '');
+      return token
+        ? jsonResponse({ token }, 200, acceptEncoding)
+        : jsonResponse({ error: 'pairing_refused', message: 'pairing code refused' }, 403, acceptEncoding);
+    }
     const soulRead = url.pathname === '/observatory/soul';
     const soulRollback = url.pathname === '/observatory/soul/rollback';
     if (soulRollback && request.method !== 'POST') {
@@ -581,7 +542,6 @@ export function createObservatoryRoutes(
     if (url.pathname === OBSERVATORY_PREFIX) return new Response(null, { status: 301, headers: { location: `${OBSERVATORY_PREFIX}/${url.search}` } });
     if (url.pathname === '/observatory/' || url.pathname === '/observatory/index.html') return page();
     if (url.pathname === '/observatory/events') {
-      // HEAD would open a subscription it can never drain; the stream is GET-only.
       if (request.method === 'HEAD') return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET' } });
       return createEventStreamResponse(events, url, request.signal);
     }
@@ -615,7 +575,6 @@ export function createObservatoryRoutes(
       }
       const recallMatch = /^\/observatory\/recalls\/([^/]+)$/u.exec(url.pathname);
       if (recallMatch) {
-        // The detail takes the same scope as the list: an id the list hides must not open.
         const detail = observatory.recall(decodeURIComponent(recallMatch[1]!), { projectId: project, agent });
         if (!detail) return jsonResponse({ error: 'trace_not_found' }, 404, acceptEncoding);
         return jsonResponse(detail, 200, acceptEncoding);
@@ -632,7 +591,7 @@ export function createObservatoryRoutes(
 
     return jsonResponse({
       error: 'not_found',
-      endpoints: ['/snapshot', '/node/:id', '/timeline', '/recalls', '/recalls/:recallId', '/health', '/events', '/soul', '/soul/rollback', '/credentials'],
+      endpoints: ['/snapshot', '/node/:id', '/timeline', '/recalls', '/recalls/:recallId', '/health', '/events', '/soul', '/soul/rollback', '/credentials', '/pair'],
     }, 404, acceptEncoding);
   };
 }
