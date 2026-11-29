@@ -173,14 +173,30 @@ async function post(path, body) {
   return payload;
 }
 
+function commandProposalCard(proposal) {
+  if (proposal.status && proposal.status !== 'pending') {
+    addNotice(proposal.rejectedReason || proposal.resultText || '提议已结束。');
+    return;
+  }
+  const run = (card, action, ok) => post('/channel/web/proposal', { id: proposal.id, action })
+    .then((result) => showResult(card, result.text, ok(result)))
+    .catch((error) => showResult(card, error.message, false));
+  const card = addCard(`提议 /${proposal.command || ''}${proposal.args ? ` ${proposal.args}` : ''}`, proposal.reason || '', [
+    { label: '确认执行', primary: true, run: (target) => run(target, 'confirm', (result) => result.ok) },
+    { label: '作废', run: (target) => run(target, 'discard', () => true) },
+  ]);
+  card.dataset.proposal = proposal.id;
+}
+
 function proposalCard(proposal) {
   const existing = [...document.querySelectorAll('.card[data-proposal], .proposal[data-proposal]')]
     .find((card) => card.dataset.proposal === proposal.id);
   if (existing) {
+    if (!proposal.status || proposal.status === 'pending') return;
     for (const button of existing.querySelectorAll('.actions button, .p-actions button')) button.disabled = true;
     if (proposal.status === 'discarded') showResult(existing, '已作废。', true);
     else if (proposal.status === 'rejected') showResult(existing, proposal.rejectedReason || proposal.resultText || '已拒绝。', false);
-    else if (proposal.status && proposal.status !== 'pending') showResult(existing, proposal.resultText || '已执行。', true);
+    else showResult(existing, proposal.resultText || '已执行。', true);
     return;
   }
   if (proposal.kind === 'credential') {
@@ -195,6 +211,10 @@ function proposalCard(proposal) {
       }],
     );
     card.dataset.proposal = proposal.id;
+    return;
+  }
+  if (proposal.kind !== 'plugin') {
+    commandProposalCard(proposal);
     return;
   }
   const detail = Array.isArray(proposal.detail) ? proposal.detail : [];
