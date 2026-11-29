@@ -1,20 +1,3 @@
-/**
- * The observatory's HTTP surface, served by the loopback process in `HttpServer.ts`.
- *
- * The read path is still zero-write, with the soul editor (#194) and the credential form (#383) as
- * the named exceptions:
- *  - every route answers GET/HEAD and writes nothing, except the soul and credential POSTs;
- *  - the socket address is checked against loopback on every request, so a process bound to a LAN
- *    address does not expose the corpus by merely existing;
- *  - every read goes through `MemoryObservatory`, which holds a read-only connection; the two soul
- *    writes go through the kernel's owner-only soul face.
- *
- * `/observatory/events` is the exception that proves the read constraints: it is a GET, it is refused
- * off loopback, and it writes nothing — it reads the kernel's in-process event stream and hands the
- * envelopes over SSE. The stream itself is contract-bound (`docs/events.md`), so a bad cursor is the
- * same typed error here as in-process, mapped to a status rather than stringified.
- */
-
 import { fileURLToPath } from 'node:url';
 
 import { KernelEventStreamError, type KernelEvent, type KernelEventType, type KernelEventStream } from '../events/index.js';
@@ -50,11 +33,14 @@ export interface ObservatoryRouteOptions {
   companionAvatar?: () => string;
 }
 
+export type ObservatoryUiGroup = 'chat' | 'memory' | 'settings';
+
 export interface ObservatoryUiSlot {
   id: string;
   label: string;
   script: string;
   style?: string;
+  group?: ObservatoryUiGroup;
 }
 
 export interface ObservatoryCredentialField {
@@ -348,18 +334,15 @@ export function createObservatoryRoutes(
   async function page(): Promise<Response> {
     let html = await Bun.file(indexFile).text();
     const slots = options.uiSlots?.() ?? [];
+    const grouped: Record<ObservatoryUiGroup, ObservatoryUiSlot[]> = { chat: [], memory: [], settings: [] };
+    for (const slot of slots) grouped[slot.group === 'chat' || slot.group === 'memory' ? slot.group : 'settings'].push(slot);
     const name = options.companionName?.() ?? 'Cog';
     const avatar = options.companionAvatar?.() ?? 'C';
     const data = JSON.stringify({ name, avatar }).replace(/</gu, '\\u003c');
-    const tabs = slots.map((slot) =>
-        `<button class="nav-item" id="tab-${slot.id}" role="tab" aria-controls="view-${slot.id}" aria-selected="false">${slot.label}</button>`,
-      ).join('');
-    const tabbar = slots.map((slot) =>
-        `<button data-view="${slot.id}">${slot.label}</button>`,
-      ).join('');
+    const tabs = (group: ObservatoryUiGroup) => grouped[group].map((slot) => `<button class="nav-item" id="tab-${slot.id}" role="tab" aria-controls="view-${slot.id}" aria-selected="false">${slot.label}</button>`).join('');
+    const tabbar = (group: ObservatoryUiGroup) => grouped[group].map((slot) => `<button${group === 'chat' ? ' class="tabbar-group" data-group="chat"' : ''} data-view="${slot.id}">${slot.label}</button>`).join('');
     html = html
-      .replace('<!--ui:tabs-->', tabs)
-      .replace('<!--ui:tabbar-->', tabbar)
+      .replace(/<!--ui:(tabs|tabbar):(chat|memory|settings)-->/gu, (_, kind: string, group: ObservatoryUiGroup) => (kind === 'tabs' ? tabs : tabbar)(group))
       .replace('<!--ui:views-->', slots.map((slot) =>
         `<section class="view" id="view-${slot.id}" role="tabpanel" aria-labelledby="tab-${slot.id}" data-slot="${slot.id}"></section>`,
       ).join(''))

@@ -158,6 +158,7 @@ td, th, .num { font-variant-numeric: tabular-nums; }
 .nav-item:hover { background: var(--panel); color: var(--ink); }
 .nav-item[aria-selected="true"] { background: var(--panel-2); color: var(--ink); font-weight: 500; }
 .nav .count { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+.nav-group-label { display: block; padding: 10px 12px 4px; font-size: 11.5px; letter-spacing: .22em; color: var(--ink-3); }
 .side .sect { padding: 16px 20px 6px; font-size: 11.5px; letter-spacing: .22em; color: var(--ink-3); }
 .books { padding: 0 12px; display: flex; flex-direction: column; gap: 2px; }
 .books button { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: none; border: 0; border-radius: 9px; color: var(--ink-2); font: inherit; font-size: 13.5px; cursor: pointer; text-align: left; }
@@ -338,6 +339,8 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
 .toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 20px); background: var(--panel-2); color: var(--ink); border: 1px solid var(--gold); padding: 11px 20px; border-radius: 999px; font-size: 14px; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 60; max-width: calc(100vw - 32px); text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .tabbar { display: none; }
+.tabbar-main, .tabbar-sub { display: flex; }
+.tabbar-sub[hidden] { display: none; }
 .insp.open { display: flex; }
 
 @media (max-width: 1180px) {
@@ -363,7 +366,7 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
   .map-card p { font-size: 12px; }
   .audit { padding: 12px; }
   .round-grid, .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  .tabbar { display: flex; background: var(--bg-soft); border-top: 1px solid var(--line-soft); padding-bottom: env(safe-area-inset-bottom); }
+  .tabbar { display: flex; flex-direction: column; background: var(--bg-soft); border-top: 1px solid var(--line-soft); padding-bottom: env(safe-area-inset-bottom); }
   .tabbar button { flex: 1; background: none; border: 0; color: var(--ink-3); font: inherit; font-size: 11.5px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0 7px; cursor: pointer; min-height: 3.2rem; }
   .tabbar button[aria-selected="true"] { color: var(--gold); }
 }
@@ -386,10 +389,14 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
       <span class="meta" id="waterline"></span>
     </div>
     <nav class="nav" aria-label="主导航">
-      <!--ui:tabs-->
-      <button class="nav-item" id="tab-starmap" role="tab" aria-controls="view-starmap" aria-selected="false">记忆星图<span class="count">6 类</span></button>
-      <button class="nav-item" id="tab-classification" role="tab" aria-controls="view-classification" aria-selected="false">分类审计</button>
-      <button class="nav-item" id="tab-soul" role="tab" aria-controls="view-soul" aria-selected="false">灵魂</button>
+      <div class="nav-group" data-group="chat"><!--ui:tabs:chat--></div>
+      <div class="nav-group" data-group="memory"><span class="nav-group-label">记忆</span><!--ui:tabs:memory-->
+        <button class="nav-item" id="tab-starmap" role="tab" aria-controls="view-starmap" aria-selected="false">记忆星图<span class="count">6 类</span></button>
+        <button class="nav-item" id="tab-classification" role="tab" aria-controls="view-classification" aria-selected="false">分类审计</button>
+      </div>
+      <div class="nav-group" data-group="settings"><span class="nav-group-label">设置</span><!--ui:tabs:settings-->
+        <button class="nav-item" id="tab-soul" role="tab" aria-controls="view-soul" aria-selected="false">灵魂</button>
+      </div>
     </nav>
     <div class="sect">记忆册</div>
     <div class="books" id="sidebar-books"></div>
@@ -450,10 +457,9 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
     <section class="view" id="view-credentials" role="tabpanel" aria-labelledby="tab-credentials"></section>
     <section class="view" id="view-health" role="tabpanel" aria-labelledby="tab-health"></section>
     <nav class="tabbar" aria-label="移动端导航">
-      <!--ui:tabbar-->
-      <button data-view="starmap">星图</button>
-      <button data-view="classification">审计</button>
-      <button data-view="soul">灵魂</button>
+      <div class="tabbar-main"><!--ui:tabbar:chat--><button class="tabbar-group" data-group="memory">记忆</button><button class="tabbar-group" data-group="settings">设置</button></div>
+      <div class="tabbar-sub" data-group-panel="memory" hidden><!--ui:tabbar:memory--><button data-view="starmap">星图</button><button data-view="classification">审计</button></div>
+      <div class="tabbar-sub" data-group-panel="settings" hidden><!--ui:tabbar:settings--><button data-view="soul">灵魂</button></div>
     </nav>
   </div>
   <aside class="insp" id="inspector" aria-label="本轮记忆面板">
