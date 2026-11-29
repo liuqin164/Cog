@@ -4,7 +4,7 @@
  * The model endpoint is the mg gateway (magpie) that the box already runs: one OpenAI-compatible
  * base URL, model id `auto/deepseek-v4.1-flash`.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { localDateFor } from 'cogmem';
@@ -85,22 +85,9 @@ export interface ShellConfig {
   tailTurns: number;
   /** The tight cage: pure autonomous runs (emergence, idle checks, dreams) and the fallback. */
   budgets: RunBudget & { toolWhitelist: string[] | null };
-  /**
-   * The work cage: a user-assigned run, or an autonomous wake continuing one. Kept beside `budgets`
-   * because the tool whitelist is shared and only the two numeric limits differ.
-   */
   workBudget: RunBudget;
-  /**
-   * The day's token ceiling (#233), counted across both tiers on the same configured-zone day
-   * (#285) as #229's emergence cap. Reaching it stops autonomous runs; a user who is present is
-   * told, and their own instruction still runs under the per-run cage.
-   */
+  runBudgetEnabled: boolean;
   dailyBudget: DailyBudget;
-  /**
-   * The Dream model's nightly ceiling (#231 route A). Dream is not a caged run: its calls never pass
-   * through the agent loop, so this cap is checked at the model-call seam and charged to
-   * `costDayTokens` like every other token the resident spends.
-   */
   nightBudget: NightBudget;
   /**
    * Consecutive turns without user-visible text or a new tool result before the run stops (#241).
@@ -212,13 +199,7 @@ function quietFromEnv(): ShellConfig['quiet'] {
   return { startHour, endHour };
 }
 
-/**
- * `<dataDir>/budgets.json`, the operating copy beside the rhythm env file. Both tiers are optional:
- * a missing file or missing tier falls back to the source defaults. A file that exists but cannot
- * be understood is a startup error, not a silent fallback — a user who edited a number must not be
- * left believing it applied.
- */
-function readBudgetConfig(dataDir: string): { work?: Partial<RunBudget>; autonomous?: Partial<RunBudget>; daily?: Partial<DailyBudget>; night?: Partial<NightBudget>; maxIdleTurns?: number } {
+function readBudgetConfig(dataDir: string): { work?: Partial<RunBudget>; autonomous?: Partial<RunBudget>; daily?: Partial<DailyBudget>; night?: Partial<NightBudget>; maxIdleTurns?: number; runBudgetEnabled?: boolean } {
   const path = join(dataDir, 'budgets.json');
   if (!existsSync(path)) return {};
   let parsed: unknown;
@@ -235,7 +216,25 @@ function readBudgetConfig(dataDir: string): { work?: Partial<RunBudget>; autonom
     ...(record.maxTokensPerDay === undefined ? {} : { daily: dailyBudget(record.maxTokensPerDay, path) }),
     ...(record.maxTokensPerNight === undefined ? {} : { night: nightBudget(record.maxTokensPerNight, path) }),
     ...(record.maxIdleTurns === undefined ? {} : { maxIdleTurns: positiveInteger(record.maxIdleTurns, path, 'maxIdleTurns') }),
+    ...(record.runBudgetEnabled === undefined ? {} : { runBudgetEnabled: booleanValue(record.runBudgetEnabled, path, 'runBudgetEnabled') }),
   };
+}
+
+function booleanValue(value: unknown, path: string, name: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(`invalid_budgets_config: ${path}: ${name} must be a boolean`);
+  return value;
+}
+
+export function persistRunBudgetEnabled(dataDir: string, enabled: boolean): void {
+  const path = join(dataDir, 'budgets.json');
+  const raw = existsSync(path) ? readFileSync(path, 'utf8') : '{}';
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(raw) as Record<string, unknown>;
+  } catch (error) {
+    throw new Error(`invalid_budgets_config: ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  writeFileSync(path, `${JSON.stringify({ ...parsed, runBudgetEnabled: enabled }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 }
 
 function positiveInteger(value: unknown, path: string, name: string): number {
@@ -270,16 +269,7 @@ function budgetTier(value: unknown, path: string, name: string): Partial<RunBudg
 
 export const DEFAULT_AUTONOMOUS_BUDGET: RunBudget = { maxTurnsPerRun: 6, maxTokensPerRun: 20_000 };
 export const DEFAULT_WORK_BUDGET: RunBudget = { maxTurnsPerRun: 32, maxTokensPerRun: 400_000 };
-/**
- * Five full work runs. The autonomous baseline (eight emergence runs at the tight 20k cap) is
- * about 160k, so a normal day sits far below this; a runaway loop crosses it after ~100 tight runs
- * instead of burning the month.
- */
 export const DEFAULT_DAILY_BUDGET: DailyBudget = { maxTokensPerDay: 2_000_000 };
-/**
- * A night is 25 episodes at the default cap, each paying for a frame and a candidate pass. The
- * 200k ceiling leaves room for that while keeping one bad night from spending a fifth of the day.
- */
 export const DEFAULT_NIGHT_BUDGET: NightBudget = { maxTokensPerNight: 200_000 };
 
 /** The installer's default home. Its `install.json` is the fact that a companion is installed. */
@@ -340,6 +330,7 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
       toolWhitelist: ['read', 'write', 'edit', 'bash', 'http_request', 'propose_command', 'request_credential', 'propose_soul_edit', 'propose_plugin', 'plugin_proposal_status', 'installed_plugins', 'ask_user', 'declare_task', 'memory'],
     },
     workBudget: overrides.workBudget ?? work,
+    runBudgetEnabled: overrides.runBudgetEnabled ?? operating.runBudgetEnabled ?? true,
     dailyBudget: overrides.dailyBudget ?? daily,
     nightBudget: overrides.nightBudget ?? night,
     maxIdleTurns,

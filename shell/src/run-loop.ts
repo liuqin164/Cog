@@ -431,12 +431,6 @@ export class RunLoop {
     this.shell.trace.append('run_failure_announced', { runId: summary.runId, kind, retryable, reason: truncate(reason, 300) });
   }
 
-  /**
-   * A completed run closes the assignment; a budget stop keeps it open and writes the place and the
-   * next move. A run without an assignment pauses without one. A run error or abort keeps the
-   * assignment open too: the work is unfinished, and the next wake must not mistake it for a fresh
-   * autonomous idea.
-   */
   private settleAssignment(summary: RunSummary, tier: CageTier, trigger: 'message_received' | 'emergence_due'): Trigger {
     const question = this.shell.pendingQuestion;
     this.shell.pendingQuestion = undefined;
@@ -479,9 +473,7 @@ export class RunLoop {
     const progressed = summary.toolResults.some((result) => !result.isError);
     const attempts = trigger === 'emergence_due' && assignment && !progressed ? (assignment.attempts ?? 0) + 1 : 0;
     const nextResumeAt = attempts > 0 ? this.shell.now() + Math.min(RESUME_BACKOFF_BASE_MS * 2 ** (attempts - 1), RESUME_BACKOFF_CAP_MS) : undefined;
-    if (summary.stopReason !== 'budget_exceeded') {
-      // A no-progress stop is unfinished work like a budget stop, but it ends through the existing
-      // run_error edge. It writes the same handoff fields so the next run knows where it stalled.
+    if (summary.stopReason !== 'budget_exceeded' || (tier === 'work' && !this.shell.config.runBudgetEnabled)) {
       const noProgress = summary.error?.startsWith('no_progress:') === true;
       const lastCall = summary.toolCalls.at(-1);
       const stoppedStep = noProgress
