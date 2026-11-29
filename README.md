@@ -6,9 +6,24 @@
 
 A companion that forgets everything when the session ends is not a companion. And handing it a memory tool is not enough on its own: the tool can be installed and listed, the session asked about an earlier conversation, and the model still makes zero tool calls. The memory existed, was reachable, and never arrived.
 
-Cog is built around that failure. It is one resident process on your machine — one SQLite database, no Cog account, no cloud store — with memory that is written down as it happens, compiled into books it can work from, and recalled when it is useful. What reaches the model is governed, bounded, and carries the receipts for what it says.
+Cog is built around that failure. It is one resident process on your own machine — one SQLite database, no Cog account, no cloud store — that stays alive between conversations, writes memory down as it happens, compiles it into books it can work from, and recalls it when it is useful. What reaches the model is governed, bounded, and carries the receipts for what it says. What the agent may do on its own is fenced by design, not by asking you to approve every step.
 
 The kernel is host-agnostic and Cog is its resident: the memory belongs to the companion, not to another agent that Cog serves.
+
+## How Cog is different
+
+Most agents are sessions: they wake when you open a window, work from whatever context fits, and are gone when you close it. Cog is a resident. The differences that follow from that are the product:
+
+|  | Session agents and chat assistants | Cog |
+| --- | --- | --- |
+| **Lifetime** | Exists while a session is open; state dies with it. | A resident process under a user-level service. It survives reboots, keeps its own schedule, and is there before you ask. |
+| **Memory** | Chat history, plus a vector store bolted on the side. Similarity finds things that *look* alike — including the value you corrected last week. | An append-only ledger compiled into governed books (profile, procedures, commitments, intentions). Corrections supersede old values before ranking, and every recall carries a `sourceLocator` command you can run to see the raw turn it came from. |
+| **Initiative** | Silent until prompted. | A night shift (Dream) curates the day's ledger; intentions wake it when something it planned comes due; emergence surfaces a promise, an open loop, or its own degraded state — once, with the reason attached, never as spam. |
+| **Authority** | The agent acts on its own, or stops to ask permission action by action — which collapses the moment you want it to work unattended. | The agent *proposes*; the owner disposes. Commands, plugin installs, soul edits and credential requests are proposals the agent cannot approve itself. Destructive commands (`/forget`, `/upgrade`, `/export`, `/correct`, `/plugins`) cannot even be proposed. Confirmation happens only on a trusted face: the terminal, the observatory, or an owner-only Telegram callback. |
+| **Safety** | Permission prompts and policy text. | A physical fence: the bash tool runs inside a bubblewrap sandbox when the machine supports it, credentials are injected by the host and never shown to the model, and unattended runs are bounded by turn/token budgets. When a fence is unavailable, Cog says so (`sandbox: off`, a degraded-mode warning) instead of pretending. |
+| **Secrets** | Pasted into chat, they land in transcripts and logs. | A confidential input face on trusted surfaces only. Values go straight into a `0600` vault; the conversation records only "saved: ‹ref›". Secret-shaped text is redacted before it reaches the ledger, and a credential value echoed back by a tool — even base64- or hex-encoded — is masked before the model sees it. |
+| **Your data** | A vendor account, a cloud you rent back. | One SQLite file in a `0700` directory on your machine. No account, no telemetry home. Verified daily snapshots, a human-readable Markdown export, and a `/forget` that rewrites the database pages and proves at byte level that the text is gone. |
+| **Reach** | One app window. | Terminal, a web observatory (star-map Atlas, audit queue, soul editor, chat), and Telegram — three faces over one shared ledger, so a conversation started on one is continued, and recapped, on another. |
 
 ## What you get
 
@@ -16,9 +31,10 @@ The kernel is host-agnostic and Cog is its resident: the memory belongs to the c
 - **A companion that can be corrected.** Facts get corrected. The superseded value is dropped from the default recall path, the correction becomes the current one, and the old value stays only in history. `/correct` is one owner turn that recompiles the affected book, so the next recall reads the new value.
 - **A self that is yours to edit.** Its soul is a short persona text, stored per agent and versioned, injected verbatim at the head of the prompt on every turn. You edit it in the observatory's star-sea editor. The agent can read its soul and propose an evidence-backed edit, but it cannot save one; a save is the owner's write, and over the 2,000-token limit the save is refused rather than truncated.
 - **A night shift.** Dream runs inside the hours you set — 02:00–05:00 by default — and only over sealed episodes. It drafts durable-memory candidates with exact source event ids, writes the night's summary, and records a run receipt. Candidates are not facts: they carry their evidence and status, and only a governed promotion step makes them current.
-- **Emergence, not notification spam.** When something is due, relevant or unfinished — a promise, an open loop, a practice that matches the task — the kernel offers a candidate with its reason, freshness and sensitivity. The shell decides whether to speak. Commitments are announced once and asked about once; asking again for the same occurrence returns nothing.
-- **Promises and plans, kept apart.** The commitment book records who promised what and when it comes due, in both directions; a third party's reported promise is marked tentative. The intention book records the agent's own plans. Prospective memory is confirmed-only and executes nothing — there is no hidden task runner.
-- **Native plugins, and a window into it.** `/plugins add <package-or-path>` registers a native plugin written against the host API, and `/plugins` reports what the process actually loaded. `cogmem observatory` serves a loopback-only page with the Atlas star map, the ledger timeline, stored recall decisions, health, the soul editor, and the candidate review queue — the soul and candidate-review writes are the named exceptions on an otherwise read-only page.
+- **Emergence, not notification spam.** When something is due, relevant or unfinished — a promise, an open loop, a practice that matches the task — the kernel offers a candidate with its reason, freshness and sensitivity. The shell decides whether to speak. Commitments are announced once and asked about once; asking again for the same occurrence returns nothing. The same machinery watches Cog itself: a degraded memory model, an exhausted budget, a snapshot that failed — surfaced once, with the cause, instead of failing silently.
+- **Promises and plans, kept apart.** The commitment book records who promised what and when it comes due, in both directions; a third party's reported promise is marked tentative. The intention book records the agent's own plans, and an intention coming due wakes the resident on its own. Prospective memory is confirmed-only and executes nothing — there is no hidden task runner.
+- **It can extend itself — under the same governance.** In conversation, the companion can write a native plugin, propose it with its permission surface spelled out, and — only after you confirm — the host installs it, health-checks it, and removes it automatically if it fails. A dossier of what was installed, why, and what it may touch is compiled from the audit trail. `/plugins` reports what the process actually loaded.
+- **A window into it.** `cogmem observatory` serves a loopback-only page with the Atlas star map, the ledger timeline, stored recall decisions, health, the soul editor, the candidate review queue, and chat and channel management when those plugins are loaded — the soul and candidate-review writes are the named exceptions on an otherwise read-only page, and they sit behind a token you pair once (below).
 
 ## Quick Start
 
@@ -39,9 +55,9 @@ cog
 5. **resident** — a user-level systemd service (no sudo), then `doctor` and the observatory address.
 6. **awake** — write a probe memory through the resident, restart it, and recall the probe. A failure here means the install did not happen.
 
-After `cogmem install`, `cogmem` works directly: data commands resolve the companion's own database,
-and `cogmem doctor` reads the installer's `install.json` plus the running resident's `/health`
-without a `~/.cogmem/config.toml` or a second database connection.
+The installer prints a one-time pairing code at the end. The first time the observatory or the web chat asks for the write token, enter that code: the page exchanges it for the long-lived token and keeps it for the session. The code is single-use and expires in ten minutes; a fresh one is printed whenever the shell starts and none is live. No route ever serves the token file itself.
+
+After `cogmem install`, `cogmem` works directly: data commands resolve the companion's own database, and `cogmem doctor` reads the installer's `install.json` plus the running resident's `/health` without a `~/.cogmem/config.toml` or a second database connection.
 
 The default data directory is `~/.cogmem/companion` (mode 0700), with `memory.sqlite` and a `snapshots/` directory inside it. The resident listens on loopback only.
 
@@ -64,32 +80,23 @@ What you get is the companion, not a memory library. `cog` attaches to the resid
 
 ## Start the companion
 
-`cogmem install` is the one-time setup: it places the data directory, creates the database,
-registers the resident as a user-level service and runs a first-wake self-check. After that there
-is nothing to launch by hand unless you want to.
+`cogmem install` is the one-time setup: it places the data directory, creates the database, registers the resident as a user-level service and runs a first-wake self-check. After that there is nothing to launch by hand unless you want to.
 
-- `cog` attaches to the resident and opens the terminal interface. When no resident is running it
-  starts one first, with the same data directory and workspace.
-- The resident is a systemd **user** unit. It is user-level, so it does not need root and it comes
-  back after a reboot when the service manager is enabled.
-- `cogmem doctor` is the check: it reads the running resident's `/health` and reports kernel
-  identity, database path, loopback bind, memory cap, context assembly, the service/process and
-  whether the bash tool is isolated. It never opens `memory.sqlite` itself.
-- `cogmem install` again repairs or re-registers the service. For a manual start against another
-  tree, `cog --data <dir> --workspace <dir>` is the explicit form.
+- `cog` attaches to the resident and opens the terminal interface. When no resident is running it starts one first, with the same data directory and workspace.
+- The resident is a systemd **user** unit. It is user-level, so it does not need root and it comes back after a reboot when the service manager is enabled.
+- `cogmem doctor` is the check: it reads the running resident's `/health` and reports kernel identity, database path, loopback bind, memory cap, context assembly, the service/process and whether the bash tool is isolated. It never opens `memory.sqlite` itself.
+- `cogmem install` again repairs or re-registers the service. For a manual start against another tree, `cog --data <dir> --workspace <dir>` is the explicit form.
 
 ## Supported machines
 
 | | Support |
 | --- | --- |
 | Linux | systemd user units. The installer sets `MemoryHigh` and `MemoryMax` on the unit and reports RSS against them. |
-| macOS | Not supported in 5.0. `install.sh` and `cogmem install` refuse the platform before any install step runs. |
+| macOS | Not supported yet. `install.sh` and `cogmem install` refuse the platform before any install step runs. |
 | Windows | Not supported. `install.sh` and `cogmem install` refuse the platform before any install step runs. |
 | Runtime | Bun only. The package declares `engines.bun`; Node is not a supported runtime for the resident. |
 
-The installer probes bubblewrap (`bwrap`) and, when it works, the bash tool runs inside it. When
-the probe fails the companion stays usable and says so instead of pretending: `/status` and
-`doctor` report `sandbox: off`, and startup writes `bash_sandbox_unavailable` to the trace.
+The installer probes bubblewrap (`bwrap`) and, when it works, the bash tool runs inside it. When the probe fails the companion stays usable and says so instead of pretending: `/status` and `doctor` report `sandbox: off`, and startup writes `bash_sandbox_unavailable` to the trace.
 
 An agent installing it for you can follow the same path — give it this prompt and nothing else:
 
@@ -164,7 +171,7 @@ Budgets live in `<dataDir>/budgets.json`: the default daily ceiling is 2,000,000
 
 At most once every 24 hours, independently of whether Dream ran, the resident writes a verified snapshot of the whole database; checksum, open and row counts are checked before it is reported. Seven daily snapshots and four weekly archives are kept. `cogmem backup list` shows them, and `cogmem snapshot import --snap <file>` restores one. A snapshot contains the whole brain — treat it like the database.
 
-`cogmem observatory` serves the star map on loopback. Reads write nothing; pairing and the soul editor's save and rollback routes and the candidate-review routes are the only POSTs. Writes require the installer-minted token, and pairing exchanges a one-time code printed by the installer or shell for that token.
+`cogmem observatory` serves the star map on loopback. Reads write nothing; pairing and the soul editor's save and rollback routes and the candidate-review routes are the only POSTs. Writes require the installer-minted token, and pairing exchanges a one-time code printed by the installer or the shell for that token.
 
 ## Bring your history
 
@@ -176,19 +183,9 @@ cogmem import openclaw     # or: cogmem import hermes
 
 Transcripts, Markdown, JSON, CSV and TSV import too, landing in the importing workspace's own project scope — which is also the scope `cogmem memory recall` reads when it is not told otherwise. The importer reads those products' files as a source format; Cog does not attach to them or run inside them.
 
-A database created before 4.0 is refused, not upgraded. This release identifies it, exits with a
-message beginning `no_upgrade_path:`, and leaves the file byte-for-byte unchanged: no backup
-beside it, no partial rewrite. Keep the old install for that file. To bring its history forward, export the
-conversations from the old install to files, point 5.0 at a new database, and import those files —
-`cogmem import openclaw` or `cogmem import hermes` for those products, or
-`cogmem episode import --format jsonl --file <path>` for a transcript. Importing the old database
-file, or a snapshot taken from it, is not a migration: it meets the same refusal.
+A database created by an older major line is refused, not upgraded. The current install identifies it, exits with a message beginning `no_upgrade_path:`, and leaves the file byte-for-byte unchanged: no backup beside it, no partial rewrite. Keep the old install for that file. To bring its history forward, export the conversations from the old install to files, point the new install at a fresh database, and import those files — `cogmem import openclaw` or `cogmem import hermes` for those products, or `cogmem episode import --format jsonl --file <path>` for a transcript. Importing the old database file, or a snapshot taken from it, is not a migration: it meets the same refusal.
 
-Daily snapshots and weekly archives under the data directory are complete copies of the SQLite
-database in plaintext, not encrypted exports. Treat them as sensitive: use full-disk or volume
-encryption (LUKS, FileVault, an encrypted directory) if the machine may be lost or shared, and
-remember that deleting the live database does not delete what a snapshot already holds. See
-[SECURITY.md](SECURITY.md).
+Daily snapshots and weekly archives under the data directory are complete copies of the SQLite database in plaintext, not encrypted exports. Treat them as sensitive: use full-disk or volume encryption (LUKS, FileVault, an encrypted directory) if the machine may be lost or shared, and remember that deleting the live database does not delete what a snapshot already holds. See [SECURITY.md](SECURITY.md).
 
 A `SKILL.md` guide is read the same way, by naming the file: `cogmem import openclaw --skill <path/to/SKILL.md>` (the flag is host-agnostic, so `hermes` accepts it too). The row is marked imported and compiles into the procedure book as a low-weight `imported` guide, after the project's own practices. There is no skills directory to mount or scan.
 
