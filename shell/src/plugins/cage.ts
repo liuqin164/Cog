@@ -1,15 +1,3 @@
-/**
- * The cage: per-run turn and token budgets plus a tool whitelist, enforced at the hook points.
- *
- * The whitelist is a `beforeToolCall` veto, not a suggestion: a blocked call never executes and the
- * model receives a tool error it can read. Budget overrun forces the run out of RUNNING with a
- * `budget_exceeded` transition, so the loop cannot outlive the policy by claiming it is finished.
- *
- * The cage owns the whole `cage_violation` vocabulary: all three overruns are recorded here, in one
- * shape, so the trace consumer reads the same fields whatever the policy was. The violation's name
- * goes in `violation`, not `kind`, because `kind` is the trace record's own field and a caller that
- * reuses the name has it silently overwritten (`TraceLog.append`).
- */
 import type { EventBus } from '../bus.ts';
 import type { RunBudget } from '../state/agent-loop.ts';
 import type { TraceLog } from '../trace.ts';
@@ -37,9 +25,11 @@ export class RunCage implements RunBudget {
   private tier: CageTier = 'autonomous';
   private lastViolation?: CageViolation;
 
-  constructor(private readonly config: CageConfig, private readonly trace?: TraceLog, private readonly work: CageConfig = config) {
+  constructor(private readonly config: CageConfig, private readonly trace?: TraceLog, private readonly work: CageConfig = config, private workBudgetEnabled = true) {
     this.limits = config;
   }
+
+  setWorkBudgetEnabled(enabled: boolean): void { this.workBudgetEnabled = enabled; }
 
   /**
    * `grant` is the budget the owner approved at a pause (#228): it widens this one run's limits and
@@ -71,15 +61,17 @@ export class RunCage implements RunBudget {
   }
 
   checkTurn(turnIndex: number): { exceeded: boolean; reason?: string } {
-    if (turnIndex <= this.limits.maxTurnsPerRun) return { exceeded: false };
+    if (turnIndex <= this.limits.maxTurnsPerRun || this.workCageDisabled()) return { exceeded: false };
     return this.overrun({ violation: 'turn_budget', turnIndex }, `turn_budget_exceeded: ${turnIndex} > ${this.limits.maxTurnsPerRun}`);
   }
 
   addTokens(tokens: number): { exceeded: boolean; reason?: string } {
     this.tokens += tokens;
-    if (this.tokens <= this.limits.maxTokensPerRun) return { exceeded: false };
+    if (this.tokens <= this.limits.maxTokensPerRun || this.workCageDisabled()) return { exceeded: false };
     return this.overrun({ violation: 'token_budget', tokens: this.tokens }, `token_budget_exceeded: ${this.tokens} > ${this.limits.maxTokensPerRun}`);
   }
+
+  private workCageDisabled(): boolean { return this.tier === 'work' && !this.workBudgetEnabled; }
 
   toolAllowed(name: string): boolean {
     if (this.config.toolWhitelist === null) return true;
@@ -149,13 +141,13 @@ export function estimateBudgetGrant(input: { tokens: number; turns: number; limi
   return { tokens, turns, tokensPerTurn, basis };
 }
 
-export function cagePlugin(config: CageConfig, trace?: TraceLog, work?: CageConfig): NativePlugin {
+export function cagePlugin(config: CageConfig, trace?: TraceLog, work?: CageConfig, workBudgetEnabled = true): NativePlugin {
   return {
     name: 'cage',
     inject: ['eventBus'],
     provide: ['cage'],
     apply(ctx) {
-      const cage = new RunCage(config, trace, work);
+      const cage = new RunCage(config, trace, work, workBudgetEnabled);
       cage.register(ctx.getService<EventBus>('eventBus'));
       ctx.provide('cage', cage);
     },
