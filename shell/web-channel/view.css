@@ -98,8 +98,9 @@
   border: 1px solid var(--teal); background: none; color: var(--ink);
 }
 #view-chat .surface-card .sc-actions button:hover { background: var(--teal-soft); }
-#view-chat #token-bar { display: flex; gap: 0.5rem; padding: 0.625rem 1rem; border-top: 1px solid var(--line); background: var(--panel); }
+#view-chat #token-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.625rem 1rem; border-top: 1px solid var(--line); background: var(--panel); }
 #view-chat #token-bar.hidden { display: none; }
+#view-chat #token-bar .token-help { flex-basis: 100%; color: var(--ink-3); font-size: 0.75rem; overflow-wrap: anywhere; }
 #view-chat #token-bar input {
   flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); color: var(--ink);
   border-radius: var(--radius); padding: 0.5625rem 0.75rem; font: inherit;

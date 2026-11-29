@@ -164,7 +164,7 @@ Budgets live in `<dataDir>/budgets.json`: the default daily ceiling is 2,000,000
 
 At most once every 24 hours, independently of whether Dream ran, the resident writes a verified snapshot of the whole database; checksum, open and row counts are checked before it is reported. Seven daily snapshots and four weekly archives are kept. `cogmem backup list` shows them, and `cogmem snapshot import --snap <file>` restores one. A snapshot contains the whole brain — treat it like the database.
 
-`cogmem observatory` serves the star map on loopback. Reads write nothing; the soul editor's save and rollback routes and the candidate-review routes are the only writes, and they require a token minted by the installer.
+`cogmem observatory` serves the star map on loopback. Reads write nothing; pairing and the soul editor's save and rollback routes and the candidate-review routes are the only POSTs. Writes require the installer-minted token, and pairing exchanges a one-time code printed by the installer or shell for that token.
 
 ## Bring your history
 

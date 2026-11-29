@@ -63,18 +63,42 @@ async function act(path, body = {}) {
 
 function tokenRow() {
   if (token) return null;
-  const input = el('input', { type: 'password', placeholder: 'observatory-token', autocomplete: 'off', spellcheck: 'false' });
+  const input = el('input', {
+    type: 'password',
+    placeholder: '8 位配对码或 observatory-token',
+    autocomplete: 'off',
+    spellcheck: 'false',
+  });
+  const submit = async () => {
+    const value = input.value.trim();
+    if (!value) return;
+    if (/^[0-9a-f]{8}$/u.test(value)) {
+      try {
+        const response = await fetch('/observatory/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: value }) });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || typeof payload.token !== 'string') throw new Error(payload.message || payload.error || `HTTP ${response.status}`);
+        token = payload.token;
+        sessionStorage.setItem(TOKEN_KEY, token);
+        error = '';
+      } catch (cause) {
+        error = `配对失败：${cause.message}`;
+        render();
+        return;
+      }
+    } else { token = value; sessionStorage.setItem(TOKEN_KEY, token); }
+    render();
+    void load();
+  };
   return el('div', { class: 'channel-token' }, [
     input,
     el('button', {
       type: 'button',
-      text: '保存令牌',
-      onclick: () => {
-        token = input.value.trim();
-        sessionStorage.setItem(TOKEN_KEY, token);
-        render();
-        void load();
-      },
+      text: '配对或保存令牌',
+      onclick: () => { void submit(); },
+    }),
+    el('p', {
+      class: 'channel-token-help',
+      text: `配对码在安装或启动输出里；也可以用 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容粘贴。`,
     }),
   ]);
 }

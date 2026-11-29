@@ -4,8 +4,10 @@ if (slot && !document.getElementById('messages')) {
     <div class="chat-status"><span id="state">未连接</span></div>
     <main id="messages" aria-live="polite"><div class="daymark" id="daymark"></div></main>
     <div id="token-bar" class="hidden">
-      <input id="token" type="password" placeholder="observatory-token" autocomplete="off" spellcheck="false">
-      <button id="token-save" type="button">保存令牌</button>
+      <input id="token" type="password" placeholder="8 位配对码" autocomplete="off" spellcheck="false">
+      <button id="token-save" type="button">配对</button>
+      <button id="token-mode" type="button">改用令牌粘贴</button>
+      <div id="token-help" class="token-help"></div>
     </div>
     <footer class="composer">
       <div class="composer-inner">
@@ -29,6 +31,7 @@ if (slot && !document.getElementById('messages')) {
 const companion = window.__COGMEM_COMPANION__ ?? { name: 'Cog', avatar: 'C' };
 const TOKEN_KEY = 'observatory-write-token';
 let token = sessionStorage.getItem(TOKEN_KEY) || '';
+let pairing = true;
 let active = null;
 let oldestCursor = 0;
 let hasMore = false;
@@ -39,6 +42,8 @@ const messages = document.getElementById('messages');
 const state = document.getElementById('state');
 const tokenBar = document.getElementById('token-bar');
 const tokenInput = document.getElementById('token');
+const tokenModeButton = document.getElementById('token-mode');
+const tokenHelp = document.getElementById('token-help');
 const text = document.getElementById('text');
 const send = document.getElementById('send');
 const modal = document.getElementById('modal');
@@ -57,6 +62,13 @@ function el(tag, className, textContent) {
 
 function syncTokenBar() {
   tokenBar.classList.toggle('hidden', Boolean(token));
+}
+
+function syncTokenMode() {
+  tokenInput.placeholder = pairing ? '8 位配对码' : 'observatory-token';
+  document.getElementById('token-save').textContent = pairing ? '配对' : '保存令牌';
+  tokenModeButton.textContent = pairing ? '改用令牌粘贴' : '改用配对码';
+  tokenHelp.textContent = `配对码在安装或启动输出里；也可以用 ${companion.tokenPath || '<dataDir>/observatory-token'} 的内容粘贴。`;
 }
 
 function scroll() {
@@ -150,7 +162,7 @@ function showResult(card, textContent, ok) {
 }
 
 async function post(path, body) {
-  if (!token) throw new Error('先填写 observatory-token');
+  if (!token) throw new Error('先完成配对或填写 observatory-token');
   const response = await fetch(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-observatory-token': token },
@@ -427,11 +439,37 @@ async function submit() {
   }
 }
 
-document.getElementById('token-save').addEventListener('click', () => {
-  token = tokenInput.value.trim();
+async function saveToken() {
+  const value = tokenInput.value.trim();
+  if (!value) return;
+  if (pairing) {
+    try {
+      const response = await fetch('/observatory/pair', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: value }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || typeof payload.token !== 'string') throw new Error(payload.message || payload.error || `HTTP ${response.status}`);
+      token = payload.token;
+      tokenInput.value = '';
+    } catch (error) {
+      addNotice(`配对失败：${error.message}`);
+      return;
+    }
+  } else {
+    token = value;
+  }
   if (token) sessionStorage.setItem(TOKEN_KEY, token);
   else sessionStorage.removeItem(TOKEN_KEY);
   syncTokenBar();
+}
+
+document.getElementById('token-save').addEventListener('click', () => { void saveToken(); });
+tokenModeButton.addEventListener('click', () => {
+  pairing = !pairing;
+  tokenInput.value = '';
+  syncTokenMode();
 });
 document.getElementById('modal-close').addEventListener('click', closeModal);
 send.addEventListener('click', submit);
@@ -443,6 +481,7 @@ text.addEventListener('keydown', (event) => {
 });
 
 syncTokenBar();
+syncTokenMode();
 tokenInput.value = token;
 await loadHistory();
 connect();
