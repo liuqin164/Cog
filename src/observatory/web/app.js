@@ -101,8 +101,6 @@ const WRITE_TOKEN_KEY = 'observatory-write-token';
 let writeToken = sessionStorage.getItem(WRITE_TOKEN_KEY) || null;
 
 async function postJson(path, body) {
-  // Out-of-band by design: the owner pastes the token from `<dataDir>/observatory-token`, so no
-  // HTTP route hands the long-lived write token to any local GET (#308).
   if (!writeToken) throw new Error('没有写入令牌：把数据目录下 observatory-token 的内容粘贴到凭据或 Soul 页的令牌框。');
   const url = new URL(`./${path.replace(/^\//, '')}`, location.href);
   const response = await fetch(url, {
@@ -2345,15 +2343,15 @@ function loadingPanel() {
 /* ---------------------------------------------------------- scope and boot */
 
 const VIEW_META = {
-  chat: ['对话', '聊天、批提案、看它用了哪些记忆，都在这一个面里'],
-  starmap: ['记忆星图', '六类记忆按关系聚成星团；点一颗星，看它的原文与出处'],
-  classification: ['分类审计', '六类角色与类型映射的只读对照'],
-  soul: ['灵魂', '同伴醒来时读到的自己；改动经你审阅后才生效'],
+  chat: ['对话', '聊天、批提案、看它用了哪些记忆，都在这一个面里', 'chat'],
+  starmap: ['记忆星图', '六类记忆按关系聚成星团；点一颗星，看它的原文与出处', 'memory'],
+  classification: ['分类审计', '六类角色与类型映射的只读对照', 'memory'],
+  soul: ['灵魂', '同伴醒来时读到的自己；改动经你审阅后才生效', 'settings'],
   timeline: ['时间线', '按日看写入与记忆增长'],
   recalls: ['召回检查', '每一次召回的决策链与证据'],
   round: ['本轮记忆', '按时间倒序的最近写入，来自当前只读快照'],
   credentials: ['凭据', '待处理的保密输入请求与引用'],
-  channels: ['渠道', '连接、配对与断开同伴的对话渠道'],
+  channels: ['渠道', '连接、配对与断开同伴的对话渠道', 'settings'],
   health: ['健康', '自检、最近做梦、预算与异常'],
 };
 
@@ -2522,7 +2520,6 @@ function renderLegend() {
 function showView(view) {
   state.view = view;
   $('legend').classList.toggle('hidden', view !== 'starmap');
-  const mainViews = ['chat', 'starmap', 'classification', 'soul', 'channels'];
   if (view !== 'chat') $('inspector').classList.remove('open');
   for (const tab of document.querySelectorAll('.nav-item[id^="tab-"]')) {
     tab.setAttribute('aria-selected', String(tab.id === `tab-${view}`));
@@ -2530,9 +2527,11 @@ function showView(view) {
   for (const panel of document.querySelectorAll('.view')) {
     panel.classList.toggle('on', panel.id === `view-${view}`);
   }
-  for (const button of document.querySelectorAll('.tabbar button[data-view]')) {
-    button.setAttribute('aria-selected', String(mainViews.includes(button.dataset.view) && button.dataset.view === view));
+  const group = VIEW_META[view]?.[2];
+  for (const button of document.querySelectorAll('.tabbar button')) {
+    button.setAttribute('aria-selected', String(button.dataset.view ? button.dataset.view === view : button.dataset.group === group));
   }
+  for (const panel of document.querySelectorAll('.tabbar-sub[data-group-panel]')) panel.hidden = panel.dataset.groupPanel !== group;
   const meta = VIEW_META[view];
   if (meta) { $('view-title').textContent = meta[0]; $('view-note').textContent = meta[1]; }
   if (view === 'recalls') renderRecalls();
@@ -2632,9 +2631,11 @@ async function boot() {
 for (const button of document.querySelectorAll('.nav-item[id^="tab-"]')) {
   button.addEventListener('click', () => showView(button.id.slice('tab-'.length)));
 }
-for (const button of document.querySelectorAll('.tabbar button[data-view]')) {
-  button.addEventListener('click', () => showView(button.dataset.view));
-}
+document.querySelector('.tabbar')?.addEventListener('click', (event) => {
+  const button = event.target.closest?.('button');
+  const view = button && (button.dataset.view ?? document.querySelector(`.tabbar-sub[data-group-panel="${button.dataset.group}"] button[data-view]`)?.dataset.view);
+  if (view) showView(view);
+});
 $('insp-toggle')?.addEventListener('click', () => $('inspector').classList.toggle('open'));
 $('insp-close')?.addEventListener('click', () => $('inspector').classList.remove('open'));
 $('mini-map')?.addEventListener('click', () => { $('inspector').classList.remove('open'); showView('starmap'); });
