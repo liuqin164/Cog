@@ -466,4 +466,41 @@ describe('web channel plugin (F12)', () => {
       await shell.stop();
     }
   }, 60_000);
+
+  test('a budget pause reaches the web page as one offer with the cap and resume path', async () => {
+    const dir = makeTempDir('web-channel-budget-');
+    const dataDir = join(dir, 'data');
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(join(dataDir, 'observatory-token'), `${TOKEN}\n`, { mode: 0o600 });
+    writePluginRegistry(dataDir, ['builtin:web-channel']);
+    const tight = { maxTurnsPerRun: 5, maxTokensPerRun: 1_000, toolWhitelist: null };
+    const shell = makeShell(dir, new ScriptedProvider([
+      { text: 'working', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'missing.txt' } }], usage: { input: 1_500, output: 1 } },
+    ]), {
+      dataDir,
+      dbPath: join(dataDir, 'memory.sqlite'),
+      plugins: ['builtin:web-channel'],
+      budgets: tight,
+      workBudget: tight,
+      dream: NO_DREAM,
+      http: { enabled: true, port: 0, hostname: '127.0.0.1' },
+    });
+    await shell.start();
+    const base = shell.httpUrl!;
+    const reader = (await fetch(`${base}/channel/web/events`)).body!.getReader();
+    const sse = new Sse(reader);
+    try {
+      expect((await post(base, '/channel/web/send', { text: 'do the thing' })).status).toBe(202);
+      const offer = await sse.wait('proposal');
+      expect(offer.proposal).toMatchObject({ command: 'continue', status: 'pending' });
+      expect(offer.proposal.reason).toContain('do the thing');
+      expect(offer.proposal.reason).toContain('token 预算到顶');
+      expect(offer.proposal.reason).toContain('1501 token');
+      expect(offer.proposal.reason).toContain('/continue');
+      expect(shell.machine.runtime.suspension?.kind).toBe('budget');
+    } finally {
+      await reader.cancel().catch(() => {});
+      await shell.stop();
+    }
+  }, 60_000);
 });

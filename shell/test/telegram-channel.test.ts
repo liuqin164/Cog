@@ -424,6 +424,34 @@ describe('telegram channel plugin (F12)', () => {
     }
   }, 60_000);
 
+  test('a budget pause reaches Telegram as one offer with the cap and resume path', async () => {
+    const fake = startFakeTelegram();
+    const dir = makeTempDir('telegram-budget-');
+    const dataDir = join(dir, 'data');
+    writeConfig(dataDir, fake.base);
+    writePluginRegistry(dataDir, ['builtin:telegram-channel']);
+    const tight = { maxTurnsPerRun: 5, maxTokensPerRun: 1_000, toolWhitelist: null };
+    const shell = makeTelegramShell(dir, new ScriptedProvider([
+      { text: 'working', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'missing.txt' } }], usage: { input: 1_500, output: 1 } },
+    ]), dataDir, { budgets: tight, workBudget: tight });
+    await shell.start();
+    const base = shell.httpUrl!;
+    try {
+      await connectTelegram(base, fake);
+      fake.push({ update_id: 2, message: { text: 'do the thing', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && String(entry.body.text).includes('token 预算到顶')));
+      const offer = fake.sent.find((entry) => entry.method === 'sendMessage' && String(entry.body.text).includes('token 预算到顶'))!;
+      expect(offer.body.text).toContain('do the thing');
+      expect(offer.body.text).toContain('1501 token');
+      expect(offer.body.text).toContain('/continue');
+      expect(offer.body.reply_markup.inline_keyboard[0][0].text).toBe('批准');
+      expect(shell.machine.runtime.suspension?.kind).toBe('budget');
+    } finally {
+      await shell.stop();
+      fake.stop();
+    }
+  }, 60_000);
+
   test('surfacing is delivered through the channel and stays silent inside the quiet window', async () => {
     const fake = startFakeTelegram();
     const dir = makeTempDir('telegram-surfacing-');
