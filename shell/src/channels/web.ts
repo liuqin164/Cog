@@ -18,6 +18,7 @@ export interface WebChannelShell {
   runCommand(name: string, args?: string): Promise<{ text: string }>;
   resendFailedInbound?(id?: string): { ok: boolean; text: string };
   confirmProposal(id: string): Promise<{ ok: boolean; reason?: string; proposal?: { resultText?: string } }>;
+  currentProposals(): unknown[];
   discardProposal(id: string): unknown;
   acknowledgeSurfacing(candidateId: string): void;
   snooze(minutes: number, commitmentId?: string): { text: string };
@@ -165,8 +166,7 @@ export class WebChannel {
       return;
     }
     if (name === 'companion_command_proposal') {
-      const proposal = payload?.proposal;
-      if (proposal?.kind === 'plugin' || proposal?.kind === 'credential') this.broadcast('proposal', { proposal });
+      if (payload?.proposal) this.broadcast('proposal', { proposal: payload.proposal });
       return;
     }
     if (name === 'companion_emergence') {
@@ -409,7 +409,7 @@ export class WebChannel {
         stream.close('client_closed');
       },
     });
-    this.streams.add(stream);
+    this.streams.add(stream); for (const proposal of this.options.shell.currentProposals()) stream.push('proposal', { proposal });
     return new Response(body, {
       headers: {
         'content-type': 'text/event-stream; charset=utf-8',

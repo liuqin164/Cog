@@ -34,17 +34,21 @@ class Sse {
 
   private async pump(): Promise<void> {
     const decoder = new TextDecoder();
-    for (;;) {
-      const { done, value } = await this.reader.read();
-      if (done) return;
-      this.buffer += decoder.decode(value);
-      let cut = this.buffer.indexOf('\n\n');
-      while (cut >= 0) {
-        const block = this.buffer.slice(0, cut);
-        this.buffer = this.buffer.slice(cut + 2);
-        this.parse(block);
-        cut = this.buffer.indexOf('\n\n');
+    try {
+      for (;;) {
+        const { done, value } = await this.reader.read();
+        if (done) return;
+        this.buffer += decoder.decode(value);
+        let cut = this.buffer.indexOf('\n\n');
+        while (cut >= 0) {
+          const block = this.buffer.slice(0, cut);
+          this.buffer = this.buffer.slice(cut + 2);
+          this.parse(block);
+          cut = this.buffer.indexOf('\n\n');
+        }
       }
+    } catch {
+      return;
     }
   }
 
@@ -419,6 +423,46 @@ describe('web channel plugin (F12)', () => {
       expect(provider.calls).toHaveLength(2);
     } finally {
       await reader.cancel().catch(() => {});
+      await shell.stop();
+    }
+  }, 60_000);
+
+  test('broadcasts command proposals, replays pending ones, and settles them for every client', async () => {
+    const dir = makeTempDir('web-channel-proposals-');
+    const dataDir = join(dir, 'data');
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(join(dataDir, 'observatory-token'), `${TOKEN}\n`, { mode: 0o600 });
+    writePluginRegistry(dataDir, ['builtin:web-channel']);
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'unused', toolCalls: [] }]), {
+      dataDir,
+      dbPath: join(dataDir, 'memory.sqlite'),
+      plugins: ['builtin:web-channel'],
+      dream: NO_DREAM,
+      http: { enabled: true, port: 0, hostname: '127.0.0.1' },
+    });
+    await shell.start();
+    const base = shell.httpUrl!;
+    const first = new Sse((await fetch(`${base}/channel/web/events`)).body!.getReader());
+    try {
+      const script = await (await fetch(`${base}/channel/web/app.js`)).text();
+      expect(script).toContain('确认执行');
+      expect(script).toContain('作废');
+
+      const { proposal } = shell.proposals.propose({ command: 'pause', args: '', reason: '你累了' });
+      expect(await first.wait('proposal')).toMatchObject({ proposal: { id: proposal.id, command: 'pause', status: 'pending' } });
+
+      const second = new Sse((await fetch(`${base}/channel/web/events`)).body!.getReader());
+      expect(await second.wait('proposal')).toMatchObject({ proposal: { id: proposal.id, status: 'pending' } });
+
+      const confirmed = await post(base, '/channel/web/proposal', { id: proposal.id, action: 'confirm' });
+      expect(await confirmed.json()).toMatchObject({ ok: true });
+      expect(shell.capturePaused).toBe(true);
+      expect(await second.wait('proposal')).toMatchObject({ proposal: { id: proposal.id, status: 'executed' } });
+      expect(await first.wait('proposal')).toMatchObject({ proposal: { id: proposal.id, status: 'executed' } });
+
+      const late = new Sse((await fetch(`${base}/channel/web/events`)).body!.getReader());
+      await expect(late.wait('proposal', 250)).rejects.toThrow();
+    } finally {
       await shell.stop();
     }
   }, 60_000);
