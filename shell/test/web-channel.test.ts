@@ -110,6 +110,13 @@ describe('web channel plugin (F12)', () => {
       const shellPage = await (await fetch(`${base}/observatory/`)).text();
       expect(shellPage).toContain('id="tab-chat"');
       expect(shellPage).toContain('window.__COGMEM_COMPANION__=');
+      const mainViews = ['chat', 'starmap', 'classification', 'soul', 'channels'];
+      const navTabs = [...shellPage.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1]);
+      const barTabs = [...shellPage.matchAll(/data-view="([^"]+)"/gu)].map((match) => match[1]);
+      for (const view of mainViews) {
+        expect(navTabs.filter((tab) => tab === view)).toHaveLength(1);
+        expect(barTabs.filter((tab) => tab === view)).toHaveLength(1);
+      }
 
       expect((await post(base, '/channel/web/send', { text: '你好' }, '')).status).toBe(403);
 
