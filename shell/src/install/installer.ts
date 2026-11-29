@@ -1,22 +1,10 @@
-/**
- * The six-step install of a self-owned companion (F21, #203). No memory inheritance, no migration
- * branch: every version so far has no users, so there is one path and it is a fresh one.
- *
- * The install itself is a state machine by the same discipline the resident uses: forward-only
- * steps, each idempotent, each one's completion written to `<dataDir>/install.json` only after it
- * fully succeeded. Re-running the installer resumes at the first step that is not done, which is
- * what makes a failure at the model probe a place you come back to rather than a restart.
- *
- * `ponytail:` no install lock. A second installer on the same data dir races the state file; a
- * single-shot command does not need one, add it when concurrent installs ever become a thing.
- */
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statfsSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createMemoryKernel } from 'cogmem';
+import { createMemoryKernel, mintObservatoryPairingCode } from 'cogmem';
 import { DEFAULT_AUTONOMOUS_BUDGET, DEFAULT_DAILY_BUDGET, DEFAULT_MAX_IDLE_TURNS, DEFAULT_NIGHT_BUDGET, DEFAULT_WORK_BUDGET } from '../config.ts';
 import { normalizeCompanionName } from '../companion-name.ts';
 import { DEFAULT_SOUL, readSoul, writeDefaultSoul } from './soul.ts';
@@ -328,6 +316,8 @@ export class Installer {
     mkdirSync(this.choices.dataDir, { recursive: true, mode: 0o700 });
     this.announceWorkspaceRisk();
     this.ensureObservatoryToken();
+    const pairingCode = mintObservatoryPairingCode(this.choices.dataDir);
+    this.io.say(`观测台配对码：${pairingCode}（10 分钟内有效，只显示这一次）`);
     if (this.state.done.includes('model') && this.choices.embedding.provider === 'local') { await this.ensureLocalEmbeddingRuntime(); this.saveState(); }
 
     const steps: Record<InstallStepId, () => Promise<StepResult>> = {

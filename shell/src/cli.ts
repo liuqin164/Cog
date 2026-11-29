@@ -1,11 +1,3 @@
-/**
- * CLI entry: `start` (resident), `once` (one turn then exit), `probe` (F1/F2/F6 gap list), `gate`
- * (the upgrade's pre-switch health gate).
- *
- * `probe` is what the #165 comment is generated from; `start` is what the survival run would use;
- * `gate` is run by the upgrade supervisor *inside the staged tree*, which is what makes the gate
- * evidence about the new version rather than about the one already serving.
- */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createMemoryKernel, KernelAgentMemoryBackend } from 'cogmem';
@@ -107,6 +99,7 @@ async function main(): Promise<number> {
     return 0;
   }
   process.stdout.write(`companion shell started: state=${shell.state} data=${config.dataDir}${shell.httpUrl ? ` http=${shell.httpUrl}` : ''}\n`);
+  if (shell.startupPairingCode) process.stdout.write(`observatory pairing code: ${shell.startupPairingCode} (10 minutes, shown once)\n`);
   for (const plugin of shell.pluginResults) {
     process.stdout.write(`plugin ${plugin.spec}: ${plugin.status}${plugin.reason ? ` reason=${plugin.reason}` : ''} tools=[${plugin.tools.join(', ')}] commands=[${plugin.commands.join(', ')}]\n`);
   }

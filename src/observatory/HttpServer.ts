@@ -68,6 +68,7 @@ export async function startObservatoryServer(options: ObservatoryServerOptions):
     token: kernel.databasePath && kernel.databasePath !== ':memory:' && !kernel.databasePath.startsWith('file:')
       ? readObservatoryToken(dataDir!)
       : undefined,
+    dataDir,
     credentials: options.credentials,
     candidates: createObservatoryCandidateFace(kernel, { readOnly: residentRunning(dataDir) }),
     channels: options.channels,
