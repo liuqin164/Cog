@@ -70,9 +70,13 @@ describe('the approved concept values are the shell values', () => {
     expect(observatory).toContain('@media (max-width: 1180px)');
     expect(observatory).toContain('@media (max-width: 760px)');
     expect(observatory).toContain('class="tabbar"');
-    expect(observatory).toContain('<!--ui:tabs-->');
+    for (const group of ['chat', 'memory', 'settings']) {
+      expect(observatory).toContain(`<!--ui:tabs:${group}-->`);
+      expect(observatory).toContain(`<!--ui:tabbar:${group}-->`);
+    }
+    expect(observatory).toContain('>记忆</span>');
+    expect(observatory).toContain('>设置</span>');
     expect(observatory).toContain('<!--ui:views-->');
-    expect(observatory).toContain('<!--ui:tabbar-->');
     expect(observatory).toContain('id="view-classification"');
     expect(observatory).toContain('id="view-soul"');
   });

@@ -200,8 +200,8 @@ export class WebChannel {
     } catch {}
   }
 
-  uiContribution(): { id: string; label: string; script: string; style: string } {
-    return { id: 'chat', label: '对话', script: `${PREFIX}/app.js`, style: `${PREFIX}/view.css` };
+  uiContribution(): { id: string; label: string; script: string; style: string; group: 'chat' } {
+    return { id: 'chat', label: '对话', script: `${PREFIX}/app.js`, style: `${PREFIX}/view.css`, group: 'chat' };
   }
 
   private methodNotAllowed(allow: string): Response {

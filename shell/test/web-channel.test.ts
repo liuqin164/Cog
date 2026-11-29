@@ -111,10 +111,32 @@ describe('web channel plugin (F12)', () => {
       expect(shellPage).toContain('id="tab-chat"');
       expect(shellPage).toContain('window.__COGMEM_COMPANION__=');
       const mainViews = ['chat', 'starmap', 'classification', 'soul', 'channels'];
-      const navTabs = [...shellPage.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1]);
-      const barTabs = [...shellPage.matchAll(/data-view="([^"]+)"/gu)].map((match) => match[1]);
+      const navGroups = Object.fromEntries([...shellPage.matchAll(/<div class="nav-group" data-group="([^"]+)">([\s\S]*?)<\/div>/gu)]
+        .map((match) => [match[1], match[2]]));
+      expect(navGroups.chat).toContain('>对话</button>');
+      expect(navGroups.memory).toContain('>记忆</span>');
+      expect(navGroups.settings).toContain('>设置</span>');
+      const navTabs = [navGroups.chat, navGroups.memory, navGroups.settings]
+        .flatMap((group) => [...(group ?? '').matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1]));
       for (const view of mainViews) {
         expect(navTabs.filter((tab) => tab === view)).toHaveLength(1);
+      }
+      expect([...navGroups.chat.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['chat']);
+      expect([...navGroups.memory.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['starmap', 'classification']);
+      expect([...navGroups.settings.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['channels', 'soul']);
+      const tabbarGroups = [...shellPage.matchAll(/<button class="tabbar-group" data-group="([^"]+)"(?: data-view="([^"]+)")?>([^<]+)<\/button>/gu)]
+        .map((match) => ({ group: match[1], view: match[2] as string | undefined, label: match[3] }));
+      expect(tabbarGroups).toEqual([
+        { group: 'chat', view: 'chat', label: '对话' },
+        { group: 'memory', view: undefined, label: '记忆' },
+        { group: 'settings', view: undefined, label: '设置' },
+      ]);
+      const barGroups = Object.fromEntries([...shellPage.matchAll(/<div class="tabbar-sub" data-group-panel="([^"]+)" hidden>([\s\S]*?)<\/div>/gu)]
+        .map((match) => [match[1], [...match[2].matchAll(/data-view="([^"]+)"/gu)].map((tab) => tab[1])]));
+      expect(barGroups.memory).toEqual(['starmap', 'classification']);
+      expect(barGroups.settings).toEqual(['channels', 'soul']);
+      const barTabs = [...shellPage.matchAll(/data-view="([^"]+)"/gu)].map((match) => match[1]);
+      for (const view of mainViews) {
         expect(barTabs.filter((tab) => tab === view)).toHaveLength(1);
       }
 
