@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ChannelContract, createMemoryKernel, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
-import { defaultShellConfig, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
+import { defaultShellConfig, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
 import { StateMachine } from './state/machine.ts';
 import { CheckpointStore, type InFlightToolCall } from './state/checkpoint.ts';
 import { ShellStateLedger } from './state/state-ledger.ts';
@@ -785,7 +785,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       now: this.now,
     }));
     this.host.register(provider, this.config.model);
-    this.host.register(cagePlugin(this.config.budgets, this.trace, { ...this.config.workBudget, toolWhitelist: this.config.budgets.toolWhitelist }));
+    this.host.register(cagePlugin(this.config.budgets, this.trace, { ...this.config.workBudget, toolWhitelist: this.config.budgets.toolWhitelist }, this.config.runBudgetEnabled));
     for (const { plugin, hostConfig } of defaultPlugins({
       builtin: {
         workspaceRoot: this.config.workspaceRoot,
@@ -1350,11 +1350,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     return this.proposalsHandlers.declareTask(input);
   }
 
-  /**
-   * What the palette's command table may ask of the shell. It exists so the handlers can live in
-   * `commands.ts` (one table for every face) without moving the shell's private state out of the
-   * class: each arrow reads `this` at call time.
-   */
   private readonly commandHost: CommandHost = {
     config: () => this.config,
     lifecycle: () => ({ state: this.machine.state, seq: this.machine.seq, costDayTokens: this.machine.runtime.costDayTokens ?? 0, sandbox: this.statusFace.sandboxState(), failedInbound: this.statusFace.failedInbound(), selfCare: this.statusFace.selfCareStatus().line }),
@@ -1374,6 +1369,8 @@ export class CompanionShell implements ShellControl, AttachShell {
     snooze: (minutes: number, commitmentId: string | undefined) => this.snooze(minutes, commitmentId),
     wake: (minutes: number, reason: string) => this.wake(minutes, reason),
     quietWindow: () => (this.config.quiet ? { ...this.config.quiet, active: this.clock!.quietWindowOpen() } : undefined),
+    runBudgetEnabled: () => this.config.runBudgetEnabled,
+    setRunBudgetEnabled: (enabled: boolean) => this.setRunBudgetEnabled(enabled),
     whyReport: () => this.whyReport(),
     capturePaused: () => this.capturePaused,
     setCapturePaused: (paused: boolean) => {
@@ -1408,6 +1405,20 @@ export class CompanionShell implements ShellControl, AttachShell {
     installPlugin: (spec: string) => this.installPlugin(spec),
     removePlugin: (spec: string) => this.pluginsAdmin.removePlugin(spec),
   };
+
+  setRunBudgetEnabled(enabled: boolean): CommandReply {
+    persistRunBudgetEnabled(this.config.dataDir, enabled);
+    this.config.runBudgetEnabled = enabled;
+    this.cage?.setWorkBudgetEnabled(enabled);
+    this.trace.append('run_budget_switch', { enabled });
+    this.statusFace.emitStatus();
+    return {
+      text: enabled
+        ? '运行预算笼已开：用户任务到达回合/token 上限会挂起，等待你批准更多预算。'
+        : '运行预算笼已关：用户任务不再因回合/token 上限挂起；自主、每日、夜间预算和工具白名单照旧。',
+      receipt: true,
+    };
+  }
 
   /** The palette's plugin half: the resident is the only process that holds the registry. */
   pluginCommands(): Array<{ name: string; description?: string; argumentHint?: string }> {

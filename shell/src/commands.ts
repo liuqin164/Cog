@@ -83,6 +83,8 @@ export interface CommandHost {
   resendFailedInbound?(id?: string): CommandReply;
   /** #328: the configured do-not-disturb window and whether it is open now. */
   quietWindow?(): { startHour: number; endHour: number; active: boolean } | undefined;
+  runBudgetEnabled?(): boolean;
+  setRunBudgetEnabled?(enabled: boolean): CommandReply;
   whyReport(): string;
   capturePaused(): boolean;
   setCapturePaused(paused: boolean): void;
@@ -249,8 +251,15 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   {
     name: 'status',
     description: '健康状态页',
+    argumentHint: 'budget on|off',
     surfaces: ['palette', 'resident', 'tui'],
-    run(host) {
+    run(host, args) {
+      const [verb = '', value] = args.trim().split(/\s+/u).filter(Boolean);
+      if (verb === 'budget') {
+        const enabled = value === 'on' ? true : value === 'off' ? false : undefined;
+        if (enabled === undefined) return { text: '用法：/status budget on|off', receipt: true };
+        return host.setRunBudgetEnabled?.(enabled) ?? { text: '本进程没有接上运行预算开关。', receipt: true };
+      }
       const { state, seq, costDayTokens, sandbox, failedInbound, selfCare } = host.lifecycle();
       const sandboxLine = sandbox === 'on' ? '沙箱 开（bwrap，网络隔离）' : '沙箱 关（bwrap 不可用，bash 无隔离）';
       const modulated = (host.surfacingFeedback?.().types ?? []).filter((type) => type.level > 0 || type.stopped);
@@ -261,7 +270,8 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       const quietLine = quiet === undefined
         ? '勿扰窗：关'
         : `勿扰窗：${String(quiet.startHour).padStart(2, '0')}:00–${String(quiet.endHour).padStart(2, '0')}:00（${quiet.active ? '生效中' : '未生效'}）`;
-      return { text: `生命周期 ${state}，checkpoint seq ${seq}，本日 ${costDayTokens} token，${sandboxLine}。${quietLine}。${feedbackLine}。${selfCare}。未送达 ${failedInbound} 条。` };
+      const budgetLine = `运行预算笼：${(host.runBudgetEnabled?.() ?? true) ? '开' : '关'}`;
+      return { text: `生命周期 ${state}，checkpoint seq ${seq}，本日 ${costDayTokens} token，${sandboxLine}。${quietLine}。${budgetLine}。${feedbackLine}。${selfCare}。未送达 ${failedInbound} 条。` };
     },
   },
   {

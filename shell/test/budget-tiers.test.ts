@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CompanionShell } from '../src/app.ts';
 import { ScriptedProvider, makeShell, makeTempDir, seedOpenAssignment, waitUntil } from './helpers.ts';
@@ -197,6 +197,146 @@ describe('the budget tiers (#222)', () => {
       await shell.tick(new Date('2026-01-01T12:00:00Z').getTime());
       expect(budgetRecords(shell).map((record) => record.tier)).toEqual(['work', 'autonomous']);
       expect(cageViolations(shell)).toHaveLength(0);
+    } finally {
+      await shell.stop();
+    }
+  });
+});
+
+describe('the run-budget switch (#542)', () => {
+  test('defaults on and pauses a work run at the turn cap', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([{ text: 'looping', toolCalls: [{ toolCallId: 'c', toolName: 'read', input: { path: 'missing.txt' } }] }]);
+    const shell = makeShell(dir, provider, {
+      budgets: { maxTurnsPerRun: 2, maxTokensPerRun: 10_000, toolWhitelist: ['read'] },
+      workBudget: { maxTurnsPerRun: 2, maxTokensPerRun: 10_000 },
+    });
+    await shell.start();
+    try {
+      expect(shell.config.runBudgetEnabled).toBe(true);
+      const summary = await shell.submit('loop');
+      expect(summary!.stopReason).toBe('budget_exceeded');
+      expect(summary!.turns).toBe(2);
+      expect(shell.machine.runtime.suspension?.kind).toBe('budget');
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('off lets a work run pass the token cap without a suspension', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([{ text: 'spent past the cap', toolCalls: [], usage: { input: 500_000, output: 1 } }]);
+    const shell = makeShell(dir, provider, {
+      budgets: TIGHT,
+      workBudget: { maxTurnsPerRun: 32, maxTokensPerRun: 1_000 },
+      runBudgetEnabled: false,
+    });
+    await shell.start();
+    try {
+      const summary = await shell.submit('spend');
+      expect(summary!.stopReason).toBe('run_complete');
+      expect(summary!.tokens).toBeGreaterThan(1_000);
+      expect(shell.state).toBe('IDLE');
+      expect(shell.machine.runtime.suspension).toBeUndefined();
+      expect(cageViolations(shell).filter((entry) => entry.violation === 'token_budget')).toHaveLength(0);
+      expect(budgetRecords(shell).at(-1)).toMatchObject({ tier: 'work', maxTokensPerRun: 1_000 });
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('off lets a work run pass the turn cap without a suspension', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([
+      { text: 'one', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'missing.txt' } }] },
+      { text: 'two', toolCalls: [{ toolCallId: 'c2', toolName: 'read', input: { path: 'missing.txt' } }] },
+      { text: 'done', toolCalls: [] },
+    ]);
+    const shell = makeShell(dir, provider, {
+      budgets: TIGHT,
+      workBudget: { maxTurnsPerRun: 1, maxTokensPerRun: 10_000 },
+      runBudgetEnabled: false,
+    });
+    await shell.start();
+    try {
+      const summary = await shell.submit('keep going');
+      expect(summary!.stopReason).toBe('run_complete');
+      expect(summary!.turns).toBe(3);
+      expect(shell.state).toBe('IDLE');
+      expect(shell.machine.runtime.suspension).toBeUndefined();
+      expect(cageViolations(shell).filter((entry) => entry.violation === 'turn_budget')).toHaveLength(0);
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('off does not open the autonomous cage', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([{ text: 'expensive idea', toolCalls: [], usage: { input: 25_000, output: 1 } }]);
+    const shell = makeShell(dir, provider, {
+      budgets: TIGHT,
+      workBudget: { maxTurnsPerRun: 32, maxTokensPerRun: 400_000 },
+      runBudgetEnabled: false,
+    });
+    await shell.start();
+    try {
+      emerge(shell);
+      await shell.tick(new Date('2026-01-01T12:00:00Z').getTime());
+      expect(budgetRecords(shell).at(-1)!.tier).toBe('autonomous');
+      expect(cageViolations(shell).some((entry) => entry.violation === 'token_budget')).toBe(true);
+      expect(shell.machine.runtime.suspension).toBeUndefined();
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('the setting persists across a shell restart', async () => {
+    const dir = makeTempDir();
+    const first = makeShell(dir, new ScriptedProvider([]));
+    await first.start();
+    try {
+      const receipt = await first.runCommand('status', 'budget off');
+      expect(receipt.text).toContain('已关');
+      const stored = JSON.parse(readFileSync(join(dir, 'data', 'budgets.json'), 'utf8')) as { runBudgetEnabled?: boolean };
+      expect(stored.runBudgetEnabled).toBe(false);
+    } finally {
+      await first.stop();
+    }
+
+    const second = makeShell(dir, new ScriptedProvider([]));
+    await second.start();
+    try {
+      expect(second.config.runBudgetEnabled).toBe(false);
+      const receipt = await second.runCommand('status');
+      expect(receipt.text).toContain('运行预算笼：关');
+    } finally {
+      await second.stop();
+    }
+  });
+
+  test('a suspension pending when the switch turns off resumes through /continue', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([
+      { text: 'expensive', toolCalls: [], usage: { input: 500_000, output: 1 } },
+      { text: 'finished', toolCalls: [], usage: { input: 1, output: 1 } },
+    ]);
+    const shell = makeShell(dir, provider, {
+      budgets: TIGHT,
+      workBudget: { maxTurnsPerRun: 2, maxTokensPerRun: 1_000 },
+    });
+    await shell.start();
+    try {
+      const first = await shell.submit('spend');
+      expect(first!.stopReason).toBe('budget_exceeded');
+      expect(shell.machine.runtime.suspension?.kind).toBe('budget');
+
+      const switched = await shell.runCommand('status', 'budget off');
+      expect(switched.text).toContain('已关');
+      const receipt = await shell.runCommand('continue');
+      expect(receipt.text).toContain('已批准');
+      await waitUntil(() => shell.state === 'IDLE');
+      expect(provider.calls).toHaveLength(2);
+      expect(shell.machine.runtime.suspension).toBeUndefined();
     } finally {
       await shell.stop();
     }
