@@ -90,7 +90,7 @@ export class ProposalsHandlers {
     if (!suspension || suspension.id !== suspensionId || suspension.kind !== 'budget') return;
     const budget = suspension.budget;
     const task = suspension.userText?.trim() ? `任务「${suspension.userText.trim().slice(0, 80)}」：` : '当前任务：';
-    const cap = budget?.violation === 'turn_budget' ? '回合' : budget?.violation === 'token_budget' ? 'token ' : '';
+    const cap = budget?.violation === 'turn_budget' ? '回合' : budget?.violation === 'token_budget' ? 'token ' : budget?.violation === 'daily_budget' ? '每日 token ' : '';
     const reason = `${task}${cap}预算到顶（本轮 ${budget?.tokens ?? 0} token / ${budget?.turns ?? 0} 回合）；追加 ${budget?.additionalTokens ?? 0} token / ${budget?.additionalTurns ?? 0} 回合后可原地继续，确认提议或回复 /continue 即可批准。`;
     const { proposal } = this.shell.proposals.propose({
       command: 'continue',

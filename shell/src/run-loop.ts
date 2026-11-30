@@ -519,7 +519,7 @@ export class RunLoop {
       createdAt: this.shell.now(),
       runId: summary.runId,
       budget: {
-        ...(violation?.violation === 'turn_budget' || violation?.violation === 'token_budget' ? { violation: violation.violation } : {}),
+        ...(violation?.violation === 'turn_budget' || violation?.violation === 'token_budget' || violation?.violation === 'daily_budget' ? { violation: violation.violation } : {}),
         tokens: summary.tokens,
         turns: summary.turns,
         tokensPerTurn: estimate.tokensPerTurn,

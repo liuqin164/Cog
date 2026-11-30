@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CompanionShell } from '../src/app.ts';
-import type { CageConfig } from '../src/plugins/cage.ts';
+import { RunCage, type CageConfig } from '../src/plugins/cage.ts';
 import { ScriptedProvider, makeShell, makeTempDir, seedOpenAssignment, waitUntil } from './helpers.ts';
 
 /** The cage axis is the whole point of these tests, so it stays a named argument. */
@@ -13,6 +13,12 @@ function cageShell(dir: string, provider: ScriptedProvider, budgets: CageConfig)
 
 function cageViolations(shell: CompanionShell): Array<Record<string, unknown>> {
   return shell.trace.read().filter((record) => record.kind === 'cage_violation');
+}
+
+function emerge(shell: CompanionShell): void {
+  (shell as unknown as { emergence: unknown }).emergence = {
+    decide: () => ({ candidates: [{ id: 'candidate-1', text: 'an autonomous thought', reason: 'test' }], suppressed: [] }),
+  };
 }
 
 describe('the cage (budgets and whitelist at hook points)', () => {
@@ -228,6 +234,121 @@ describe('the cage (budgets and whitelist at hook points)', () => {
       await whitelistShell.stop();
       await turnShell.stop();
       await tokenShell.stop();
+    }
+  });
+});
+
+describe('the daily token cap (#559)', () => {
+  test('an autonomous run is capped even when the day is already over; an owner work run gets one turn, a granted one is exempt', () => {
+    const cage = new RunCage({ maxTurnsPerRun: 10, maxTokensPerRun: 100_000, toolWhitelist: null }, undefined, undefined, true, () => ({ spent: 1_000, limit: 1_000 }));
+    cage.beginRun('run-autonomous', 'autonomous');
+    expect(cage.checkTurn(1)).toMatchObject({ exceeded: true });
+    expect(cage.violation).toMatchObject({ violation: 'daily_budget', spent: 1_000, limit: 1_000 });
+    cage.beginRun('run-work', 'work');
+    expect(cage.checkTurn(1).exceeded).toBe(false);
+    expect(cage.addTokens(1).exceeded).toBe(false);
+    expect(cage.checkTurn(2)).toMatchObject({ exceeded: true });
+    expect(cage.violation).toMatchObject({ violation: 'daily_budget', spent: 1_000, limit: 1_000 });
+    cage.beginRun('run-granted', 'work', { tokens: 1, turns: 1 });
+    expect(cage.checkTurn(1).exceeded).toBe(false);
+    expect(cage.checkTurn(2).exceeded).toBe(false);
+    expect(cage.addTokens(1).exceeded).toBe(false);
+  });
+
+  test('trips a work run mid-run and names the daily limit in the pause notice', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([
+      { text: 'first', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'missing.txt' } }], usage: { input: 500, output: 1 } },
+      { text: 'second', toolCalls: [], usage: { input: 600, output: 1 } },
+    ]);
+    const shell = makeShell(dir, provider, {
+      budgets: { maxTurnsPerRun: 10, maxTokensPerRun: 100_000, toolWhitelist: ['read'] },
+      workBudget: { maxTurnsPerRun: 10, maxTokensPerRun: 100_000 },
+      dailyBudget: { maxTokensPerDay: 1_000 },
+    });
+    const printed: string[] = [];
+    await shell.start();
+    try {
+      shell.host.bus.on('terminal_print', (event: { text?: string }) => printed.push(String(event.text)));
+      const summary = await shell.submit('spend the day');
+      expect(summary!.stopReason).toBe('budget_exceeded');
+      expect(summary!.turns).toBe(2);
+      expect(summary!.error).toContain('daily_token_budget_exceeded');
+      expect(shell.state).toBe('SUSPENDED');
+      expect(shell.machine.runtime.suspension?.budget?.violation).toBe('daily_budget');
+      expect(printed.some((line) => line.includes('每日 token'))).toBe(true);
+      const violation = cageViolations(shell).find((record) => record.violation === 'daily_budget')!;
+      expect(Number(violation.spent)).toBe(1_102);
+      expect(Number(violation.limit)).toBe(1_000);
+      expect(String(violation.reason)).toBe('daily_token_budget_exceeded: 1102 >= 1000 (daily cap)');
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('trips an autonomous run mid-run', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([{ text: 'idea', toolCalls: [], usage: { input: 1_500, output: 1 } }]);
+    const shell = makeShell(dir, provider, {
+      budgets: { maxTurnsPerRun: 10, maxTokensPerRun: 100_000, toolWhitelist: null },
+      workBudget: { maxTurnsPerRun: 10, maxTokensPerRun: 100_000 },
+      dailyBudget: { maxTokensPerDay: 1_000 },
+    });
+    await shell.start();
+    try {
+      emerge(shell);
+      await shell.tick(new Date('2026-01-01T12:00:00Z').getTime());
+      expect(shell.state).toBe('IDLE');
+      expect(provider.calls).toHaveLength(1);
+      expect(cageViolations(shell).some((record) => record.violation === 'daily_budget')).toBe(true);
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('trips even when the work-run budget cage is switched off', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([
+      { text: 'first', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'missing.txt' } }], usage: { input: 500, output: 1 } },
+      { text: 'second', toolCalls: [], usage: { input: 600, output: 1 } },
+    ]);
+    const shell = makeShell(dir, provider, {
+      budgets: { maxTurnsPerRun: 10, maxTokensPerRun: 100_000, toolWhitelist: ['read'] },
+      workBudget: { maxTurnsPerRun: 1, maxTokensPerRun: 1 },
+      dailyBudget: { maxTokensPerDay: 1_000 },
+      runBudgetEnabled: false,
+    });
+    await shell.start();
+    try {
+      const summary = await shell.submit('spend the day anyway');
+      expect(summary!.stopReason).toBe('budget_exceeded');
+      expect(summary!.error).toContain('daily_token_budget_exceeded');
+      expect(shell.state).toBe('IDLE');
+      expect(shell.machine.runtime.suspension).toBeUndefined();
+      expect(cageViolations(shell).some((record) => record.violation === 'daily_budget')).toBe(true);
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('does not trip while the day is under the cap', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([
+      { text: 'first', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'missing.txt' } }], usage: { input: 400, output: 1 } },
+      { text: 'second', toolCalls: [], usage: { input: 500, output: 1 } },
+    ]);
+    const shell = makeShell(dir, provider, {
+      budgets: { maxTurnsPerRun: 10, maxTokensPerRun: 100_000, toolWhitelist: ['read'] },
+      workBudget: { maxTurnsPerRun: 10, maxTokensPerRun: 100_000 },
+      dailyBudget: { maxTokensPerDay: 1_000 },
+    });
+    await shell.start();
+    try {
+      const summary = await shell.submit('stay under');
+      expect(summary!.stopReason).toBe('run_complete');
+      expect(cageViolations(shell).some((record) => record.violation === 'daily_budget')).toBe(false);
+    } finally {
+      await shell.stop();
     }
   });
 });

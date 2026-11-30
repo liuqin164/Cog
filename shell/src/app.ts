@@ -785,7 +785,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       now: this.now,
     }));
     this.host.register(provider, this.config.model);
-    this.host.register(cagePlugin(this.config.budgets, this.trace, { ...this.config.workBudget, toolWhitelist: this.config.budgets.toolWhitelist }, this.config.runBudgetEnabled));
+    this.host.register(cagePlugin(this.config.budgets, this.trace, { ...this.config.workBudget, toolWhitelist: this.config.budgets.toolWhitelist }, this.config.runBudgetEnabled, () => ({ spent: this.statusFace.dailySpent(), limit: this.config.dailyBudget.maxTokensPerDay })));
     for (const { plugin, hostConfig } of defaultPlugins({
       builtin: {
         workspaceRoot: this.config.workspaceRoot,
