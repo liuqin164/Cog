@@ -5,6 +5,7 @@ import { EventBus } from '../src/bus.ts';
 import { AgentRuntime, type ToolInvoker } from '../src/state/agent-loop.ts';
 import { RunCage } from '../src/plugins/cage.ts';
 import { DEFAULT_MAX_IDLE_TURNS, defaultShellConfig } from '../src/config.ts';
+import { TraceLog } from '../src/trace.ts';
 import { ScriptedProvider, makeShell, makeTempDir, seedOpenAssignment } from './helpers.ts';
 
 function echoTools(): ToolInvoker {
@@ -15,7 +16,7 @@ function echoTools(): ToolInvoker {
   };
 }
 
-function runtime(provider: ScriptedProvider, maxIdleTurns: number): AgentRuntime {
+function runtime(provider: ScriptedProvider, maxIdleTurns: number, trace?: TraceLog): AgentRuntime {
   return new AgentRuntime({
     bus: new EventBus(),
     tools: echoTools(),
@@ -23,6 +24,7 @@ function runtime(provider: ScriptedProvider, maxIdleTurns: number): AgentRuntime
     budget: new RunCage({ maxTurnsPerRun: 32, maxTokensPerRun: 400_000, toolWhitelist: null }),
     systemPrompt: () => 'system',
     maxIdleTurns,
+    ...(trace ? { trace } : {}),
   });
 }
 
@@ -69,6 +71,31 @@ describe('no-progress criterion', () => {
     const provider = new ScriptedProvider([{ text: 'hello', toolCalls: [] }]);
     const summary = await runtime(provider, 2).run({ runId: 'r', sessionId: 's', userText: 'hi' });
     expect(summary.turns).toBe(1);
+    expect(summary.stopReason).toBe('run_complete');
+  });
+
+  test('distinct tool calls with no assistant text stop at 25 turns', async () => {
+    const provider = new ScriptedProvider([(_input, call) => ({ text: '', toolCalls: [{ toolCallId: `c${call}`, toolName: 'echo', input: { n: call } }] })]);
+    const trace = new TraceLog(makeTempDir());
+    const summary = await runtime(provider, 100, trace).run({ runId: 'r', sessionId: 's', userText: 'churn' });
+    expect(summary.turns).toBe(25);
+    expect(provider.calls).toHaveLength(25);
+    expect(summary.stopReason).toBe('run_error');
+    expect(summary.error).toBe('no_progress: 25 consecutive turns with no user-visible output (tool results do not count as progress)');
+    const stopped = trace.read().find((record) => record.kind === 'no_progress_stopped')!;
+    expect(stopped.noOutputTurns).toBe(25);
+    expect(stopped.maxNoOutputTurns).toBe(25);
+  });
+
+  test('assistant text resets the no-output counter', async () => {
+    const provider = new ScriptedProvider([(_input, call) => {
+      if (call === 24) return { text: 'stage one complete', toolCalls: [{ toolCallId: `c${call}`, toolName: 'echo', input: { n: call } }] };
+      if (call === 25) return { text: '', toolCalls: [{ toolCallId: `c${call}`, toolName: 'echo', input: { n: call } }] };
+      if (call === 26) return { text: 'done', toolCalls: [] };
+      return { text: '', toolCalls: [{ toolCallId: `c${call}`, toolName: 'echo', input: { n: call } }] };
+    }]);
+    const summary = await runtime(provider, 100).run({ runId: 'r', sessionId: 's', userText: 'long task' });
+    expect(summary.turns).toBe(27);
     expect(summary.stopReason).toBe('run_complete');
   });
 

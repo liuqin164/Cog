@@ -137,12 +137,9 @@ function snapshotInput(input: unknown): unknown {
   return input === null || typeof input !== 'object' ? input : JSON.parse(JSON.stringify(input));
 }
 
-/**
- * Consecutive turns without user-visible text or a new tool result before the run is declared idle
- * (#241). Four is longer than the usual silent stretch of a real task (read, edit, test, fix) and,
- * on the 32-turn work cage, still stops a runaway at five turns instead of burning the budget.
- */
+/** Consecutive silent turns that stop a run (#241); the runtime option can override it. */
 export const DEFAULT_MAX_IDLE_TURNS = 4;
+const MAX_NO_OUTPUT_TURNS = 25;
 
 async function emitToolStart(context: ToolCallPipelineContext, call: ToolCall): Promise<void> {
   await context.bus.emit('tool_execution_start', { type: 'tool_execution_start', toolCallId: call.toolCallId, toolName: call.toolName, input: call.input }, { runId: context.runId });
@@ -332,11 +329,7 @@ export interface AgentRuntimeOptions {
    * beside `contextLanes` so a trace names both what the lanes were and what moved them.
    */
   contextMetrics?: () => unknown;
-  /**
-   * Consecutive no-progress turns before the loop stops the run (#241). A turn progresses when it
-   * writes user-visible text or a tool call returns output not seen for that same call before.
-   * Omitted means `DEFAULT_MAX_IDLE_TURNS`.
-   */
+  /** Consecutive #241 idle turns before the run stops; omitted means DEFAULT_MAX_IDLE_TURNS. */
   maxIdleTurns?: number;
 }
 
@@ -441,6 +434,7 @@ export class AgentRuntime {
     const seenToolOutputs = new Map<string, string>();
     const maxIdleTurns = this.options.maxIdleTurns ?? DEFAULT_MAX_IDLE_TURNS;
     let idleTurns = 0;
+    let noOutputTurns = 0;
     let turns = 0;
     let tokens = 0;
     let stopReason: RunSummary['stopReason'] = 'run_complete';
@@ -757,10 +751,6 @@ export class AgentRuntime {
           }
         }
 
-        // Progress is what the user can see or what the tools newly told the model: text in the
-        // assistant message, or a call whose output differs from that same call's last output. A
-        // run that repeats identical tool calls with identical results and writes nothing is idle,
-        // even though every turn was a real provider call (#241).
         let newToolInformation = false;
         turn.toolCalls.forEach((call, index) => {
           const key = `${call.toolName}\u0000${JSON.stringify(call.input ?? null)}`;
@@ -773,6 +763,7 @@ export class AgentRuntime {
         } else {
           idleTurns += 1;
         }
+        if (assistantDraft.content.trim() === '') noOutputTurns += 1; else noOutputTurns = 0;
 
         if (terminateRequested || decision?.action === 'end') {
           stopReason = 'run_complete';
@@ -782,6 +773,12 @@ export class AgentRuntime {
           stopReason = 'run_error';
           error = `no_progress: ${idleTurns} consecutive turns with no user-visible output and no new tool result (maxIdleTurns=${maxIdleTurns})`;
           this.options.trace?.append('no_progress_stopped', { runId: input.runId, turnIndex, idleTurns, maxIdleTurns }, this.clock());
+          break;
+        }
+        if (noOutputTurns >= MAX_NO_OUTPUT_TURNS) {
+          stopReason = 'run_error';
+          error = `no_progress: ${noOutputTurns} consecutive turns with no user-visible output (tool results do not count as progress)`;
+          this.options.trace?.append('no_progress_stopped', { runId: input.runId, turnIndex, noOutputTurns, maxNoOutputTurns: MAX_NO_OUTPUT_TURNS }, this.clock());
           break;
         }
 
