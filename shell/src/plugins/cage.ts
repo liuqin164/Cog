@@ -12,11 +12,12 @@ export interface CageConfig {
 /** Which numeric limits this run uses. The whitelist and every enforcement point stay shared. */
 export type CageTier = 'work' | 'autonomous';
 
-/** The one shape: `runId`, `reason`, `violation`, and exactly one detail field. */
+/** What tripped the cage; the numbers that tripped it ride along. */
 export type CageViolation =
   | { violation: 'tool_whitelist'; toolName: string }
   | { violation: 'turn_budget'; turnIndex: number }
-  | { violation: 'token_budget'; tokens: number };
+  | { violation: 'token_budget'; tokens: number }
+  | { violation: 'daily_budget'; spent: number; limit: number };
 
 export class RunCage implements RunBudget {
   private tokens = 0;
@@ -24,17 +25,17 @@ export class RunCage implements RunBudget {
   private limits: CageConfig;
   private tier: CageTier = 'autonomous';
   private lastViolation?: CageViolation;
+  private dailyExempt = false;
+  private dailyGrace = 0;
+  private turnChecks = 0;
 
-  constructor(private readonly config: CageConfig, private readonly trace?: TraceLog, private readonly work: CageConfig = config, private workBudgetEnabled = true) {
+  constructor(private readonly config: CageConfig, private readonly trace?: TraceLog, private readonly work: CageConfig = config, private workBudgetEnabled = true, private readonly dailyCap?: () => { spent: number; limit: number }) {
     this.limits = config;
   }
 
   setWorkBudgetEnabled(enabled: boolean): void { this.workBudgetEnabled = enabled; }
 
-  /**
-   * `grant` is the budget the owner approved at a pause (#228): it widens this one run's limits and
-   * nothing else. The base still comes from `budgets.json`, so the policy file is never rewritten.
-   */
+  /** `grant` widens this one run's limits; the base still comes from `budgets.json` (#228). */
   beginRun(runId: string, tier: CageTier = 'autonomous', grant?: { tokens: number; turns: number }): void {
     this.runId = runId;
     this.tier = tier;
@@ -44,8 +45,10 @@ export class RunCage implements RunBudget {
       : base;
     this.tokens = 0;
     this.lastViolation = undefined;
-    // The tier is recorded once per run, before any turn, so a reader can tell which limits a
-    // `cage_violation` was measured against without inferring it from the trigger.
+    const daily = this.dailyCap?.();
+    this.dailyExempt = grant !== undefined;
+    this.dailyGrace = tier === 'work' && grant === undefined && daily !== undefined && daily.spent >= daily.limit ? 1 : 0;
+    this.turnChecks = 0;
     this.trace?.append('run_budget', {
       runId,
       tier,
@@ -60,13 +63,24 @@ export class RunCage implements RunBudget {
     return this.lastViolation;
   }
 
+  private dailyOverrun(): { exceeded: boolean; reason?: string } | undefined {
+    if (this.dailyExempt || this.turnChecks <= this.dailyGrace) return undefined;
+    const cap = this.dailyCap?.();
+    return cap && cap.spent >= cap.limit ? this.overrun({ violation: 'daily_budget', spent: cap.spent, limit: cap.limit }, `daily_token_budget_exceeded: ${cap.spent} >= ${cap.limit} (daily cap)`) : undefined;
+  }
+
   checkTurn(turnIndex: number): { exceeded: boolean; reason?: string } {
+    this.turnChecks += 1;
+    const daily = this.dailyOverrun();
+    if (daily) return daily;
     if (turnIndex <= this.limits.maxTurnsPerRun || this.workCageDisabled()) return { exceeded: false };
     return this.overrun({ violation: 'turn_budget', turnIndex }, `turn_budget_exceeded: ${turnIndex} > ${this.limits.maxTurnsPerRun}`);
   }
 
   addTokens(tokens: number): { exceeded: boolean; reason?: string } {
     this.tokens += tokens;
+    const daily = this.dailyOverrun();
+    if (daily) return daily;
     if (this.tokens <= this.limits.maxTokensPerRun || this.workCageDisabled()) return { exceeded: false };
     return this.overrun({ violation: 'token_budget', tokens: this.tokens }, `token_budget_exceeded: ${this.tokens} > ${this.limits.maxTokensPerRun}`);
   }
@@ -116,13 +130,10 @@ export class RunCage implements RunBudget {
 }
 
 /**
- * How much more a paused work run needs (#228), measured from what it actually spent.
- *
- * The basis is the run's own numbers: `tokens / turns` is the observed cost of one turn, and the
- * grant is what the turns it still had left would cost at that rate. A run cut at the turn cap has
- * no turns left, so the grant is one more allowance of the same size. A run that reported no usage
- * at all has no rate to extrapolate, so the honest fallback is the base cap itself rather than a
- * made-up number.
+ * How much more a paused work run needs (#228), measured from what it actually spent: `tokens /
+ * turns` is the observed cost of one turn, and the grant is what the turns it still had left would
+ * cost at that rate. A run cut at the turn cap gets one more allowance of the same size; a run that
+ * reported no usage falls back to the base cap itself.
  */
 export function estimateBudgetGrant(input: { tokens: number; turns: number; limits: { maxTurnsPerRun: number; maxTokensPerRun: number } }): {
   tokens: number;
@@ -141,13 +152,13 @@ export function estimateBudgetGrant(input: { tokens: number; turns: number; limi
   return { tokens, turns, tokensPerTurn, basis };
 }
 
-export function cagePlugin(config: CageConfig, trace?: TraceLog, work?: CageConfig, workBudgetEnabled = true): NativePlugin {
+export function cagePlugin(config: CageConfig, trace?: TraceLog, work?: CageConfig, workBudgetEnabled = true, dailyCap?: () => { spent: number; limit: number }): NativePlugin {
   return {
     name: 'cage',
     inject: ['eventBus'],
     provide: ['cage'],
     apply(ctx) {
-      const cage = new RunCage(config, trace, work, workBudgetEnabled);
+      const cage = new RunCage(config, trace, work, workBudgetEnabled, dailyCap);
       cage.register(ctx.getService<EventBus>('eventBus'));
       ctx.provide('cage', cage);
     },

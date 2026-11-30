@@ -83,7 +83,7 @@ export interface Suspension {
   /** Budget kind: the measured estimate the owner is asked to grant. */
   budget?: {
     /** Which cap the run hit, when the cage recorded it. */
-    violation?: 'turn_budget' | 'token_budget';
+    violation?: 'turn_budget' | 'token_budget' | 'daily_budget';
     tokens: number;
     turns: number;
     tokensPerTurn: number;
