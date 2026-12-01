@@ -112,7 +112,7 @@ describe('no-progress criterion', () => {
     await shell.start();
     try {
       seedOpenAssignment(shell, 'ping');
-      const summary = await shell.submit('ping');
+      const summary = await shell.submit('run ping');
       expect(summary!.turns).toBe(3);
       expect(summary!.turns).toBeLessThan(32);
       expect(summary!.stopReason).toBe('run_error');

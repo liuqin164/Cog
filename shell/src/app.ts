@@ -50,7 +50,7 @@ import type { EmbeddingStatus } from './embedding/model.ts';
 import { createEmbeddingProvider, resolveEmbeddingDimensions, type ShellEmbeddingProvider } from './embedding/provider.ts';
 import { ContextLanes } from './context-lanes.ts';
 import { PluginsAdmin } from './plugins-admin.ts';
-import { RunLoop } from './run-loop.ts';
+import { RunLoop, type RunLane } from './run-loop.ts';
 import { ProposalsHandlers } from './proposals-handlers.ts';
 import { SovereigntyCommands } from './sovereignty.ts';
 import { StatusFace } from './status-face.ts';
@@ -194,6 +194,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   runTokens = 0;
   /** The tier this process last started a run with; the work bar shows that tier's limits. */
   runTier: CageTier = 'autonomous';
+  runLane: RunLane = 'work';
   currentRunUserText = '';
   currentChannel = 'terminal';
   promptCache?: { hit: number; miss: number; percent: number };

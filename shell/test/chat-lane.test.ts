@@ -1,0 +1,162 @@
+import { describe, expect, test } from 'bun:test';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
+import { classifyLane } from '../src/run-loop.ts';
+
+const NO_DREAM = { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 };
+
+describe('the conversational lane (#568)', () => {
+  test('a greeting is one model call with only memory exposed', async () => {
+    const provider = new ScriptedProvider([{ text: '在。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('chat-greeting-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const summary = await shell.submit('在吗');
+      expect(provider.calls).toHaveLength(1);
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('memory');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).not.toContain('read');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).not.toContain('bash');
+      expect(summary!.toolCalls).toHaveLength(0);
+      expect(shell.runLane).toBe('chat');
+      expect(shell.machine.runtime.openAssignment).toBeUndefined();
+      expect(shell.trace.read().some((record) => record.kind === 'run_lane' && record.lane === 'chat')).toBe(true);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('a question about the companion answers without work tools', async () => {
+    const provider = new ScriptedProvider([{ text: '因为那条唤醒意图到期了。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('chat-self-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const summary = await shell.submit('你昨晚为什么突然醒来？');
+      expect(provider.calls).toHaveLength(1);
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('memory');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).not.toContain('read');
+      expect(summary!.toolCalls).toHaveLength(0);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('a follow-up asking for an explanation uses zero tools', async () => {
+    const provider = new ScriptedProvider([
+      { text: '在。', toolCalls: [] },
+      { text: '我在确认那句话的意思。', toolCalls: [] },
+    ]);
+    const shell = makeShell(makeTempDir('chat-explain-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      await shell.submit('在吗');
+      const summary = await shell.submit('解释一下你刚才为什么那样回答');
+      expect(provider.calls).toHaveLength(2);
+      for (const call of provider.calls) {
+        expect(call.tools.map((tool) => tool.name)).toContain('memory');
+        expect(call.tools.map((tool) => tool.name)).not.toContain('bash');
+      }
+      expect(summary!.toolCalls).toHaveLength(0);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('memory is capped at two calls per conversational message', async () => {
+    const provider = new ScriptedProvider([
+      { text: '', toolCalls: [{ toolCallId: 'm1', toolName: 'memory', input: { action: 'search', query: 'one' } }] },
+      { text: '', toolCalls: [{ toolCallId: 'm2', toolName: 'memory', input: { action: 'search', query: 'two' } }] },
+      { text: '', toolCalls: [{ toolCallId: 'm3', toolName: 'memory', input: { action: 'search', query: 'three' } }] },
+      { text: '记不清了。', toolCalls: [] },
+    ]);
+    const shell = makeShell(makeTempDir('chat-memory-cap-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const summary = await shell.submit('你还记得我吗？');
+      expect(summary!.toolCalls).toHaveLength(3);
+      expect(summary!.toolResults[0]!.isError).toBe(false);
+      expect(summary!.toolResults[1]!.isError).toBe(false);
+      expect(summary!.toolResults[2]!.isError).toBe(true);
+      expect(summary!.toolResults[2]!.output).toContain('chat_memory_cap_exceeded');
+      expect(provider.calls).toHaveLength(4);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('a task enters the work loop with the full tool set and announces escalation', async () => {
+    const provider = new ScriptedProvider([
+      { text: '先读一下。', toolCalls: [{ toolCallId: 'r1', toolName: 'read', input: { path: 'notes.txt' } }] },
+      { text: '读完了。', toolCalls: [] },
+    ]);
+    const shell = makeShell(makeTempDir('chat-task-'), provider, { dream: NO_DREAM });
+    const notices: string[] = [];
+    shell.host.bus.on('companion_notice', (event: { text?: string }) => notices.push(String(event.text ?? '')));
+    await shell.start();
+    try {
+      writeFileSync(join(shell.config.workspaceRoot, 'notes.txt'), 'hello');
+      const summary = await shell.submit('帮我读一下 notes.txt');
+      expect(shell.runLane).toBe('work');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('read');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('bash');
+      expect(summary!.toolResults[0]!.isError).toBe(false);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toContain('持续任务');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('a conversational message does not attach to or offer to resume a stopped assignment', async () => {
+    const provider = new ScriptedProvider([{ text: '你好。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('chat-no-continuation-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      shell.machine.updateRuntime({
+        openAssignment: {
+          id: 'assignment-stopped',
+          origin: 'user_message',
+          text: 'migrate the release script',
+          latestUserText: 'migrate the release script',
+          startedAt: 1,
+          lastRunId: 'run-stopped',
+          stoppedAt: 2,
+        },
+      });
+      await shell.submit('hello there');
+      expect(shell.currentProposals()).toHaveLength(0);
+      expect(shell.machine.runtime.openAssignment?.latestUserText).toBe('migrate the release script');
+      expect(provider.calls[0]!.messages.map((message) => message.content).join('\n')).not.toContain('<open-assignment>');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+});
+
+describe('lane classification of the 2026-12-01 evening script', () => {
+  test('chat, self and explain messages stay conversational; imperatives go to work', () => {
+    for (const line of ['在吗', '你这个名字记哪里了', '记住你名字是小虾', '13:57 的唤醒是什么', '你昨晚为什么突然醒来？', '没理解 22:57 唤醒有什么用', '你知道你和其他的智能体不一样吗？']) {
+      expect(classifyLane(line)).toBe('chat');
+    }
+    expect(classifyLane('帮我读一下 notes.txt')).toBe('work');
+    expect(classifyLane('执行')).toBe('work');
+    expect(classifyLane('继续', true)).toBe('work');
+    expect(classifyLane('继续', false)).toBe('chat');
+  });
+
+  test('a work tool attempted in the chat lane is vetoed by the cage', async () => {
+    const provider = new ScriptedProvider([
+      { text: '', toolCalls: [{ toolCallId: 'b1', toolName: 'bash', input: { command: 'ls' } }] },
+      { text: '在的。', toolCalls: [] },
+    ]);
+    const shell = makeShell(makeTempDir('chat-veto-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const summary = await shell.submit('在吗');
+      expect(summary!.toolResults[0]!.isError).toBe(true);
+      expect(summary!.toolResults[0]!.output).toContain('tool_not_in_chat_lane');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+});

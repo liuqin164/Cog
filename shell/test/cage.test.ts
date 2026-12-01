@@ -48,7 +48,7 @@ describe('the cage (budgets and whitelist at hook points)', () => {
     await shell.start();
     try {
       seedOpenAssignment(shell, 'loop');
-      const summary = await shell.submit('loop');
+      const summary = await shell.submit('run the loop');
       expect(summary!.stopReason).toBe('budget_exceeded');
       expect(summary!.turns).toBe(2);
       expect(shell.state).toBe('SUSPENDED');
@@ -69,7 +69,7 @@ describe('the cage (budgets and whitelist at hook points)', () => {
     const shell = cageShell(dir, provider, { maxTurnsPerRun: 5, maxTokensPerRun: 1_000, toolWhitelist: null });
     await shell.start();
     try {
-      const summary = await shell.submit('spend');
+      const summary = await shell.submit('run spend');
       expect(summary!.stopReason).toBe('budget_exceeded');
       expect(summary!.error).toContain('token_budget_exceeded');
       expect(shell.state).toBe('SUSPENDED');
@@ -95,7 +95,7 @@ describe('the cage (budgets and whitelist at hook points)', () => {
     const turnsShell = cageShell(turnsDir, turnsProvider, { maxTurnsPerRun: 2, maxTokensPerRun: 10_000, toolWhitelist: ['read'] });
     await turnsShell.start();
     try {
-      const summary = await turnsShell.submit('two turns exactly');
+      const summary = await turnsShell.submit('run two turns exactly');
       expect(summary!.turns).toBe(2);
       expect(summary!.stopReason).toBe('run_complete');
       expect(cageViolations(turnsShell)).toHaveLength(0);
@@ -108,7 +108,7 @@ describe('the cage (budgets and whitelist at hook points)', () => {
     const tokensShell = cageShell(tokensDir, tokensProvider, { maxTurnsPerRun: 5, maxTokensPerRun: 1_000, toolWhitelist: null });
     await tokensShell.start();
     try {
-      const summary = await tokensShell.submit('spend exactly the limit');
+      const summary = await tokensShell.submit('run spend exactly the limit');
       expect(summary!.tokens).toBe(1_000);
       expect(summary!.stopReason).toBe('run_complete');
       expect(cageViolations(tokensShell)).toHaveLength(0);
@@ -131,7 +131,7 @@ describe('the cage (budgets and whitelist at hook points)', () => {
     const shell = cageShell(dir, provider, { maxTurnsPerRun: 5, maxTokensPerRun: 1_000, toolWhitelist: null });
     await shell.start();
     try {
-      const summary = await shell.submit('spend while a tool is in flight');
+      const summary = await shell.submit('run spend while a tool is in flight');
       // The overrun is decided at the turn boundary: the tool batch already in flight is not killed
       // half-way, and its side effect is real.
       expect(readFileSync(join(workspace, 'out.txt'), 'utf8')).toBe('overrun-marker-8811');
@@ -168,7 +168,7 @@ describe('the cage (budgets and whitelist at hook points)', () => {
         steered = true;
         shell.runtimeInstance!.steer('also try the shell now');
       });
-      const summary = await shell.submit('start the long one');
+      const summary = await shell.submit('run the long one');
       const bash = summary!.toolResults.find((result) => result.toolName === 'bash')!;
       expect(bash.isError).toBe(true);
       expect(bash.output).toContain('tool_not_in_whitelist');
@@ -179,9 +179,9 @@ describe('the cage (budgets and whitelist at hook points)', () => {
       // appended, steering text is present in every later request, so "call 3 contains it" would say
       // nothing about the timing.)
       const userTexts = (index: number) => provider.calls[index].messages.filter((message) => message.role === 'user').map((message) => message.content);
-      expect(userTexts(0)).toEqual(['start the long one']);
-      expect(userTexts(1)).toEqual(['start the long one', 'also try the shell now']);
-      expect(userTexts(2)).toEqual(['start the long one', 'also try the shell now']);
+      expect(userTexts(0)).toEqual(['run the long one']);
+      expect(userTexts(1)).toEqual(['run the long one', 'also try the shell now']);
+      expect(userTexts(2)).toEqual(['run the long one', 'also try the shell now']);
     } finally {
       await shell.stop();
     }
@@ -214,8 +214,8 @@ describe('the cage (budgets and whitelist at hook points)', () => {
     await tokenShell.start();
     try {
       await whitelistShell.submit('run bash');
-      await turnShell.submit('loop');
-      await tokenShell.submit('spend');
+      await turnShell.submit('run the loop');
+      await tokenShell.submit('run spend');
       const records = [whitelistShell, turnShell, tokenShell].flatMap(cageViolations);
       expect(new Set(records.map((record) => record.violation))).toEqual(new Set(['tool_whitelist', 'turn_budget', 'token_budget']));
       for (const record of records) {
@@ -270,7 +270,7 @@ describe('the daily token cap (#559)', () => {
     await shell.start();
     try {
       shell.host.bus.on('terminal_print', (event: { text?: string }) => printed.push(String(event.text)));
-      const summary = await shell.submit('spend the day');
+      const summary = await shell.submit('run spend the day');
       expect(summary!.stopReason).toBe('budget_exceeded');
       expect(summary!.turns).toBe(2);
       expect(summary!.error).toContain('daily_token_budget_exceeded');
@@ -320,7 +320,7 @@ describe('the daily token cap (#559)', () => {
     });
     await shell.start();
     try {
-      const summary = await shell.submit('spend the day anyway');
+      const summary = await shell.submit('run spend the day anyway');
       expect(summary!.stopReason).toBe('budget_exceeded');
       expect(summary!.error).toContain('daily_token_budget_exceeded');
       expect(shell.state).toBe('IDLE');
@@ -344,7 +344,7 @@ describe('the daily token cap (#559)', () => {
     });
     await shell.start();
     try {
-      const summary = await shell.submit('stay under');
+      const summary = await shell.submit('run stay under');
       expect(summary!.stopReason).toBe('run_complete');
       expect(cageViolations(shell).some((record) => record.violation === 'daily_budget')).toBe(false);
     } finally {

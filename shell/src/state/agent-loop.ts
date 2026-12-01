@@ -409,6 +409,7 @@ export class AgentRuntime {
     origin?: RunOrigin;
     signal?: AbortSignal;
     sourceRefs?: Array<{ eventId?: string; sourceId?: string; contentHash?: string }>;
+    allowedTools?: readonly string[];
   }): Promise<RunSummary> {
     if (this.running) throw new Error('agent_already_running: at most one RUNNING state exists');
     this.running = true;
@@ -428,6 +429,7 @@ export class AgentRuntime {
       ? AbortSignal.any([input.signal, controller.signal])
       : controller.signal;
     const context = new ContextProjection();
+    const availableTools = () => this.options.tools.list().filter((tool) => input.allowedTools === undefined || input.allowedTools.includes(tool.name));
     const allToolCalls: ToolCall[] = [];
     const allToolResults: ToolResult[] = [];
     /** Last output per (tool name, arguments), so a repeated call with no new answer is not progress. */
@@ -476,7 +478,7 @@ export class AgentRuntime {
         // (system prompt, model, tool list) and polls no queues.
         const requestSeed: RequestUpdate & { messages: AgentMessage[]; systemPrompt: string; model: string } = {
           messages: context.project(),
-          tools: this.options.tools.list(),
+          tools: availableTools(),
           systemPrompt: this.options.systemPrompt(),
           model: this.options.provider.model,
         };
@@ -491,7 +493,7 @@ export class AgentRuntime {
         // Pi's `declareToolChanges`: the transcript says what the model may call, and the difference
         // from the executable set becomes `toolsAdded`/`toolsRemoved` on a system message before the
         // request. The first run sets the baseline silently; a hot-plug is what produces a delta.
-        const executableTools = (request.tools ?? this.options.tools.list()).map((tool) => tool.name);
+        const executableTools = (input.allowedTools === undefined ? (request.tools ?? this.options.tools.list()) : this.options.tools.list()).map((tool) => tool.name);
         if (!this.declaredTools) this.declaredTools = new Set(executableTools);
         const added = executableTools.filter((name) => !this.declaredTools!.has(name));
         const removed = [...this.declaredTools].filter((name) => !executableTools.includes(name));
@@ -527,13 +529,13 @@ export class AgentRuntime {
           const fitted = fitRequestToBudget({
             messages: attemptMessages,
             systemPrompt: request.systemPrompt,
-            tools: request.tools ?? this.options.tools.list(),
+            tools: request.tools ?? availableTools(),
             budgetTokens: this.options.requestBudget?.(),
             scale: this.calibrator.factor(request.model),
           });
           // The request is measured once it is final: after `transformContext`, so a block it injected
           // (the recall context) is part of the number instead of invisible to it.
-          const estimated = accountRequest({ messages: fitted.messages, systemPrompt: request.systemPrompt, tools: request.tools ?? this.options.tools.list() });
+          const estimated = accountRequest({ messages: fitted.messages, systemPrompt: request.systemPrompt, tools: request.tools ?? availableTools() });
           const account = this.calibrator.calibrate(request.model, estimated);
           this.options.onContextAssembled?.(account, fitted.toolOutput);
           this.options.trace?.append('context_assembled', {
@@ -555,7 +557,7 @@ export class AgentRuntime {
               // let a provider that keeps its input (and this suite's scripted provider) observe
               // messages pushed after the call — steering a later turn consumed looked already sent.
               messages: [...fitted.messages],
-              tools: request.tools ?? this.options.tools.list(),
+              tools: request.tools ?? availableTools(),
               systemPrompt: request.systemPrompt,
               model: request.model,
               signal,

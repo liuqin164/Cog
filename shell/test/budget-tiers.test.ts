@@ -214,7 +214,7 @@ describe('the run-budget switch (#542)', () => {
     await shell.start();
     try {
       expect(shell.config.runBudgetEnabled).toBe(true);
-      const summary = await shell.submit('loop');
+      const summary = await shell.submit('run the loop');
       expect(summary!.stopReason).toBe('budget_exceeded');
       expect(summary!.turns).toBe(2);
       expect(shell.machine.runtime.suspension?.kind).toBe('budget');
@@ -233,7 +233,7 @@ describe('the run-budget switch (#542)', () => {
     });
     await shell.start();
     try {
-      const summary = await shell.submit('spend');
+      const summary = await shell.submit('run spend');
       expect(summary!.stopReason).toBe('run_complete');
       expect(summary!.tokens).toBeGreaterThan(1_000);
       expect(shell.state).toBe('IDLE');
@@ -326,7 +326,7 @@ describe('the run-budget switch (#542)', () => {
     });
     await shell.start();
     try {
-      const first = await shell.submit('spend');
+      const first = await shell.submit('run spend');
       expect(first!.stopReason).toBe('budget_exceeded');
       expect(shell.machine.runtime.suspension?.kind).toBe('budget');
 

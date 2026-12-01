@@ -28,6 +28,9 @@ export class RunCage implements RunBudget {
   private dailyExempt = false;
   private dailyGrace = 0;
   private turnChecks = 0;
+  private runTools?: readonly string[];
+  private maxMemoryReads?: number;
+  private memoryReads = 0;
 
   constructor(private readonly config: CageConfig, private readonly trace?: TraceLog, private readonly work: CageConfig = config, private workBudgetEnabled = true, private readonly dailyCap?: () => { spent: number; limit: number }) {
     this.limits = config;
@@ -36,7 +39,7 @@ export class RunCage implements RunBudget {
   setWorkBudgetEnabled(enabled: boolean): void { this.workBudgetEnabled = enabled; }
 
   /** `grant` widens this one run's limits; the base still comes from `budgets.json` (#228). */
-  beginRun(runId: string, tier: CageTier = 'autonomous', grant?: { tokens: number; turns: number }): void {
+  beginRun(runId: string, tier: CageTier = 'autonomous', grant?: { tokens: number; turns: number }, restriction?: { tools?: readonly string[]; maxMemoryReads?: number }): void {
     this.runId = runId;
     this.tier = tier;
     const base = tier === 'work' ? this.work : this.config;
@@ -49,6 +52,7 @@ export class RunCage implements RunBudget {
     this.dailyExempt = grant !== undefined;
     this.dailyGrace = tier === 'work' && grant === undefined && daily !== undefined && daily.spent >= daily.limit ? 1 : 0;
     this.turnChecks = 0;
+    this.runTools = restriction?.tools; this.maxMemoryReads = restriction?.maxMemoryReads; this.memoryReads = 0;
     this.trace?.append('run_budget', {
       runId,
       tier,
@@ -92,6 +96,12 @@ export class RunCage implements RunBudget {
     return this.config.toolWhitelist.includes(name);
   }
 
+  private runToolAllowed(name: string): boolean {
+    if (this.runTools !== undefined && !this.runTools.includes(name)) return false;
+    if (name === 'memory' && this.maxMemoryReads !== undefined) { if (this.memoryReads >= this.maxMemoryReads) return false; this.memoryReads += 1; }
+    return this.toolAllowed(name);
+  }
+
   allowTools(names: readonly string[]): void {
     if (this.config.toolWhitelist === null) return;
     for (const name of names) {
@@ -110,8 +120,8 @@ export class RunCage implements RunBudget {
   register(bus: EventBus): void {
     bus.on('beforeToolCall', (event: { toolName?: string; toolCallId?: string }) => {
       const name = event.toolName ?? '';
-      if (this.toolAllowed(name)) return undefined;
-      const reason = `tool_not_in_whitelist: "${name}" is not in [${(this.config.toolWhitelist ?? []).join(', ')}]`;
+      if (this.runToolAllowed(name)) return undefined;
+      const reason = this.runTools !== undefined && !this.runTools.includes(name) ? `tool_not_in_chat_lane: "${name}" is not available in the conversational lane [${this.runTools.join(', ')}]` : name === 'memory' && this.maxMemoryReads !== undefined ? `chat_memory_cap_exceeded: this message already used ${this.maxMemoryReads} memory call(s)` : `tool_not_in_whitelist: "${name}" is not in [${(this.config.toolWhitelist ?? []).join(', ')}]`;
       this.record({ violation: 'tool_whitelist', toolName: name }, reason);
       return { block: true, reason };
     });

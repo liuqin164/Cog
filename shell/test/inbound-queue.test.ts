@@ -14,7 +14,7 @@ describe('messages that arrive while a run cannot take them', () => {
     const shell = makeShell(dir, provider);
     await shell.start();
     try {
-      const first = shell.submit('first');
+      const first = shell.submit('run first');
       await waitUntil(() => shell.state === 'RUNNING' && provider.calls.length === 1);
       await shell.submit('from web', 'web');
       const queued = shell.machine.runtime.inboundQueue?.filter((entry) => entry.status === 'queued') ?? [];
@@ -45,7 +45,7 @@ describe('messages that arrive while a run cannot take them', () => {
     try {
       const runtime = (shell as unknown as { runtime: { run: (...args: unknown[]) => Promise<unknown> } }).runtime;
       const original = runtime.run.bind(runtime);
-      const first = shell.submit('first');
+      const first = shell.submit('run first');
       await waitUntil(() => provider.calls.length === 1);
       await shell.submit('keep this', 'web');
       runtime.run = async () => {
