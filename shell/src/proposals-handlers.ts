@@ -8,17 +8,10 @@ const MAX_RETAINED_CONSTRAINTS = 8;
 export class ProposalsHandlers {
   /** The proposal that offers `/continue` for the current pause; Esc on it is the owner's refusal. */
   private suspensionProposalId?: string;
+  private continuationProposalId?: string;
 
   constructor(private readonly shell: CompanionShell) {}
 
-  // ---- Command proposals (spec §7, #165 round 22): the agent offers, the user decides. ----
-
-  /**
-   * The user's "Enter". This is the only caller of `executeProposal`, and the confirmation event it
-   * builds is the user's key — there is no other way for a proposal to reach the dispatcher, which
-   * reuses `runCommand` so a confirmed proposal and a typed `/pause` are the same execution. The
-   * agent's side is the `propose_command` tool (`plugins/proposal.ts`), which only records.
-   */
   async confirmProposal(id: string): Promise<{ ok: boolean; proposal?: CommandProposal; reason?: string; reply?: CommandReply }> {
     const credential = this.shell.credentials.proposal(id);
     if (credential) return { ok: false, proposal: credential, reason: 'credential_input_required' };
@@ -66,11 +59,13 @@ export class ProposalsHandlers {
     const plugin = this.shell.pluginProposals.discard(id);
     if (plugin) return plugin;
     const proposal = this.shell.proposals.discard(id);
-    // Esc on the budget offer is the owner's refusal (#228): the task closes as budget_exceeded and
-    // the receipt says so, instead of leaving a pause nobody can see the end of.
     if (proposal && id === this.suspensionProposalId) {
       this.suspensionProposalId = undefined;
       this.rejectSuspended();
+    }
+    if (proposal && id === this.continuationProposalId) {
+      this.continuationProposalId = undefined;
+      this.dropContinuation('owner_discarded');
     }
     return proposal;
   }
@@ -82,8 +77,6 @@ export class ProposalsHandlers {
       return proposal ? [proposal] : [];
     })];
   }
-
-  // ---- The suspension faces (#228): one pause object, three exits (approve, refuse, supersede). ----
 
   offerResume(suspensionId: string): void {
     const suspension = this.shell.machine.runtime.suspension;
@@ -101,10 +94,64 @@ export class ProposalsHandlers {
     void this.shell.host.bus.emit('terminal_print', { text: `预算到顶：${reason}\n` });
   }
 
-  continueSuspended(): CommandReply {
+  offerContinuation(assignment: { id: string; text: string; stoppedStep?: string }): void {
+    if (this.continuationProposalId) this.shell.proposals.discard(this.continuationProposalId);
+    const task = assignment.text.trim().slice(0, 80);
+    const reason = `任务「${task}」停在 ${assignment.stoppedStep ?? '上一轮'}；要续跑，确认 /continue 或回复 /continue；要丢弃，确认 /continue drop 或按 Esc。`;
+    const { proposal } = this.shell.proposals.propose({ command: 'continue', args: assignment.id, reason });
+    this.continuationProposalId = proposal.id;
+    void this.shell.host.bus.emit('terminal_print', { text: `${reason}\n` });
+  }
+
+  noticeEscalation(brief: string): void {
+    const text = `这条消息已升级为持续任务「${brief.trim().slice(0, 80)}」：本轮已开始执行工具。要丢弃后续续跑，回复 /continue drop；继续说话不会停止本轮。`;
+    void this.shell.host.bus.emit('terminal_print', { text: `${text}\n` });
+    void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
+  }
+
+  private dropContinuation(reason: string): CommandReply {
+    if (this.continuationProposalId) this.shell.proposals.discard(this.continuationProposalId);
+    this.continuationProposalId = undefined;
     const suspension = this.shell.machine.runtime.suspension;
-    if (this.shell.machine.state !== 'SUSPENDED' || !suspension) return { text: '现在没有挂起的 run，不需要续跑。', receipt: true };
-    if (suspension.kind !== 'budget') return { text: '这次挂起在等一个回答，不是等预算：直接回复即可。', receipt: true };
+    const assignment = this.shell.machine.runtime.openAssignment;
+    if (suspension) {
+      this.rejectSuspended();
+      return { text: '已丢弃挂起的任务。', receipt: true };
+    }
+    if (!assignment) return { text: '现在没有待续任务。', receipt: true };
+    this.shell.machine.updateRuntime({ openAssignment: undefined });
+    this.shell.trace.append('assignment_continuation_dropped', {
+      assignmentId: assignment.id,
+      reason,
+      findingsChars: assignment.findings?.length ?? 0,
+    });
+    return { text: '已丢弃待续任务，后续新消息不会再挂上它。', receipt: true };
+  }
+
+  continueSuspended(args?: string): CommandReply {
+    if (args?.trim() === 'drop') return this.dropContinuation('owner_discarded');
+    const suspension = this.shell.machine.runtime.suspension;
+    if (this.shell.machine.state === 'SUSPENDED' && suspension) {
+      if (suspension.kind !== 'budget') return { text: '这次挂起在等一个回答，不是等预算：直接回复即可。', receipt: true };
+      return this.resumeSuspended(suspension);
+    }
+    const assignment = this.shell.machine.runtime.openAssignment;
+    if (this.shell.machine.state === 'IDLE' && assignment?.lastRunId) {
+      if (this.continuationProposalId) this.shell.proposals.discard(this.continuationProposalId);
+      this.continuationProposalId = undefined;
+      this.shell.machine.updateRuntime({ openAssignment: { ...assignment, grant: undefined, attempts: 0, nextResumeAt: undefined } });
+      this.shell.trace.append('assignment_resume_approved', { assignmentId: assignment.id, runId: assignment.lastRunId });
+      setTimeout(() => {
+        void this.shell.runLoop.executeRun(assignment.text, 'message_received', 'assignment_resume', 'message_received').catch((error) =>
+          this.shell.trace.append('assignment_resume_failed', { assignmentId: assignment.id, message: error instanceof Error ? error.message : String(error) }),
+        );
+      }, 0);
+      return { text: '已确认续跑：原任务接着上次停下的位置继续。', receipt: true };
+    }
+    return { text: '现在没有挂起的 run，不需要续跑。', receipt: true };
+  }
+
+  private resumeSuspended(suspension: NonNullable<CompanionShell['machine']['runtime']['suspension']>): CommandReply {
     if (this.shell.statusFace.dailyBudgetExceeded()) this.shell.statusFace.announceDailyBudget('budget_approved');
     const assignment = this.shell.machine.runtime.openAssignment;
     if (assignment && assignment.id !== suspension.assignmentId) {
@@ -135,11 +182,6 @@ export class ProposalsHandlers {
     await this.shell.runLoop.executeRun(userText, 'message_received', 'budget_approved', 'budget_approved', grant);
   }
 
-  /**
-   * The owner refused. The task closes exactly as an unattended budget stop used to (#228): the
-   * assignment is gone, the trace keeps the refusal and the numbers it refused, and the lifecycle
-   * returns to standby through the `budget_rejected` edge.
-   */
   private rejectSuspended(): void {
     const suspension = this.shell.machine.runtime.suspension;
     if (this.shell.machine.state !== 'SUSPENDED' || !suspension) return;
@@ -156,14 +198,10 @@ export class ProposalsHandlers {
     );
   }
 
-  /**
-   * A new instruction while a budget pause waits: the pause is closed and the trace says how. The
-   * assignment stays open (#246 A2): the new line attaches to it in `beginUserAssignment`, so the
-   * stop's place and findings are still in the next prompt.
-   */
   supersedeSuspension(reason: string): void {
     const suspension = this.shell.machine.runtime.suspension;
     if (!suspension) return;
+    if (this.suspensionProposalId) this.shell.proposals.discard(this.suspensionProposalId);
     this.suspensionProposalId = undefined;
     this.shell.trace.append('suspension_superseded', {
       id: suspension.id,
@@ -175,12 +213,6 @@ export class ProposalsHandlers {
     this.shell.machine.updateRuntime({ suspension: undefined });
   }
 
-  /**
-   * `ask_user`'s one entry (#228). Only a work run may wait for the owner: an autonomous run has no
-   * one to answer it and must not hold a pause open, so the tool refuses there and the model is told
-   * to carry on. The question is process-local until the run settles; the checkpointed object is
-   * written by `settleAssignment`.
-   */
   askUser(input: { question: string; context?: string }): { ok: boolean; text: string } {
     const question = input.question.trim();
     if (question === '') return { ok: false, text: 'invalid_arguments: "question" must be a non-empty string' };
@@ -197,12 +229,6 @@ export class ProposalsHandlers {
     return { ok: true, text: '已登记问题：这次 run 到此挂起，用户回答后原任务原地续跑。不要再调用工具，也不要假装已经得到回答。' };
   }
 
-  /**
-   * `declare_task`'s one entry (#246 A2). Whether a line starts a different task is a semantic
-   * judgement, so the shell does not read keywords: the front model says so through this explicit
-   * declaration, and the shell settles the old assignment the way a completed run does. The trace
-   * record is the auditable shape C5/D3 will consume.
-   */
   declareTask(input: { action?: string; runId?: string; domain?: string; key?: string; checklist?: boolean }): { ok: boolean; text: string } {
     const action = input.action;
     if (action !== 'start' && action !== 'end') {
@@ -218,10 +244,6 @@ export class ProposalsHandlers {
         this.shell.trace.append('assignment_declaration_refused', { action, runId: input.runId, reason: 'no_open_assignment' });
         return { ok: false, text: 'declare_task_refused: 现在没有 open assignment，无需声明结束。' };
       }
-      // #263: the working set exits as a lane, not item by item. The assignment is the shell's
-      // working-set material; a protected item inside it is a constraint and stays (#255). The
-      // stub is written once the run's ledger row exists (at settle, or the next assembly after a
-      // restart), so it quotes the row rather than the model's memory of it.
       const workingItem = this.shell.lastLaneAssembly
         ?.lanes.find((lane) => lane.lane === 'working_set')
         ?.items.find((item) => item.id === `assignment:${previous.id}`);
@@ -229,8 +251,6 @@ export class ProposalsHandlers {
         ? [...(this.shell.machine.runtime.retainedConstraints ?? []), { id: `constraint:${previous.id}`, text: workingItem.text }]
             .slice(-MAX_RETAINED_CONSTRAINTS)
         : this.shell.machine.runtime.retainedConstraints;
-      // #262: domain and key are the model's explicit fill at the end; steps and tools come from
-      // the task's captured tool calls, never from this input. Missing either means no entry.
       const domain = input.domain?.trim() ?? '';
       const key = input.key?.trim() ?? '';
       const procedure = domain !== '' && key !== ''

@@ -1378,7 +1378,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       this.trace.append(paused ? 'capture_paused_command' : 'capture_resumed_command', { at: this.now() });
       this.statusFace.emitStatus();
     },
-    continueSuspended: () => this.proposalsHandlers.continueSuspended(),
+    continueSuspended: (args) => this.proposalsHandlers.continueSuspended(args),
     forgetPreview: (start: number, end: number) => this.sovereignty.forgetPreview(start, end),
     forgetConfirm: () => this.sovereignty.forgetConfirm(),
     exportMemory: (path: string | undefined) => this.sovereignty.exportMemory(path),

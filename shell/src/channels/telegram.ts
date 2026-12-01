@@ -244,9 +244,8 @@ export class TelegramChannel {
       this.onProposal(payload?.proposal);
       return;
     }
-    if (name === 'companion_emergence') {
-      void this.onEmergence(payload);
-    }
+    if (name === 'companion_notice' && typeof payload?.text === 'string' && payload.text !== '') return void this.send(payload.text);
+    if (name === 'companion_emergence') void this.onEmergence(payload);
   }
 
   private token(): string {
@@ -582,7 +581,7 @@ export function telegramChannelPlugin(options: TelegramChannelPluginOptions): Na
           return { ok: true };
         },
       });
-      for (const name of ['agent_end', 'companion_inbound_failed', 'companion_command_proposal', 'companion_emergence']) {
+      for (const name of ['agent_end', 'companion_inbound_failed', 'companion_command_proposal', 'companion_notice', 'companion_emergence']) {
         ctx.on(name, (payload: any, busCtx?: { runId?: string }) => channel.onBusEvent(name, payload, busCtx));
       }
       channel.start();

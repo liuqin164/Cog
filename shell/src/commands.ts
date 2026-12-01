@@ -92,7 +92,7 @@ export interface CommandHost {
    * `/continue`: approve the additional budget a paused work run asked for and resume it in place
    * (#228). A receipt when there is nothing paused or the pause is a question rather than a budget.
    */
-  continueSuspended(): CommandReply;
+  continueSuspended(args?: string): CommandReply;
   /**
    * `/forget` (#232): show the half-open window and its ledger row count, then delete exactly that
    * window through F9's `deleteRange`. The preview is the confirmation step; nothing is deleted
@@ -430,9 +430,9 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   },
   {
     name: 'continue',
-    description: '批准暂停任务的追加预算，原地续跑',
+    description: '续跑挂起或停下的任务；/continue drop 丢弃待续任务',
     surfaces: ['palette', 'resident', 'tui'],
-    run: (host) => host.continueSuspended(),
+    run: (host, args) => host.continueSuspended(args),
   },
   {
     name: 'why',
