@@ -112,7 +112,7 @@ describe('the daily budget (#233)', () => {
     try {
       mkdirSync(join(dir, 'ws'), { recursive: true });
       writeFileSync(join(dir, 'ws', 'x.txt'), 'x');
-      await shell.submit('spend a little');
+      await shell.submit('run spend a little');
       expect(shell.machine.runtime.costDayTokens).toBe(122);
       expect(shell.trace.read().some((record) => record.kind === 'daily_budget_crossed')).toBe(true);
     } finally {

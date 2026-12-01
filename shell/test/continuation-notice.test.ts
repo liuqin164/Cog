@@ -49,7 +49,7 @@ describe('a stopped assignment is never resumed silently', () => {
     await shell.start();
     try {
       seedStoppedAssignment(shell);
-      await shell.submit('hello there');
+      await shell.submit('install the plugin');
 
       expect(shell.machine.runtime.openAssignment?.id).toBe('assignment-stopped');
       expect(shell.machine.runtime.openAssignment?.latestUserText).toBe('migrate the release script from step 3');
@@ -77,7 +77,7 @@ describe('a stopped assignment is never resumed silently', () => {
     await shell.start();
     try {
       seedStoppedAssignment(shell);
-      await shell.submit('hello there');
+      await shell.submit('install the plugin');
       const offer = proposals.find((proposal) => proposal.command === 'continue')!;
       shell.discardProposal(offer.id);
       expect(shell.machine.runtime.openAssignment).toBeUndefined();
