@@ -123,6 +123,10 @@ class TelegramApi {
     await this.call('sendMessage', { chat_id: chatId, text, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }) });
   }
 
+  async sendRichMessage(chatId: string, markdown: string, replyMarkup?: unknown): Promise<void> {
+    await this.call('sendRichMessage', { chat_id: chatId, rich_message: { markdown }, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }) });
+  }
+
   async answerCallbackQuery(id: string, text: string): Promise<void> {
     await this.call('answerCallbackQuery', { callback_query_id: id, text });
   }
@@ -560,6 +564,14 @@ export class TelegramChannel {
 
   private async send(text: string, replyMarkup?: unknown): Promise<void> {
     if (this.disposed || this.state !== 'connected' || !this.config.ownerId) return;
+    if (text.length <= 32768) {
+      try {
+        await this.api.sendRichMessage(this.config.ownerId, text, replyMarkup);
+        return;
+      } catch (error) {
+        this.options.trace.append('telegram_rich_fallback', { message: error instanceof Error ? error.message : String(error) });
+      }
+    }
     try {
       await this.api.sendMessage(this.config.ownerId, text, replyMarkup);
     } catch (error) {

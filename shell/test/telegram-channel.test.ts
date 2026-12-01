@@ -11,13 +11,22 @@ const TOKEN = '123456:fake-token';
 const OBSERVATORY_TOKEN = 'telegram-observatory-token';
 const OWNER = 9001;
 const STRANGER = 9002;
+const TABLE = '| 项目 | 状态 |\n| --- | --- |\n| 部署 | 周二 |';
 
 interface Sent {
   method: string;
   body: any;
 }
 
-function startFakeTelegram() {
+function deliveryText(entry: Sent): string | undefined {
+  return entry.method === 'sendMessage'
+    ? entry.body.text
+    : entry.method === 'sendRichMessage'
+      ? entry.body.rich_message?.markdown
+      : undefined;
+}
+
+function startFakeTelegram(options: { richError?: string } = {}) {
   const sent: Sent[] = [];
   const updates: any[] = [];
   let calls = 0;
@@ -37,6 +46,9 @@ function startFakeTelegram() {
         return Response.json({ ok: true, result: updates.filter((update) => update.update_id >= offset) });
       }
       sent.push({ method, body });
+      if (method === 'sendRichMessage' && options.richError) {
+        return Response.json({ ok: false, description: options.richError }, { status: 400 });
+      }
       return Response.json({ ok: true, result: true });
     },
   });
@@ -64,11 +76,11 @@ function writeConfig(dataDir: string, apiBase: string): void {
   writeFileSync(join(dataDir, 'observatory-token'), `${OBSERVATORY_TOKEN}\n`, { mode: 0o600 });
 }
 
-function writeConnectedConfig(dataDir: string): void {
+function writeConnectedConfig(dataDir: string, apiBase = 'https://api.telegram.org'): void {
   mkdirSync(dataDir, { recursive: true });
   writeFileSync(
     join(dataDir, 'telegram-channel.json'),
-    JSON.stringify({ apiBase: 'https://api.telegram.org', credential: 'telegram-bot', ownerId: String(OWNER) }),
+    JSON.stringify({ apiBase, credential: 'telegram-bot', ownerId: String(OWNER) }),
     { mode: 0o600 },
   );
   writeFileSync(
@@ -96,6 +108,15 @@ function makeTelegramShell(dir: string, provider: ScriptedProvider, dataDir: str
     http: { enabled: true, port: 0, hostname: '127.0.0.1' },
     ...extra,
   }, options);
+}
+
+async function startConnectedTelegram(fake: ReturnType<typeof startFakeTelegram>, provider: ScriptedProvider, prefix: string) {
+  const dir = makeTempDir(prefix);
+  const dataDir = join(dir, 'data');
+  writeConnectedConfig(dataDir, fake.base);
+  const shell = makeTelegramShell(dir, provider, dataDir);
+  await shell.start();
+  return { shell };
 }
 
 function post(base: string, path: string, body: unknown, token = OBSERVATORY_TOKEN): Promise<Response> {
@@ -164,7 +185,7 @@ describe('telegram channel plugin (F12)', () => {
 
       await connectTelegram(base, fake);
       fake.push({ update_id: 2, message: { text: '你好', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '你好'));
+      await waitUntil(() => fake.sent.some((entry) => deliveryText(entry) === '你好'));
       expect(shell.trace.read().some((record) => record.kind === 'telegram_ingress_failed')).toBe(false);
 
       const storage = join(dataDir, 'credentials.json');
@@ -195,7 +216,7 @@ describe('telegram channel plugin (F12)', () => {
 
       await connectTelegram(base, fake, 100);
       fake.push({ update_id: 101, message: { text: '重连了吗', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '又见面了'));
+      await waitUntil(() => fake.sent.some((entry) => deliveryText(entry) === '又见面了'));
       expect(readPluginRegistry(dataDir)).toContain('builtin:telegram-channel');
 
       expect((await (await fetch(`${base}/observatory/app.js`)).text()).toLowerCase()).not.toContain('telegram');
@@ -251,7 +272,7 @@ describe('telegram channel plugin (F12)', () => {
       const proposal = shell.proposals.propose({ command: 'status', reason: '测试提案卡' });
       expect(proposal.accepted).toBe(true);
       const id = proposal.proposal!.id;
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && Array.isArray(entry.body.reply_markup?.inline_keyboard)));
+      await waitUntil(() => fake.sent.some((entry) => (entry.method === 'sendMessage' || entry.method === 'sendRichMessage') && Array.isArray(entry.body.reply_markup?.inline_keyboard)));
 
       fake.push({ update_id: 2, callback_query: { id: 'cb-stranger', data: `confirm:${id}`, from: { id: STRANGER } } });
       await waitUntil(() => fake.sent.some((entry) => entry.method === 'answerCallbackQuery' && entry.body.callback_query_id === 'cb-stranger'));
@@ -287,9 +308,9 @@ describe('telegram channel plugin (F12)', () => {
         sourcePath,
       });
       expect(proposal.accepted).toBe(true);
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && String(entry.body.text).includes('请到终端或星海批准')));
-      const sent = fake.sent.find((entry) => entry.method === 'sendMessage' && String(entry.body.text).includes('测试提案卡'))!;
-      expect(sent.body.text).toContain('插件提案：echo-plugin');
+      await waitUntil(() => fake.sent.some((entry) => String(deliveryText(entry)).includes('请到终端或星海批准')));
+      const sent = fake.sent.find((entry) => String(deliveryText(entry)).includes('测试提案卡'))!;
+      expect(deliveryText(sent)).toContain('插件提案：echo-plugin');
       expect(sent.body.reply_markup).toBeUndefined();
       expect(readPluginRegistry(dataDir)).toEqual(['builtin:telegram-channel']);
     } finally {
@@ -329,7 +350,7 @@ describe('telegram channel plugin (F12)', () => {
       await waitUntil(() => shell.trace.read().some((record) => record.kind === 'telegram_chat_refused' && record.reason === 'not_owner'));
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(provider.calls).toHaveLength(0);
-      expect(fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '不该出现。')).toBe(false);
+      expect(fake.sent.some((entry) => deliveryText(entry) === '不该出现。')).toBe(false);
     } finally {
       await shell.stop();
       fake.stop();
@@ -355,8 +376,8 @@ describe('telegram channel plugin (F12)', () => {
     try {
       await connectTelegram(base, fake);
       fake.push({ update_id: 2, message: { text: '帮我查一下部署窗口', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '结论：周二。'));
-      expect(fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '我先查一下文件。')).toBe(false);
+      await waitUntil(() => fake.sent.some((entry) => deliveryText(entry) === '结论：周二。'));
+      expect(fake.sent.some((entry) => deliveryText(entry) === '我先查一下文件。')).toBe(false);
 
       const sentBeforeWeb = fake.sent.length;
       const answer = await shell.submit('Web 问一句。', 'web');
@@ -385,12 +406,12 @@ describe('telegram channel plugin (F12)', () => {
     try {
       await connectTelegram(base, fake);
       fake.push({ update_id: 2, message: { text: '帮我看看。', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '来自 Telegram 的答复。'));
+      await waitUntil(() => fake.sent.some((entry) => deliveryText(entry) === '来自 Telegram 的答复。'));
 
       const summary = await shell.runLoop.executeRun('自主检查。', 'message_received', 'assignment_resume');
       expect(summary.lastAssistantText).toBe('自主回答。');
       await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '自主回答。')).toBe(false);
+      expect(fake.sent.some((entry) => deliveryText(entry) === '自主回答。')).toBe(false);
     } finally {
       await shell.stop();
       fake.stop();
@@ -415,9 +436,9 @@ describe('telegram channel plugin (F12)', () => {
     try {
       await connectTelegram(base, fake);
       fake.push({ update_id: 2, message: { text: '这句要重发。', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && String(entry.body.text).includes('模型线路故障')));
-      const failure = fake.sent.find((entry) => entry.method === 'sendMessage' && String(entry.body.text).includes('模型线路故障'))!;
-      expect(failure.body.text).toContain('这句我没回答');
+      await waitUntil(() => fake.sent.some((entry) => String(deliveryText(entry)).includes('模型线路故障')));
+      const failure = fake.sent.find((entry) => String(deliveryText(entry)).includes('模型线路故障'))!;
+      expect(deliveryText(failure)).toContain('这句我没回答');
       const resend = failure.body.reply_markup.inline_keyboard[0][0];
       expect(resend.text).toBe('重发');
       expect(resend.callback_data).toMatch(/^resend:inbound-/);
@@ -431,10 +452,10 @@ describe('telegram channel plugin (F12)', () => {
       await waitUntil(() => fake.sent.some((entry) => entry.method === 'answerCallbackQuery' && entry.body.callback_query_id === 'cb-stranger-resend'));
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(provider.calls.length).toBe(callsBeforeStranger);
-      expect(fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '重发成功。')).toBe(false);
+      expect(fake.sent.some((entry) => deliveryText(entry) === '重发成功。')).toBe(false);
 
       fake.push({ update_id: 4, callback_query: { id: 'cb-owner-resend', data: resend.callback_data, from: { id: OWNER } } });
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '重发成功。'));
+      await waitUntil(() => fake.sent.some((entry) => deliveryText(entry) === '重发成功。'));
       expect(provider.calls).toHaveLength(2);
 
       fake.push({ update_id: 5, callback_query: { id: 'cb-owner-resend-again', data: resend.callback_data, from: { id: OWNER } } });
@@ -462,11 +483,11 @@ describe('telegram channel plugin (F12)', () => {
     try {
       await connectTelegram(base, fake);
       fake.push({ update_id: 2, message: { text: 'do the thing', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && String(entry.body.text).includes('token 预算到顶')));
-      const offer = fake.sent.find((entry) => entry.method === 'sendMessage' && String(entry.body.text).includes('token 预算到顶'))!;
-      expect(offer.body.text).toContain('do the thing');
-      expect(offer.body.text).toContain('1501 token');
-      expect(offer.body.text).toContain('/continue');
+      await waitUntil(() => fake.sent.some((entry) => String(deliveryText(entry)).includes('token 预算到顶')));
+      const offer = fake.sent.find((entry) => String(deliveryText(entry)).includes('token 预算到顶'))!;
+      expect(deliveryText(offer)).toContain('do the thing');
+      expect(deliveryText(offer)).toContain('1501 token');
+      expect(deliveryText(offer)).toContain('/continue');
       expect(offer.body.reply_markup.inline_keyboard[0][0].text).toBe('批准');
       expect(shell.machine.runtime.suspension?.kind).toBe('budget');
     } finally {
@@ -490,12 +511,12 @@ describe('telegram channel plugin (F12)', () => {
     try {
       await connectTelegram(base, fake);
       await shell.host.bus.emit('companion_emergence', { id: 'surfacing:commitment:day', text: '该交周报了', reason: '承诺到期' });
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '该交周报了'));
+      await waitUntil(() => fake.sent.some((entry) => deliveryText(entry) === '该交周报了'));
 
       now = Date.UTC(2026, 0, 1, 23, 30);
       await shell.host.bus.emit('companion_emergence', { id: 'surfacing:commitment:night', text: '夜里不说', reason: '承诺到期' });
       await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '夜里不说')).toBe(false);
+      expect(fake.sent.some((entry) => deliveryText(entry) === '夜里不说')).toBe(false);
       expect(shell.trace.read()).toContainEqual(expect.objectContaining({ kind: 'telegram_surfacing_quiet', candidateId: 'surfacing:commitment:night' }));
     } finally {
       await shell.stop();
@@ -537,7 +558,7 @@ describe('telegram channel plugin (F12)', () => {
       await shell.runCommand('wake', '1 第二件事');
       now += 60_000;
       await shell.tick(now);
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '第二件事'));
+      await waitUntil(() => fake.sent.some((entry) => deliveryText(entry) === '第二件事'));
       const telegramChannelId = emerged.at(-1).channelId;
       expect(emerged.at(-1)).toMatchObject({ strength: 'proactive' });
       expect(telegramChannelId.startsWith('telegram:')).toBe(true);
@@ -582,7 +603,7 @@ describe('telegram channel plugin (F12)', () => {
     try {
       await connectTelegram(base, fake);
       fake.push({ update_id: 10, message: { text: '记一下：部署窗口是周二。', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
-      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '记下了。'));
+      await waitUntil(() => fake.sent.some((entry) => deliveryText(entry) === '记下了。'));
 
       const turns = shell.backend.sessionTurns({
         projectId: shell.config.projectId,
@@ -596,6 +617,67 @@ describe('telegram channel plugin (F12)', () => {
       expect(seen.at(-1)).toContain('<channel-recap channel="web">');
       expect(seen.at(-1)).toContain(`telegram:${OWNER}`);
       expect(answer?.assistantText).toBe('部署窗口是周二。');
+    } finally {
+      await shell.stop();
+      fake.stop();
+    }
+  }, 60_000);
+
+  test('a markdown table reply goes out as a rich message, not plain text', async () => {
+    const fake = startFakeTelegram();
+    const { shell } = await startConnectedTelegram(fake, new ScriptedProvider([{ text: TABLE, toolCalls: [] }]), 'telegram-rich-table-');
+    try {
+      fake.push({ update_id: 1, message: { text: '用表格回答', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendRichMessage' && entry.body.rich_message?.markdown === TABLE));
+      expect(fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === TABLE)).toBe(false);
+    } finally {
+      await shell.stop();
+      fake.stop();
+    }
+  }, 60_000);
+
+  test('a rich delivery failure falls back to plain text and is traced', async () => {
+    const fake = startFakeTelegram({ richError: 'rich unavailable' });
+    const { shell } = await startConnectedTelegram(fake, new ScriptedProvider([{ text: TABLE, toolCalls: [] }]), 'telegram-rich-fallback-');
+    try {
+      fake.push({ update_id: 1, message: { text: '用表格回答', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === TABLE));
+      expect(fake.sent.some((entry) => entry.method === 'sendRichMessage')).toBe(true);
+      const fallback = shell.trace.read().find((record) => record.kind === 'telegram_rich_fallback');
+      expect(fallback).toBeDefined();
+      expect(String(fallback?.message)).toContain('rich unavailable');
+    } finally {
+      await shell.stop();
+      fake.stop();
+    }
+  }, 60_000);
+
+  test('reply markup rides on the rich call', async () => {
+    const fake = startFakeTelegram();
+    const { shell } = await startConnectedTelegram(fake, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]), 'telegram-rich-markup-');
+    const markup = { inline_keyboard: [[{ text: '批准', callback_data: 'confirm:p1' }, { text: '作废', callback_data: 'discard:p1' }]] };
+    try {
+      await shell.host.bus.emit('companion_command_proposal', {
+        proposal: { id: 'p1', status: 'pending', kind: 'command', command: 'status', args: '', purpose: '测试' },
+      });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendRichMessage' && entry.body.reply_markup !== undefined));
+      const rich = fake.sent.find((entry) => entry.method === 'sendRichMessage')!;
+      expect(rich.body.reply_markup).toEqual(markup);
+      expect(fake.sent.some((entry) => entry.method === 'sendMessage')).toBe(false);
+    } finally {
+      await shell.stop();
+      fake.stop();
+    }
+  }, 60_000);
+
+  test('text over the rich limit goes out as plain text only', async () => {
+    const fake = startFakeTelegram();
+    const text = 'x'.repeat(32_769);
+    const { shell } = await startConnectedTelegram(fake, new ScriptedProvider([{ text, toolCalls: [] }]), 'telegram-rich-limit-');
+    try {
+      fake.push({ update_id: 1, message: { text: '长文', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === text), 15_000);
+      expect(fake.sent.some((entry) => entry.method === 'sendRichMessage')).toBe(false);
     } finally {
       await shell.stop();
       fake.stop();
@@ -638,7 +720,7 @@ describe('telegram channel plugin (F12)', () => {
       await shell.start();
       await waitUntil(() => shell.host.hasService('telegramChannel'));
       updates.push({ update_id: 1, message: { text: '慢慢做一下', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
-      await waitUntil(() => sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '慢答。'), 10_000);
+      await waitUntil(() => sent.some((entry) => deliveryText(entry) === '慢答。'), 10_000);
       const typing = sent.filter((entry) => entry.method === 'sendChatAction');
       expect(typing.length).toBeGreaterThanOrEqual(2);
       expect(typing.every((entry) => entry.body.chat_id === String(OWNER) && entry.body.action === 'typing')).toBe(true);
