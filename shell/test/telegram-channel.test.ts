@@ -64,6 +64,29 @@ function writeConfig(dataDir: string, apiBase: string): void {
   writeFileSync(join(dataDir, 'observatory-token'), `${OBSERVATORY_TOKEN}\n`, { mode: 0o600 });
 }
 
+function writeConnectedConfig(dataDir: string): void {
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(
+    join(dataDir, 'telegram-channel.json'),
+    JSON.stringify({ apiBase: 'https://api.telegram.org', credential: 'telegram-bot', ownerId: String(OWNER) }),
+    { mode: 0o600 },
+  );
+  writeFileSync(
+    join(dataDir, 'credentials.json'),
+    JSON.stringify({
+      version: 1,
+      entries: [{
+        ref: 'telegram-bot',
+        service: 'telegram-bot',
+        createdAt: 1,
+        allowedOrigins: ['https://api.telegram.org'],
+        values: { token: TOKEN },
+      }],
+    }),
+    { mode: 0o600 },
+  );
+}
+
 function makeTelegramShell(dir: string, provider: ScriptedProvider, dataDir: string, extra: Record<string, unknown> = {}, options: any = {}) {
   return makeShell(dir, provider, {
     dataDir,
@@ -578,4 +601,61 @@ describe('telegram channel plugin (F12)', () => {
       fake.stop();
     }
   }, 60_000);
+
+  test('a slow Telegram run keeps one typing action alive for its chat and stops at run end or channel stop', async () => {
+    const dir = makeTempDir('telegram-typing-');
+    const dataDir = join(dir, 'data');
+    writeConnectedConfig(dataDir);
+    const updates: any[] = [];
+    const sent: Sent[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = String(input);
+      if (url.includes('/getUpdates')) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const body = init?.body ? JSON.parse(String(init.body)) as { offset?: number } : {};
+        return Response.json({ ok: true, result: updates.filter((update) => update.update_id >= (body.offset ?? 0)) });
+      }
+      const method = url.split('/').pop() ?? '';
+      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+      sent.push({ method, body });
+      return Response.json({ ok: true, result: true });
+    }) as typeof fetch;
+    const provider = new ScriptedProvider([
+      async (input: any) => {
+        const slow = input.messages.some((message: any) => message.role === 'user' && String(message.content).includes('慢慢做'));
+        if (slow) await Bun.sleep(4_600);
+        return { text: slow ? '慢答。' : 'ok', toolCalls: [] };
+      },
+    ] as any);
+    const shell = makeShell(dir, provider, {
+      dataDir,
+      dbPath: join(dataDir, 'memory.sqlite'),
+      plugins: ['builtin:telegram-channel'],
+      dream: NO_DREAM,
+    });
+    try {
+      await shell.start();
+      await waitUntil(() => shell.host.hasService('telegramChannel'));
+      updates.push({ update_id: 1, message: { text: '慢慢做一下', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === '慢答。'), 10_000);
+      const typing = sent.filter((entry) => entry.method === 'sendChatAction');
+      expect(typing.length).toBeGreaterThanOrEqual(2);
+      expect(typing.every((entry) => entry.body.chat_id === String(OWNER) && entry.body.action === 'typing')).toBe(true);
+      const beforeStop = typing.length;
+      await Bun.sleep(4_500);
+      expect(sent.filter((entry) => entry.method === 'sendChatAction')).toHaveLength(beforeStop);
+
+      const beforeSecond = sent.filter((entry) => entry.method === 'sendChatAction').length;
+      updates.push({ update_id: 2, message: { text: '慢慢做第二次', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => sent.filter((entry) => entry.method === 'sendChatAction').length > beforeSecond, 6_000);
+      shell.host.getService<any>('telegramChannel').disconnect();
+      const atDisconnect = sent.filter((entry) => entry.method === 'sendChatAction').length;
+      await Bun.sleep(4_500);
+      expect(sent.filter((entry) => entry.method === 'sendChatAction')).toHaveLength(atDisconnect);
+    } finally {
+      await shell.stop();
+      globalThis.fetch = originalFetch;
+    }
+  }, 40_000);
 });
