@@ -2,6 +2,14 @@
 
 ## 5.0.0 (unreleased)
 
+- **A stopped task no longer resumes silently, and a chat that becomes a task says so (#562).** When a
+  work run stops with its assignment still open, the next unrelated message no longer attaches to it:
+  the assignment is set aside and the owner is offered `/continue` (resume) or `/continue drop`
+  (discard) as a proposal on the live faces; a direct reply to a budget-paused task still continues it
+  in place. A message that escalates into a work assignment now emits a notice on the originating face
+  (terminal, web, and Telegram) naming the task and the drop command. User-visible effect, in one line:
+  nothing restarts behind the owner's back, and every chat-turned-task announces itself.
+
 - **macOS is declared unsupported (#468).** `install.sh` and `cogmem install` refuse Darwin at the
   platform guard, before bun, the package manager, a plist or `launchctl` is touched, and the upgrade
   handoff refuses a non-Linux request before any service-manager command. README, `docs/install.md`

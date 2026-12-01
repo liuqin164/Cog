@@ -8,7 +8,7 @@
  * boundary.
  */
 import { describe, expect, test } from 'bun:test';
-import { ScriptedProvider, makeShell, makeTempDir, seedOpenAssignment } from './helpers.ts';
+import { ScriptedProvider, makeShell, makeTempDir, seedOpenAssignment, waitUntil } from './helpers.ts';
 
 const NO_DREAM = { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 };
 const asText = (messages: Array<{ content: unknown }> | undefined) => (messages ?? []).map((message) => String(message.content)).join('\n');
@@ -157,7 +157,7 @@ describe('context continuity', () => {
     }
   }, 30_000);
 
-  test('A2: a new message attaches to the open assignment and keeps its handoff', async () => {
+  test('A2: /continue resumes the stopped assignment and keeps its handoff', async () => {
     const provider = new ScriptedProvider([
       { text: '开始。', toolCalls: [{ toolCallId: 'c0', toolName: 'declare_task', input: { action: 'start' } }] },
       { text: '结论：迁移脚本从 step 3 开始改。', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'missing.txt' } }], usage: { input: 25_000, output: 1 } },
@@ -175,7 +175,8 @@ describe('context continuity', () => {
       const before = shell.machine.runtime.openAssignment!;
       expect(before.stoppedStep).toBeDefined();
       expect(before.findings).toContain('step 3');
-      await shell.submit('继续');
+      await shell.runCommand('continue');
+      await waitUntil(() => provider.calls.length >= 3 && shell.state === 'SUSPENDED');
       expect(shell.state).toBe('SUSPENDED');
       const prompt = asText(provider.calls[2].messages);
       const workingSet = laneBlock(prompt, 'working_set');
@@ -185,8 +186,8 @@ describe('context continuity', () => {
       const after = shell.machine.runtime.openAssignment!;
       expect(after.id).toBe(before.id);
       expect(after.text).toBe('迁移脚本改到 step 3');
-      expect(after.latestUserText).toBe('继续');
-      expect(shell.trace.read().some((record) => record.kind === 'assignment_attached' && record.assignmentId === before.id)).toBe(true);
+      expect(after.latestUserText).toBe('迁移脚本改到 step 3');
+      expect(shell.trace.read().some((record) => record.kind === 'suspension_approved' && record.assignmentId === before.id)).toBe(true);
     } finally {
       await shell.stop();
     }
@@ -194,7 +195,6 @@ describe('context continuity', () => {
 
   test('A2: declare_task start settles the old assignment and does not carry its findings', async () => {
     const provider = new ScriptedProvider([
-      { text: '结论：迁移脚本从 step 3 开始改。', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'missing.txt' } }], usage: { input: 25_000, output: 1 } },
       { text: '开始处理发布清单。', toolCalls: [{ toolCallId: 'c2', toolName: 'declare_task', input: { action: 'start' } }] },
       { text: 'B 结论：发布清单已整理。', toolCalls: [{ toolCallId: 'c3', toolName: 'read', input: { path: 'missing.txt' } }], usage: { input: 25_000, output: 1 } },
     ]);
@@ -206,12 +206,13 @@ describe('context continuity', () => {
     await shell.start();
     try {
       seedOpenAssignment(shell, '迁移脚本改到 step 3');
-      await shell.submit('迁移脚本改到 step 3');
+      const seeded = shell.machine.runtime.openAssignment!;
+      shell.machine.updateRuntime({ openAssignment: { ...seeded, findings: '结论：迁移脚本从 step 3 开始改。' } });
       const before = shell.machine.runtime.openAssignment!;
       await shell.submit('换成任务 B：整理发布清单');
       expect(shell.state).toBe('SUSPENDED');
-      const thirdPrompt = asText(provider.calls[2].messages);
-      const workingSet = laneBlock(thirdPrompt, 'working_set');
+      const secondPrompt = asText(provider.calls[1].messages);
+      const workingSet = laneBlock(secondPrompt, 'working_set');
       expect(workingSet).toContain('user-assigned task: 换成任务 B：整理发布清单');
       expect(workingSet).not.toContain('迁移脚本改到 step 3');
       expect(workingSet).not.toContain('结论：迁移脚本从 step 3 开始改。');
@@ -242,7 +243,8 @@ describe('context continuity', () => {
     try {
       seedOpenAssignment(shell, '迁移脚本改到 step 3');
       await shell.submit('迁移脚本改到 step 3');
-      await shell.submit('继续');
+      await shell.runCommand('continue');
+      await waitUntil(() => provider.calls.length >= 3 && shell.state === 'IDLE');
       expect(shell.state).toBe('IDLE');
       expect(asText(provider.calls[1].messages)).toContain('<open-assignment>');
       expect(asText(provider.calls[2].messages)).not.toContain('<open-assignment>');

@@ -8,13 +8,6 @@ import type { Trigger } from './state/table.ts';
 
 const MAX_ASSIGNMENT_FINDINGS = 600;
 
-/**
- * Autonomous continuation backoff (#228): 5 min × 2^n, capped at 6 h. The base is the shortest wait
- * that still lets a transient provider failure clear; the cap is what a stuck task costs at most —
- * after the ladder saturates, an unattended assignment is retried about four times a day instead of
- * every wake, which is the repeated-recon burn the ticket names. A user line, an approved budget, or
- * a successful tool result resets the count, so the cap never applies to work that is moving.
- */
 const RESUME_BACKOFF_BASE_MS = 5 * 60_000;
 const RESUME_BACKOFF_CAP_MS = 6 * 60 * 60_000;
 const MAX_FAILED_INBOUND = 20;
@@ -30,6 +23,7 @@ export class RunLoop {
   private drainPromise?: Promise<void>;
   private activeRun?: Promise<RunSummary>;
   private stopping = false;
+  private detachedAssignmentId?: string;
 
   constructor(private readonly shell: CompanionShell) {}
 
@@ -103,7 +97,7 @@ export class RunLoop {
       }
     }
     if (suspension) this.shell.proposalsHandlers.supersedeSuspension('new_input');
-    this.beginUserAssignment(text);
+    this.beginUserAssignment(text, suspension !== undefined);
     try {
       return await this.executeRun(text, 'message_received', 'user_message', 'message_received', undefined, channel, undefined, onRunStart);
     } catch (error) {
@@ -171,7 +165,8 @@ export class RunLoop {
     this.shell.runTier = tier;
     this.shell.currentRunUserText = text;
     this.shell.cage!.beginRun(runId, tier, tier === 'work' ? (grant ?? this.shell.machine.runtime.openAssignment?.grant) : undefined);
-    this.shell.hideAssignmentContext = trigger === 'emergence_due' && tier === 'autonomous' && this.shell.machine.runtime.openAssignment !== undefined;
+    this.shell.hideAssignmentContext = (this.detachedAssignmentId !== undefined && this.detachedAssignmentId === this.shell.machine.runtime.openAssignment?.id)
+      || (trigger === 'emergence_due' && tier === 'autonomous' && this.shell.machine.runtime.openAssignment !== undefined);
     if (this.shell.hideAssignmentContext) {
       const assignment = this.shell.machine.runtime.openAssignment!;
       this.shell.trace.append('assignment_resume_deferred', {
@@ -239,6 +234,7 @@ export class RunLoop {
       throw error;
     } finally {
       this.shell.hideAssignmentContext = false;
+      this.detachedAssignmentId = undefined;
       this.shell.releaseRunSession();
     }
   }
@@ -325,12 +321,13 @@ export class RunLoop {
         await this.wakeIfNeeded('message_received');
         if (this.shell.machine.state !== 'IDLE') return;
       }
-      if (this.shell.machine.state === 'SUSPENDED') this.shell.proposalsHandlers.supersedeSuspension('new_input');
+      const continuedAfterSuspension = this.shell.machine.state === 'SUSPENDED';
+      if (continuedAfterSuspension) this.shell.proposalsHandlers.supersedeSuspension('new_input');
       if (this.stopping) return;
       const onRunStart = this.inboundRunStart.get(entry.id);
       this.inboundRunStart.delete(entry.id);
       this.dropInbound(entry.id);
-      this.beginUserAssignment(entry.text);
+      this.beginUserAssignment(entry.text, continuedAfterSuspension);
       try {
         const summary = await this.executeRun(entry.text, 'message_received', 'inbound_queue', 'message_received', undefined, entry.channel, undefined, onRunStart);
         if (this.inboundWaiters.has(entry.id)) this.inboundResults.set(entry.id, summary);
@@ -345,11 +342,6 @@ export class RunLoop {
     }
   }
 
-  /**
-   * Which cage this run gets. An autonomous wake inherits the work tier only when the ledger still
-   * holds an unfinished user-assigned task; the check reads that task's `origin`, never the wake's
-   * words.
-   */
   private budgetTier(trigger: 'message_received' | 'emergence_due'): CageTier {
     if (trigger === 'message_received') return 'work';
     const assignment = this.shell.machine.runtime.openAssignment;
@@ -358,10 +350,17 @@ export class RunLoop {
     return 'work';
   }
 
-  private beginUserAssignment(text: string): void {
+  private beginUserAssignment(text: string, continuedAfterSuspension = false): void {
     const trimmed = text.trim();
     if (!trimmed) return;
     const open = this.shell.machine.runtime.openAssignment;
+    if (open?.lastRunId && !continuedAfterSuspension) {
+      this.detachedAssignmentId = open.id;
+      const pending = { ...open, attempts: 0, nextResumeAt: undefined };
+      this.shell.machine.updateRuntime({ openAssignment: pending });
+      this.shell.proposalsHandlers.offerContinuation(pending);
+      return;
+    }
     if (open) {
       this.shell.machine.updateRuntime({ openAssignment: { ...open, latestUserText: trimmed.slice(0, 500) } });
       this.shell.trace.append('assignment_attached', { assignmentId: open.id, chars: trimmed.length });
@@ -369,9 +368,11 @@ export class RunLoop {
   }
 
   openAssignmentOnToolUse(): void {
-    if (this.shell.runTier !== 'work' || this.shell.machine.runtime.openAssignment) return;
+    if (this.shell.runTier !== 'work') return;
     const brief = this.shell.currentRunUserText.trim().slice(0, 500);
     if (!brief) return;
+    const open = this.shell.machine.runtime.openAssignment;
+    if (open && open.id !== this.detachedAssignmentId) return;
     const assignment = {
       id: `assignment-${this.shell.now().toString(36)}-${randomUUID().slice(0, 8)}`,
       origin: 'user_message' as const,
@@ -380,12 +381,9 @@ export class RunLoop {
     };
     this.shell.machine.updateRuntime({ openAssignment: assignment });
     this.shell.trace.append('assignment_opened', { assignmentId: assignment.id, chars: brief.length });
+    this.shell.proposalsHandlers.noticeEscalation(brief);
   }
 
-  /**
-   * A whole-turn timeout stops the run instead of retrying (#240), so the transcript says why and
-   * with which cap; otherwise a stopped turn leaves only the idle status behind.
-   */
   private announceModelTimeout(summary: RunSummary): void {
     const seconds = Math.round(this.shell.config.model.timeoutMs / 1_000);
     const reason = (summary.error ?? '').replace(/^model_timeout:\s*/u, '');
@@ -394,10 +392,6 @@ export class RunLoop {
     void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
   }
 
-  /**
-   * The no-progress stop (#241): name the turn it stopped on and the tool call it was repeating, so
-   * the stop is not mistaken for the cage's budget or a provider failure.
-   */
   private announceNoProgress(summary: RunSummary): void {
     const lastCall = summary.toolCalls.at(-1);
     const where = lastCall
@@ -408,11 +402,6 @@ export class RunLoop {
     void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
   }
 
-  /**
-   * A run the provider ended (#282): the provider retried 429/5xx within its budget and still failed,
-   * so the user gets a line instead of a silently missing answer. The reason is truncated; the trace
-   * keeps the same account.
-   */
   private announceProviderFailure(summary: RunSummary): void {
     const reason = summary.error ?? 'provider_error';
     const kind = classifyEndpointFailure(reason);
@@ -434,11 +423,10 @@ export class RunLoop {
   private settleAssignment(summary: RunSummary, tier: CageTier, trigger: 'message_received' | 'emergence_due'): Trigger {
     const question = this.shell.pendingQuestion;
     this.shell.pendingQuestion = undefined;
-    const assignment = this.shell.machine.runtime.openAssignment;
-    // A question can only be waited on by a work run; the tool refuses the autonomous tier, and this
-    // is the second half of that guard rather than a second policy.
+    const current = this.shell.machine.runtime.openAssignment;
+    const assignment = current?.id === this.detachedAssignmentId ? undefined : current;
     if (tier !== 'work') return summary.stopReason;
-    if (summary.stopReason === 'run_complete' && question) {
+    if (summary.stopReason === 'run_complete' && question && this.detachedAssignmentId === undefined) {
       const suspension: Suspension = {
         id: `suspension-${this.shell.now().toString(36)}-${randomUUID().slice(0, 8)}`,
         kind: 'question',
@@ -461,15 +449,10 @@ export class RunLoop {
       return 'question_paused';
     }
     if (summary.stopReason === 'run_complete') {
-      this.shell.machine.updateRuntime({ openAssignment: undefined, suspension: undefined });
+      if (assignment) this.shell.machine.updateRuntime({ openAssignment: undefined, suspension: undefined });
       return 'run_complete';
     }
-    // The run's own closing words are the handoff: bounded, collapsed to one line, and carried into
-    // the next run's prompt so a continuation does not re-read the same sources. A run that ends
-    // without text (an abort mid-tool) keeps the earlier findings rather than erasing them.
     const findings = assignment ? this.captureFindings(summary, assignment) : undefined;
-    // Only an autonomous continuation counts an attempt, and a successful tool result is the
-    // progress that resets it (#228). A user-driven run resets the count: the owner is present.
     const progressed = summary.toolResults.some((result) => !result.isError);
     const attempts = trigger === 'emergence_due' && assignment && !progressed ? (assignment.attempts ?? 0) + 1 : 0;
     const nextResumeAt = attempts > 0 ? this.shell.now() + Math.min(RESUME_BACKOFF_BASE_MS * 2 ** (attempts - 1), RESUME_BACKOFF_CAP_MS) : undefined;
@@ -559,8 +542,6 @@ export class RunLoop {
   }
 
   private captureFindings(summary: RunSummary, assignment: { id: string }): string | undefined {
-    // The closing message, not the whole run: the handoff is what the run concluded, and the earlier
-    // turns are already in the transcript it can recall.
     const text = (summary.lastAssistantText ?? summary.assistantText).replace(/\s+/gu, ' ').trim();
     if (text === '') return undefined;
     if (text.length <= MAX_ASSIGNMENT_FINDINGS) return text;

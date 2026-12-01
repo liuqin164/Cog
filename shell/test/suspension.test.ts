@@ -325,10 +325,10 @@ describe('autonomous continuation backoff (#228)', () => {
 
       await shell.submit('do something else');
       const assignment = shell.machine.runtime.openAssignment!;
-      // #246 A2: the owner's new line attaches to the open task; the run being present resets the
-      // autonomous attempt count without inventing a second assignment.
+      // #246 A2: the owner's presence resets the autonomous attempt count; the stopped task waits
+      // for an explicit /continue instead of attaching the new line.
       expect(assignment.id).toBe(firstId);
-      expect(assignment.latestUserText).toBe('do something else');
+      expect(assignment.latestUserText).toBe('do the thing');
       expect(assignment.attempts).toBe(0);
       expect(assignment.nextResumeAt).toBeUndefined();
     } finally {

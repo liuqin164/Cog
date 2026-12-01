@@ -169,6 +169,7 @@ export class WebChannel {
       if (payload?.proposal) this.broadcast('proposal', { proposal: payload.proposal });
       return;
     }
+    if (name === 'companion_notice' && typeof payload?.text === 'string' && payload.text !== '') { this.broadcast('notice', { text: payload.text }); return; }
     if (name === 'companion_emergence') {
       if (payload?.channelId !== undefined && payload.channelId !== this.session.channelId) return;
       this.broadcast('emergence', { id: payload?.id, text: payload?.text, reason: payload?.reason });
@@ -456,7 +457,7 @@ export function webChannelPlugin(options: WebChannelPluginOptions): NativePlugin
         config: [],
         status: () => ({ state: 'connected', detail: '本页由 Web 渠道提供' }),
       });
-      for (const name of ['message_update', 'message_end', 'companion_command_proposal', 'companion_emergence', 'companion_transition', 'commitment_receipt', 'companion_status', 'companion_inbound_failed']) {
+      for (const name of ['message_update', 'message_end', 'companion_command_proposal', 'companion_notice', 'companion_emergence', 'companion_transition', 'commitment_receipt', 'companion_status', 'companion_inbound_failed']) {
         ctx.on(name, (payload: any) => channel.onBusEvent(name, payload));
       }
       ctx.dispose(() => {
