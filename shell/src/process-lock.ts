@@ -14,6 +14,7 @@ export class RuntimeLockHeldError extends Error {
 export interface RuntimeLock {
   pid: number;
   at: number;
+  start?: string;
 }
 
 function isAlive(pid: number): boolean {
@@ -24,6 +25,10 @@ function isAlive(pid: number): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
+}
+
+function startOf(pid: number): string | undefined {
+  try { const stat = readFileSync(`/proc/${pid}/stat`, 'utf8'); return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]; } catch { return undefined; }
 }
 
 export class ProcessLock {
@@ -38,7 +43,7 @@ export class ProcessLock {
     try {
       chmodSync(this.dir, 0o700);
     } catch {}
-    const contents = JSON.stringify({ pid, at: now });
+    const contents = JSON.stringify({ pid, at: now, start: startOf(pid) });
     const temp = join(this.dir, `runtime.lock.${pid}.${now}.tmp`);
     writeFileSync(temp, contents, { encoding: 'utf8', mode: 0o600 });
     let recoveredStalePid: number | undefined;
@@ -52,12 +57,12 @@ export class ProcessLock {
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
         }
-        const holderPid = this.read()?.pid;
+        const holder = this.read(), holderPid = holder?.pid, liveStart = holderPid === undefined ? undefined : startOf(holderPid);
         if (holderPid === pid) {
-          writeFileSync(this.path, contents, 'utf8');
+          renameSync(temp, this.path);
           return result();
         }
-        if (holderPid !== undefined && isAlive(holderPid)) throw new RuntimeLockHeldError(holderPid);
+        if (holderPid !== undefined && isAlive(holderPid) && (holder?.start === undefined || liveStart === undefined || holder.start === liveStart)) throw new RuntimeLockHeldError(holderPid);
         if (holderPid === undefined) {
           const ageMs = this.ageMs();
           if (ageMs === undefined || ageMs < ACQUIRING_GRACE_MS) {

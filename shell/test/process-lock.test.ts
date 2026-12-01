@@ -31,12 +31,22 @@ describe('ProcessLock', () => {
     expect(readLock(lock.path).pid).toBe(process.pid);
   });
 
+  test('a recycled live pid is reclaimed when the recorded start time differs', () => {
+    const lock = new ProcessLock(makeTempDir('lock-recycled-'));
+    lock.acquire(process.pid, 1);
+    const held = readLock(lock.path);
+    writeFileSync(lock.path, JSON.stringify({ ...held, start: `${held.start}-reused` }), 'utf8');
+    expect(lock.acquire(process.pid + 1, 2)).toEqual({ recoveredStalePid: process.pid });
+    expect(held.start).toBeString();
+    expect(readLock(lock.path).pid).toBe(process.pid + 1);
+  });
+
   test('a stale pid is renamed aside and taken over', async () => {
     const lock = new ProcessLock(makeTempDir('lock-stale-'));
     const pid = await deadPid();
     writeFileSync(lock.path, JSON.stringify({ pid, at: 1 }), 'utf8');
     expect(lock.acquire(process.pid, 2)).toEqual({ recoveredStalePid: pid });
-    expect(readLock(lock.path)).toEqual({ pid: process.pid, at: 2 });
+    expect(readLock(lock.path)).toMatchObject({ pid: process.pid, at: 2 });
   });
 
   test('an empty lock created moments ago is left alone', () => {
