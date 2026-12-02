@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { AgentTurnReceipt, ChannelContract, ChannelSession } from 'cogmem';
+import { coreCommandFor } from '../commands.ts';
 import type { CredentialService } from '../credentials.ts';
 import type { NativePlugin } from '../plugins/host.ts';
 import type { TraceLog } from '../trace.ts';
@@ -9,6 +10,7 @@ import type { ChannelRegistry } from './registry.ts';
 
 export interface TelegramShell {
   submit(text: string, channel?: string, onRunStart?: (runId: string) => void): Promise<unknown>;
+  runCommand(name: string, args?: string): Promise<{ text: string }>;
   resendFailedInbound?(id?: string, onRunStart?: (runId: string) => void): { ok: boolean; text: string };
   confirmProposal(id: string): Promise<{ ok: boolean; reason?: string; proposal?: { resultText?: string } }>;
   discardProposal(id: string): unknown;
@@ -386,8 +388,7 @@ export class TelegramChannel {
     if (!message?.text || message.chat?.id === undefined || message.from?.id === undefined) return;
     const chatId = String(message.chat.id);
     if (message.chat.type !== 'private' || (this.state === 'connected' && chatId !== this.config.ownerId)) {
-      this.options.trace.append('telegram_chat_refused', { chatId, reason: message.chat.type !== 'private' ? 'not_private' : 'not_owner' });
-      return;
+      return void this.options.trace.append('telegram_chat_refused', { chatId, reason: message.chat.type !== 'private' ? 'not_private' : 'not_owner' });
     }
     if (this.state === 'pairing') {
       this.tryPair(message);
@@ -397,11 +398,7 @@ export class TelegramChannel {
     const accountId = String(message.from.id);
     let ingress: { role?: string; text?: string };
     try {
-      ingress = this.options.contract.ingest(this.session, {
-        accountId,
-        text: message.text,
-        at: this.options.clock.now(),
-      });
+      ingress = this.options.contract.ingest(this.session, { accountId, text: message.text, at: this.options.clock.now() });
     } catch (error) {
       this.options.trace.append('telegram_ingress_failed', { message: error instanceof Error ? error.message : String(error) });
       return;
@@ -411,6 +408,8 @@ export class TelegramChannel {
       return;
     }
     this.options.contract.presence(this.session, { reachability: 'online', ownerActivity: 'active' });
+    const [name = '', ...rest] = ingress.text.startsWith('/') ? ingress.text.slice(1).split(/\s+/u) : [];
+    if (coreCommandFor(name, 'resident')) return void this.send((await this.options.shell.runCommand(name, rest.join(' '))).text);
     this.submitText(ingress.text, this.session.channelId, chatId);
   }
   private submitText(text: string, channelId: string, chatId: string): void {
