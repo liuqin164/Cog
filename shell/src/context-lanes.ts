@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { digestAnchors, type SessionContextItem, type SessionDigestEntry, type SessionToolCall, type SessionTurn } from 'cogmem';
 import type { CompanionShell } from './app.ts';
+import { readCompanionName } from './companion-name.ts';
 import { previousSessionLaneId } from './config.ts';
 import { SecretRedactor } from './kernel-host.ts';
 import { currentPluginDossiers, type PluginDossier } from './plugins/self-install.ts';
 import type { TraceRecord } from './trace.ts';
+import { formatWakeAt } from './tui/frame.ts';
 
 const MAX_TASK_STUB_QUOTE_CHARS = 240;
 const MAX_TASK_STUBS = 20;
@@ -24,19 +26,9 @@ export class ContextLanes {
   constructor(private readonly shell: CompanionShell) {}
 
   /**
-   * The system prompt is assembled from two sections, and the split is a contract, not a layout
-   * choice. The **pinned zone** is the soul (verbatim, at its head), the identity and the rules: its
-   * bytes must be identical from one request to the next, which is what F14's lane order starts with
-   * (#191) and the half of it a provider-side prompt cache can hit. The **variable tail** is the only
-   * place per-turn content may live; today that is the time context, which is why it is rebuilt from
-   * the live clock on every call instead of reusing the block written at the last wake — a prompt
-   * that froze "now" at boot kept telling the model it was still morning three hours later.
-   *
-   * Pi holds the same property structurally: named sections rendered in a fixed order, diffed so a
-   * changed section travels as an update instead of the prompt being re-sent (`core/system-prompt.js`
-   * `buildSystemPromptSections` / `diffSystemPromptSections`), and a tool list frozen so "the cached
-   * prefix survives every tool change" (`pi-ai/dist/api/anthropic-messages.js:947-951`). The shell has
-   * one seam and no mid-run prompt mutation, so the pinned zone is what plays that part.
+   * The pinned zone is the soul, identity and rules, byte-identical across requests so a provider
+   * prefix cache can hit. The variable tail is the only per-turn content: live time, the self-state
+   * card and a pending question.
    */
   systemPromptSections(): { pinned: string; tail: string } {
     const pinned = [
@@ -47,11 +39,12 @@ export class ContextLanes {
       'When you name a source, name the lane ("from our conversation earlier"). Never call a conversation-lane fact "not from long-term memory", and never offer to save what capture has already written. If no lane carries the answer, call `memory` with action `search`; action `recent` reads this session, and `read` opens a `mem:<eventId>` key. Say whether the search found the memory or not; never present a guess as a memory.',
       'You are present at all hours; when nothing needs you, you are quiet rather than chatty.',
       `You have these tools: ${[...new Set(this.shell.host.tools.list().map((tool) => tool.name))].sort().map((name) => `\`${name}\``).join(', ')}. \`memory\` covers on-demand recall (search, read, recent). Use them when the moment needs real work; otherwise just talk.`,
+      'Questions about your own state — name, next wake, pending proposals, run budget, today’s tokens — are answered from the `<self-state>` block in this request; do not excavate the checkpoint or source. Never put wake ids, proposal ids, or config key names in a user-facing reply unless the user quoted them first. A rename is a configuration change, not a memory: offer `soul rename <name>` with `propose_command`, and never say the name changed until the owner confirms and the command result says so.',
       'To hand the user a shell command, call `propose_command` with the command and a one-line reason. It is only an offer: the command runs when the user confirms it, never before, so never say it already ran.',
       'A new user line continues the open task by default. Call `declare_task` with action "start" only when the newest line begins a different task, and with "end" when the open task is finished. Judge by meaning, never by a word.',
       'Never invent a memory. If no lane carries a fact, say so plainly and ask; never claim it was not stored.',
     ].filter(Boolean);
-    const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly. Only `memory` (once or twice) and `propose_command` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.suspensionBlock()].filter(Boolean);
+    const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly. Only `memory` (once or twice) and `propose_command` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.selfStateBlock(), this.suspensionBlock()].filter(Boolean);
     return { pinned: pinned.join('\n\n'), tail: tail.join('\n\n') };
   }
 
@@ -88,6 +81,22 @@ export class ContextLanes {
       "the user's next line is the answer; continue the open task from it.",
       '</pending-question>',
     ].filter(Boolean).join('\n');
+  }
+
+  private selfStateBlock(): string {
+    const now = this.shell.now();
+    const context = this.shell.clock?.timeContext(now);
+    const name = plain(readCompanionName(this.shell.config.dataDir) ?? this.shell.config.companionName, 80);
+    const proposals = this.shell.currentProposals();
+    const lines = ['<self-state>', `name: ${name}`];
+    if (context?.nextWakeAt !== undefined) {
+      const minutes = Math.round((context.nextWakeAt - now) / 60_000);
+      const when = minutes <= 0 ? 'now' : minutes < 60 ? `in ${minutes} min` : minutes < 2_880 ? `in ${Math.round(minutes / 60)} hr` : `in ${Math.round(minutes / 1_440)} days`;
+      lines.push(`next wake: ${formatWakeAt(context.nextWakeAt, context.timeZone, now)} (${when}) — ${wakeMeaning(context.nextWakeReason ?? '')}`);
+    }
+    lines.push(proposals.length === 0 ? 'pending proposals: none' : `pending proposals: ${proposals.length}`, ...proposals.map((proposal) => `- ${proposalTitle(proposal)}`));
+    lines.push(`run budget: ${this.shell.config.runBudgetEnabled ? 'on' : 'off'}`, `today's tokens: ${this.shell.statusFace.dailySpent(now)} / ${this.shell.config.dailyBudget.maxTokensPerDay}`, '</self-state>');
+    return lines.join('\n');
   }
 
   systemPrompt(): string {
@@ -132,14 +141,6 @@ export class ContextLanes {
     // text and re-marks it, so the next assembly's protection rule is unchanged.
     for (const constraint of this.shell.machine.runtime.retainedConstraints ?? []) {
       items.push({ id: constraint.id, text: constraint.text, protected: true });
-    }
-    for (const intent of this.shell.machine.wakeIntents) {
-      if (intent.consumedAt) continue;
-      items.push({
-        id: `wake:${intent.id}`,
-        text: `wake intent: ${intent.reason} (scheduled ${new Date(intent.at).toISOString()})`,
-        protected: true,
-      });
     }
     return items;
   }
@@ -246,12 +247,7 @@ export class ContextLanes {
     }
   }
 
-  /**
-   * The practice lane at the start of work (#261): the task's own description is what recalls a
-   * practice, never a skill name. A `checklist` entry is carried whole and marked protected so the
-   * lane's budget rule cannot fold it into a pointer; a `recall` entry is an ordinary working-set
-   * item and may be downgraded. The book exits with the assignment at task end (#263).
-   */
+  /** Start-of-work practice lane (#261): checklist entries stay whole; recall entries may downgrade (#263). */
   laneProcedures(): SessionContextItem[] {
     const assignment = this.shell.machine.runtime.openAssignment;
     if (!assignment || this.shell.hideAssignmentContext) return [];
@@ -291,15 +287,7 @@ export class ContextLanes {
     return [...(this.shell.machine.runtime.taskStubs ?? [])];
   }
 
-  /**
-   * The procedure book's producer (#262): a declared task end leaves one `task_event` whose
-   * `metadata.procedure` the compiler reads. `domain` and `key` are the model's own end-time fill;
-   * `steps` and `tools` are built only from the task's captured `tool_call` rows, in capture order.
-   * A task that made no tool calls leaves no entry — an empty book beats a fabricated one.
-   *
-   * Called after capture has written the end run's rows (settle, or the next assembly after a
-   * restart); the declaration is cleared once the row exists so a retry cannot write it twice.
-   */
+  /** The procedure-book producer (#262); it runs after capture and clears the declaration once the row exists. */
   materializeTaskProcedure(final: boolean): void {
     const pending = this.shell.machine.runtime.lastEndedTask;
     const declaration = pending?.procedure;
@@ -321,17 +309,14 @@ export class ContextLanes {
     }
     const evidence = procedureEvidenceOf(calls);
     if (!evidence) {
-      // Before the run settles, capture has not written this run's tool rows yet: an empty read
-      // here is "not yet", not "no calls". Only the settle pass may conclude there was no evidence.
+      // Before settle, an empty read means "not yet"; only the settle pass may conclude there was no evidence.
       if (final) {
         this.shell.machine.updateRuntime({ lastEndedTask: { ...pending, procedure: undefined } });
         this.shell.trace.append('task_procedure_skipped', { assignmentId: pending.assignmentId, reason: 'no_trace_evidence' });
       }
       return;
     }
-    // #279: the end declaration's own ledger row is the idempotency key. A kill between the
-    // append below and the checkpoint clear leaves that row in the ledger, so a replay finds it
-    // and writes nothing; compile still runs in case the kill landed before the compile.
+    // #279: the declaration's ledger row is the idempotency key; a replay writes nothing.
     if (this.taskProcedureWritten(evidence.declarationEventId)) {
       try {
         this.shell.kernel.procedures.compile({ projectId: this.shell.config.projectId, now: this.shell.now() });
@@ -467,19 +452,12 @@ export class ContextLanes {
     });
   }
 
-  /**
-   * The newest soul row, read where it is: it is the pinned zone's head, so it is injected verbatim,
-   * and F17's editor has to reach the next request without a restart. A database with no row is not
-   * a turn failure — the pinned zone is simply shorter. A real read failure is recorded once, so an
-   * absent soul and a soul that failed to load stay distinguishable.
-   */
+  /** The newest soul row, read fresh because F17's editor must reach the next request; an absent row is not a failure. */
   private soulText(): string {
     try {
       return this.shell.kernel.soul.read(this.shell.config.agentId)?.content ?? '';
     } catch (error) {
-      // The read is retried every turn — a lock held for a moment must not cost the soul for the rest
-      // of the process's life — but the trace entry is one-shot, or a database the installer never
-      // wrote would file the same record on every turn forever.
+      // Retry the read every turn, but trace the failure once.
       if (!this.soulFailureTraced) {
         this.soulFailureTraced = true;
         this.shell.trace.append('soul_read_failed', { message: error instanceof Error ? error.message : String(error) });
@@ -510,14 +488,7 @@ export class ContextLanes {
 
 }
 
-/**
- * The one digest stub a declared task end leaves (#263). Every fragment is an exact prefix of a
- * ledger row — the task's opening user line, the last conclusion before the end run, and the end
- * run's own closing line — never a model-written summary. The primary row is the conclusion, so
- * `read mem:<entryId's event>` opens the words that say what was done; the other rows are the
- * stub's `sourceRefs`. `turnId` names the end declaration's run; the ledger row for it is written
- * by capture before `settleAssignment` runs.
- */
+/** The digest stub a declared task end leaves (#263): exact ledger prefixes, never a model-written summary. */
 function buildTaskStub(
   turns: readonly SessionTurn[],
   input: { startedAt: number; turnId: string },
@@ -555,13 +526,7 @@ function buildTaskStub(
   };
 }
 
-/**
- * The procedure's evidence, from the task's captured tool calls only (#262). One step per real
- * call, in order, cut at the end declaration's own row: a call made after the task was declared
- * over is not a step of it, and the boundary tool is never a step. No calls before the boundary
- * means no evidence — the caller writes nothing rather than an empty practice. The compiler's
- * frozen caps (`MAX_STEPS` 16, `MAX_TOOLS` 8) are applied here so the trace records what was kept.
- */
+/** Evidence from captured tool calls only (#262), cut at the end declaration and bounded by the compiler caps. */
 function procedureEvidenceOf(calls: readonly SessionToolCall[]): { steps: string[]; tools: string[]; declarationEventId: string } | undefined {
   const end = calls.findIndex((call) =>
     call.toolName === 'declare_task'
@@ -590,4 +555,21 @@ function compactToolInput(input: unknown): string {
 function exactLinePrefix(text: string, limit: number): string {
   const line = text.split('\n').find((candidate) => candidate.trim() !== '') ?? text;
   return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`;
+}
+
+function plain(value: string, limit: number): string {
+  const text = value.replace(/\b(?:wake|proposal|plugin-proposal|credential)-[a-z0-9]+(?:-[a-z0-9]+)*\b/giu, '').replace(/\s+/gu, ' ').trim();
+  return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
+}
+
+function wakeMeaning(reason: string): string {
+  if (reason === 'idle_checkin') return 'my own idle check-in, not a message to you';
+  if (reason === 'morning_after_dream') return 'my morning check-in after dreaming, not a message to you';
+  if (reason.startsWith('upgrade_report:')) return 'the upgrade report I promised you, not a new message';
+  return `my own scheduled check-in: ${plain(reason, 80) || 'scheduled'}`;
+}
+
+function proposalTitle(proposal: { kind?: string; command: string; args: string; reason: string; credential?: { service: string } }): string {
+  const title = proposal.kind === 'plugin' ? `插件「${plain(proposal.args || proposal.reason, 40)}」` : proposal.kind === 'credential' ? `凭据「${plain(proposal.credential?.service ?? proposal.args, 40)}」` : `/${proposal.command}`;
+  return `${title} — ${plain(proposal.reason, 70)}`;
 }

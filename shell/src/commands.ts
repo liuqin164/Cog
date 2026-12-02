@@ -1,17 +1,5 @@
-/**
- * The core command table (spec §7) — the one place a core command's name, description, argument
- * hint, availability and handler are written down.
- *
- * Three faces consume it and none restates it: the palette (`tui/commands.ts`) lists it, the
- * resident (`app.ts`) dispatches it, and the TUI (`tui/app.ts`) decides where its answer shows.
- * `surfaces` is load-bearing rather than documentation: a face may only dispatch a name the table
- * grants it, so a command deleted here disappears from all three at once and a command kept only
- * for the palette (`/exit`, `/help`) is not answered by the resident.
- *
- * Pi's own two faces drifted exactly here (20-165 deep read): `/mcp` is documented and absent from
- * the interactive builtin table, and RPC enumerates a different command list than the TUI shows.
- * One table is the fix this codebase keeps.
- */
+/** The core command table (spec §7): one source for the palette, resident and TUI faces. */
+import { readCompanionName, writeCompanionName } from './companion-name.ts';
 import { readSoul } from './install/soul.ts';
 import { contextMetricsLine, laneReportLines, type ContextMetrics, type LaneAssemblyView } from './state/session-lanes.ts';
 import type { ToolOutputAccount } from './state/context-budget.ts';
@@ -27,7 +15,7 @@ export interface CommandReply {
 
 /** Everything a handler may ask of the shell; `CompanionShell` provides it as `commandHost`. */
 export interface CommandHost {
-  config(): { dbPath: string; agentId: string; contextSweetSpot: number };
+  config(): { dbPath: string; dataDir: string; agentId: string; contextSweetSpot: number };
   lifecycle(): { state: string; seq: number; costDayTokens: number; sandbox: 'on' | 'off'; failedInbound: number; selfCare: string };
   contextTokens(): number;
   /** The newest request's tool-output account (#319); `undefined` before the first request. */
@@ -147,17 +135,26 @@ export interface CoreCommand {
 export const CORE_COMMANDS: readonly CoreCommand[] = [
   {
     name: 'soul',
-    description: '查看当前 soul（身份与称呼风格）',
+    description: '查看当前 soul（身份与称呼风格）；/soul rename <名字> 改名',
     surfaces: ['palette', 'resident', 'tui'],
-    run(host) {
+    run(host, args) {
+      const trimmed = args.trim();
+      if (trimmed !== '') {
+        const [verb = '', ...rest] = trimmed.split(/\s+/u);
+        if (verb.toLowerCase() !== 'rename' || rest.length === 0) return { text: '用法：/soul 或 /soul rename <名字>。', receipt: true };
+        const renamed = writeCompanionName(host.config().dataDir, rest.join(' '));
+        if (!renamed) return { text: '改名没有完成：install.json 不存在或写不进去；名字仍是原样。', receipt: true };
+        return { text: `名字已改为 ${renamed}。`, receipt: true };
+      }
       // Read back the kernel's newest version. The star-sea editor writes new versions; this is
       // the resident's read-only receipt.
       const { dbPath, agentId } = host.config();
+      const name = readCompanionName(host.config().dataDir) ?? agentId;
       const row = readSoul(dbPath, agentId);
-      if (!row) return { text: `soul 尚未写入。当前身份 ${agentId}。` };
+      if (!row) return { text: `soul 尚未写入。当前名字 ${name}，身份 ${agentId}。` };
       const bytes = Buffer.byteLength(row.content);
       return {
-        text: `soul v${row.version}（${bytes} 字节）：${row.content.split('\n')[0]}`,
+        text: `soul v${row.version}（${bytes} 字节；名字 ${name}）：${row.content.split('\n')[0]}`,
         data: { soul: { version: row.version, bytes, agentId: row.agentId } },
       };
     },

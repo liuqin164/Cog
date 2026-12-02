@@ -149,12 +149,13 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
       });
 
       ctx.on('transformContext', (value: unknown) => {
-        if (!Array.isArray(value) || !pendingBlock) return value;
+        const variable = config.variablePrompt();
+        if (!Array.isArray(value) || (!pendingBlock && !variable)) return value;
         const messages = value as AgentMessage[];
         const index = newestUserIndex(messages);
         const block: AgentMessage = {
           role: 'system',
-          content: [pendingBlock, config.variablePrompt()].filter(Boolean).join('\n'),
+          content: [pendingBlock, variable].filter(Boolean).join('\n'),
         };
         return index >= 0 ? [...messages.slice(0, index), block, ...messages.slice(index)] : [...messages, block];
       });
