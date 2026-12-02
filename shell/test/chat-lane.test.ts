@@ -84,6 +84,76 @@ describe('the conversational lane (#568)', () => {
     }
   }, 30_000);
 
+  test('a soul change in the chat lane drafts a real proposal and returns a receipt (#573)', async () => {
+    const original = 'soul v0：先做自己。\n';
+    const proposed = 'soul v1：把话说短些。\n';
+    const provider = new ScriptedProvider([
+      { text: '', toolCalls: [{ toolCallId: 'soul-1', toolName: 'propose_soul_edit', input: {
+        content: proposed,
+        reason: '主人要求缩短',
+        sourceRefs: ['evt-user-1'],
+        counterexample: '主人也说过喜欢长版本。',
+      } }] },
+      { text: '草稿递上了，工具回执里有字节数和依据条数。', toolCalls: [] },
+    ]);
+    const shell = makeShell(makeTempDir('chat-soul-draft-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      shell.kernel.soul.ensureDefault(shell.config.agentId, original);
+      expect(classifyLane('把你的 soul 写短一点')).toBe('chat');
+
+      const summary = await shell.submit('把你的 soul 写短一点');
+
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('propose_soul_edit');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).not.toContain('write');
+      expect(summary!.toolResults).toHaveLength(1);
+      const receipt = summary!.toolResults[0]!;
+      expect(receipt.isError).toBe(false);
+      expect(receipt.output).toContain('proposal_drafted');
+      expect(receipt.output).toContain(`${Buffer.byteLength(proposed, 'utf8')} 字节`);
+      expect(receipt.output).toContain('依据 1 条');
+      expect(receipt.output).toContain('当前版本未变');
+      expect(provider.calls[1]!.messages.find((message) => message.role === 'tool')?.content).toBe(receipt.output);
+
+      const draft = shell.backend.soul();
+      expect(draft.current?.content).toBe(original);
+      expect(draft.versions.map((version) => version.version)).toEqual([0]);
+      expect(draft.proposal?.content).toBe(proposed);
+      expect(draft.proposal?.sourceRefs).toEqual(['evt-user-1']);
+
+      const rules = [provider.calls[0]!.systemPrompt, ...provider.calls[0]!.messages.map((message) => String(message.content))].join('\n');
+      expect(rules).toContain('Only `memory` (once or twice), `propose_command`, and `propose_soul_edit` are available.');
+      expect(rules).toContain('never say the name changed, or any action done, submitted, or saved');
+      expect(rules).toContain('until this turn’s tool result says so');
+      expect(rules).toContain('quote its returned byte/token/source receipt');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('a chat-lane write attempt is vetoed, leaving no result to support a soul claim (#573)', async () => {
+    const original = 'soul v0：先做自己。\n';
+    const provider = new ScriptedProvider([
+      { text: '', toolCalls: [{ toolCallId: 'w1', toolName: 'write', input: { path: 'soul.md', content: 'soul v1' } }] },
+      { text: '没有写进去：聊天车道没有写入工具，需要的是一份 soul 草案。', toolCalls: [] },
+    ]);
+    const shell = makeShell(makeTempDir('chat-soul-no-write-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      shell.kernel.soul.ensureDefault(shell.config.agentId, original);
+
+      const summary = await shell.submit('把你的名字写进 soul');
+
+      expect(summary!.toolResults[0]!.isError).toBe(true);
+      expect(summary!.toolResults[0]!.output).toContain('tool_not_in_chat_lane');
+      expect(shell.backend.soul().proposal).toBeUndefined();
+      expect(shell.backend.soul().current?.content).toBe(original);
+      expect(shell.backend.soul().versions.map((version) => version.version)).toEqual([0]);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
   test('a task enters the work loop with the full tool set and announces escalation', async () => {
     const provider = new ScriptedProvider([
       { text: '先读一下。', toolCalls: [{ toolCallId: 'r1', toolName: 'read', input: { path: 'notes.txt' } }] },
@@ -135,7 +205,7 @@ describe('the conversational lane (#568)', () => {
 
 describe('lane classification of the 2026-12-01 evening script', () => {
   test('chat, self and explain messages stay conversational; imperatives go to work', () => {
-    for (const line of ['在吗', '你这个名字记哪里了', '记住你名字是小虾', '13:57 的唤醒是什么', '你昨晚为什么突然醒来？', '没理解 22:57 唤醒有什么用', '你知道你和其他的智能体不一样吗？']) {
+    for (const line of ['在吗', '你这个名字记哪里了', '记住你名字是小虾', '把你的名字写进 soul', '你刚才是不是把名字写进了 soul', '13:57 的唤醒是什么', '你昨晚为什么突然醒来？', '没理解 22:57 唤醒有什么用', '你知道你和其他的智能体不一样吗？']) {
       expect(classifyLane(line)).toBe('chat');
     }
     expect(classifyLane('帮我读一下 notes.txt')).toBe('work');
