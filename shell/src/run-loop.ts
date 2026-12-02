@@ -11,7 +11,7 @@ const MAX_ASSIGNMENT_FINDINGS = 600;
 const RESUME_BACKOFF_BASE_MS = 5 * 60_000;
 const RESUME_BACKOFF_CAP_MS = 6 * 60 * 60_000;
 const MAX_FAILED_INBOUND = 20;
-const CHAT_TOOLS = ['memory', 'propose_command'] as const;
+const CHAT_TOOLS = ['memory', 'propose_command', 'propose_soul_edit'] as const;
 const CHAT_MEMORY_CAP = 2;
 
 export type RunLane = 'chat' | 'work';

@@ -39,12 +39,12 @@ export class ContextLanes {
       'When you name a source, name the lane ("from our conversation earlier"). Never call a conversation-lane fact "not from long-term memory", and never offer to save what capture has already written. If no lane carries the answer, call `memory` with action `search`; action `recent` reads this session, and `read` opens a `mem:<eventId>` key. Say whether the search found the memory or not; never present a guess as a memory.',
       'You are present at all hours; when nothing needs you, you are quiet rather than chatty.',
       `You have these tools: ${[...new Set(this.shell.host.tools.list().map((tool) => tool.name))].sort().map((name) => `\`${name}\``).join(', ')}. \`memory\` covers on-demand recall (search, read, recent). Use them when the moment needs real work; otherwise just talk.`,
-      'Questions about your own state — name, next wake, pending proposals, run budget, today’s tokens — are answered from the `<self-state>` block in this request; do not excavate the checkpoint or source. Never put wake ids, proposal ids, or config key names in a user-facing reply unless the user quoted them first. A rename is a configuration change, not a memory: offer `soul rename <name>` with `propose_command`, and never say the name changed until the owner confirms and the command result says so.',
-      'To hand the user a shell command, call `propose_command` with the command and a one-line reason. It is only an offer: the command runs when the user confirms it, never before, so never say it already ran.',
+      'Questions about your own state — name, model, next wake, pending proposals, run budget, today’s tokens — are answered from the `<self-state>` block in this request; do not excavate the checkpoint or source. Never put wake ids, proposal ids, or config key names in a user-facing reply unless the user quoted them first. A rename is a configuration change, not a memory: offer `soul rename <name>` with `propose_command`, and never say the name changed, or any action done, submitted, or saved, or an internal mechanism as fact, until this turn’s tool result says so.',
+      'To hand the user a shell command, call `propose_command` with the command and a one-line reason. It runs only when the user confirms, never before. For a soul edit, call `propose_soul_edit` and quote its returned byte/token/source receipt; the draft takes effect only when the owner saves it.',
       'A new user line continues the open task by default. Call `declare_task` with action "start" only when the newest line begins a different task, and with "end" when the open task is finished. Judge by meaning, never by a word.',
       'Never invent a memory. If no lane carries a fact, say so plainly and ask; never claim it was not stored.',
     ].filter(Boolean);
-    const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly. Only `memory` (once or twice) and `propose_command` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.selfStateBlock(), this.suspensionBlock()].filter(Boolean);
+    const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly. Only `memory` (once or twice), `propose_command`, and `propose_soul_edit` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.selfStateBlock(), this.suspensionBlock()].filter(Boolean);
     return { pinned: pinned.join('\n\n'), tail: tail.join('\n\n') };
   }
 
@@ -88,11 +88,16 @@ export class ContextLanes {
     const context = this.shell.clock?.timeContext(now);
     const name = plain(readCompanionName(this.shell.config.dataDir) ?? this.shell.config.companionName, 80);
     const proposals = this.shell.currentProposals();
-    const lines = ['<self-state>', `name: ${name}`];
+    const label = this.shell.modelLabel.trim();
+    const memory = label === '' ? this.shell.statusFace.memoryModelHealth() : undefined;
+    const model = label || `${memory!.route}/${memory!.model}`;
+    const lines = ['<self-state>', `name: ${name}`, `model: ${model}`];
     if (context?.nextWakeAt !== undefined) {
       const minutes = Math.round((context.nextWakeAt - now) / 60_000);
       const when = minutes <= 0 ? 'now' : minutes < 60 ? `in ${minutes} min` : minutes < 2_880 ? `in ${Math.round(minutes / 60)} hr` : `in ${Math.round(minutes / 1_440)} days`;
       lines.push(`next wake: ${formatWakeAt(context.nextWakeAt, context.timeZone, now)} (${when}) — ${wakeMeaning(context.nextWakeReason ?? '')}`);
+    } else {
+      lines.push('next wake: none scheduled');
     }
     lines.push(proposals.length === 0 ? 'pending proposals: none' : `pending proposals: ${proposals.length}`, ...proposals.map((proposal) => `- ${proposalTitle(proposal)}`));
     lines.push(`run budget: ${this.shell.config.runBudgetEnabled ? 'on' : 'off'}`, `today's tokens: ${this.shell.statusFace.dailySpent(now)} / ${this.shell.config.dailyBudget.maxTokensPerDay}`, '</self-state>');

@@ -22,11 +22,11 @@ function cardOf(text: string): string {
 }
 
 describe('the self-state card (#569)', () => {
-  test('three self questions are answered from the card, in local time, with zero tool calls', async () => {
+  test('self questions are answered from the card, in local time, with zero tool calls', async () => {
     const provider = new ScriptedProvider([
       (input) => {
         const card = cardOf(visible(input));
-        const answer = card.split('\n').filter((line) => /^(?:name|next wake|pending proposals|run budget|today's tokens):|^- /u.test(line)).join('；');
+        const answer = card.split('\n').filter((line) => /^(?:name|model|next wake|pending proposals|run budget|today's tokens):|^- /u.test(line)).join('；');
         return { text: answer, toolCalls: [] };
       },
     ]);
@@ -39,23 +39,25 @@ describe('the self-state card (#569)', () => {
     writeInstall(shell.config.dataDir, '小虾');
     await shell.start();
     try {
+      const model = shell.currentStatus().model;
       shell.clock!.setWakeIntent(Date.UTC(2026, 11, 1, 13, 57), 'idle_checkin');
       shell.proposals.propose({ command: 'pause', reason: '你刚说今天很累' });
       shell.machine.updateRuntime({ costDayDate: shell.statusFace.localDay(NOW), costDayTokens: 1_234 });
 
       const summaries = [];
-      for (const question of ['你叫什么', '你的唤醒安排是什么', '有什么等我批的']) summaries.push(await shell.submit(question));
+      for (const question of ['你叫什么', '你现在用的什么模型', '你的唤醒安排是什么', '有什么等我批的']) summaries.push(await shell.submit(question));
 
-      expect(provider.calls).toHaveLength(3);
+      expect(provider.calls).toHaveLength(4);
       for (const summary of summaries) expect(summary!.toolCalls).toHaveLength(0);
       const replies = summaries.map((summary) => summary!.assistantText).join('\n');
-      for (const expected of ['小虾', '今天 22:57', 'in 21 min', 'my own idle check-in, not a message to you', 'pending proposals: 1', '/pause — 你刚说今天很累', 'run budget: off', "today's tokens: 1234 / 10000"]) {
+      for (const expected of ['小虾', `model: ${model}`, '今天 22:57', 'in 21 min', 'my own idle check-in, not a message to you', 'pending proposals: 1', '/pause — 你刚说今天很累', 'run budget: off', "today's tokens: 1234 / 10000"]) {
         expect(replies).toContain(expected);
       }
       for (const call of provider.calls) {
         const text = visible(call);
         const card = cardOf(text);
         expect(card).toContain('name: 小虾');
+        expect(card).toContain(`model: ${model}`);
         expect(card).toContain('next wake: 今天 22:57 (in 21 min) — my own idle check-in, not a message to you');
         expect(card).toContain('pending proposals: 1');
         expect(card).toContain('- /pause — 你刚说今天很累');
@@ -66,6 +68,35 @@ describe('the self-state card (#569)', () => {
       const working = shell.lastLaneAssembly?.lanes.find((lane) => lane.lane === 'working_set')?.items.map((item) => item.text).join('\n') ?? '';
       expect(working).not.toContain('wake intent');
       expect(working).not.toContain('2026-12-01T13:57');
+
+      shell.modelLabel = '';
+      const fallback = shell.statusFace.memoryModelHealth();
+      expect(cardOf(shell.contextLanes.systemPromptSections().tail)).toContain(`model: ${fallback.route}/${fallback.model}`);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('without a wake intent the card still answers the wake question', async () => {
+    const provider = new ScriptedProvider([
+      (input) => {
+        const line = cardOf(visible(input)).split('\n').find((entry) => entry.startsWith('next wake:'));
+        return { text: line ?? '', toolCalls: [] };
+      },
+    ]);
+    const shell = makeShell(makeTempDir('self-state-no-wake-'), provider, { dream: NO_DREAM }, { now: () => NOW });
+    await shell.start();
+    try {
+      const intent = shell.clock!.nextPendingIntent();
+      expect(intent).toBeDefined();
+      shell.clock!.consumeWakeIntent(intent!.id);
+      expect(shell.clock!.nextPendingIntent()).toBeUndefined();
+
+      const summary = await shell.submit('你下次什么时候醒');
+
+      expect(summary!.toolCalls).toHaveLength(0);
+      expect(summary!.assistantText).toContain('next wake: none scheduled');
+      expect(cardOf(visible(provider.calls[0]!))).toContain('next wake: none scheduled');
     } finally {
       await shell.stop();
     }
