@@ -22,7 +22,7 @@ function clock(): ClockService {
 describe('the time context is minute-stable (#320)', () => {
   test('milliseconds do not reach the prompt', () => {
     const block = clock().timeContextBlock(Date.UTC(2026, 10, 18, 21, 59, 21, 861));
-    expect(block).toContain('now: 2026-11-18T21:59Z');
+    expect(block).toContain('now: 2026-11-18 21:59 (UTC, Wed evening)');
     expect(block).not.toContain('.861');
     expect(block).not.toContain('21:59:21');
   });
@@ -35,17 +35,19 @@ describe('the time context is minute-stable (#320)', () => {
 
     expect(sameMinute).toBe(service.timeContextBlock(start));
     expect(nextMinute).not.toBe(sameMinute);
-    expect(nextMinute).toContain('now: 2026-11-18T22:00Z');
+    expect(nextMinute).toContain('now: 2026-11-18 22:00 (UTC, Wed evening)');
   });
 
-  test('the next wake intent is minute-stable too', () => {
+  test('the raw next wake intent no longer leaks into the time block', () => {
     const machine = {
       wakeIntents: [{ id: 'w1', at: Date.UTC(2026, 10, 18, 22, 3, 44, 512), reason: 'idle' }],
       runtime: { lastInteractionAt: undefined },
     } as unknown as StateMachine;
     const service = new ClockService(machine, config);
     const at = Date.UTC(2026, 10, 18, 21, 59, 0);
-    expect(service.timeContextBlock(at)).toContain('2026-11-18T22:03Z (idle)');
+    const block = service.timeContextBlock(at);
+    expect(block).not.toContain('next wake intent');
+    expect(block).not.toContain('2026-11-18T22:03');
   });
 });
 

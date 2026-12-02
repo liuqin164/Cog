@@ -1,8 +1,4 @@
-/**
- * The shell's process clock. The agent's own wake intentions live in the kernel's F2 ledger; the
- * checkpoint here holds only process-recovery alarms (`idle_checkin`, `morning_after_dream`, an
- * upgrade report) that must survive a restart before any agent intent exists.
- */
+/** The shell's process clock; its checkpoint alarms survive a restart before any agent intent exists. */
 import type { StateMachine } from '../state/machine.ts';
 import { isUpgradePromise } from '../upgrade/records.ts';
 import type { WakeIntent } from '../state/checkpoint.ts';
@@ -68,15 +64,14 @@ export class ClockService {
   timeContextBlock(at = this.now(), extra: string[] = []): string {
     const context = this.timeContext(at);
     const silence = context.silentForMs === undefined ? 'no recorded contact yet' : formatDuration(context.silentForMs);
-    const next = context.nextWakeAt === undefined ? 'none scheduled' : `${minuteIso(context.nextWakeAt)} (${context.nextWakeReason})`;
+    const localTime = new Intl.DateTimeFormat('en-GB', { timeZone: context.timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(context.now));
     return [
       '<time-context>',
       // Minute precision, not milliseconds (#320): a prompt cache matches on bytes, so a clock that
       // ticks inside the turn changes the prefix on every request. The model still has the minute.
-      `now: ${minuteIso(context.now)} (${context.timeZone}, ${context.weekday} ${context.dayPart})`,
+      `now: ${context.localDate} ${localTime} (${context.timeZone}, ${context.weekday} ${context.dayPart})`,
       `local date: ${context.localDate}`,
       `since last contact: ${silence}`,
-      `next wake intent: ${next}`,
       ...extra,
       '</time-context>',
     ].join('\n');
@@ -182,7 +177,3 @@ export function clockPlugin(config: ClockConfig): NativePlugin {
   };
 }
 
-/** ISO-8601 truncated to the minute, in UTC, with the `Z` the model already reads. */
-function minuteIso(at: number): string {
-  return `${new Date(Math.floor(at / 60_000) * 60_000).toISOString().slice(0, 16)}Z`;
-}

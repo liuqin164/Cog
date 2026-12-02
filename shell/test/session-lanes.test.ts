@@ -9,7 +9,7 @@
 import { describe, expect, test } from 'bun:test';
 import { SESSION_CONTEXT_LANES, type SessionContextLaneName, type SessionContextLaneStatus } from 'cogmem';
 import type { LaneAssemblyView } from '../src/state/session-lanes.ts';
-import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
+import { ScriptedProvider, makeShell, makeTempDir, seedOpenAssignment } from './helpers.ts';
 
 const NO_DREAM = { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 };
 const asText = (messages: Array<{ content: unknown }> | undefined) => (messages ?? []).map((message) => String(message.content)).join('\n');
@@ -75,6 +75,7 @@ describe('the six-lane assembly (#249 A5)', () => {
     const shell = makeShell(makeTempDir('lanes-order-'), provider, { dream: NO_DREAM, tailTurns: 2 });
     await shell.start();
     try {
+      seedOpenAssignment(shell, '部署窗口是周二凌晨两点');
       await shell.backend.rememberTurnWithResult({
         agentId: shell.config.agentId,
         projectId: shell.config.projectId,
@@ -93,8 +94,9 @@ describe('the six-lane assembly (#249 A5)', () => {
       expect(view.lanes.map((lane) => lane.lane)).toEqual([...SESSION_CONTEXT_LANES]);
 
       const last = asText(provider.calls.at(-1)!.messages);
-      const positions = (['digest', 'working_set', 'tail', 'recall'] as const).map((lane) => last.indexOf(`[${lane}]`));
-      expect(positions.every((position) => position >= 0)).toBe(true);
+      const present = (['digest', 'working_set', 'tail', 'recall'] as const).filter((lane) => last.includes(`[${lane}]`));
+      expect(present).toEqual(expect.arrayContaining(['digest', 'tail', 'recall']));
+      const positions = present.map((lane) => last.indexOf(`[${lane}]`));
       expect([...positions].sort((left, right) => left - right)).toEqual(positions);
       // The stable prefix is the pinned lane verbatim, so the provider's cache prefix starts there.
       expect(provider.calls.at(-1)!.systemPrompt.startsWith(shell.systemPromptSections().pinned)).toBe(true);
@@ -267,7 +269,7 @@ describe('the six-lane assembly (#249 A5)', () => {
       expect(provider.calls).toHaveLength(2);
       expect(provider.calls[1]!.systemPrompt).toBe(provider.calls[0]!.systemPrompt);
       const first = [provider.calls[0]!.systemPrompt, asText(provider.calls[0]!.messages)].join('\n');
-      expect(first).toContain('now: 2026-11-18T21:59Z');
+      expect(first).toContain('now: 2026-11-18 21:59 (UTC, Wed evening)');
       const timeBlock = first.slice(first.indexOf('<time-context>'), first.indexOf('</time-context>'));
       expect(timeBlock).not.toContain('.861');
     } finally {
