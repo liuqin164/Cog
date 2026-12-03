@@ -56,7 +56,6 @@ export class CaptureService {
     this.redactor = options.redactor ?? new SecretRedactor();
   }
 
-  /** The gate the pause command closes; the only predicate every write path in this module reads. */
   paused(): boolean {
     return this.options.paused?.() === true;
   }
@@ -387,7 +386,6 @@ export class CaptureService {
     return { turnId: summary.turnId, assistantEventId, toolCallEventIds, toolResultEventIds, redactionCount };
   }
 
-  /** A terminal session record: same redaction and marking, written as a task event. */
   async captureTerminalRecord(text: string, threadId: string, title = 'terminal record'): Promise<MemoryEvent | undefined> {
     if (this.paused()) {
       this.options.trace?.append('capture_paused', { kind: 'terminal-record', threadId, chars: text.length });

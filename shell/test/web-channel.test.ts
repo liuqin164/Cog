@@ -467,6 +467,40 @@ describe('web channel plugin (F12)', () => {
     }
   }, 60_000);
 
+  test('a dispatched result delivered over the web channel is the companion’s own next-turn memory', async () => {
+    const dir = makeTempDir('web-channel-result-');
+    const dataDir = join(dir, 'data');
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(join(dataDir, 'observatory-token'), `${TOKEN}\n`, { mode: 0o600 });
+    writePluginRegistry(dataDir, ['builtin:web-channel']);
+    const provider = new ScriptedProvider([{ text: '刚才那份用法我看到了。', toolCalls: [] }]);
+    const shell = makeShell(dir, provider, {
+      dataDir,
+      dbPath: join(dataDir, 'memory.sqlite'),
+      plugins: ['builtin:web-channel'],
+      dream: NO_DREAM,
+      http: { enabled: true, port: 0, hostname: '127.0.0.1' },
+    });
+    await shell.start();
+    const base = shell.httpUrl!;
+    const reader = (await fetch(`${base}/channel/web/events`)).body!.getReader();
+    const sse = new Sse(reader);
+    try {
+      const { proposal } = shell.proposals.propose({ command: 'help', args: '', reason: '给你看用法' });
+      await sse.wait('proposal');
+      const confirmed = await (await post(base, '/channel/web/proposal', { id: proposal.id, action: 'confirm' })).json() as { ok: boolean; text: string };
+      expect(confirmed.ok).toBe(true);
+      expect(confirmed.text).toContain('Enter 发送');
+
+      expect((await post(base, '/channel/web/send', { text: '把我刚收到的那份整理一下' })).status).toBe(202);
+      await waitUntil(() => provider.calls.length === 1);
+      expect(JSON.stringify(provider.calls[0]!.messages)).toContain('Enter 发送');
+    } finally {
+      await reader.cancel().catch(() => {});
+      await shell.stop();
+    }
+  }, 60_000);
+
   test('a budget pause reaches the web page as one offer with the cap and resume path', async () => {
     const dir = makeTempDir('web-channel-budget-');
     const dataDir = join(dir, 'data');

@@ -118,6 +118,67 @@ describe('an agent-offered command is an executable element, not a message', () 
   });
 });
 
+describe('a duplicate offer is reused and a delivered result is remembered', () => {
+  test('an identical pending offer is returned instead of stacked, and the tool result says so', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([
+      {
+        text: '',
+        toolCalls: [
+          { toolCallId: 'dup-1', toolName: 'propose_command', input: { command: 'pause', args: '', reason: '先递一次' } },
+          { toolCallId: 'dup-2', toolName: 'propose_command', input: { command: '/pause', args: '', reason: '再递一次' } },
+        ],
+      },
+      { text: '只递了一次。', toolCalls: [] },
+    ]);
+    const shell = makeShell(dir, provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      await shell.submit('我累了');
+      const pending = shell.currentProposals();
+      expect(pending).toHaveLength(1);
+      const results = provider.calls.at(-1)!.messages.filter((message) => message.role === 'tool');
+      expect(results.find((message) => message.toolCallId === 'dup-1')?.content).toContain('proposal_offered');
+      const second = results.find((message) => message.toolCallId === 'dup-2')?.content ?? '';
+      expect(second).toContain('proposal_already_pending');
+      expect(second).toContain(pending[0]!.id);
+      expect(traceKinds(shell, 'command_proposed')).toHaveLength(1);
+      expect(traceKinds(shell, 'command_proposal_reused')).toHaveLength(1);
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('a confirmed command result is the companion’s own turn and reaches the next request', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([
+      { text: '', toolCalls: [{ toolCallId: 'help-1', toolName: 'propose_command', input: { command: 'help', args: '', reason: '给你看用法' } }] },
+      { text: '递给你了，等你确认。', toolCalls: [] },
+      { text: '刚才那份用法我看到了。', toolCalls: [] },
+    ]);
+    const shell = makeShell(dir, provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      await shell.submit('怎么用？');
+      const confirmed = await shell.confirmProposal(shell.currentProposals()[0]!.id);
+      expect(confirmed.ok).toBe(true);
+      const delivered = confirmed.reply?.text ?? '';
+      expect(delivered).toContain('Enter 发送');
+      const turns = shell.backend.sessionTurns({
+        projectId: shell.config.projectId,
+        agentId: shell.config.agentId,
+        sessionId: shell.config.sessionId,
+      }).turns;
+      expect(turns.some((turn) => turn.role === 'assistant' && turn.text === delivered)).toBe(true);
+
+      await shell.submit('把我刚收到的那份整理一下');
+      expect(JSON.stringify(provider.calls.at(-1)!.messages)).toContain('Enter 发送');
+    } finally {
+      await shell.stop();
+    }
+  });
+});
+
 describe('the availability table is shared with the panel (spec §7)', () => {
   test('a /pin offer is refused on the spot and traced, and nothing enters the pending state', async () => {
     const dir = makeTempDir();
