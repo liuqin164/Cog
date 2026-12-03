@@ -125,6 +125,32 @@ describe('telegram slash-command dispatch (#571)', () => {
     }
   }, 30_000);
 
+  test('a confirmed command result is delivered and remembered for the next turn', async () => {
+    const dir = makeTempDir('telegram-result-');
+    const dataDir = join(dir, 'data');
+    mkdirSync(dataDir, { recursive: true });
+    const provider = new ScriptedProvider([{ text: '刚才那份用法我看到了。', toolCalls: [] }]);
+    const shell = makeShell(dir, provider, { dream: NO_DREAM });
+    await shell.start();
+    const commands: string[] = [];
+    const fake = fakeTelegramFetch();
+    const { channel } = channelFor(liveShell(shell, commands), dataDir);
+    const handleUpdate = (channel as unknown as { handleUpdate(update: unknown): Promise<void> }).handleUpdate.bind(channel);
+    try {
+      const { proposal } = shell.proposals.propose({ command: 'help', args: '', reason: '给你看用法' });
+      await handleUpdate({ update_id: 1, callback_query: { id: 'cb-help', data: `confirm:${proposal.id}`, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((call) => String(call.body.rich_message?.markdown ?? '').includes('Enter 发送')));
+      expect(shell.currentProposals()).toHaveLength(0);
+
+      await handleUpdate({ update_id: 2, message: { text: '把我刚收到的那份整理一下', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => provider.calls.length === 1);
+      expect(JSON.stringify(provider.calls[0]!.messages)).toContain('Enter 发送');
+    } finally {
+      fake.restore();
+      await shell.stop();
+    }
+  }, 30_000);
+
   test('unknown /models falls through to the ordinary chat path', async () => {
     const dir = makeTempDir('telegram-unknown-command-');
     const dataDir = join(dir, 'data');

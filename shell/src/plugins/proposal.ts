@@ -31,7 +31,7 @@ export function proposalPlugin(): NativePlugin {
           if (command.trim() === '' || reason === '') {
             throw new Error('invalid_arguments: "command" and "reason" must be non-empty strings');
           }
-          const { proposal, accepted } = proposals.propose({ command, args: field(args, 'args'), reason });
+          const { proposal, accepted, created } = proposals.propose({ command, args: field(args, 'args'), reason });
           const target = `/${proposal.command}${proposal.args === '' ? '' : ` ${proposal.args}`}`;
           if (!accepted) {
             return {
@@ -39,6 +39,7 @@ export function proposalPlugin(): NativePlugin {
               isError: true,
             };
           }
+          if (!created) return { output: `proposal_already_pending: ${target} 已经在等你确认（提议 ${proposal.id}）；没有重复递交，确认或放弃这一条即可。`, isError: false };
           return {
             output: `proposal_offered: ${target} 已递给用户，等待确认或放弃（提议 ${proposal.id}）。它还没有执行；只有用户确认后才会按同一条命令路径执行。`,
             isError: false,

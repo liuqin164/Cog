@@ -88,8 +88,8 @@ export interface ProposeInput {
 
 export interface ProposeResult {
   proposal: CommandProposal;
-  /** `false` when the command is not proposable: it never entered the pending state. */
   accepted: boolean;
+  created: boolean;
 }
 
 export class CommandProposals {
@@ -122,6 +122,11 @@ export class CommandProposals {
   propose(input: ProposeInput): ProposeResult {
     const at = this.now();
     const { command, args } = normalize(input.command, input.args);
+    const existing = this.pending().find((proposal) => proposal.command === command && proposal.args === args);
+    if (existing) {
+      this.trace.append('command_proposal_reused', { id: existing.id, command, args }, at);
+      return { proposal: existing, accepted: true, created: false };
+    }
     const id = `proposal-${at.toString(36)}-${this.seq++}`;
     const reason = input.reason.trim();
     const base = { id, command, args, reason, createdAt: at };
@@ -132,14 +137,14 @@ export class CommandProposals {
       this.trace.append('command_proposal_rejected', { id, command, args, reason, detail }, at);
       this.onChange?.(proposal);
       this.prune();
-      return { proposal, accepted: false };
+      return { proposal, accepted: false, created: false };
     }
     const proposal: CommandProposal = { ...base, status: 'pending' };
     this.byId.set(id, proposal);
     this.trace.append('command_proposed', { id, command, args, reason }, at);
     this.onChange?.(proposal);
     this.prune();
-    return { proposal, accepted: true };
+    return { proposal, accepted: true, created: true };
   }
 
   /** Prunes first, so a confirm for an expired settled entry answers "no such proposal". */

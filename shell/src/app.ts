@@ -21,7 +21,7 @@ import { credentialPlugin } from './plugins/credential.ts';
 import { askPlugin } from './plugins/ask.ts';
 import { CommandProposals, isProposableCommand, type CommandProposal } from './proposals.ts';
 import { CredentialService, type CredentialSubmission } from './credentials.ts';
-import { capturePlugin } from './plugins/capture.ts';
+import { capturePlugin, type CaptureService } from './plugins/capture.ts';
 import { sessionContextPlugin } from './plugins/session-context.ts';
 import { assignmentPlugin } from './plugins/assignment.ts';
 import { memoryToolPlugin, type MemoryToolConfig } from './plugins/memory-tool.ts';
@@ -998,10 +998,9 @@ export class CompanionShell implements ShellControl, AttachShell {
   }
 
   private get captureService() {
-    return this.host.hasService('capture') ? this.host.getService<{ captureTerminalRecord(text: string, threadId: string): Promise<unknown> }>('capture') : undefined;
+    return this.host.hasService('capture') ? this.host.getService<CaptureService>('capture') : undefined;
   }
 
-  /** The names the process can actually execute, which is what a transcript declaration must match. */
   private executableToolNames(): string[] {
     return this.host.tools.list().map((tool) => tool.name).sort();
   }
@@ -1298,12 +1297,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     return `checkpoint seq ${this.machine.seq}`;
   }
 
-  /**
-   * The resident's one command entry point, shared by the attach socket and the terminal channel.
-   * Core names come from the table (`commands.ts`); plugin commands from the host registry; anything
-   * else gets the same unknown-command receipt the other two faces give. A handler that throws is
-   * attributed to its command name in both the receipt and the trace — never a nameless error.
-   */
   async runCommand(name: string, args = ''): Promise<CommandReply> {
     const core = coreCommandFor(name, 'resident');
     if (core) return this.runCommandGuarded(name, () => core.run(this.commandHost, args));
@@ -1324,7 +1317,9 @@ export class CompanionShell implements ShellControl, AttachShell {
   }
 
   async confirmProposal(id: string): Promise<{ ok: boolean; proposal?: CommandProposal; reason?: string; reply?: CommandReply }> {
-    return this.proposalsHandlers.confirmProposal(id);
+    const result = await this.proposalsHandlers.confirmProposal(id);
+    if (result.ok && result.reply?.text && result.proposal && result.proposal.kind !== 'plugin' && result.proposal.kind !== 'credential') this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${id}:0`, role: 'assistant', content: result.reply.text, eventOrdinal: 0 });
+    return result;
   }
 
   discardProposal(id: string): CommandProposal | undefined {
