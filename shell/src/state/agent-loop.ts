@@ -335,6 +335,7 @@ export interface AgentRuntimeOptions {
 
 export class AgentRuntime {
   private steering: string[] = [];
+  private unansweredSteering: string[] = [];
   private followUps: string[] = [];
   private running = false;
   private abortController?: AbortController;
@@ -737,6 +738,8 @@ export class AgentRuntime {
         )) as TurnDecision;
         await this.options.bus.emit('turn_end', { type: 'turn_end', turnIndex, message: assistantDraft, toolResults }, { runId: input.runId });
 
+        if (this.unansweredSteering.length > 0 && assistantDraft.content.trim() !== '') this.unansweredSteering.pop();
+
         if (turn.usage) {
           const tokenTotal = (turn.usage.input ?? 0) + (turn.usage.output ?? 0);
           tokens += tokenTotal;
@@ -838,6 +841,11 @@ export class AgentRuntime {
       this.abortController = undefined;
     }
 
+    if (this.unansweredSteering.length > 0) {
+      this.steering.unshift(...this.unansweredSteering.splice(0));
+      this.persistQueues();
+    }
+
     const assistantMessages = context.project().filter((message) => message.role === 'assistant' && message.content);
     const assistantText = assistantMessages.map((message) => message.content).join('\n');
     const summary: RunSummary = {
@@ -886,21 +894,14 @@ export class AgentRuntime {
     return summary;
   }
 
-  /**
-   * Steering drains here: after the turn's tool batch, before the next turn begins. The trace record
-   * makes the timing legible — a long tool call is exactly when a user types, and the survival run
-   * needs to read back which turn their line landed on.
-   */
   private async drainSteering(context: ContextProjection, runId: string, afterTurn: number): Promise<void> {
-    const count = this.steering.length;
-    while (this.steering.length > 0) {
-      const queued: AgentMessage = { role: 'user', content: this.steering.shift()! };
-      context.append(queued);
-      await this.emitUserMessage(queued, runId);
-    }
-    // Injected is durable too: a kill after this point must not re-deliver what the model already saw.
+    const text = this.steering.shift()!;
+    this.unansweredSteering.push(text);
+    const queued: AgentMessage = { role: 'user', content: text };
+    context.append(queued);
+    await this.emitUserMessage(queued, runId);
     this.persistQueues();
-    this.options.trace?.append('steering_injected', { runId, afterTurn, beforeTurn: afterTurn + 1, count }, this.clock());
+    this.options.trace?.append('steering_injected', { runId, afterTurn, beforeTurn: afterTurn + 1, count: 1 }, this.clock());
   }
 
   /** Pi emits the user message on the same start/end pair the assistant uses. */

@@ -109,6 +109,42 @@ describe('Pi-aligned loop', () => {
     expect(provider.calls[2].messages.some((message) => message.role === 'user' && message.content === 'follow up later')).toBe(true);
   });
 
+  test('two questions steered into one run each get their own answer', async () => {
+    const bus = new EventBus();
+    const provider = new ScriptedProvider([
+      { text: 'working', toolCalls: [{ toolCallId: 'c1', toolName: 'echo', input: {} }] },
+      (input) => {
+        const lastUser = [...input.messages].reverse().find((message) => message.role === 'user');
+        return { text: `answer:${lastUser?.content ?? ''}`, toolCalls: [] };
+      },
+    ]);
+    const runner = runtime(bus, provider);
+    bus.on('tool_execution_end', () => {
+      runner.steer('first question');
+      runner.steer('second question');
+    });
+    const summary = await runner.run({ runId: 'r', sessionId: 's', userText: 'start' });
+    expect(summary.turns).toBe(3);
+    const asked = provider.calls.slice(1).map((call) => [...call.messages].reverse().find((message) => message.role === 'user')?.content);
+    expect(asked).toEqual(['first question', 'second question']);
+    expect(summary.assistantText).toContain('answer:first question');
+    expect(summary.assistantText).toContain('answer:second question');
+    expect(runner.steeringMessages).toEqual([]);
+  });
+
+  test('an injected steer the model never answers is requeued', async () => {
+    const bus = new EventBus();
+    const provider = new ScriptedProvider([
+      { text: 'working', toolCalls: [{ toolCallId: 'c1', toolName: 'echo', input: {} }] },
+      { text: '', toolCalls: [] },
+    ]);
+    const runner = runtime(bus, provider);
+    bus.on('tool_execution_end', () => runner.steer('unanswered question'));
+    const summary = await runner.run({ runId: 'r', sessionId: 's', userText: 'start' });
+    expect(summary.turns).toBe(2);
+    expect(runner.steeringMessages).toEqual(['unanswered question']);
+  });
+
   test('turn budget overrun ends the run with budget_exceeded', async () => {
     const bus = new EventBus();
     const provider = new ScriptedProvider([{ text: 'looping', toolCalls: [{ toolCallId: 'c', toolName: 'echo', input: {} }] }]);

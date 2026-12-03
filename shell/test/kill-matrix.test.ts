@@ -192,10 +192,13 @@ describe('kill matrix: every kill point comes back to one IDLE state', () => {
       const restored = trace.find((record) => record.kind === 'steering_restored')!;
       expect(restored.steering).toBe(2);
       expect(restored.followUps).toBe(0);
-      // And they are consumed in order by the next run: the model's second request sees them FIFO.
       expect(drained.steering).toEqual([]);
-      expect(drained.calls[1], 'the restored lines reach the next request in order').toEqual(['继续', '撤回前先看一眼', '第二句排在后面']);
-      expect(drained.injected).toEqual([{ afterTurn: 1, beforeTurn: 2, count: 2 }]);
+      expect(drained.calls[1], 'the first restored line reaches the next request first').toEqual(['继续', '撤回前先看一眼']);
+      expect(drained.calls[2], 'the second follows on its own turn').toEqual(['继续', '撤回前先看一眼', '第二句排在后面']);
+      expect(drained.injected).toEqual([
+        { afterTurn: 1, beforeTurn: 2, count: 1 },
+        { afterTurn: 2, beforeTurn: 3, count: 1 },
+      ]);
     } finally {
       if (!first.child.killed) first.child.kill('SIGKILL');
     }
