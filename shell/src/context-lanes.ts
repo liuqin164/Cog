@@ -496,7 +496,7 @@ export class ContextLanes {
 }
 
 function replyStyleDirective(text: string): boolean {
-  return REPLY_STYLE_RE.test(text) || (REPLY_FORMAT_RE.test(text) && REPLY_REQUEST_RE.test(text));
+  return !/^(?:为什么|为何|怎么|是不是)|[?？]$|吗[。.!！]?$/u.test(text.trim()) && (REPLY_STYLE_RE.test(text) || REPLY_FORMAT_RE.test(text)) && REPLY_REQUEST_RE.test(text);
 }
 
 function buildTaskStub(

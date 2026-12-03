@@ -90,3 +90,66 @@ describe('a repeated reply-style instruction becomes a hard constraint (#574)', 
     }
   }, 30_000);
 });
+
+describe('questions and comments are not reply-style directives (#574)', () => {
+  for (const directive of ['回答简短一点', '以后别用模板', '不要小标题，分节写']) {
+    test(`the style directive "${directive}" persists after a second turn`, async () => {
+      const provider = new ScriptedProvider([{ text: '好。', toolCalls: [] }]);
+      const shell = makeShell(makeTempDir('reply-style-question-positive-'), provider, { dream: NO_DREAM });
+      await shell.start();
+      try {
+        shell.kernel.soul.ensureDefault(shell.config.agentId, original);
+        const pinned = shell.systemPromptSections().pinned;
+        await shell.submit(directive);
+        expect(shell.backend.soul().proposal).toBeUndefined();
+        expect(lastContext(provider)).not.toContain('<reply-style>');
+        await shell.submit(directive);
+        expect(shell.backend.soul().proposal?.reason).toContain(directive);
+        expect(markerRows(shell)).toHaveLength(1);
+        expect(lastContext(provider)).toContain('<reply-style>');
+        expect(lastContext(provider)).toContain(directive);
+        expect(shell.systemPromptSections().pinned).toBe(pinned);
+      } finally {
+        await shell.stop();
+      }
+    }, 30_000);
+  }
+
+  for (const question of ['为什么你的回答这么简短', '你为什么老用模板？', '回答能简短一点吗']) {
+    test(`the question "${question}" is not persisted even when repeated`, async () => {
+      const provider = new ScriptedProvider([{ text: '好。', toolCalls: [] }]);
+      const shell = makeShell(makeTempDir('reply-style-question-negative-'), provider, { dream: NO_DREAM });
+      await shell.start();
+      try {
+        shell.kernel.soul.ensureDefault(shell.config.agentId, original);
+        const pinned = shell.systemPromptSections().pinned;
+        await shell.submit(question);
+        await shell.submit(question);
+        expect(shell.backend.soul().proposal).toBeUndefined();
+        expect(markerRows(shell)).toHaveLength(0);
+        expect(lastContext(provider)).not.toContain('<reply-style>');
+        expect(shell.systemPromptSections().pinned).toBe(pinned);
+      } finally {
+        await shell.stop();
+      }
+    }, 30_000);
+  }
+
+  test('the comment "这个模板不错" is not persisted even when repeated', async () => {
+    const provider = new ScriptedProvider([{ text: '好。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('reply-style-comment-negative-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      shell.kernel.soul.ensureDefault(shell.config.agentId, original);
+      const pinned = shell.systemPromptSections().pinned;
+      await shell.submit('这个模板不错');
+      await shell.submit('这个模板不错');
+      expect(shell.backend.soul().proposal).toBeUndefined();
+      expect(markerRows(shell)).toHaveLength(0);
+      expect(lastContext(provider)).not.toContain('<reply-style>');
+      expect(shell.systemPromptSections().pinned).toBe(pinned);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+});
