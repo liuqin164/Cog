@@ -16,6 +16,11 @@ const CHANNEL_RECAP_TURNS = 6;
 const CHANNEL_RECAP_TEXT_CHARS = 180;
 const CHANNEL_RECAP_TOOLS_PER_TURN = 3;
 const CHANNEL_RECAP_SCAN = 200;
+const REPLY_STYLE_REASON = 'reply_style.repeated';
+const REPLY_STYLE_PREFIX = '回复风格（主人重复要求）：';
+const REPLY_STYLE_RE = /(?:模板|格式|排版|简短|简洁|精简|啰嗦|冗长|长篇大论|小标题|分节|加粗|粗体|列点|标题|编号|列表|markdown|\btemplat\w*|\bformat\w*|\bconcise\b|\bbrief\w*|\bverbose\b|\bbullet\w*)/iu;
+const REPLY_FORMAT_RE = /(?:标题|编号|列表|分段|分节|markdown|\bformat\w*|\bbullet\w*)/iu;
+const REPLY_REQUEST_RE = /(?:不要|别|不用|不必|不能|能不能|可不可以|以后|回复|回答|改成|换成|写成|请用|\bkeep\b|\bmake\b|\breply\b|\banswer\b|\bdon't\b|\bdo not\b)/iu;
 
 export class ContextLanes {
   private readonly redactor = new SecretRedactor();
@@ -25,11 +30,27 @@ export class ContextLanes {
 
   constructor(private readonly shell: CompanionShell) {}
 
-  /**
-   * The pinned zone is the soul, identity and rules, byte-identical across requests so a provider
-   * prefix cache can hit. The variable tail is the only per-turn content: live time, the self-state
-   * card and a pending question.
-   */
+  recordRepeatedStyleDirective(text: string): void {
+    if (this.shell.runLane !== 'chat' || !replyStyleDirective(text)) return;
+    try {
+      const soul = this.shell.backend.soul();
+      if (soul.audit.some((entry) => entry.reason?.startsWith(REPLY_STYLE_REASON))) return;
+      const turns = this.shell.backend.sessionTurns({ projectId: this.shell.config.projectId, agentId: this.shell.config.agentId, sessionId: this.shell.config.sessionId }).turns;
+      const sourceRefs = turns.filter((turn) => turn.role === 'user' && replyStyleDirective(turn.text)).map((turn) => turn.eventId).slice(-5);
+      if (sourceRefs.length === 0) return;
+      const directive = text.replace(/\s+/gu, ' ').trim().slice(0, 500);
+      const current = soul.current?.content.trimEnd() ?? '';
+      this.shell.backend.proposeSoulEdit({
+        content: current + (current ? '\n\n' : '') + REPLY_STYLE_PREFIX + directive + '\n',
+        reason: `${REPLY_STYLE_REASON}: ${directive}`,
+        sourceRefs,
+        noCounterexampleScope: '本会话内未发现主人要求保留模板或更长格式的相反指令。',
+      });
+    } catch (error) {
+      this.shell.trace.append('reply_style_record_failed', { message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   systemPromptSections(): { pinned: string; tail: string } {
     const pinned = [
       this.soulText(),
@@ -44,15 +65,10 @@ export class ContextLanes {
       'A new user line continues the open task by default. Call `declare_task` with action "start" only when the newest line begins a different task, and with "end" when the open task is finished. Judge by meaning, never by a word.',
       'Never invent a memory. If no lane carries a fact, say so plainly and ask; never claim it was not stored.',
     ].filter(Boolean);
-    const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly. Only `memory` (once or twice), `propose_command`, and `propose_soul_edit` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.selfStateBlock(), this.suspensionBlock()].filter(Boolean);
+    const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly. Only `memory` (once or twice), `propose_command`, and `propose_soul_edit` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.selfStateBlock(), this.replyStyleBlock(), this.suspensionBlock()].filter(Boolean);
     return { pinned: pinned.join('\n\n'), tail: tail.join('\n\n') };
   }
 
-  /**
-   * The open assignment as the `working_set` lane's first open loop. A budget stop writes where it
-   * stopped and what is next; the next run (user or autonomous wake) reads it verbatim, so the work
-   * does not restart from the same file read.
-   */
   private openAssignmentBlock(): string {
     const assignment = this.shell.machine.runtime.openAssignment;
     if (!assignment || this.shell.hideAssignmentContext) return '';
@@ -66,11 +82,6 @@ export class ContextLanes {
     ].filter(Boolean).join('\n');
   }
 
-  /**
-   * The resumed run's half of a question pause (#228): the answer is the run's user text, and this
-   * block is what makes that answer answerable. It is rendered only while the object exists, which
-   * is until the resumed run settles — the question object is gone from an idle shell.
-   */
   private suspensionBlock(): string {
     const suspension = this.shell.machine.runtime.suspension;
     if (!suspension || suspension.kind !== 'question' || suspension.question === undefined) return '';
@@ -81,6 +92,13 @@ export class ContextLanes {
       "the user's next line is the answer; continue the open task from it.",
       '</pending-question>',
     ].filter(Boolean).join('\n');
+  }
+
+  private replyStyleBlock(): string {
+    try {
+      const directive = this.shell.backend.soul().audit.find((row) => row.reason?.startsWith(`${REPLY_STYLE_REASON}:`))?.reason?.slice(REPLY_STYLE_REASON.length + 2).trim() ?? '';
+      return directive ? `<reply-style>\n${directive}\n</reply-style>` : '';
+    } catch { return ''; }
   }
 
   private selfStateBlock(): string {
@@ -109,17 +127,14 @@ export class ContextLanes {
     return [pinned, tail].filter(Boolean).join('\n\n');
   }
 
-  /** The active model route's sweet spot, with the shell config as the built-in route's value. */
   targetTokens(): number {
     return this.shell.modelRouter?.targetTokens ?? this.shell.config.contextSweetSpot;
   }
 
-  /** The stable pinned lane: the soul and the shell's rules, split into renderable paragraphs. */
   lanePinned(): string[] {
     return this.systemPromptSections().pinned.split('\n\n').filter(Boolean);
   }
 
-  /** The compiled profile's current entries, one renderable line per entry. */
   laneProfile(): string[] {
     try {
       return this.shell.kernel.profile
@@ -141,9 +156,6 @@ export class ContextLanes {
     items.push(...this.lanePluginDossiers(query, toolNames));
     items.push(...this.laneChannelRecap(runId));
     items.push(...this.laneProcedures());
-    // A constraint the task-end exit retained is not task material (#255, #263). It was already
-    // classified by the kernel's own markers during the last assembly; the shell only keeps the
-    // text and re-marks it, so the next assembly's protection rule is unchanged.
     for (const constraint of this.shell.machine.runtime.retainedConstraints ?? []) {
       items.push({ id: constraint.id, text: constraint.text, protected: true });
     }
@@ -252,7 +264,6 @@ export class ContextLanes {
     }
   }
 
-  /** Start-of-work practice lane (#261): checklist entries stay whole; recall entries may downgrade (#263). */
   laneProcedures(): SessionContextItem[] {
     const assignment = this.shell.machine.runtime.openAssignment;
     if (!assignment || this.shell.hideAssignmentContext) return [];
@@ -292,7 +303,6 @@ export class ContextLanes {
     return [...(this.shell.machine.runtime.taskStubs ?? [])];
   }
 
-  /** The procedure-book producer (#262); it runs after capture and clears the declaration once the row exists. */
   materializeTaskProcedure(final: boolean): void {
     const pending = this.shell.machine.runtime.lastEndedTask;
     const declaration = pending?.procedure;
@@ -314,14 +324,12 @@ export class ContextLanes {
     }
     const evidence = procedureEvidenceOf(calls);
     if (!evidence) {
-      // Before settle, an empty read means "not yet"; only the settle pass may conclude there was no evidence.
       if (final) {
         this.shell.machine.updateRuntime({ lastEndedTask: { ...pending, procedure: undefined } });
         this.shell.trace.append('task_procedure_skipped', { assignmentId: pending.assignmentId, reason: 'no_trace_evidence' });
       }
       return;
     }
-    // #279: the declaration's ledger row is the idempotency key; a replay writes nothing.
     if (this.taskProcedureWritten(evidence.declarationEventId)) {
       try {
         this.shell.kernel.procedures.compile({ projectId: this.shell.config.projectId, now: this.shell.now() });
@@ -383,7 +391,6 @@ export class ContextLanes {
     });
   }
 
-  /** Whether the same end declaration already produced its task_event (#279). */
   private taskProcedureWritten(declarationEventId: string): boolean {
     try {
       return this.shell.backend.taskProcedureRecorded({
@@ -457,12 +464,10 @@ export class ContextLanes {
     });
   }
 
-  /** The newest soul row, read fresh because F17's editor must reach the next request; an absent row is not a failure. */
   private soulText(): string {
     try {
       return this.shell.kernel.soul.read(this.shell.config.agentId)?.content ?? '';
     } catch (error) {
-      // Retry the read every turn, but trace the failure once.
       if (!this.soulFailureTraced) {
         this.soulFailureTraced = true;
         this.shell.trace.append('soul_read_failed', { message: error instanceof Error ? error.message : String(error) });
@@ -471,9 +476,6 @@ export class ContextLanes {
     }
   }
 
-  /**
-   * The durable prompt log. A restart has to be able to reconstruct the run.
-   */
   recordPrompt(input: {
     runId: string;
     sessionId: string;
@@ -493,7 +495,10 @@ export class ContextLanes {
 
 }
 
-/** The digest stub a declared task end leaves (#263): exact ledger prefixes, never a model-written summary. */
+function replyStyleDirective(text: string): boolean {
+  return REPLY_STYLE_RE.test(text) || (REPLY_FORMAT_RE.test(text) && REPLY_REQUEST_RE.test(text));
+}
+
 function buildTaskStub(
   turns: readonly SessionTurn[],
   input: { startedAt: number; turnId: string },
@@ -531,7 +536,6 @@ function buildTaskStub(
   };
 }
 
-/** Evidence from captured tool calls only (#262), cut at the end declaration and bounded by the compiler caps. */
 function procedureEvidenceOf(calls: readonly SessionToolCall[]): { steps: string[]; tools: string[]; declarationEventId: string } | undefined {
   const end = calls.findIndex((call) =>
     call.toolName === 'declare_task'
@@ -547,7 +551,6 @@ function procedureEvidenceOf(calls: readonly SessionToolCall[]): { steps: string
   return { steps, tools, declarationEventId: calls[end]!.eventId };
 }
 
-/** A tool call's input, one line and bounded: the step names what was called, not the whole file. */
 function compactToolInput(input: unknown): string {
   if (input === undefined) return '';
   const text = typeof input === 'string' ? input : JSON.stringify(input);
@@ -556,7 +559,6 @@ function compactToolInput(input: unknown): string {
   return oneLine.length <= 120 ? oneLine : `${oneLine.slice(0, 119)}…`;
 }
 
-/** The first non-empty line, cut to `limit`; the kept part is an exact prefix of the ledger row. */
 function exactLinePrefix(text: string, limit: number): string {
   const line = text.split('\n').find((candidate) => candidate.trim() !== '') ?? text;
   return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`;
