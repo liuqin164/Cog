@@ -183,6 +183,7 @@ export class RunLoop {
     this.shell.runLane = lane;
     this.shell.trace.append('run_lane', { runId, lane, tools: lane === 'chat' ? [...CHAT_TOOLS] : null });
     this.shell.currentRunUserText = text;
+    this.shell.contextLanes.recordRepeatedStyleDirective(text);
     this.shell.cage!.beginRun(runId, tier, tier === 'work' ? (grant ?? this.shell.machine.runtime.openAssignment?.grant) : undefined, lane === 'chat' ? { tools: CHAT_TOOLS, maxMemoryReads: CHAT_MEMORY_CAP } : undefined);
     const deferredAssignment = (this.detachedAssignmentId !== undefined && this.detachedAssignmentId === this.shell.machine.runtime.openAssignment?.id)
       || (trigger === 'emergence_due' && tier === 'autonomous' && this.shell.machine.runtime.openAssignment !== undefined);
