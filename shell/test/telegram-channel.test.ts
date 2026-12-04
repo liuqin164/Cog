@@ -66,6 +66,27 @@ function startFakeTelegram(options: { richError?: string } = {}) {
   };
 }
 
+function stubTelegramFetch(options: { draftError?: string } = {}) {
+  const updates: any[] = [];
+  const sent: Sent[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input);
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, any> : {};
+    if (url.includes('/getUpdates')) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return Response.json({ ok: true, result: updates.filter((update) => update.update_id >= Number(body.offset ?? 0)) });
+    }
+    const method = url.split('/').pop() ?? '';
+    sent.push({ method, body });
+    if (method === 'sendRichMessageDraft' && options.draftError) {
+      return Response.json({ ok: false, description: options.draftError }, { status: 400 });
+    }
+    return Response.json({ ok: true, result: true });
+  }) as typeof fetch;
+  return { sent, push: (update: any) => updates.push(update), restore: () => { globalThis.fetch = original; } };
+}
+
 function writeConfig(dataDir: string, apiBase: string): void {
   mkdirSync(dataDir, { recursive: true });
   writeFileSync(
@@ -378,6 +399,7 @@ describe('telegram channel plugin (F12)', () => {
       fake.push({ update_id: 2, message: { text: '帮我查一下部署窗口', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
       await waitUntil(() => fake.sent.some((entry) => deliveryText(entry) === '结论：周二。'));
       expect(fake.sent.some((entry) => deliveryText(entry) === '我先查一下文件。')).toBe(false);
+      expect(fake.sent.find((entry) => deliveryText(entry) === '结论：周二。')!.body.message_effect_id).toBe('5104841245755180586');
 
       const sentBeforeWeb = fake.sent.length;
       const answer = await shell.submit('Web 问一句。', 'web');
@@ -684,33 +706,24 @@ describe('telegram channel plugin (F12)', () => {
     }
   }, 60_000);
 
-  test('a slow Telegram run keeps one typing action alive for its chat and stops at run end or channel stop', async () => {
-    const dir = makeTempDir('telegram-typing-');
+  test('a streaming run animates one draft in place and then sends the final answer', async () => {
+    const fake = stubTelegramFetch();
+    const dir = makeTempDir('telegram-draft-stream-');
     const dataDir = join(dir, 'data');
     writeConnectedConfig(dataDir);
-    const updates: any[] = [];
-    const sent: Sent[] = [];
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: any, init?: any) => {
-      const url = String(input);
-      if (url.includes('/getUpdates')) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        const body = init?.body ? JSON.parse(String(init.body)) as { offset?: number } : {};
-        return Response.json({ ok: true, result: updates.filter((update) => update.update_id >= (body.offset ?? 0)) });
-      }
-      const method = url.split('/').pop() ?? '';
-      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
-      sent.push({ method, body });
-      return Response.json({ ok: true, result: true });
-    }) as typeof fetch;
-    const provider = new ScriptedProvider([
-      async (input: any) => {
-        const slow = input.messages.some((message: any) => message.role === 'user' && String(message.content).includes('慢慢做'));
-        if (slow) await Bun.sleep(4_600);
-        return { text: slow ? '慢答。' : 'ok', toolCalls: [] };
+    const provider = {
+      name: 'streaming',
+      model: 'streaming/test',
+      calls: [],
+      async complete(input: any) {
+        await input.onDelta?.('第一段');
+        await Bun.sleep(1_100);
+        await input.onDelta?.('，第二段');
+        await Bun.sleep(1_100);
+        return { text: '第一段，第二段。', toolCalls: [], streamed: true };
       },
-    ] as any);
-    const shell = makeShell(dir, provider, {
+    };
+    const shell = makeShell(dir, provider as any, {
       dataDir,
       dbPath: join(dataDir, 'memory.sqlite'),
       plugins: ['builtin:telegram-channel'],
@@ -719,25 +732,96 @@ describe('telegram channel plugin (F12)', () => {
     try {
       await shell.start();
       await waitUntil(() => shell.host.hasService('telegramChannel'));
-      updates.push({ update_id: 1, message: { text: '慢慢做一下', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
-      await waitUntil(() => sent.some((entry) => deliveryText(entry) === '慢答。'), 10_000);
-      const typing = sent.filter((entry) => entry.method === 'sendChatAction');
-      expect(typing.length).toBeGreaterThanOrEqual(2);
-      expect(typing.every((entry) => entry.body.chat_id === String(OWNER) && entry.body.action === 'typing')).toBe(true);
-      const beforeStop = typing.length;
-      await Bun.sleep(4_500);
-      expect(sent.filter((entry) => entry.method === 'sendChatAction')).toHaveLength(beforeStop);
-
-      const beforeSecond = sent.filter((entry) => entry.method === 'sendChatAction').length;
-      updates.push({ update_id: 2, message: { text: '慢慢做第二次', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
-      await waitUntil(() => sent.filter((entry) => entry.method === 'sendChatAction').length > beforeSecond, 6_000);
-      shell.host.getService<any>('telegramChannel').disconnect();
-      const atDisconnect = sent.filter((entry) => entry.method === 'sendChatAction').length;
-      await Bun.sleep(4_500);
-      expect(sent.filter((entry) => entry.method === 'sendChatAction')).toHaveLength(atDisconnect);
+      fake.push({ update_id: 1, message: { text: '慢慢说', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendRichMessage' && entry.body.rich_message?.markdown === '第一段，第二段。'));
+      const drafts = fake.sent.filter((entry) => entry.method === 'sendRichMessageDraft');
+      expect(drafts.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(drafts.map((entry) => entry.body.draft_id)).size).toBe(1);
+      expect(drafts[0]!.body.draft_id).toBeGreaterThan(0);
+      expect(drafts.every((entry) => entry.body.chat_id === String(OWNER))).toBe(true);
+      expect(drafts.some((entry) => entry.body.rich_message?.markdown === '')).toBe(true);
+      expect(drafts.some((entry) => entry.body.rich_message?.markdown === '第一段')).toBe(true);
+      expect(drafts.some((entry) => entry.body.rich_message?.markdown === '第一段，第二段')).toBe(true);
+      expect(fake.sent.some((entry) => entry.method === 'sendChatAction')).toBe(false);
     } finally {
       await shell.stop();
-      globalThis.fetch = originalFetch;
+      fake.restore();
     }
-  }, 40_000);
+  }, 60_000);
+
+  test('a rich draft failure falls back to a plain draft and still finalizes', async () => {
+    const fake = stubTelegramFetch({ draftError: 'drafts unavailable' });
+    const dir = makeTempDir('telegram-draft-fallback-');
+    const dataDir = join(dir, 'data');
+    writeConnectedConfig(dataDir);
+    const provider = {
+      name: 'streaming',
+      model: 'streaming/test',
+      calls: [],
+      async complete(input: any) {
+        await input.onDelta?.('第一段');
+        await Bun.sleep(1_100);
+        return { text: '第一段。', toolCalls: [], streamed: true };
+      },
+    };
+    const shell = makeShell(dir, provider as any, {
+      dataDir,
+      dbPath: join(dataDir, 'memory.sqlite'),
+      plugins: ['builtin:telegram-channel'],
+      dream: NO_DREAM,
+    });
+    try {
+      await shell.start();
+      await waitUntil(() => shell.host.hasService('telegramChannel'));
+      fake.push({ update_id: 1, message: { text: '慢慢说', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendRichMessage' && entry.body.rich_message?.markdown === '第一段。'));
+      const plain = fake.sent.filter((entry) => entry.method === 'sendMessageDraft');
+      expect(plain.length).toBeGreaterThanOrEqual(2);
+      expect(plain.every((entry) => entry.body.chat_id === String(OWNER))).toBe(true);
+      expect(plain.some((entry) => entry.body.text === '第一段')).toBe(true);
+      const fallback = shell.trace.read().find((record) => record.kind === 'telegram_rich_draft_fallback');
+      expect(fallback).toBeDefined();
+      expect(String(fallback?.message)).toContain('drafts unavailable');
+    } finally {
+      await shell.stop();
+      fake.restore();
+    }
+  }, 60_000);
+
+  test('a failed run discards its draft and leaves the failure notice as the last message', async () => {
+    const fake = stubTelegramFetch();
+    const dir = makeTempDir('telegram-draft-error-');
+    const dataDir = join(dir, 'data');
+    writeConnectedConfig(dataDir);
+    const provider = {
+      name: 'streaming',
+      model: 'streaming/test',
+      calls: [],
+      async complete(input: any) {
+        await input.onDelta?.('第一段');
+        await Bun.sleep(1_100);
+        throw new Error('mg_gateway_error: 503 provider down');
+      },
+    };
+    const shell = makeShell(dir, provider as any, {
+      dataDir,
+      dbPath: join(dataDir, 'memory.sqlite'),
+      plugins: ['builtin:telegram-channel'],
+      dream: NO_DREAM,
+    });
+    try {
+      await shell.start();
+      await waitUntil(() => shell.host.hasService('telegramChannel'));
+      fake.push({ update_id: 1, message: { text: '帮我查一下部署窗口', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendRichMessage' && String(entry.body.rich_message?.markdown).includes('模型线路故障')), 10_000);
+      expect(fake.sent.some((entry) => entry.method === 'sendRichMessageDraft' && entry.body.rich_message?.markdown === '第一段')).toBe(true);
+      const drafts = fake.sent.filter((entry) => entry.method === 'sendRichMessageDraft').length;
+      await Bun.sleep(1_200);
+      expect(fake.sent.filter((entry) => entry.method === 'sendRichMessageDraft')).toHaveLength(drafts);
+      expect(deliveryText(fake.sent.at(-1)!)).toContain('模型线路故障');
+    } finally {
+      await shell.stop();
+      fake.restore();
+    }
+  }, 60_000);
 });
