@@ -2,10 +2,10 @@
  * #226 soak discriminator — the criteria are frozen here, before any run:
  *
  *   warmup:        first 20 cycles discarded (JIT, lazy imports, first fills)
- *   sampling:     every 10 cycles after warmup, 10 samples (cycles 20, 30, … 110)
+ *   sampling:     every 2 cycles after warmup, 50 samples (cycles 20, 22, … 118)
  *   sample:       Bun.gc(true), then process.memoryUsage().rss and .heapUsed
  *   judgement:    rss end-to-end (last sample − first sample) < 96 MiB
- *                 heap slope < 64 KiB/cycle
+ *                 heap slope < 64 KiB/cycle, Theil–Sen (median of pairwise slopes)
  *                 The per-cycle RSS slope is logged for diagnosis, not asserted (#230).
  *   rss bound:    calibrated on the development box (Linux, Bun 1.3.14, 96 GB disk) over
  *                 seven full 120-cycle runs of this exact load: end-to-end was 9.7, 18.0,
@@ -26,6 +26,19 @@
  *                 `wal_autocheckpoint=256` removed the root cause, but the remaining slope still
  *                 flips sign run to run. The two criteria kept below are the ones that actually
  *                 measure retention; tuning the slope further would chase the allocator.
+ *   why the heap slope estimator changed (#555): 10-point OLS gives late post-GC spikes
+ *                 leverage, so a few can drag the estimate over the line without retention. On a
+ *                 synthetic 128 KiB-Gaussian series with 5% × 4 MiB spikes (20,000 runs), OLS-10
+ *                 had 14.4 KiB/cycle SD, 2.1% false trips at a leak-free 29k slope and 12.2% at
+ *                 60k, and missed a 68k leak 18.2% of the time; the CI readings 65,685 and
+ *                 71,968 are that tail, not a leak. The gate is now Theil–Sen over 50 samples
+ *                 every 2 cycles (still 120 cycles): SD 0.72 KiB/cycle, 0.00% trips at 29k and
+ *                 60k, 99.95% at 68k, 100% at 128k; the spike-free model gives SD 0.65k and
+ *                 100% at 68k. Six probe runs of this loop with the HTTP transport stubbed
+ *                 (the sandbox refuses loopback and Unix-socket binds, so attach was off) read
+ *                 OLS-10 42.9–51.3 KiB/cycle and Theil–Sen-50 43.1–48.8 KiB/cycle (SD 3.4 vs
+ *                 2.1); a 128 KiB/cycle retained-array injection read 172.7 KiB/cycle. The line
+ *                 stayed at 64 KiB/cycle; only the estimator and sample density changed.
  *   why these:    RSS in this harness swings ±30 MiB around a flat mean from forced-GC timing
  *                 (first run: 270 → 242 MiB, slope −349 KiB/cycle), so a 4 KiB/cycle line would be
  *                 below the measurement floor and could only flake. The per-turn structural leaks
@@ -46,8 +59,8 @@ import { webPlugin } from '../src/plugins/web.ts';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
 const WARMUP_CYCLES = 20;
-const SAMPLE_EVERY = 10;
-const SAMPLE_COUNT = 10;
+const SAMPLE_EVERY = 2;
+const SAMPLE_COUNT = 50;
 const TOTAL_CYCLES = WARMUP_CYCLES + SAMPLE_EVERY * SAMPLE_COUNT;
 const RSS_SLOPE_DIAGNOSTIC_BYTES_PER_CYCLE = 256 * 1024;
 const MAX_RSS_END_TO_END_BYTES = 96 * 1024 * 1024;
@@ -88,6 +101,18 @@ function slope(points: Array<{ x: number; y: number }>): number {
     denominator += (point.x - meanX) ** 2;
   }
   return denominator === 0 ? 0 : numerator / denominator;
+}
+
+function theilSenSlope(points: Array<{ x: number; y: number }>): number {
+  const slopes: number[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    for (let j = i + 1; j < points.length; j += 1) {
+      slopes.push((points[j]!.y - points[i]!.y) / (points[j]!.x - points[i]!.x));
+    }
+  }
+  slopes.sort((a, b) => a - b);
+  const middle = slopes.length >> 1;
+  return slopes.length % 2 === 0 ? (slopes[middle - 1]! + slopes[middle]!) / 2 : slopes[middle]!;
 }
 
 test('retained RSS stays flat across mixed resident cycles', async () => {
@@ -138,7 +163,7 @@ test('retained RSS stays flat across mixed resident cycles', async () => {
   }
 
   const rssSlope = slope(rssSamples);
-  const heapSlope = slope(heapSamples);
+  const heapSlope = theilSenSlope(heapSamples);
   const rssEndToEnd = rssSamples[rssSamples.length - 1]!.y - rssSamples[0]!.y;
   const summary = [
     `rss slope ${Math.round(rssSlope)} B/cycle (diagnostic; old gate ${RSS_SLOPE_DIAGNOSTIC_BYTES_PER_CYCLE})`,
