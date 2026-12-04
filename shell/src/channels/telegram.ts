@@ -74,6 +74,8 @@ interface TelegramUpdate {
 const DEFAULT_API_BASE = 'https://api.telegram.org';
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const POLL_FAILURE_LIMIT = 3;
+const DRAFT_THROTTLE_MS = 1_000;
+const MESSAGE_EFFECT_COMPLETE = '5104841245755180586';
 
 function field(value: unknown): string | undefined {
   const result = typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
@@ -121,20 +123,24 @@ class TelegramApi {
     return await this.call('getUpdates', { offset, timeout: 30, allowed_updates: ['message', 'callback_query'] }, signal) as TelegramUpdate[];
   }
 
-  async sendMessage(chatId: string, text: string, replyMarkup?: unknown): Promise<void> {
-    await this.call('sendMessage', { chat_id: chatId, text, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }) });
+  async sendMessage(chatId: string, text: string, replyMarkup?: unknown, effectId?: string): Promise<void> {
+    await this.call('sendMessage', { chat_id: chatId, text, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }), ...(effectId === undefined ? {} : { message_effect_id: effectId }) });
   }
 
-  async sendRichMessage(chatId: string, markdown: string, replyMarkup?: unknown): Promise<void> {
-    await this.call('sendRichMessage', { chat_id: chatId, rich_message: { markdown }, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }) });
+  async sendRichMessage(chatId: string, markdown: string, replyMarkup?: unknown, effectId?: string): Promise<void> {
+    await this.call('sendRichMessage', { chat_id: chatId, rich_message: { markdown }, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }), ...(effectId === undefined ? {} : { message_effect_id: effectId }) });
+  }
+
+  async sendRichMessageDraft(chatId: string, draftId: number, markdown: string): Promise<void> {
+    await this.call('sendRichMessageDraft', { chat_id: chatId, draft_id: draftId, rich_message: { markdown } });
+  }
+
+  async sendMessageDraft(chatId: string, draftId: number, text: string): Promise<void> {
+    await this.call('sendMessageDraft', { chat_id: chatId, draft_id: draftId, text });
   }
 
   async answerCallbackQuery(id: string, text: string): Promise<void> {
     await this.call('answerCallbackQuery', { callback_query_id: id, text });
-  }
-
-  async sendChatAction(chatId: string): Promise<void> {
-    await this.call('sendChatAction', { chat_id: chatId, action: 'typing' });
   }
 }
 
@@ -151,7 +157,8 @@ export class TelegramChannel {
   private offset = 0;
   private replyRuns = new Set<string>();
   private runChats = new Map<string, string>();
-  private typing?: { chatId: string; timer: ReturnType<typeof setInterval> };
+  private draft?: { runId: string; chatId: string; id: number; text: string; sent?: string; rich: boolean; timer?: ReturnType<typeof setTimeout> };
+  private draftId = 0; private draftSend: Promise<void> = Promise.resolve();
   private failures = 0;
   private lastError?: string;
 
@@ -184,7 +191,7 @@ export class TelegramChannel {
   stop(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.stopTyping();
+    this.discardDraft();
     this.stopPolling();
     this.setOffline();
   }
@@ -212,7 +219,7 @@ export class TelegramChannel {
     this.session = undefined;
     this.replyRuns.clear();
     this.runChats.clear();
-    this.stopTyping();
+    this.discardDraft();
     this.config = { apiBase: this.config.apiBase, credential };
     this.persist();
     this.state = 'pairing';
@@ -231,7 +238,7 @@ export class TelegramChannel {
     this.session = undefined;
     this.replyRuns.clear();
     this.runChats.clear();
-    this.stopTyping();
+    this.discardDraft();
     this.pairingCode = undefined;
     this.pairingExpiresAt = 0;
     this.state = 'disconnected';
@@ -246,18 +253,23 @@ export class TelegramChannel {
     if (name === 'agent_start') {
       const runId = ctx?.runId;
       const chatId = typeof runId === 'string' ? this.runChats.get(runId) : undefined;
-      if (chatId) this.startTyping(chatId);
+      if (typeof runId === 'string' && chatId) this.startDraft(runId, chatId);
+      return;
+    }
+    if (name === 'message_update') {
+      const runId = ctx?.runId;
+      const text = payload?.message?.content;
+      if (typeof runId === 'string' && payload?.message?.role === 'assistant' && typeof text === 'string') this.updateDraft(runId, text);
       return;
     }
     if (name === 'agent_end') {
       const runId = ctx?.runId;
-      const chatId = typeof runId === 'string' ? this.runChats.get(runId) : undefined;
       if (runId !== undefined) this.runChats.delete(runId);
-      if (chatId !== undefined) this.stopTyping(chatId);
+      this.discardDraft(runId);
       if (typeof runId !== 'string' || !this.replyRuns.delete(runId)) return;
       const summary = payload?.summary;
       const text = summary?.lastAssistantText;
-      if (typeof text === 'string' && text !== '') void this.send(text);
+      if (typeof text === 'string' && text !== '') void this.draftSend.then(() => this.send(text, undefined, summary?.stopReason === 'run_complete' && summary.toolCalls?.length ? MESSAGE_EFFECT_COMPLETE : undefined));
       return;
     }
     if (name === 'companion_inbound_failed') {
@@ -274,19 +286,52 @@ export class TelegramChannel {
     if (name === 'companion_emergence') void this.onEmergence(payload);
   }
 
-  private startTyping(chatId: string): void {
-    if (this.disposed || this.state !== 'connected' || this.typing?.chatId === chatId) return;
-    this.stopTyping();
-    void this.api.sendChatAction(chatId).catch(() => {});
-    const timer = setInterval(() => void this.api.sendChatAction(chatId).catch(() => {}), 4_000);
-    timer.unref?.();
-    this.typing = { chatId, timer };
+  private startDraft(runId: string, chatId: string): void {
+    this.discardDraft();
+    if (this.disposed || this.state !== 'connected') return;
+    const draft = { runId, chatId, id: ++this.draftId, text: '', rich: true } as NonNullable<TelegramChannel['draft']>;
+    this.draft = draft;
+    this.flushDraft(draft);
   }
 
-  private stopTyping(chatId?: string): void {
-    if (!this.typing || (chatId !== undefined && this.typing.chatId !== chatId)) return;
-    clearInterval(this.typing.timer);
-    this.typing = undefined;
+  private updateDraft(runId: string, text: string): void {
+    const draft = this.draft;
+    if (!draft || draft.runId !== runId) return;
+    draft.text = text.slice(0, 4_096);
+    if (draft.timer || draft.sent === draft.text) return;
+    draft.timer = setTimeout(() => this.flushDraft(draft), DRAFT_THROTTLE_MS);
+    draft.timer.unref?.();
+  }
+
+  private flushDraft(draft: NonNullable<TelegramChannel['draft']>): void {
+    if (draft.timer) clearTimeout(draft.timer);
+    draft.timer = undefined;
+    if (this.draft !== draft || draft.sent === draft.text) return;
+    const text = draft.text;
+    draft.sent = text;
+    this.draftSend = this.draftSend.then(async () => {
+      try {
+        if (draft.rich) {
+          try {
+            await this.api.sendRichMessageDraft(draft.chatId, draft.id, text);
+            return;
+          } catch (error) {
+            draft.rich = false;
+            this.options.trace.append('telegram_rich_draft_fallback', { message: error instanceof Error ? error.message : String(error) });
+          }
+        }
+        await this.api.sendMessageDraft(draft.chatId, draft.id, text);
+      } catch (error) {
+        this.options.trace.append('telegram_draft_failed', { message: error instanceof Error ? error.message : String(error) });
+      }
+    });
+  }
+
+  private discardDraft(runId?: string): void {
+    const draft = this.draft;
+    if (!draft || (runId !== undefined && draft.runId !== runId)) return;
+    if (draft.timer) clearTimeout(draft.timer);
+    this.draft = undefined;
   }
 
   private token(): string {
@@ -561,18 +606,18 @@ export class TelegramChannel {
     }
   }
 
-  private async send(text: string, replyMarkup?: unknown): Promise<void> {
+  private async send(text: string, replyMarkup?: unknown, effectId?: string): Promise<void> {
     if (this.disposed || this.state !== 'connected' || !this.config.ownerId) return;
     if (text.length <= 32768) {
       try {
-        await this.api.sendRichMessage(this.config.ownerId, text, replyMarkup);
+        await this.api.sendRichMessage(this.config.ownerId, text, replyMarkup, effectId);
         return;
       } catch (error) {
         this.options.trace.append('telegram_rich_fallback', { message: error instanceof Error ? error.message : String(error) });
       }
     }
     try {
-      await this.api.sendMessage(this.config.ownerId, text, replyMarkup);
+      await this.api.sendMessage(this.config.ownerId, text, replyMarkup, effectId);
     } catch (error) {
       this.options.trace.append('telegram_send_failed', { message: error instanceof Error ? error.message : String(error) });
     }
@@ -634,7 +679,7 @@ export function telegramChannelPlugin(options: TelegramChannelPluginOptions): Na
           return { ok: true };
         },
       });
-      for (const name of ['agent_start', 'agent_end', 'companion_inbound_failed', 'companion_command_proposal', 'companion_notice', 'companion_emergence']) {
+      for (const name of ['agent_start', 'message_update', 'agent_end', 'companion_inbound_failed', 'companion_command_proposal', 'companion_notice', 'companion_emergence']) {
         ctx.on(name, (payload: any, busCtx?: { runId?: string }) => channel.onBusEvent(name, payload, busCtx));
       }
       channel.start();
