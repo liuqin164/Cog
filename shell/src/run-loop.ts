@@ -16,6 +16,14 @@ const CHAT_MEMORY_CAP = 2;
 
 export type RunLane = 'chat' | 'work';
 
+type ExitClass = 'normal' | 'budget' | 'idle' | 'error' | 'kill' | 'suspension';
+
+interface RunSettlement {
+  runId?: string; stopReason: RunSummary['stopReason']; error?: string; summary?: RunSummary;
+  trigger: 'message_received' | 'emergence_due'; tier: CageTier; lane: RunLane; dispatch?: Trigger;
+  mutate?: boolean; notEmittedReason?: string;
+}
+
 const EXPLAIN_INTENT = /(?:为什么|为何|怎么理解|什么意思|解释|说说|讲讲|what (?:does|is|do).* mean|explain|why|how come)/iu;
 const SELF_INTENT = /(?:你(?:自己|的|在|为什么|怎么|昨晚|最近|刚才|是不是|会|想)|wake intent|唤醒|意图|做梦|梦到|睡着|醒来|yourself|\byour\b|\byou (?:think|feel|dream|wake|mean)\b)/iu;
 const TASK_INTENT = /(?:帮我|帮忙|请(?:你)?(?:帮|把|给|执行|运行|看|查|改|写|读|做)|执行|运行|跑(?:一下|个|下)?|做(?:一下|个|下|点)|改(?:一下|下|掉|成|到|好)|写(?:一个|一条|一段|一下|个|段)|修(?:一下|改|复)|查(?:一下|下|查)|找(?:一下|下|出)|读(?:一下|下|一遍|一读)|看(?:一下|看|下|一眼)|打开|部署|安装|删除|创建|提交|推送|整理|迁移|检查|搜索|备份|重启|更新|替换|重写|清理|构建|测试|实现|加上|去掉|开始|处理|任务|脚本|代码|文件|目录|仓库|数据库|日志|命令|发布|回滚|演练|完成|请求|换|忘(?:了|掉)|试(?:一下|试)|soul|插件|what(?:'s| is) in|choose|pick|select|do (?:the|this|that|something)|start|spend|build|run|fix|edit|write|create|delete|install|deploy|commit|push|check|find|search|read|open|update|change|migrate|review|clean|test|implement|refactor|cat|ls|grep|dump|wait)/iu;
@@ -199,6 +207,7 @@ export class RunLoop {
     }
     await this.shell.machine.dispatch(dispatchTrigger, { runId, reason });
 
+    let settlementAttempted = false;
     try {
       const sessionId = this.shell.pinRunSession();
       let summary: RunSummary;
@@ -214,43 +223,31 @@ export class RunLoop {
       } finally {
         this.shell.hideAssignmentContext = false;
       }
-      const outcome = lane === 'chat' ? summary.stopReason : this.settleAssignment(summary, tier, trigger);
       if (lane === 'work') { this.shell.contextLanes.materializeTaskProcedure(true); this.shell.contextLanes.materializeTaskEndStub(summary.turnId, summary.runId); }
-      if (summary.stopReason === 'run_error' && summary.error?.startsWith('model_timeout:')) this.announceModelTimeout(summary);
-      if (summary.stopReason === 'run_error' && summary.error?.startsWith('no_progress:')) this.announceNoProgress(summary);
-      if (summary.stopReason === 'run_error' && summary.error?.startsWith('mg_gateway_error:')) this.announceProviderFailure(summary);
+      settlementAttempted = true;
+      await this.settleRun({ summary, runId, stopReason: summary.stopReason, error: summary.error, trigger, tier, lane });
       if (trigger === 'message_received' && summary.stopReason === 'run_error' && isRetryableRunError(summary.error ?? '')) {
         this.enqueueInbound(text, channel ?? this.shell.currentChannel, 'failed', summary.error);
       }
-      await this.shell.machine.dispatch(outcome, { reason: summary.error ?? reason, runId });
-      if (this.shell.machine.state === 'SUSPENDED' && this.shell.machine.runtime.suspension?.kind === 'budget') {
-        this.shell.proposalsHandlers.offerResume(this.shell.machine.runtime.suspension.id);
-      }
-      this.recoverStrandedSteering(this.shell.currentChannel);
-      await this.drainInbound(true);
-      if (!this.stopping && !this.shell.clock!.nextPendingIntent()) this.shell.clock!.scheduleIdleWake();
       return summary;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.shell.trace.append('run_execute_failed', { runId, message });
-      if (this.shell.machine.state === 'RUNNING') {
+      if (!settlementAttempted) {
+        settlementAttempted = true;
         try {
-          await this.shell.machine.dispatch('run_error', { reason: `execute_failed:${message}`, runId });
-        } catch (dispatchError) {
-          this.shell.trace.append('run_execute_failed_leave_failed', {
+          await this.settleRun({
             runId,
-            message: dispatchError instanceof Error ? dispatchError.message : String(dispatchError),
+            stopReason: 'run_error',
+            error: `execute_failed:${message}`,
+            trigger,
+            tier,
+            lane,
+            dispatch: 'run_error',
           });
+        } catch (settleError) {
+          this.shell.trace.append('run_settle_failed', { runId, message: settleError instanceof Error ? settleError.message : String(settleError) });
         }
-      }
-      try {
-        this.recoverStrandedSteering(this.shell.currentChannel);
-        await this.drainInbound(true);
-      } catch (drainError) {
-        this.shell.trace.append('inbound_drain_failed', {
-          runId,
-          message: drainError instanceof Error ? drainError.message : String(drainError),
-        });
       }
       throw error;
     } finally {
@@ -408,10 +405,10 @@ export class RunLoop {
     this.shell.proposalsHandlers.noticeEscalation(brief);
   }
 
-  private announceModelTimeout(summary: RunSummary): void {
+  private announceModelTimeout(reason: string): void {
     const seconds = Math.round(this.shell.config.model.timeoutMs / 1_000);
-    const reason = (summary.error ?? '').replace(/^model_timeout:\s*/u, '');
-    const text = `模型超时（整轮上限 ${seconds} 秒），已停止本轮、不再重试${reason ? `：${reason}` : ''}`;
+    const detail = reason.replace(/^model_timeout:\s*/u, '');
+    const text = `模型超时（整轮上限 ${seconds} 秒），已停止本轮、不再重试${detail ? `：${detail}` : ''}`;
     void this.shell.host.bus.emit('terminal_print', { text: `${text}\n` });
     void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
   }
@@ -426,8 +423,7 @@ export class RunLoop {
     void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
   }
 
-  private announceProviderFailure(summary: RunSummary): void {
-    const reason = summary.error ?? 'provider_error';
+  private announceProviderFailure(reason: string, runId?: string): void {
     const kind = classifyEndpointFailure(reason);
     const retryable = kind === 'rate_limit' || /mg_gateway_error:\s*5\d\d/u.test(reason);
     const head = kind === 'rate_limit'
@@ -441,35 +437,110 @@ export class RunLoop {
     const text = `${head}${tail} 原因：${truncate(reason, 300)}`;
     void this.shell.host.bus.emit('terminal_print', { text: `${text}\n` });
     void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
-    this.shell.trace.append('run_failure_announced', { runId: summary.runId, kind, retryable, reason: truncate(reason, 300) });
+    this.shell.trace.append('run_failure_announced', { runId, kind, retryable, reason: truncate(reason, 300) });
   }
 
-  private settleAssignment(summary: RunSummary, tier: CageTier, trigger: 'message_received' | 'emergence_due'): Trigger {
+  private announceBudgetStop(reason: string): void {
+    const text = `本轮因预算上限结束：${truncate(reason, 300)}`;
+    void this.shell.host.bus.emit('terminal_print', { text: `${text}\n` });
+    void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
+  }
+
+  private announceRunFailure(reason: string): void {
+    const text = `本轮因错误结束：${truncate(reason, 300)}`;
+    void this.shell.host.bus.emit('terminal_print', { text: `${text}\n` });
+    void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
+  }
+
+  private async settleRun(input: RunSettlement): Promise<Trigger> {
+    const runId = input.runId ?? '';
+    const summary = input.summary, mutate = input.mutate !== false;
+    const outcome = mutate && summary && input.lane === 'work'
+      ? this.applyAssignmentOutcome(summary, input.tier, input.trigger)
+      : input.stopReason;
+    if (mutate) {
+      this.shell.pendingQuestion = undefined;
+      this.recoverStrandedSteering(this.shell.currentChannel);
+    }
+    const error = input.error ?? summary?.error ?? '';
+    let emitted = false, closing = 'none', notEmittedReason = input.notEmittedReason;
+    if (notEmittedReason === undefined) {
+      if (outcome === 'budget_paused') { emitted = true; closing = 'budget_offer'; }
+      else if (outcome === 'question_paused') { emitted = true; closing = 'suspension_status'; }
+      else if (input.stopReason === 'budget_exceeded') {
+        if (this.shell.statusFace.dailyBudgetExceeded()) { emitted = true; closing = 'daily_budget_notice'; }
+        else if (input.tier === 'work') { this.announceBudgetStop(error || 'budget_exceeded'); emitted = true; closing = 'budget_notice'; }
+        else notEmittedReason = 'autonomous_run_has_no_channel';
+      } else if (error.startsWith('no_progress:')) {
+        this.announceNoProgress(summary!);
+        emitted = true; closing = 'terminal_notice';
+      } else if (input.stopReason === 'run_error') {
+        if (error.startsWith('model_timeout:')) this.announceModelTimeout(error);
+        else if (error.startsWith('mg_gateway_error:')) this.announceProviderFailure(error, input.runId);
+        else this.announceRunFailure(error || 'unknown_error');
+        emitted = true; closing = 'terminal_notice';
+      } else if (input.stopReason === 'run_aborted') notEmittedReason = 'run_aborted';
+      else if (input.stopReason === 'run_complete') {
+        if ((summary?.lastAssistantText ?? summary?.assistantText ?? '').trim() === '') notEmittedReason = 'empty_final_message';
+        else { emitted = true; closing = 'assistant_message'; }
+      } else notEmittedReason = input.stopReason;
+    }
+    const classes = { run_complete: 'normal', budget_exceeded: 'budget', run_aborted: 'kill' } as const;
+    const exitClass: ExitClass = outcome === 'budget_paused' || outcome === 'question_paused' ? 'suspension'
+      : classes[input.stopReason as keyof typeof classes] ?? (error.startsWith('no_progress:') ? 'idle' : 'error');
+    const dispatch = input.dispatch ?? outcome;
+    let dispatched: Trigger | undefined, dispatchError: string | undefined;
+    if (dispatch === 'recovered_run' || this.shell.machine.state === 'RUNNING') {
+      try {
+        await this.shell.machine.dispatch(dispatch, { reason: input.error ?? summary?.error ?? input.notEmittedReason, runId: input.runId });
+        dispatched = dispatch;
+      } catch (error) {
+        dispatchError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    if (mutate && this.shell.machine.state === 'SUSPENDED' && this.shell.machine.runtime.suspension?.kind === 'budget') {
+      this.shell.proposalsHandlers.offerResume(this.shell.machine.runtime.suspension.id);
+    }
+    if (mutate) {
+      try {
+        await this.drainInbound(true);
+        if (!this.stopping && !this.shell.clock!.nextPendingIntent()) this.shell.clock!.scheduleIdleWake();
+      } catch (error) {
+        this.shell.trace.append('inbound_drain_failed', { runId, message: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    const assignment = this.shell.machine.runtime.openAssignment, suspension = this.shell.machine.runtime.suspension;
+    this.shell.trace.append('run_settled', {
+      runId: input.runId ?? null, exitClass, stopReason: input.stopReason, outcome, dispatch: dispatched ?? 'none', emitted, closing,
+      ...(notEmittedReason === undefined ? {} : { notEmittedReason }), ...(dispatchError === undefined ? {} : { dispatchError }),
+      assignmentId: assignment?.id ?? null, suspensionId: suspension?.id ?? null,
+      pendingInbound: (this.shell.machine.runtime.inboundQueue ?? []).length, pendingSteering: this.shell.runtime?.steeringMessages.length ?? 0,
+      pendingFollowUps: (this.shell.machine.runtime.pendingFollowUps ?? []).length,
+    });
+    if (dispatchError !== undefined) {
+      this.shell.trace.append('run_settle_dispatch_failed', { runId, dispatch, message: dispatchError });
+      throw new Error(dispatchError);
+    }
+    return outcome;
+  }
+
+  async settleInterruptedRun(previous: string | undefined, runId: string | undefined, dispatch: Trigger, reason: string): Promise<void> {
+    await this.settleRun({
+      runId, stopReason: 'run_aborted', error: reason, trigger: 'message_received', tier: 'autonomous', lane: 'work', dispatch, mutate: false,
+      notEmittedReason: previous === undefined ? 'settle_timeout' : `process_killed:${previous}`,
+    });
+  }
+
+  private applyAssignmentOutcome(summary: RunSummary, tier: CageTier, trigger: 'message_received' | 'emergence_due'): Trigger {
     const question = this.shell.pendingQuestion;
     this.shell.pendingQuestion = undefined;
     const current = this.shell.machine.runtime.openAssignment;
     const assignment = current?.id === this.detachedAssignmentId ? undefined : current;
     if (tier !== 'work') return summary.stopReason;
     if (summary.stopReason === 'run_complete' && question && this.detachedAssignmentId === undefined) {
-      const suspension: Suspension = {
-        id: `suspension-${this.shell.now().toString(36)}-${randomUUID().slice(0, 8)}`,
-        kind: 'question',
-        assignmentId: assignment?.id ?? '',
-        createdAt: this.shell.now(),
-        runId: summary.runId,
-        question,
-      };
-      this.shell.machine.updateRuntime({
-        suspension,
-        ...(assignment ? { openAssignment: { ...assignment, lastRunId: summary.runId, stoppedAt: this.shell.now(), nextStep: 'continue the open task with the answer' } } : {}),
-      });
-      this.shell.trace.append('assignment_paused', {
-        runId: summary.runId,
-        assignmentId: assignment?.id ?? '',
-        suspensionId: suspension.id,
-        kind: 'question',
-        questionChars: question.text.length,
-      });
+      const suspension: Suspension = { id: `suspension-${this.shell.now().toString(36)}-${randomUUID().slice(0, 8)}`, kind: 'question', assignmentId: assignment?.id ?? '', createdAt: this.shell.now(), runId: summary.runId, question };
+      this.shell.machine.updateRuntime({ suspension, ...(assignment ? { openAssignment: { ...assignment, lastRunId: summary.runId, stoppedAt: this.shell.now(), nextStep: 'continue the open task with the answer' } } : {}) });
+      this.shell.trace.append('assignment_paused', { runId: summary.runId, assignmentId: assignment?.id ?? '', suspensionId: suspension.id, kind: 'question', questionChars: question.text.length });
       return 'question_paused';
     }
     if (summary.stopReason === 'run_complete') {
@@ -483,84 +554,32 @@ export class RunLoop {
     if (summary.stopReason !== 'budget_exceeded' || (tier === 'work' && !this.shell.config.runBudgetEnabled)) {
       const noProgress = summary.error?.startsWith('no_progress:') === true;
       const lastCall = summary.toolCalls.at(-1);
-      const stoppedStep = noProgress
-        ? lastCall
-          ? `${lastCall.toolName} ${truncate(JSON.stringify(lastCall.input ?? {}), 240)}`
-          : `after turn ${summary.turns}`
-        : undefined;
-      const nextStep = noProgress
-        ? `continue the open task, but report user-visible progress before repeating the same tool call (the previous run stopped after ${summary.turns} turns with no output)`
-        : undefined;
-      this.shell.machine.updateRuntime({
-        suspension: undefined,
-        ...(assignment ? {
-          openAssignment: {
-            ...assignment,
-            lastRunId: summary.runId,
-            grant: undefined,
-            attempts,
-            nextResumeAt,
-            ...(findings ? { findings } : {}),
-            ...(stoppedStep ? { stoppedStep, nextStep } : {}),
-          },
-        } : {}),
-      });
+      const stoppedStep = noProgress ? (lastCall ? `${lastCall.toolName} ${truncate(JSON.stringify(lastCall.input ?? {}), 240)}` : `after turn ${summary.turns}`) : undefined;
+      const nextStep = noProgress ? `continue the open task, but report user-visible progress before repeating the same tool call (the previous run stopped after ${summary.turns} turns with no output)` : undefined;
+      this.shell.machine.updateRuntime({ suspension: undefined, ...(assignment ? { openAssignment: { ...assignment, lastRunId: summary.runId, grant: undefined, attempts, nextResumeAt, ...(findings ? { findings } : {}), ...(stoppedStep ? { stoppedStep, nextStep } : {}) } } : {}) });
       if (noProgress && assignment) this.shell.trace.append('assignment_stopped', { runId: summary.runId, assignmentId: assignment.id, stoppedStep, nextStep, findingsChars: findings?.length ?? 0 });
       if (attempts > 0 && assignment) this.shell.trace.append('assignment_backoff', { assignmentId: assignment.id, attempts, nextResumeAt });
       return summary.stopReason;
     }
     const lastCall = summary.toolCalls.at(-1);
-    const stoppedStep = lastCall
-      ? `${lastCall.toolName} ${truncate(JSON.stringify(lastCall.input ?? {}), 240)}`
-      : `after turn ${summary.turns}`;
-    const nextStep = lastCall
-      ? `resume from ${lastCall.toolName}: check its last result, then continue the user-assigned task`
-      : 'continue the user-assigned task from its next step; the budget stopped this run before it finished';
+    const stoppedStep = lastCall ? `${lastCall.toolName} ${truncate(JSON.stringify(lastCall.input ?? {}), 240)}` : `after turn ${summary.turns}`;
+    const nextStep = lastCall ? `resume from ${lastCall.toolName}: check its last result, then continue the user-assigned task` : 'continue the user-assigned task from its next step; the budget stopped this run before it finished';
     const estimate = estimateBudgetGrant({ tokens: summary.tokens, turns: summary.turns, limits: this.shell.config.workBudget });
     const violation = this.shell.cage!.violation;
     const suspension: Suspension = {
-      id: `suspension-${this.shell.now().toString(36)}-${randomUUID().slice(0, 8)}`,
-      kind: 'budget',
-      assignmentId: assignment?.id ?? '',
-      userText: assignment?.text ?? this.shell.currentRunUserText,
-      createdAt: this.shell.now(),
-      runId: summary.runId,
+      id: `suspension-${this.shell.now().toString(36)}-${randomUUID().slice(0, 8)}`, kind: 'budget', assignmentId: assignment?.id ?? '',
+      userText: assignment?.text ?? this.shell.currentRunUserText, createdAt: this.shell.now(), runId: summary.runId,
       budget: {
         ...(violation?.violation === 'turn_budget' || violation?.violation === 'token_budget' || violation?.violation === 'daily_budget' ? { violation: violation.violation } : {}),
-        tokens: summary.tokens,
-        turns: summary.turns,
-        tokensPerTurn: estimate.tokensPerTurn,
-        additionalTokens: estimate.tokens,
-        additionalTurns: estimate.turns,
-        basis: estimate.basis,
+        tokens: summary.tokens, turns: summary.turns, tokensPerTurn: estimate.tokensPerTurn,
+        additionalTokens: estimate.tokens, additionalTurns: estimate.turns, basis: estimate.basis,
       },
     };
-    this.shell.machine.updateRuntime({
-      suspension,
-      ...(assignment ? {
-        openAssignment: {
-          ...assignment,
-          lastRunId: summary.runId,
-          stoppedAt: this.shell.now(),
-          stoppedStep,
-          nextStep,
-          grant: undefined,
-          attempts,
-          nextResumeAt,
-          ...(findings ? { findings } : {}),
-        },
-      } : {}),
-    });
+    this.shell.machine.updateRuntime({ suspension, ...(assignment ? { openAssignment: { ...assignment, lastRunId: summary.runId, stoppedAt: this.shell.now(), stoppedStep, nextStep, grant: undefined, attempts, nextResumeAt, ...(findings ? { findings } : {}) } } : {}) });
     if (assignment) this.shell.trace.append('assignment_stopped', { runId: summary.runId, assignmentId: assignment.id, stoppedStep, nextStep, findingsChars: findings?.length ?? 0 });
     this.shell.trace.append(assignment ? 'assignment_paused' : 'run_paused', {
-      runId: summary.runId,
-      assignmentId: assignment?.id ?? null,
-      suspensionId: suspension.id,
-      kind: 'budget',
-      additionalTokens: estimate.tokens,
-      additionalTurns: estimate.turns,
-      tokensPerTurn: Math.round(estimate.tokensPerTurn),
-      basis: estimate.basis,
+      runId: summary.runId, assignmentId: assignment?.id ?? null, suspensionId: suspension.id, kind: 'budget',
+      additionalTokens: estimate.tokens, additionalTurns: estimate.turns, tokensPerTurn: Math.round(estimate.tokensPerTurn), basis: estimate.basis,
     });
     return 'budget_paused';
   }
@@ -569,12 +588,7 @@ export class RunLoop {
     const text = (summary.lastAssistantText ?? summary.assistantText).replace(/\s+/gu, ' ').trim();
     if (text === '') return undefined;
     if (text.length <= MAX_ASSIGNMENT_FINDINGS) return text;
-    this.shell.trace.append('assignment_findings_truncated', {
-      assignmentId: assignment.id,
-      runId: summary.runId,
-      chars: text.length,
-      kept: MAX_ASSIGNMENT_FINDINGS,
-    });
+    this.shell.trace.append('assignment_findings_truncated', { assignmentId: assignment.id, runId: summary.runId, chars: text.length, kept: MAX_ASSIGNMENT_FINDINGS });
     return `${text.slice(0, MAX_ASSIGNMENT_FINDINGS - 1)}…`;
   }
 
