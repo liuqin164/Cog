@@ -212,10 +212,6 @@ export class CompanionShell implements ShellControl, AttachShell {
   private nightDay?: string;
   private nightStartTokens = 0;
   private dreamModelActive = false;
-  /**
-   * A question the run registered through `ask_user` (#228). It is process-local because the run is
-   * still in this process; `settleAssignment` turns it into the checkpointed suspension.
-   */
   pendingQuestion?: { text: string; contextRef?: string };
   /**
    * An autonomous wake that is backed off must not continue the open assignment, so its prompt must
@@ -548,9 +544,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     let restored: ReturnType<StateMachine['restore']>;
     let traceScan: ReturnType<TraceLog['recover']>;
     try {
-      // The session log is read before the state machine is: a log damaged while nothing was watching
-      // is repaired and written down here, and a checkpoint that cannot be recovered still leaves that
-      // record behind (the lock goes with the failure, since this process will not run).
       traceScan = this.trace.recover();
       restored = this.machine.restore();
       this.sovereignty.resumePendingForget();
@@ -564,19 +557,11 @@ export class CompanionShell implements ShellControl, AttachShell {
       const recoveredRunId = this.machine.activeRunId;
       this.trace.append('recovery', { previous: restored.previous, seq: this.machine.seq, runId: recoveredRunId ?? null });
       if (restored.previous === 'RUNNING' && recoveredRunId) {
-        // Pi #10000's durable prompt is what the interrupted turn hangs on; the session log holds all of it.
         const prompt = traceScan.records.find((record) => record.kind === 'run_prompt' && record.runId === recoveredRunId);
-        const recoveredText = typeof prompt?.text === 'string'
-          ? prompt.text
-          : typeof prompt?.textId === 'string'
-            ? this.stateLedger.read(prompt.textId)
-            : undefined;
-        if (prompt && recoveredText !== undefined) {
-          this.interrupted = { runId: recoveredRunId, text: recoveredText, chars: Number(prompt.chars ?? recoveredText.length) };
-          this.trace.append('prompt_recovered', { runId: recoveredRunId, chars: this.interrupted.chars });
-        }
+        const recoveredText = typeof prompt?.text === 'string' ? prompt.text : typeof prompt?.textId === 'string' ? this.stateLedger.read(prompt.textId) : undefined;
+        if (prompt && recoveredText !== undefined) { this.interrupted = { runId: recoveredRunId, text: recoveredText, chars: Number(prompt.chars ?? recoveredText.length) }; this.trace.append('prompt_recovered', { runId: recoveredRunId, chars: this.interrupted.chars }); }
       }
-      await this.machine.dispatch('recovered_run', { reason: `recovered_after_kill:${restored.previous}` });
+      await this.runLoop.settleInterruptedRun(restored.previous, recoveredRunId, 'recovered_run', `recovered_after_kill:${restored.previous}`);
     }
     if (restored.previous === 'SUSPENDED') {
       const suspension = this.machine.runtime.suspension;
@@ -1448,7 +1433,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     const settled = runSettled && tickSettled;
     if (!settled) this.trace.append('run_settle_timeout', { state: this.machine.state });
     try {
-      if (this.machine.state === 'RUNNING') await this.machine.dispatch('run_aborted', { reason: 'shutdown' });
+      if (this.machine.state === 'RUNNING') await this.runLoop.settleInterruptedRun(undefined, undefined, 'run_aborted', 'shutdown_settle_timeout');
       if (this.machine.state === 'DREAMING') await this.machine.dispatch('run_error', { reason: 'shutdown' });
       if (this.machine.state !== 'DORMANT' && this.machine.state !== 'SUSPENDED') {
         await this.machine.dispatch('shutdown', { reason: 'process_stop' });

@@ -37,5 +37,14 @@ describe('shutdown waits for the run in flight (#438)', () => {
     expect(kinds).not.toContain('illegal_transition');
     expect(kinds).not.toContain('run_settle_timeout');
     expect(kinds).toContain('capture_run');
+    const settled = shell.trace.read().find((record) => record.kind === 'run_settled')!;
+    expect(settled).toMatchObject({
+      exitClass: 'kill',
+      stopReason: 'run_aborted',
+      emitted: false,
+      notEmittedReason: 'run_aborted',
+    });
+    expect((shell.machine.runtime.inboundQueue ?? []).filter((entry) => entry.status === 'queued')).toEqual([]);
+    expect(shell.machine.runtime.pendingSteering ?? []).toEqual([]);
   }, 30_000);
 });

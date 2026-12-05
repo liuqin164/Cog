@@ -46,6 +46,17 @@ describe('kill matrix: every kill point comes back to one IDLE state', () => {
       expect(recovered.state, 'a killed run is retired, not resumed').toBe('IDLE');
       expect(recovered.activeRunId).toBeNull();
       expect(recovered.recoveryRecorded).toBe(1);
+      const settled = new TraceLog(dir).read().find((record) => record.kind === 'run_settled')!;
+      expect(settled).toMatchObject({
+        exitClass: 'kill',
+        stopReason: 'run_aborted',
+        dispatch: 'recovered_run',
+        emitted: false,
+        notEmittedReason: 'process_killed:RUNNING',
+      });
+      const checkpoint = new CheckpointStore(dir).load()!;
+      expect((checkpoint.runtime.inboundQueue ?? []).filter((entry) => entry.status === 'queued')).toEqual([]);
+      expect(checkpoint.runtime.pendingSteering ?? []).toEqual([]);
       // The streaming turn never reached `agent_end`, so the ledger has no half turn.
       expect(recovered.captureRuns).toBe(0);
     } finally {
