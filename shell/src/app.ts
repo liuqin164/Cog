@@ -51,6 +51,7 @@ import { createEmbeddingProvider, resolveEmbeddingDimensions, type ShellEmbeddin
 import { ContextLanes } from './context-lanes.ts';
 import { PluginsAdmin } from './plugins-admin.ts';
 import { RunLoop, type RunLane } from './run-loop.ts';
+import { ProgressWatchdog } from './progress-watchdog.ts';
 import { ProposalsHandlers } from './proposals-handlers.ts';
 import { SovereigntyCommands } from './sovereignty.ts';
 import { StatusFace } from './status-face.ts';
@@ -61,24 +62,17 @@ const SHUTDOWN_RUN_TIMEOUT_MS = 10_000;
 
 export interface CompanionShellOptions {
   config?: Partial<ShellConfig>;
-  /** Tests inject a deterministic provider; production uses the mg plugin. */
   modelProvider?: ModelProvider;
-  /** Tests and an embedding host may supply the kernel's model registry; production builds it below. */
   modelRegistry?: ModelRegistry;
-  /** The re-embed migration path for a brain written before an embedding role existed. */
   embeddingProvider?: EmbeddingProvider;
   embedding?: boolean;
   now?: () => number;
   tick?: boolean;
-  /** Called when a checkpoint write fails; the CLI turns it into a non-zero exit. */
   onAlarm?: (error: Error) => void;
   terminalInput?: NodeJS.ReadableStream;
   terminalOutput?: NodeJS.WritableStream;
-  /** Tests drive the supervisor handoff; production starts a real detached process. */
   upgradeSpawner?: (request: UpgradeRequest, requestPath: string) => Promise<SpawnSupervisorResult>;
-  /** Tests drive staging; production installs the package from npm or copies a source tree. */
   stageUpgrade?: (input: StageUpgradeInput) => StagedTree;
-  /** Tests drive the plugin restart; production restarts through the service manager. */
   restartResident?: () => void | Promise<void>;
 }
 
@@ -130,7 +124,6 @@ export class CompanionShell implements ShellControl, AttachShell {
   readonly kernel: MemoryKernel;
   readonly backend: KernelAgentMemoryBackend;
   readonly lock: ProcessLock;
-  /** The agent's command offers and the user's answers; the transcript element's source of truth. */
   readonly proposals: CommandProposals;
   readonly credentials: CredentialService;
   readonly channelRegistry: ChannelRegistry;
@@ -143,6 +136,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   readonly selfCare: SelfCare;
   readonly contextLanes: ContextLanes;
   readonly runLoop: RunLoop;
+  readonly progressWatchdog: ProgressWatchdog;
   readonly residentTick: ResidentTick;
   runtime?: AgentRuntime;
   cage?: RunCage;
@@ -172,27 +166,19 @@ export class CompanionShell implements ShellControl, AttachShell {
   attach?: AttachServer;
   modelLabel = 'unknown';
   startupPairingCode?: string;
-  /** Present only when this process built its own provider; an injected test provider has no routes. */
   modelRouter?: ModelRouter;
-  /** The request-side estimate, calibrated by the provider's reported prompt count. */
   contextTokenEstimate = 0;
-  /** The newest request's tool-output account (#319), shown beside the lane budget. */
   private lastToolOutput?: ToolOutputAccount;
-  /** The newest six-lane assembly; `/context` and the TUI read this, not a second accounting. */
   lastLaneAssembly?: SessionContextAssembly;
   private contextAssemblyFailures = 0;
   private contextAssemblyConsecutive = 0;
   private contextAssemblyLastFailure?: { at: number; message: string };
-  /** The projection actions that produced it (#268); reset when the next assembly is recorded. */
   lastContextMetrics?: ContextMetrics;
-  /** `mem:` reads since the previous assembly; the next trace reports and clears it. */
   private drillsSinceAssembly = 0;
-  /** The latest project event the compiled books were last brought up to. */
   compiledThroughEventId?: string;
   workLabel = '';
   runTurns = 0;
   runTokens = 0;
-  /** The tier this process last started a run with; the work bar shows that tier's limits. */
   runTier: CageTier = 'autonomous';
   runLane: RunLane = 'work';
   currentRunUserText = '';
@@ -200,29 +186,16 @@ export class CompanionShell implements ShellControl, AttachShell {
   promptCache?: { hit: number; miss: number; percent: number };
   runStartedAt?: number;
   interrupted?: { runId: string; text: string; chars: number };
-  /** An upgrade outcome already spoken by this process; attaches read it once, then it is gone. */
   lastUpgrade?: UpgradeOutcome;
-  /** One memory notice per crossing, reset after we drop below 90% of the ceiling. */
   memoryWarned = false;
-  /** The day whose daily-budget stop was already spoken to the user (#233). */
   dailyNotifiedDay?: string;
-  /** The Dream model's spend for the current night, charged to the same day counter (#231). */
   private nightSpent = 0;
   private nightCap = 0;
   private nightDay?: string;
   private nightStartTokens = 0;
   private dreamModelActive = false;
   pendingQuestion?: { text: string; contextRef?: string };
-  /**
-   * An autonomous wake that is backed off must not continue the open assignment, so its prompt must
-   * not carry the assignment block either — otherwise the model would try anyway.
-   */
   hideAssignmentContext = false;
-  /**
-   * The CLI config this process writes for its own bash children. `COGMEM_CONFIG` points at it, so a
-   * `cogmem` invocation inside the companion resolves `<dataDir>/memory.sqlite` rather than the
-   * operator's global config (#277).
-   */
   private readonly cliConfigPath: string;
   private readonly checkpoint: CheckpointStore;
   private tickTimer?: ReturnType<typeof setInterval>;
@@ -306,11 +279,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       modelRegistry: registry,
       ...(embeddingProvider ? { embeddingProvider } : {}),
     });
-    // The resident's own terminal is a private conversation (#162), registered through F12's
-    // contract (#166). A future channel registers its own session here; a connection that never
-    // registers answers as `public`.
-    // shortcut: the whole resident shares one `terminal`/`private` backend; a second channel needs
-    // its own backend instead of widening this one.
     this.channelContract = new ChannelContract(this.kernel.occasionScope);
     this.terminalSession = this.channelContract.register({
       channelId: 'terminal',
@@ -334,11 +302,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         this.options.onAlarm?.(error);
       },
     });
-    // A host-supplied provider is ready by definition; the local one flips this when it loads. The
-    // flip comes after the kernel is built so its write-path embedder stays deterministic.
     if (options.embeddingProvider && this.shellRegistry) this.shellRegistry.embeddingReady = true;
-    // The WAL is mmap'd and counts against RSS. The 4 MB default lets it grow to the threshold on a
-    // busy turn stream; 256 pages (~1 MB) keeps the native footprint bounded without a shell timer.
     this.backend.setWalAutoCheckpoint(256);
     this.host = new PluginHost({ trace: this.trace });
     this.host.seedService('stateMachine', this.machine);
@@ -364,6 +328,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.statusFace = new StatusFace(this);
     this.contextLanes = new ContextLanes(this);
     this.runLoop = new RunLoop(this);
+    this.progressWatchdog = new ProgressWatchdog(this);
     this.residentTick = new ResidentTick(this);
     this.proposals = new CommandProposals(
       (command) =>
@@ -384,15 +349,11 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.host.seedService('credentials', this.credentials);
     this.channelRegistry = new ChannelRegistry();
     this.host.seedService('channelRegistry', this.channelRegistry);
-    // Every transition is also a bus event, so a plugin can observe the lifecycle without reading the
-    // checkpoint file. This one carries the companion prefix.
     this.machine.onTransition((record) => {
       if (record.to === 'RUNNING') {
         this.runStartedAt = record.at;
         this.runTurns = 0;
         this.runTokens = 0;
-        // A new run's cache account starts empty: the previous run's ratio is not evidence about this
-        // one, and a stale percentage in the footer would read as if it were.
         this.promptCache = undefined;
         this.workLabel = '思考中';
       }
@@ -406,7 +367,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     return this.machine.state;
   }
 
-  /** How many TUI clients are attached; zero is what makes the shell hold emergence. */
   get attachedClients(): number {
     return this.attach?.clientCount ?? 0;
   }
@@ -423,7 +383,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     return this.machine.state === 'RUNNING';
   }
 
-  /** The `/pause` gate, read from the checkpoint so a restart cannot forget it. */
   get capturePaused(): boolean {
     return this.machine.runtime.capturePaused === true;
   }
@@ -523,7 +482,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     if (!this.dreamModelActive) return;
     const tokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
     if (tokens <= 0) return;
-    // One counter for the day (#233). The night cap limits this run; it is not a second ledger.
     this.statusFace.chargeCost(tokens);
     this.nightSpent = Math.max(0, this.statusFace.dailySpent() - this.nightStartTokens);
     this.trace.append('dream_model_usage', {
@@ -582,9 +540,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     if (this.config.http.enabled) {
       this.http = await startKernelHttpFace(this.kernel, {
         ...this.config.http,
-        // The plugin half is read from this process's own load results, so "installed" is a fact the
-        // owner can curl instead of a claim the model makes. `results` is filled by startPlugins
-        // below; the closure reads it lazily.
         health: () => ({
           state: this.machine.state,
           plugins: this.pluginsAdmin.pluginHealth(),
@@ -618,8 +573,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     const mismatch = this.declaredToolMismatch(restoredTools);
     if (mismatch) {
       this.trace.append('tool_set_mismatch', mismatch);
-      // Unwind what start built before refusing, so an embedder does not inherit a half-started shell;
-      // the lock goes last, since releasing it is what admits the next process.
       this.http?.stop();
       await this.host.stop();
       this.lock.release(process.pid);
@@ -645,9 +598,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       await this.attach.start();
     }
     if (this.options.tick !== false) {
-      // The tick is what keeps a headless resident process alive: it is the scheduler that fires a
-      // persisted wake intent, not an unref'd convenience timer. An unref here let `--no-terminal`
-      // exit immediately and leave its lock behind.
       this.tickTimer = setInterval(() => {
         void this.tick().catch((error) => this.trace.append('tick_error', { message: error instanceof Error ? error.message : String(error) }));
       }, this.config.tickIntervalMs);
@@ -664,23 +614,16 @@ export class CompanionShell implements ShellControl, AttachShell {
       });
     }
     this.started = true;
+    this.progressWatchdog.start();
     this.residentTick.rotateServiceLog();
     this.trace.append('shell_started', { state: this.machine.state, mi: this.machine.wakeIntents.length });
-    // Loading the model (and the one-time download on an upgrade) is deliberately not awaited: the
-    // health face and the first turns must be ready before the 99 MiB arrives. Until it does, recall
-    // is lexical and `semanticIndexEnabled()` is false.
     void this.warmEmbedding();
-    // The offer is in-memory, the pause is not: a restart re-offers the approval for a budget pause.
     if (this.machine.state === 'SUSPENDED' && this.machine.runtime.suspension?.kind === 'budget') {
       this.proposalsHandlers.offerResume(this.machine.runtime.suspension.id);
     }
-    // A restart the plugin surface asked for is the one restart that continues the open assignment
-    // on its own. Deferred so the HTTP/attach faces are serving before the run begins; a kill (no
-    // request) never sets the flag, so recovery still lands in IDLE and waits.
     this.pluginsAdmin.resumeAfterRequestedRestart();
   }
 
-  /** The embedder's state for `/health`; a missing embedder says so rather than looking active. */
   private embeddingStatus(): EmbeddingStatus | { state: 'absent'; modelId: string; dimensions: number; detail: string } {
     return this.embedding?.status() ?? {
       state: 'absent',
@@ -699,7 +642,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     else if (status.state === 'active' && this.embeddingReadyAllowed) this.setEmbeddingReady(true);
   }
 
-  /** Only a warm provider over a current index may claim the semantic lane. */
   private markEmbeddingReady(): void {
     this.embeddingReadyAllowed = true;
     this.setEmbeddingReady(true);
@@ -734,7 +676,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
   }
 
-  /** Idempotent: rewritten on every start so `--db` and a data-dir move stay in sync. */
   private writeCliConfig(): void {
     try {
       mkdirSync(this.config.dataDir, { recursive: true, mode: 0o700 });
@@ -909,14 +850,12 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
     for (const result of this.pluginResults) {
       if (result.status !== 'failed') continue;
-      // A failure a user cannot see is a failure they will blame on the plugin that did load.
       void this.host.bus.emit('terminal_print', { text: `plugin ${result.spec} failed to load: ${result.reason}\n` });
     }
     this.clock = this.host.getService<ClockService>('clock');
     const model = this.host.getService<ModelProvider>('model');
     this.runtime = new AgentRuntime({
       bus: this.host.bus,
-      // Pi #10000: the whole prompt is durable before the model call, redacted before it reaches the trace.
       onPrompt: (input) => this.contextLanes.recordPrompt(input),
       tools: this.host.tools,
       provider: model,
@@ -925,8 +864,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       systemPrompt: () => this.systemPrompt(),
       trace: this.trace,
       clock: this.now,
-      // A mid-run hot-plug declares the delta in the transcript; the checkpoint keeps the same set so
-      // the next recovery can compare it against what the process can run.
       onToolsDeclared: (names) => this.machine.updateRuntime({ declaredTools: [...names].sort() }),
       initialQueues: {
         steering: this.machine.runtime.pendingSteering?.map((entry) => entry.text),
@@ -936,16 +873,11 @@ export class CompanionShell implements ShellControl, AttachShell {
         pendingSteering: steering.length > 0 ? steering.map((text) => ({ text })) : undefined,
         pendingFollowUps: followUps.length > 0 ? followUps.map((text) => ({ text })) : undefined,
       }),
-      // The context gauge is the measured request, not a running total of message events: the system
-      // prompt, the tool schemas and a `transformContext`-injected recall block are all part of what
-      // the model was charged for, and none of them is a message this process emits.
       onContextAssembled: (account, toolOutput) => {
         this.contextTokenEstimate = account.totalTokens;
         this.lastToolOutput = toolOutput;
         this.statusFace.emitStatus();
       },
-      // One stated whole-request ceiling, the same number the lanes are fitted to. The tool cap
-      // is a ceiling inside it, not an extra allowance on top of it (#319, #318's unit).
       requestBudget: () => this.targetTokens(),
       contextLanes: () => (this.lastLaneAssembly ? laneAssemblyView(this.lastLaneAssembly) : undefined),
       contextMetrics: () => this.lastContextMetrics,
@@ -954,9 +886,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.statusFace.attachWorkListeners();
     this.dream = this.host.getService('dream');
     this.emergence = this.host.getService('emergence');
-    // Crash recovery needs to know what was running. The checkpoint records the calls that started and
-    // have not finished, which is the list a replay would have to be judged against (see
-    // `refuseRecoveryReplay`).
     this.host.bus.on('tool_execution_start', (event: { toolCallId?: string; toolName?: string }) => {
       this.runLoop.openAssignmentOnToolUse();
       if (!event.toolCallId || !event.toolName) return;
@@ -970,7 +899,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (!event.toolCallId || !inFlight.some((call) => call.toolCallId === event.toolCallId)) return;
       this.machine.updateRuntime({ inFlightToolCalls: inFlight.filter((call) => call.toolCallId !== event.toolCallId) });
     });
-    // The app is the only place that knows a reply finished, so it forwards it to the terminal bus.
     this.host.bus.on('message_end', (event: { message?: { role?: string; content?: string } }) => {
       if (event.message?.role === 'assistant' && event.message.content) {
         void this.host.bus.emit('terminal_print', { text: `${event.message.content}\n` });
@@ -990,11 +918,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     return this.host.tools.list().map((tool) => tool.name).sort();
   }
 
-  /**
-   * Crash recovery must not replay an effect whose outcome is unknown. Nothing in the shell replays a
-   * tool call today; this makes the refusal explicit and names what it would have replayed, using the
-   * policy each tool declares (`read` is safe; bash/write/edit and anything undeclared are not).
-   */
   private refuseRecoveryReplay(previous: string | undefined): void {
     const inFlight = this.machine.runtime.inFlightToolCalls ?? [];
     if (previous !== 'RUNNING' || inFlight.length === 0) return;
@@ -1003,17 +926,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.machine.updateRuntime({ inFlightToolCalls: [] });
   }
 
-  /**
-   * Pi restores the loadout a transcript declared (`_restoreToolsFromTranscript`). Here the rule is
-   * about executability, not equality: if the checkpoint declared a tool this process cannot run — a
-   * plugin removed, or failed to load — the shell refuses to start with a transcript that names it,
-   * rather than run degraded and quiet.
-   *
-   * An *addition* is accepted and re-declared below. The registry (#223) makes "the plugin set
-   * changed between two starts" a normal, owner-confirmed operation, and an exact-equality check
-   * turned every such restart into a refused boot. A superset can execute everything the transcript
-   * named, so it is not the case this guard exists for.
-   */
   private declaredToolMismatch(restored: string[] | undefined): { declared: string[]; executable: string[] } | undefined {
     if (!restored) return undefined;
     const executable = this.executableToolNames();
@@ -1093,12 +1005,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.statusFace.attachChanged(count);
   }
 
-  // ---- The install's first-wake probe (#203), asked over the same control socket. ----
-  //
-  // The installer is out of process and the resident holds the one writer on the database, so the
-  // probe is a request to the resident rather than a second kernel opened on the same file. Both
-  // halves are deterministic (`rememberTurnWithResult` / `recall`), so nothing here needs a model.
-
   async probeRemember(text: string, turnId?: string): Promise<{ ok: boolean; text: string }> {
     try {
       const result = await this.backend.rememberTurnWithResult({
@@ -1123,11 +1029,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
   }
 
-  /**
-   * The install's semantic probe (#280): run one real embedding and report its dimension. A lexical
-   * recall cannot stand in for this, because the whole failure mode is recall silently falling back
-   * to lexical while the self-check still looks green.
-   */
   async probeEmbed(text: string): Promise<{ ok: boolean; text: string; dimensions?: number }> {
     if (!this.embeddingProvider) return { ok: false, text: 'embedding host not enabled for this process' };
     try {
@@ -1401,7 +1302,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     };
   }
 
-  /** The palette's plugin half: the resident is the only process that holds the registry. */
   pluginCommands(): Array<{ name: string; description?: string; argumentHint?: string }> {
     return this.host.commands.list().map(({ name, description, argumentHint }) => ({ name, description, argumentHint }));
   }
@@ -1421,6 +1321,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
+    this.progressWatchdog.stop();
     if (this.tickTimer) clearInterval(this.tickTimer);
     await this.attach?.stop();
     this.attach = undefined;
