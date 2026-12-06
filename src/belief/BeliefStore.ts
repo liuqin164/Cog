@@ -298,6 +298,37 @@ export class BeliefStore {
     if (decision.action === 'reject_incoming') {
       return { belief: null, decision };
     }
+    if (decision.action === 'coexist_conditional' && decision.normalizedMetadata?.mergeEvidenceOnly) {
+      const existing = this.findActiveEquivalent(candidate)[0];
+      if (existing) {
+        if (candidate.sourceNeuronId || candidate.sourceEventId) {
+          this.attachEvidence([{
+            beliefId: existing.id,
+            neuronId: candidate.sourceNeuronId,
+            eventId: candidate.sourceEventId,
+            evidenceType: 'source',
+            weight: 1,
+            createdAt: now
+          }]);
+        }
+        this.eventStore?.append({
+          streamId: existing.id,
+          streamType: 'belief',
+          eventType: 'BELIEF_UPSERTED',
+          projectId: existing.projectId,
+          sourceNeuronId: candidate.sourceNeuronId,
+          occurredAt: now,
+          payload: {
+            beliefId: existing.id,
+            canonicalKey: existing.canonicalKey,
+            action: decision.action,
+            supersedeBeliefIds: [],
+            mergedEvidence: true
+          }
+        });
+        return { belief: existing, decision };
+      }
+    }
 
     const beliefId = `belief-${randomUUID()}`;
     const belief: BeliefRecord = {
@@ -442,6 +473,51 @@ export class BeliefStore {
       });
     }
     return changes;
+  }
+
+  supersedeExtractedForSourceEvent(eventId: string, projectId: string, now: number): number {
+    const rows = this.db.prepare(`
+      SELECT id, canonical_key, metadata_json
+      FROM beliefs
+      WHERE source_event_id = ?
+        AND COALESCE(project_id, '') = ?
+        AND status = 'active'
+        AND source_type = 'user_input'
+    `).all(eventId, projectId) as Array<{ id: string; canonical_key: string; metadata_json: string | null }>;
+    const ids = rows
+      .filter((row) => {
+        if (!row.metadata_json) return true;
+        try {
+          return !(JSON.parse(row.metadata_json) as { source?: unknown }).source;
+        } catch {
+          return true;
+        }
+      })
+      .map((row) => row.id);
+    if (ids.length === 0) return 0;
+    this.db.transaction(() => {
+      for (const id of ids) {
+        this.db.prepare(`
+          UPDATE beliefs
+          SET status = 'superseded', valid_to = COALESCE(valid_to, ?), updated_at = ?
+          WHERE id = ? AND status = 'active'
+        `).run(now, now, id);
+        this.eventStore?.append({
+          streamId: id,
+          streamType: 'belief',
+          eventType: 'BELIEF_SUPERSEDED',
+          projectId,
+          occurredAt: now,
+          payload: {
+            beliefId: id,
+            canonicalKey: rows.find((row) => row.id === id)?.canonical_key ?? '',
+            superseded: 1,
+            reason: 'extraction_recompiled'
+          }
+        });
+      }
+    })();
+    return ids.length;
   }
 
   attachEvidence(records: BeliefEvidenceRecord[]): void {
@@ -598,8 +674,15 @@ export class BeliefStore {
       sameSourceFamily &&
       delta > -0.05
     );
+    const newerOpenRevision = (
+      (incoming.validityKind ?? 'open') === 'open' &&
+      existing.validityKind === 'open' &&
+      incomingValidFrom > existing.validFrom &&
+      sameSourceFamily &&
+      delta > -0.12
+    );
 
-    if (newerPreferenceRevision) return 'incoming';
+    if (newerPreferenceRevision || newerOpenRevision) return 'incoming';
     if (delta >= 0.12) return 'incoming';
     if (delta <= -0.12) return 'existing';
     return 'tie';

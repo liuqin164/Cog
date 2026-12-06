@@ -21,12 +21,16 @@ function usage(): string {
   return [
     'Usage: cogmem repair project-scope --from <projectId> --to <projectId> [--db <memory.db>|--config <config.toml>] [--dry-run|--apply] [--json]',
     '       cogmem repair secret-marks [--db <memory.db>|--config <config.toml>] [--dry-run|--apply] [--json]',
+    '       cogmem repair profile --project <id> [--db <memory.db>|--config <config.toml>] [--dry-run|--apply] [--json]',
     '',
     'Conservatively moves empty-project upgrade residue into a real project scope.',
     '',
     'secret-marks is the one-time back-scan for events written before the write path marked secrets (#142): it',
     're-reads each event with the same table the writer uses and stamps the mark, leaving every text untouched. It',
     'never runs on its own — an operator asks for it, and running it twice stamps nothing the second time.',
+    '',
+    'profile re-extracts deterministic beliefs from each user message using the owner\'s own words, supersedes the',
+    'fragments the old extractor derived from assistant text, and recompiles the profile ledgers.',
   ].join('\n');
 }
 
@@ -69,11 +73,69 @@ function nonEmptyProjectIds(db: Database, table: string): string[] {
 }
 
 function main(): void {
-  assertCliArgs(process.argv.slice(2), { usage: usage(), extraFlags: ['apply', 'config', 'db', 'dry-run', 'from', 'json', 'to'] });
+  assertCliArgs(process.argv.slice(2), { usage: usage(), extraFlags: ['apply', 'config', 'db', 'dry-run', 'from', 'json', 'project', 'to'] });
   const [command] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
-  if (command !== 'project-scope' && command !== 'secret-marks') {
+  if (command !== 'project-scope' && command !== 'secret-marks' && command !== 'profile') {
     console.error(usage());
     process.exit(1);
+  }
+  if (command === 'profile') {
+    const applyProfile = hasFlag('--apply');
+    const projectId = readArg('--project');
+    if (!projectId) throw new Error(`profile repair requires --project.\n${usage()}`);
+    const dbPathForRepair = dbPathFromArgs();
+    const kernel = createMemoryKernel({ dbPath: dbPathForRepair, vectorBackend: 'sqlite-vec' });
+    try {
+      let scanned = 0;
+      let recompiled = 0;
+      let superseded = 0;
+      for (const event of kernel.eventStore.iterateProjectEvents(projectId)) {
+        if (event.role !== 'user' || event.eventType !== 'RAW_EVENT_RECORDED') continue;
+        const text = (event.payload as { text?: unknown }).text;
+        if (typeof text !== 'string' || !text.trim()) continue;
+        scanned += 1;
+        if (!applyProfile) continue;
+        superseded += kernel.beliefStore.supersedeExtractedForSourceEvent(event.eventId, projectId, event.occurredAt);
+        kernel.compileMemory({
+          content: text,
+          projectId,
+          type: 'chat',
+          createdAt: event.occurredAt,
+          sourceEventId: event.eventId,
+          sourceRefs: [{
+            eventId: event.eventId,
+            eventType: event.rawEventType || event.eventType,
+            sourceId: event.sourceId,
+            role: event.role,
+            threadId: event.threadId,
+            sessionId: event.sessionId,
+            turnId: event.turnId,
+            threadSeq: event.threadSeq,
+            turnSeq: event.turnSeq,
+            eventOrdinal: event.eventOrdinal,
+          }],
+        }, event.eventId);
+        recompiled += 1;
+      }
+      const profile = applyProfile ? kernel.profile.compile({ projectId }) : undefined;
+      const payload = {
+        schemaVersion: 'cogmem.cli.v1',
+        command: 'repair.profile',
+        dbPath: dbPathForRepair,
+        dryRun: !applyProfile,
+        apply: applyProfile,
+        projectId,
+        scanned,
+        recompiled,
+        superseded,
+        ...(profile ? { profile: { written: profile.written, entries: profile.entries } } : {}),
+      };
+      if (hasFlag('--json')) console.log(JSON.stringify(payload));
+      else console.log(`${applyProfile ? 'applied' : 'dry-run'} profile repair ${JSON.stringify({ projectId, scanned, recompiled, superseded, profile: payload.profile })}`);
+      return;
+    } finally {
+      kernel.close();
+    }
   }
   if (command === 'secret-marks') {
     const applySecretMarks = hasFlag('--apply');
