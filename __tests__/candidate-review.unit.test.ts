@@ -81,6 +81,54 @@ test('candidate review closes approve reject defer and supersede with immutable 
   }
 });
 
+test('publishing a staged run accepts a receipt-confirmed candidate already visible under that run', () => {
+  const dbPath = join(makeTempDir('cogmem-candidate-publish-'), 'memory.db');
+  const kernel = createMemoryKernel({ dbPath });
+  try {
+    const db = kernel.factStore.getDatabase();
+    const store = new DeepWriteCandidateStore(db);
+    const run = store.insertRun({
+      runId: 'run-receipt',
+      projectId: 'cogmem',
+      sourceNeuronIds: ['evt-receipt'],
+      mode: 'episode',
+      promptHash: 'prompt',
+      outputHash: 'output',
+      status: 'staged',
+      sourceEpisodeId: 'episode-receipt',
+    });
+    store.insertCandidates([{
+      candidateId: 'commitment-receipt:evt-receipt',
+      runId: run.runId,
+      candidateType: 'semantic_tags',
+      status: 'staged',
+      confidence: 0.8,
+      content: { receipt: true },
+      evidence: [{ eventId: 'evt-receipt', role: 'user' }],
+    }]);
+    db.prepare(`INSERT INTO deep_write_candidate_reviews (
+      review_id, candidate_id, project_id, action, actor, reason, from_status, to_status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      'review-receipt', 'commitment-receipt:evt-receipt', 'cogmem', 'approve', 'operator',
+      'receipt confirmed', 'needs_confirmation', 'needs_confirmation', Date.now(),
+    );
+    const candidates = store.insertCandidates([{
+      candidateId: 'cand-receipt',
+      runId: run.runId,
+      candidateType: 'preferences',
+      status: 'staged',
+      confidence: 0.8,
+      content: { statement: '已确认的承诺。' },
+      evidence: [{ eventId: 'evt-receipt', role: 'user' }],
+    }]);
+    expect(candidates[0]?.status).toBe('needs_confirmation');
+    expect(() => store.publishStagedCandidates(run.runId, ['cand-receipt'], Date.now())).not.toThrow();
+    expect(store.getCandidate('cand-receipt')?.status).toBe('needs_confirmation');
+  } finally {
+    kernel.close();
+  }
+});
+
 test('candidate review requires a confirmation that is distinct, later, and unused', () => {
   const dbPath = join(makeTempDir('cogmem-candidate-confirmation-'), 'memory.db');
   const kernel = createMemoryKernel({ dbPath });

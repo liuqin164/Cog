@@ -159,7 +159,7 @@ export class DreamCuratorWorker {
           ? new StructuredSemanticProcessorImpl(async (input) => JSON.parse(await frameGenerator(memoryFrameSystemPrompt(this.deps.taxonomy), JSON.stringify({
             schemaVersion: 'memory_frame.v1', promptVersion: MEMORY_FRAME_PROMPT_VERSION,
             projectId: input.projectId, episodeId: input.episodeId, episodeType: input.episodeType,
-            events: input.events.map((event) => ({ eventId: event.eventId, role: event.role, occurredAt: event.occurredAt, text: eventTextForMemory(event) })),
+            events: framePromptEvents(input.events),
           }))), this.deps.taxonomy)
           : this.deps.semanticProcessor;
         if (!processor) {
@@ -1077,6 +1077,15 @@ function curatorPromptRows(events: MemoryEvent[]): Array<{ event: MemoryEvent; t
     }
   }
   return rows;
+}
+
+function framePromptEvents(events: MemoryEvent[]): Array<{ eventId: string; role?: string; occurredAt: number; text: string }> {
+  return curatorPromptRows(events).map((row) => ({
+    eventId: row.event.eventId,
+    role: row.event.role,
+    occurredAt: row.event.occurredAt,
+    text: sliceCuratorText(row.text, row.limit).text,
+  }));
 }
 
 function summarizeEvents(events: MemoryEvent[]): string {

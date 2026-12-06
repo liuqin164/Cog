@@ -91,6 +91,59 @@ test('the reading path keeps a claim whose relation the vocabulary does not know
   expect(frame.relations.map((relation) => relation.relationType)).toEqual(['RELATED_TO']);
 });
 
+test('the processor derives frame evidence from nested citations instead of dropping the frame', async () => {
+  const frame = {
+    schemaVersion: 'memory_frame.v1' as const,
+    frameId: 'frame:evidence',
+    projectId: 'p',
+    episodeId: 'ep-1',
+    title: '证据',
+    summary: '节点引用了第二个事件，但顶层证据只列了第一个。',
+    episodeKind: 'discussion',
+    nodes: [
+      { frameNodeId: 'node-episode', dimension: 'episode' as const, label: 'ep-1', confidence: 0.9, evidenceEventIds: ['evt-2'] },
+      { frameNodeId: 'node-project', dimension: 'project' as const, label: 'p', confidence: 0.9, evidenceEventIds: ['evt-2'] },
+    ],
+    relations: [],
+    temporalReferences: [],
+    stateTransitions: [],
+    confidence: 0.9,
+    evidenceEventIds: ['evt-1'],
+    processor: { promptVersion: 'test', generatedAt: 0 },
+  };
+  const processor = new StructuredSemanticProcessor(async () => frame);
+  const processed = await processor.process({
+    projectId: 'p',
+    episodeId: 'ep-1',
+    events: [{ eventId: 'evt-1', occurredAt: 0 } as never, { eventId: 'evt-2', occurredAt: 1 } as never],
+  });
+  expect(processed.evidenceEventIds).toEqual(['evt-1', 'evt-2']);
+});
+
+test('the processor still rejects evidence the episode never supplied', async () => {
+  const processor = new StructuredSemanticProcessor(async () => ({
+    ...deterministicFrameFallback({
+      projectId: 'p',
+      episodeId: 'ep-1',
+      events: [{ eventId: 'evt-1', occurredAt: 0 } as never],
+      now: 0,
+    }),
+    evidenceEventIds: ['evt-hallucinated'],
+    nodes: deterministicFrameFallback({
+      projectId: 'p',
+      episodeId: 'ep-1',
+      events: [{ eventId: 'evt-1', occurredAt: 0 } as never],
+      now: 0,
+    }).nodes.map((node) => ({ ...node, evidenceEventIds: ['evt-hallucinated'] })),
+    relations: [],
+  }));
+  await expect(processor.process({
+    projectId: 'p',
+    episodeId: 'ep-1',
+    events: [{ eventId: 'evt-1', occurredAt: 0 } as never],
+  })).rejects.toThrow('memory_frame_evidence_scope_mismatch');
+});
+
 test('a known relation used between the wrong dimensions keeps the frame', async () => {
   // Measured on the box: the model wrote `event -[INVOLVES]-> topic`, which the
   // registry does not allow (INVOLVES takes an entity or an object), and the

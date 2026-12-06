@@ -194,6 +194,9 @@ export class CompanionShell implements ShellControl, AttachShell {
   private nightDay?: string;
   private nightStartTokens = 0;
   private dreamModelActive = false;
+  private episodeStartSpent = 0;
+  private episodeCap = 0;
+  private episodeId?: string;
   pendingQuestion?: { text: string; contextRef?: string };
   hideAssignmentContext = false;
   private readonly cliConfigPath: string;
@@ -448,6 +451,8 @@ export class CompanionShell implements ShellControl, AttachShell {
     const dailyRemaining = Math.max(0, this.config.dailyBudget.maxTokensPerDay - spent);
     this.nightCap = Math.min(this.config.nightBudget.maxTokensPerNight, dailyRemaining);
     this.dreamModelActive = true;
+    this.episodeCap = 0;
+    this.episodeId = undefined;
     this.trace.append('dream_model_budget', {
       day: this.nightDay,
       cap: this.nightCap,
@@ -459,7 +464,26 @@ export class CompanionShell implements ShellControl, AttachShell {
   private endDreamModelBudget(): void {
     if (!this.dreamModelActive) return;
     this.dreamModelActive = false;
+    this.episodeCap = 0;
+    this.episodeId = undefined;
     this.trace.append('dream_model_spent', { day: this.nightDay, spent: this.nightSpent, cap: this.nightCap });
+  }
+
+  private beginDreamEpisode(episodeId: string, attempt: number, index: number, total: number): void {
+    if (!this.dreamModelActive) return;
+    const remainingCap = Math.max(0, this.nightCap - this.nightSpent);
+    const remainingJobs = Math.max(1, total - index);
+    this.episodeId = episodeId;
+    this.episodeStartSpent = this.nightSpent;
+    this.episodeCap = Math.max(1, Math.floor(remainingCap / remainingJobs));
+    this.trace.append('dream_episode_budget', {
+      day: this.nightDay,
+      episodeId,
+      attempt,
+      cap: this.episodeCap,
+      remainingCap,
+      remainingJobs,
+    });
   }
 
   private beforeDreamModelCall(): void {
@@ -475,6 +499,13 @@ export class CompanionShell implements ShellControl, AttachShell {
         day: this.nightDay, spent: this.nightSpent, cap: this.nightCap, reason: 'night_token_budget',
       });
       throw new Error(`dream_model_budget_exceeded: ${this.nightSpent} >= ${this.nightCap}`);
+    }
+    const episodeSpent = this.nightSpent - this.episodeStartSpent;
+    if (this.episodeCap > 0 && episodeSpent >= this.episodeCap) {
+      this.trace.append('dream_model_budget_exceeded', {
+        day: this.nightDay, episodeId: this.episodeId, spent: episodeSpent, cap: this.episodeCap, reason: 'episode_token_budget',
+      });
+      throw new Error(`dream_model_budget_exceeded: episode ${this.episodeId} ${episodeSpent} >= ${this.episodeCap}`);
     }
   }
 
@@ -797,6 +828,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       maxEpisodes: this.config.dream.maxEpisodes,
       beforeKernelNight: (now) => this.beginDreamModelBudget(now),
       afterKernelNight: () => this.endDreamModelBudget(),
+      beforeEpisode: (episodeId, attempt, index, total) => this.beginDreamEpisode(episodeId, attempt, index, total),
     }));
     this.host.register(emergencePlugin({ agentId: this.config.agentId, projectId: this.config.projectId }));
     for (const spec of this.config.plugins) {

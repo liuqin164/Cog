@@ -556,6 +556,40 @@ test('a spent model budget is its own degraded reason and is retried instead of 
   }
 });
 
+test('an invalid frame is terminal instead of being retried with identical input', async () => {
+  const db = new Database(':memory:');
+  const store = testEpisodeStore(db);
+  let calls = 0;
+  const curator = {
+    run: async () => {
+      calls += 1;
+      throw new Error('semantic_processor_failed:invalid_memory_frame_output:node_evidence_not_in_frame:node-event');
+    },
+  };
+  const scheduler = new DreamScheduler(store, curator as never);
+  try {
+    const episode = store.createEpisode({
+      projectId: 'brain', sessionId: 'frame', episodeType: 'decision', importance: 0.9,
+      eventId: 'evt-frame', occurredAt: 100,
+    });
+    store.appendEvent({ episodeId: episode.episodeId, eventId: 'evt-frame', relation: 'continues_previous', confidence: 1, occurredAt: 100 });
+    store.sealEpisode(episode.episodeId, { mode: 'hard', reason: 'test', now: 101 });
+
+    const first = await scheduler.tick({ projectId: 'brain', now: 200, maxAttempts: 3 });
+    expect(first.failedEpisodes).toEqual([
+      expect.objectContaining({ episodeId: episode.episodeId, failureCategory: 'frame_validation' }),
+    ]);
+    const job = db.prepare(`SELECT failure_category, retry_after, state FROM episode_dream_jobs WHERE episode_id=?`)
+      .get(episode.episodeId) as { failure_category: string; retry_after: number | null; state: string };
+    expect(job).toEqual({ failure_category: 'frame_validation', retry_after: null, state: 'failed_terminal' });
+
+    expect((await scheduler.tick({ projectId: 'brain', now: 201, maxAttempts: 3 })).skipped).toBe(true);
+    expect(calls).toBe(1);
+  } finally {
+    db.close();
+  }
+});
+
 test('semantic processor failures back off with attempts and stop at the attempt ceiling', async () => {
   const db = new Database(':memory:');
   const store = testEpisodeStore(db);

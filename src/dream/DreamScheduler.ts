@@ -18,6 +18,7 @@ export interface DreamTickOptions {
   maxAttempts?: number;
   maintenanceReason?: 'daily' | 'upgrade_repair';
   clock?: { now(): number };
+  beforeEpisode?: (episodeId: string, attempt: number, index: number, total: number) => void;
 }
 
 export interface DreamTickResult {
@@ -108,6 +109,7 @@ export class DreamScheduler {
     let semanticProcessorReason: string | undefined;
     let semanticProcessorError: string | undefined;
     for (const [jobIndex, job] of jobs.entries()) {
+      options.beforeEpisode?.(job.episodeId, job.attemptGeneration, jobIndex, jobs.length);
       const links = this.episodeStore.listEventLinks(job.episodeId);
       const episode = this.episodeStore.getEpisode(job.episodeId);
       const receipt = this.episodeStore.listClosureReceipts({ episodeId: job.episodeId, limit: 1 })[0];
@@ -220,6 +222,9 @@ function classifyFailure(message: string, attempts: number, now: number): {
   now: number; failureCategory: string; terminal: boolean; retryAfter?: number;
 } {
   if (/semantic_processor_budget/iu.test(message)) return { now, failureCategory: 'semantic_processor_budget', terminal: false, retryAfter: nextLocalMidnight(now) };
+  if (/(invalid_memory_frame_output|memory_frame_(?:evidence_)?scope_mismatch|memory_frame_processor_no_output)/iu.test(message)) {
+    return { now, failureCategory: 'frame_validation', terminal: true };
+  }
   if (/semantic_processor_failed/iu.test(message)) return { now, failureCategory: 'semantic_processor_failed', terminal: false, retryAfter: now + Math.min(60 * 60_000, 5 * 60_000 * 2 ** Math.max(0, attempts - 1)) };
   if (/(candidate_evidence|project_mismatch|validation|schema|episode_has_no_raw_events)/iu.test(message)) {
     return { now, failureCategory: 'validation', terminal: true };
