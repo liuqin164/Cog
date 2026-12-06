@@ -23,7 +23,8 @@ import {
   isPreviousReference,
   isOwnershipSignal,
   isPurchaseSignal,
-  normalizeLexiconText
+  normalizeLexiconText,
+  ownerAssertion
 } from '../lexicon/coreMemoryLexicon.js';
 
 export interface FactCompilationResult {
@@ -47,6 +48,7 @@ export class FactCompiler {
   }): FactCompilationResult {
     const sourceText = input.unit?.semanticText || input.neuron.content;
     const workingText = normalizeLexiconText(sourceText);
+    const ownerText = ownerAssertion(input.neuron.content);
     const createdAt = input.neuron.metadata.createdAt;
     const projectId = input.neuron.metadata.projectId;
     const unitId = input.unit?.unitId;
@@ -468,9 +470,7 @@ export class FactCompiler {
       });
     }
 
-    const latestPreference = !isInteractionEventSemantic
-      ? (extractPreference(workingText) || extractNegativePreferenceCue(workingText))
-      : null;
+    const latestPreference = extractPreference(ownerText) || extractNegativePreferenceCue(ownerText);
     if (latestPreference?.kind === 'like') {
       factInputs.push({
         neuronId: input.neuron.id,
@@ -509,7 +509,7 @@ export class FactCompiler {
       });
     }
 
-    for (const hint of isInteractionEventSemantic ? [] : extractOwnerProfileFacts(workingText)) {
+    for (const hint of extractOwnerProfileFacts(ownerText)) {
       factInputs.push({
         neuronId: input.neuron.id,
         unitId,
@@ -566,7 +566,14 @@ export class FactCompiler {
       });
     }
 
-    const facts = this.factStore.insertFacts(factInputs);
+    const seenFacts = new Set(this.factStore.listFactsByNeuron(input.neuron.id)
+      .map((fact) => `${fact.subject}\u0000${fact.predicateFamily}\u0000${fact.predicateValue ?? ''}\u0000${fact.object ?? ''}\u0000${fact.entityId ?? ''}`));
+    const facts = this.factStore.insertFacts(factInputs.filter((fact) => {
+      const key = `${fact.subject}\u0000${fact.predicateFamily}\u0000${fact.predicateValue ?? ''}\u0000${fact.object ?? ''}\u0000${fact.entityId ?? ''}`;
+      if (seenFacts.has(key)) return false;
+      seenFacts.add(key);
+      return true;
+    }));
     const events = this.factStore.insertEvents(eventInputs);
     return { facts, events, entityIds: Array.from(new Set(entityIds)) };
   }

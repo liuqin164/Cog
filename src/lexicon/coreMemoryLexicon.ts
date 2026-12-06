@@ -202,6 +202,20 @@ export function normalizeLexiconText(text: string): string {
     .trim();
 }
 
+export function ownerAssertion(text: string): string {
+  const lines = text.trim().split(/\r?\n/);
+  const speaker = /^\s*(user|owner|human|用户|我|assistant|agent|cogmem|cog|小虾)\s*[:：]\s*/i;
+  const first = lines[0] ?? '';
+  const label = first.match(speaker);
+  if (label && !/^(user|owner|human|用户|我)$/i.test(label[1]!)) return '';
+  const out = [label ? first.slice(label[0].length) : first];
+  for (const line of lines.slice(1)) {
+    if (speaker.test(line)) break;
+    out.push(line);
+  }
+  return out.join('\n').replace(/^\s*>\s?/gm, '').trim();
+}
+
 export function includesLexiconTerm(text: string, terms: readonly string[]): boolean {
   return terms.some((term) => text.toLowerCase().includes(term.toLowerCase()));
 }
@@ -335,6 +349,10 @@ export function extractOwnerProfileFacts(text: string): Array<{ family: string; 
   if (wakeTime) out.push({ family: 'wake_time', value: wakeTime });
   const allergy = normalized.match(/我对\s*([^\s，。,.!?！？]{1,16})\s*过敏/)?.[1];
   if (allergy && !/^(?:这|那|此|它|该|其|你|我|他|她)|事$/.test(allergy)) out.push({ family: 'allergic_to', value: allergy });
+  const avoid = normalized.match(/(?:以后|今后)\s*(?:不要|别再|别)\s*([^，。,.!?！？\n]{2,40})/i)?.[1];
+  if (avoid) out.push({ family: 'avoids', value: avoid.replace(/(?:了|吧|啊|呢)\s*$/u, '') });
+  const brief = normalized.match(/(?:回复|回答)[^。！？\n]{0,12}(?:简短|简洁|短一点|少一点)/i);
+  if (brief) out.push({ family: 'prefers', value: '简短回复' });
   return out;
 }
 

@@ -270,13 +270,7 @@ export class AgentTurnMemoryWriter {
       causalityType: event.causalityType,
       orderingConfidence: event.orderingConfidence,
     }));
-    const content = [
-      `User: ${userText}`,
-      assistantText ? `Agent: ${assistantText}` : '',
-    ].filter(Boolean).join('\n');
-    const compileSignalText = `User: ${userText}`;
-
-    const decision = this.shouldCompileTurn(mode, compileSignalText);
+    const decision = this.shouldCompileTurn(mode, userText);
     const rawEventIds = [userEvent, ...assistantEvents].map((event) => event.eventId);
     const named = turn.turnId ? { turnId: turn.turnId } : {};
     if (!decision.compile) {
@@ -290,7 +284,7 @@ export class AgentTurnMemoryWriter {
     }
 
     const neuron = this.kernel.compileMemory({
-      content,
+      content: userText,
       projectId: turn.projectId,
       createdAt: occurredAt,
       source: sourceId,
@@ -402,7 +396,7 @@ export class AgentTurnMemoryWriter {
     if (mode === 'immediate_compile') return { compile: true, reason: 'immediate_compile' };
     if (mode === 'raw_archive_only') return { compile: false, reason: 'raw_archive_only' };
     if (mode === 'raw_then_dream') return { compile: false, reason: 'raw_then_dream' };
-    if (this.hasDurableTurnSignal(content) || hasLongTermMemorySignal(content.replace(/^User:\s*/i, ''))) return { compile: true, reason: 'durable_signal_detected' };
+    if (this.hasDurableTurnSignal(content) || hasLongTermMemorySignal(content)) return { compile: true, reason: 'durable_signal_detected' };
     return { compile: false, reason: 'low_signal_turn' };
   }
 

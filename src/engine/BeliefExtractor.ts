@@ -1,4 +1,5 @@
 import type { BeliefCandidate, BeliefValidityKind, Neuron } from '../types/index.js';
+import { ownerAssertion } from '../lexicon/coreMemoryLexicon.js';
 
 interface ExtractionContext {
   neuron: Neuron;
@@ -167,7 +168,7 @@ export class BeliefExtractor {
     const { neuron, sourceEventId } = context;
     if (neuron.metadata.type !== 'chat' && neuron.metadata.type !== 'doc') return [];
 
-    const content = neuron.content.trim();
+    const content = ownerAssertion(neuron.content);
     if (!content) return [];
 
     const base = this.getBaseContext(neuron, sourceEventId, content);
@@ -637,7 +638,7 @@ export class BeliefExtractor {
   private parseSequenceSteps(content: string): string[] {
     const cleaned = content.replace(/^(?:plan|计划|workflow|流程)\s*[:：]\s*/i, '').trim();
 
-    if (/先|再/.test(cleaned)) {
+    if (/先/.test(cleaned) && /再/.test(cleaned)) {
       const normalized = cleaned.replace(/然后|接着/g, '再');
       const parts = normalized
         .split(/先|再/)
@@ -647,7 +648,7 @@ export class BeliefExtractor {
       if (parts.length >= 2) return parts;
     }
 
-    if (/first|then|->/i.test(cleaned)) {
+    if (cleaned.includes('->') || (/first/i.test(cleaned) && /then/i.test(cleaned))) {
       const normalized = cleaned
         .replace(/first/gi, '')
         .replace(/then/gi, '->');
