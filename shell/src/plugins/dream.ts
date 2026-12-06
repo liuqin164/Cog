@@ -15,6 +15,7 @@ export interface DreamServiceOptions {
   trace?: TraceLog;
   beforeKernelNight?: (now: number) => void;
   afterKernelNight?: (now: number) => void;
+  beforeEpisode?: (episodeId: string, attempt: number, index: number, total: number) => void;
 }
 
 export interface DreamPluginConfig extends Omit<DreamServiceOptions, 'kernel' | 'backend' | 'trace'> {}
@@ -50,7 +51,12 @@ export class DreamService {
     if (this.options.runKernelNight) {
       this.options.beforeKernelNight?.(now);
       try {
-        const night = await kernel.runNight({ projectId, maxEpisodes: this.options.maxEpisodes, now });
+        const night = await kernel.runNight({
+          projectId,
+          maxEpisodes: this.options.maxEpisodes,
+          now,
+          beforeEpisode: this.options.beforeEpisode,
+        });
         kernelNightRan = true;
         candidateCount = night.dream.candidateCount;
         kernelNightSkippedReason = night.dream.skipped ? night.dream.reason : undefined;
@@ -69,7 +75,9 @@ export class DreamService {
               error: night.dream.semanticProcessorError,
             });
           }
-          if (night.dream.semanticProcessorReason === 'semantic_processor_failed' || night.dream.semanticProcessorReason === 'semantic_processor_budget') kernelNightFailed = true;
+          const retryableFailure = night.dream.failedEpisodes.some((episode) => episode.failureCategory !== 'frame_validation' && episode.failureCategory !== 'validation');
+          if ((night.dream.semanticProcessorReason === 'semantic_processor_failed' || night.dream.semanticProcessorReason === 'semantic_processor_budget')
+            && night.dream.processedEpisodeCount === 0 && retryableFailure) kernelNightFailed = true;
         } else if (night.dream.semanticProcessorAvailable) {
           memoryModelUsed = true;
           this.options.trace?.append('dream_model_used', { localDate });

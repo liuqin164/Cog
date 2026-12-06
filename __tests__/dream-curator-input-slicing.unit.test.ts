@@ -118,3 +118,71 @@ test('curator input compresses tool events before assistant and user events', as
     kernel.close();
   }
 });
+
+test('frame input is bounded by the same episode budget as curator input', async () => {
+  const kernel = makeKernel();
+  try {
+    const backend = new KernelAgentMemoryBackend(kernel);
+    const turn = await backend.rememberTurnWithResult({
+      agentId: 'owner',
+      projectId: 'demo',
+      sessionId: 's',
+      userText: `${'前'.repeat(8990)}用户尾部`,
+      assistantText: `${'后'.repeat(3990)}助手尾部`,
+      ingestMode: 'raw_then_dream',
+    });
+    const tools = Array.from({ length: 30 }, (_, index) => kernel.recordToolCall({
+      projectId: 'demo',
+      threadId: 't',
+      toolName: 'read',
+      content: `${'工'.repeat(1993)}工具尾部${index}`,
+      occurredAt: Date.now() + index,
+    }));
+    const eventIds = [...turn.rawEventIds, ...tools.map((tool) => tool.eventId)];
+    let frameChars = 0;
+    await kernel.runDreamCurator({
+      projectId: 'demo',
+      sourceEpisodeId: 'episode-frame-budget',
+      sourceEpisodeEventIds: eventIds,
+      eventIds,
+      limit: 100,
+      mode: 'candidate',
+      dreamMode: 'micro',
+      generateText: async (_system, user) => {
+        const prompt = JSON.parse(user) as {
+          schemaVersion?: string;
+          projectId?: string;
+          episodeId?: string;
+          events?: Array<{ eventId: string; text: string }>;
+        };
+        if (prompt.schemaVersion !== 'memory_frame.v1') return '{}';
+        const events = prompt.events ?? [];
+        frameChars = events.reduce((sum, event) => sum + event.text.length, 0);
+        const ids = events.map((event) => event.eventId);
+        return JSON.stringify({
+          schemaVersion: 'memory_frame.v1',
+          frameId: 'frame-budget',
+          projectId: prompt.projectId,
+          episodeId: prompt.episodeId,
+          title: 'budget',
+          summary: 'budget',
+          episodeKind: 'discussion',
+          nodes: [
+            { frameNodeId: 'episode', dimension: 'episode', label: 'episode', confidence: 0.9, evidenceEventIds: ids },
+            { frameNodeId: 'project', dimension: 'project', label: prompt.projectId, confidence: 0.9, evidenceEventIds: ids },
+          ],
+          relations: [],
+          temporalReferences: [],
+          stateTransitions: [],
+          confidence: 0.9,
+          evidenceEventIds: ids,
+          processor: { promptVersion: 'test', generatedAt: 0 },
+        });
+      },
+    });
+    expect(frameChars).toBeGreaterThan(0);
+    expect(frameChars).toBeLessThan(30_000);
+  } finally {
+    kernel.close();
+  }
+});

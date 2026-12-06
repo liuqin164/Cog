@@ -488,8 +488,8 @@ export class DeepWriteCandidateStore {
     for (const candidateId of candidateIds) {
       const staged = Number(statement.run(updatedAt, candidateId, runId).changes || 0);
       if (staged === 1) continue;
-      const visible = this.db.prepare(`SELECT status, run_id FROM deep_write_candidates WHERE candidate_id = ?`).get(candidateId) as { status?: string; run_id?: string } | null;
-      if (visible?.run_id !== runId || visible.status !== 'shadow') throw new Error(`staged_candidate_publish_conflict:${candidateId}`);
+      const visible = this.db.prepare(`SELECT run_id FROM deep_write_candidates WHERE candidate_id = ?`).get(candidateId) as { run_id?: string } | null;
+      if (visible?.run_id !== runId) throw new Error(`staged_candidate_publish_conflict:${candidateId}`);
     }
   }
 

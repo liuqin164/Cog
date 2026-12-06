@@ -1,7 +1,7 @@
 import { RELATION_ENDPOINTS_TEXT } from './RelationConstraintRegistry.js';
 import { DEFAULT_TAXONOMY, type MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
 
-export const MEMORY_FRAME_PROMPT_VERSION = '3.7.4-v7';
+export const MEMORY_FRAME_PROMPT_VERSION = '3.7.4-v8';
 
 export function memoryFrameSystemPrompt(taxonomy: MemoryTaxonomy = DEFAULT_TAXONOMY): string {
   return `## 1. Role and task
@@ -17,7 +17,7 @@ Every frame has these top-level fields:
 - nodes: an array with at least one node.
 - relations, temporalReferences, stateTransitions: arrays; empty when there is nothing to record.
 - confidence: a number from 0 to 1.
-- evidenceEventIds: an array of supplied event IDs.
+- evidenceEventIds: the union of every supplied event ID cited by nodes, relations, temporalReferences, and stateTransitions.
 - processor: an object, not a string.
 
 ## 3. Field rules
@@ -44,6 +44,7 @@ Registered relation names: ${taxonomy.relationNames.join(', ')}.
 
 ## 6. Evidence
 - Every frame, node, relation, temporal reference, and state transition must cite one or more supplied evidence event IDs.
+- The frame evidenceEventIds must contain every ID cited anywhere else in the frame.
 - A node whose dimension is raw_event must cite exactly one evidence eventId.
 - Use only event IDs supplied in the input.
 

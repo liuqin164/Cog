@@ -212,6 +212,110 @@ describe('Dream route A in the shell', () => {
     }
   });
 
+  test('one poison episode stops at its own share and leaves budget for the rest of the queue', async () => {
+    let calls = 0;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (_input, init) => {
+      calls += 1;
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
+      const userText = body.messages.find((message) => message.role === 'user')!.content;
+      const prompt = JSON.parse(userText) as {
+        schemaVersion?: string;
+        projectId?: string;
+        episodeId?: string;
+        events?: Array<{ eventId: string; role?: string }>;
+        rawLedgerEvents?: Array<{ eventId: string; role?: string }>;
+      };
+      const usage = { prompt_tokens: userText.includes('POISON') ? 120 : 50, completion_tokens: 0 };
+      if (prompt.schemaVersion === 'memory_frame.v1') {
+        const ids = (prompt.events ?? []).map((event) => event.eventId);
+        return Response.json({ choices: [{ message: { content: JSON.stringify({
+          schemaVersion: 'memory_frame.v1',
+          frameId: 'frame-budget',
+          projectId: prompt.projectId,
+          episodeId: prompt.episodeId,
+          title: 'budget',
+          summary: 'budget',
+          episodeKind: 'discussion',
+          nodes: [
+            { frameNodeId: 'episode', dimension: 'episode', label: 'episode', confidence: 0.9, evidenceEventIds: ids },
+            { frameNodeId: 'project', dimension: 'project', label: prompt.projectId, confidence: 0.9, evidenceEventIds: ids },
+          ],
+          relations: [],
+          temporalReferences: [],
+          stateTransitions: [],
+          confidence: 0.9,
+          evidenceEventIds: ids,
+          processor: { promptVersion: 'test', generatedAt: Date.now() },
+        }) } }], usage });
+      }
+      const events = prompt.rawLedgerEvents ?? prompt.events ?? [];
+      const userIds = events.filter((event) => event.role === 'user').map((event) => event.eventId);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        userPreferenceCandidates: [{
+          statement: '用户要求继续保留这部分记忆。',
+          confidence: 0.9,
+          evidenceEventIds: userIds,
+        }],
+      }) } }], usage });
+    }) as typeof fetch;
+    const dir = makeTempDir();
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'unused', toolCalls: [] }]), {
+      dream: DREAM_ALL_DAY,
+      nightBudget: { maxTokensPerNight: 200 },
+      model: { baseUrl: 'http://replay.test/v1', apiKey: 'test-key', model: 'test-model', timeoutMs: 5_000 },
+    });
+    await shell.start();
+    try {
+      const clock = shell.host.getService<{ dreamTargetDate(at?: number): string }>('clock');
+      const dayThread = `companion-day:${clock.dreamTargetDate(NIGHT)}`;
+      await shell.backend.rememberTurnWithResult({
+        agentId: shell.config.agentId,
+        projectId: shell.config.projectId,
+        sessionId: 'poison-session',
+        threadId: dayThread,
+        turnId: 'poison-turn',
+        userText: 'POISON 请以后始终记住：不要碰事实同伴库。',
+        assistantText: '记下了。',
+        timestamp: BASE,
+        ingestMode: 'raw_then_dream',
+      });
+      await shell.backend.rememberTurnWithResult({
+        agentId: shell.config.agentId,
+        projectId: shell.config.projectId,
+        sessionId: 'normal-session',
+        threadId: dayThread,
+        turnId: 'normal-turn',
+        userText: '请以后始终记住：保留这部分记忆。',
+        assistantText: '记下了。',
+        timestamp: BASE + 60_000,
+        ingestMode: 'raw_then_dream',
+      });
+      const episodes = shell.kernel.listEpisodes({ projectId: shell.config.projectId, limit: 10 });
+      const poison = episodes.find((episode) => episode.sessionId === 'poison-session')!;
+      const normal = episodes.find((episode) => episode.sessionId === 'normal-session')!;
+      shell.kernel.sealEpisode(poison.episodeId, { mode: 'hard', reason: 'test', now: NIGHT - 60_000 });
+      shell.kernel.sealEpisode(normal.episodeId, { mode: 'hard', reason: 'test', now: NIGHT - 30_000 });
+      shell.kernel.factStore.getDatabase().prepare(`UPDATE episode_dream_jobs SET created_at=? WHERE episode_id=?`).run(1, poison.episodeId);
+      shell.kernel.factStore.getDatabase().prepare(`UPDATE episode_dream_jobs SET created_at=? WHERE episode_id=?`).run(2, normal.episodeId);
+
+      await shell.runDream(NIGHT);
+      const jobs = shell.kernel.factStore.getDatabase()
+        .prepare(`SELECT state, failure_category FROM episode_dream_jobs ORDER BY created_at`)
+        .all() as Array<{ state: string; failure_category: string | null }>;
+      expect(jobs.filter((job) => job.state === 'processed')).toHaveLength(1);
+      expect(jobs.filter((job) => job.failure_category === 'semantic_processor_budget')).toHaveLength(1);
+      expect(calls).toBe(3);
+      const trace = shell.trace.read();
+      expect(trace.filter((record) => record.kind === 'dream_episode_budget')).toHaveLength(2);
+      expect(trace.some((record) => record.kind === 'dream_model_budget_exceeded' && record.reason === 'episode_token_budget')).toBe(true);
+      expect(trace.some((record) => record.kind === 'dream_complete')).toBe(true);
+    } finally {
+      await shell.stop();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test('a degraded memory model survives a restart instead of reading reachable', async () => {
     const dir = makeTempDir();
     const shell = makeShell(dir, undefined);

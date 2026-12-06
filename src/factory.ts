@@ -797,7 +797,12 @@ export class MemoryKernel extends KernelServices {
    * recall without a corpus-wide rebuild. Running it again with nothing new
    * seals nothing, dreams nothing and projects nothing.
    */
-  async runNight(options: { projectId?: string; maxEpisodes?: number; now?: number } = {}): Promise<{
+  async runNight(options: {
+    projectId?: string;
+    maxEpisodes?: number;
+    now?: number;
+    beforeEpisode?: (episodeId: string, attempt: number, index: number, total: number) => void;
+  } = {}): Promise<{
     tick: MaintenanceTickResult;
     dream: DreamTickResult;
     projected: { episodes: number; atlasDocuments: number };
@@ -817,7 +822,12 @@ export class MemoryKernel extends KernelServices {
       sealedBefore: options.now ?? Date.now(),
       now: options.now,
     });
-    const dream = await this.runDreamTick({ projectId: options.projectId, maxEpisodes: options.maxEpisodes ?? 50, now: options.now });
+    const dream = await this.runDreamTick({
+      projectId: options.projectId,
+      maxEpisodes: options.maxEpisodes ?? 50,
+      now: options.now,
+      beforeEpisode: options.beforeEpisode,
+    });
     const episodeIds = options.projectId === undefined ? [] : (dream.episodeIds ?? []);
     const projected = episodeIds.length
       ? this.memoryAtlasIndexer.projectEpisodes(options.projectId!, episodeIds)
