@@ -1,104 +1,22 @@
-## Agent skills
+# Cog / cogmem — mechanical repo facts
 
-### Issue tracker
-
-Issues and specs live as GitHub issues via the `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-The five canonical triage roles map 1:1 to their names. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
-
-### Memory pipeline
-
-What the tiers are, how Dream reads a conversation, and what the Atlas projects:
-`MEMORY_MODEL.md` and `MEMORY_ATLAS.md`. Review rules no guardrail can enforce:
-`CODING_STANDARDS.md`.
-
-## Local development facts
-
-- **`dist/` is not tracked (#53).** A source checkout must run `bun run build` before anything that
-  reads build output (`prepublishOnly` builds *before* the test suite). `git ls-files dist` is 0 by
-  design; `npm pack` still ships it.
-- **Tests need a writable temp dir.** Under the DSH sandbox, writes outside the workspace are
-  refused, so the SQLite operations that need a temporary file — the `VACUUM` in the snapshot export
-  and in `forgetUser` — fail with `SQLITE_CANTOPEN`. Run the suite as
-  `TMPDIR="$PWD/.cogmem/tmp" bun test __tests__`; `.cogmem/` is gitignored, so this leaves no trace.
-- **The active branch is `main`.** Feature work lands on short-lived branches and merges into
-  `main`, which is the release line. 5.0.0 is unreleased: `package.json` says 5.0.0 while npm's
-  `latest` is 4.1.0. Do not tag, create a GitHub Release, or publish without the owner's explicit
-  go-ahead. A tag is not a free label here: the owner's release flow creates the GitHub Release
-  through the tag, and `release: published` runs `.github/workflows/publish.yml`, which publishes
-  to npm.
-- **Release order is merge to `main` → gates → CI → box → tag/Release → npm.** The local gate is
-  `bun run prepublishOnly` (typecheck → build → `bun test __tests__` → `leak:check` →
-  `npm pack --dry-run`) plus `cd shell && bun test test`. CI repeats both on the push, and
-  `bun run ci:status` reads that run. The 5.0 gate then measures the packed artifact on the box:
-  a seven-day survival run (`shell/SURVIVAL.md`, dispatched by #165) plus the F13
-  companion-behaviour evaluation (`docs/box.md`, #167).
-  Only then does the owner create the version tag and GitHub Release; the release `published`
-  event runs `.github/workflows/publish.yml`, which checks the tag against `package.json` and
-  publishes to npm.
-- **README Quick Start installs from npm, not from this checkout.** `install.sh` resolves
-  `cogmem@latest`, and npm's `latest` is the last *released* version (4.1.0 while 5.0.0 is in
-  this tree). So no merge to `main` makes those three lines run 5.0 — only publishing does.
-- **The resident observatory does not hot-reload.** A long-running `cogmem observatory` keeps the
-  `src/`/`dist/` it started with. Restart it after a build, and check
-  `ss -ltnp | grep 7337` before assuming it is current.
-- **Check the disk before starting a round.** The suite's temporary directories live under
-  `.cogmem/tmp`, and before #70 they accumulated to 25 GB in one night and filled a 96 GB disk,
-  which surfaced as an `ENOSPC` from `npm pack` that looked like a broken build. `bun test`
-  now sweeps its own `cogmem-run-*` directories through `__tests__/helpers/preload.ts`, and new
-  tests should use `makeTempDir()` from `__tests__/helpers/tmp.ts` instead of `mkdtempSync`.
-  If `df -h .` reports under 2 GB free, remove the temporary root before running anything else
-  and record it in the ledger.
-- **In-flight work, if present, is recorded in `docs/overnight-progress.md`** — untracked and kept on
-  disk by the owner's overnight loop, so a fresh clone will not have it. When it exists, read it
-  first: it carries the round's real gate numbers, not the plan.
-
-## End of round
-
-**CI has already run.** `.github/workflows/ci.yml` runs `prepublishOnly` (typecheck →
-build → test → pack) plus the shell suite and `leak:check` on every push to `main` and the
-feature branches (`codex/**`, `feat/**`, `t3/**`), so read it instead of reporting it as unrun:
-`bun run ci:status`. It exits non-zero when a gating check failed and labels the external
-Cloudflare build, which is not this repo's CI.
-
-Post the round's measured result where GitHub shows it — a comment on the open PR for the
-branch, or on the issue that drove the round when there is no PR. The local progress file stays
-a scratchpad; it is never the only record, because it does not exist in a fresh clone.
-
-The comment carries, at minimum:
-
-- the head commit and the test counts actually observed (`pass` / `fail` / files), with the
-  `TMPDIR` or `HOME` the run used when that changes the outcome;
-- `typecheck`, `bun test __tests__`, `build`, and `npm pack --dry-run` results;
-- what failed and what is still blocked, named plainly — an unfinished item listed as unfinished.
-
-A round that changes behaviour also states the user-visible effect in one line, so a reader does
-not have to reconstruct it from the diff. A round that adds a module, tool or bin names what it
-removed or merged to pay for it — the budget in `## Complexity budget` is checked, not aspirational.
-
-**One commit, one thing.** A commit that fixes six findings is six commits. Whoever bisects, blames
-or reverts gets one reason per change, and `git revert` can undo one without dragging the others
-with it. Bundling is what made the two-axis review of `309f305..HEAD` report a sequencing problem
-instead of a code one.
-
-## Complexity budget (#52)
-
-One rule, cheap enough to actually hold. Everything else about size stays a judgement call.
-
-- **The freeze line (#270) is checked by `freeze-budget.json`:** per-area line caps plus tool, command, state, table and export-symbol caps; `bun scripts/budget-check.ts` (run by CI) fails over cap, and raising a cap is the same-PR edit to that file.
-- **Every minor release's notes list what was removed or merged, not only what was added.**
-  Subtraction nobody writes down does not happen.
-
-The two `core` MCP-profile rules that stood here went with the MCP surface (R2 of #200): the
-profile, its eight-tool ceiling and `docs/mcp-server.md`'s retrieval-chain classification no longer
-exist to budget.
-
-Consolidating the 22 bins (one dispatcher plus 21 separate `cogmem-*` entry points) under one
-entry point is a breaking change with its own migration for users' scripts, so it is tracked
-separately (#111) rather than bundled here.
+- Bun 1.3.11, TypeScript ESM. Root package: `cogmem` 5.0.0, two bins:
+  `cog` (`dist/bin/cog.js`) and `cogmem` (`dist/bin/cogmem.js`).
+- Install: `bun install --frozen-lockfile`. Shell: `cd shell && bun install --frozen-lockfile`.
+- Build: `bun run build` (`scripts/build.mjs`). `dist/` is not tracked; build
+  before running anything that reads `dist/`. `npm pack` ships `dist/`.
+- Typecheck: `bun run typecheck`. Shell: `cd shell && bun run typecheck`.
+- Root suite: `TMPDIR="$PWD/.cogmem/tmp" bun test __tests__`. The SQLite
+  `VACUUM` paths need a writable temp dir; without it they fail
+  `SQLITE_CANTOPEN`. `.cogmem/` is gitignored.
+- Shell suite: `cd shell && bun test test`.
+- Full local gate: `bun run prepublishOnly` (typecheck → build → root suite →
+  `leak:check` → shell typecheck/suite → `reachability` → `budget-check` →
+  `npm pack --dry-run`). CI adds `budget-check`, `reachability` and
+  `lint:test-timing` before that gate, installs the shell's own lockfile, and
+  re-runs `leak:check` after both suites (`.github/workflows/ci.yml`).
+- New tests that need a temp dir use `makeTempDir()` from
+  `__tests__/helpers/tmp.ts`. `__tests__/helpers/preload.ts` sweeps
+  `cogmem-run-*` directories.
+- Before a suite, `df -h .`; if under 2 GB free, remove `.cogmem/tmp` first.
+- CI uses Node 24.12.0 and Bun 1.3.11; `bun.lock` is frozen.
