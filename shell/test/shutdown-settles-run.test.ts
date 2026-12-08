@@ -21,6 +21,17 @@ class AbortProvider implements ModelProvider {
   }
 }
 
+class HangingProvider implements ModelProvider {
+  readonly name = 'hanging';
+  readonly model = 'hanging/test';
+  started = false;
+
+  complete(): Promise<ModelTurn> {
+    this.started = true;
+    return new Promise(() => {});
+  }
+}
+
 describe('shutdown waits for the run in flight (#438)', () => {
   test('stop leaves through the legal edge, writes the capture, and never logs an illegal transition', async () => {
     const dir = makeTempDir();
@@ -46,5 +57,20 @@ describe('shutdown waits for the run in flight (#438)', () => {
     });
     expect((shell.machine.runtime.inboundQueue ?? []).filter((entry) => entry.status === 'queued')).toEqual([]);
     expect(shell.machine.runtime.pendingSteering ?? []).toEqual([]);
+  }, 30_000);
+
+  test('the settle-timeout fallback records the active run id (#589)', async () => {
+    const dir = makeTempDir();
+    const provider = new HangingProvider();
+    const shell = makeShell(dir, provider);
+    await shell.start();
+    void shell.submit('hang until the shutdown');
+    await waitUntil(() => provider.started);
+    const runId = shell.machine.activeRunId;
+    expect(runId).toBeTruthy();
+    shell.runLoop.settleInFlight = async () => false;
+    await shell.stop();
+    const settled = shell.trace.read().find((record) => record.kind === 'run_settled')!;
+    expect(settled.runId).toBe(runId);
   }, 30_000);
 });

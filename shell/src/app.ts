@@ -1366,7 +1366,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     const settled = runSettled && tickSettled;
     if (!settled) this.trace.append('run_settle_timeout', { state: this.machine.state });
     try {
-      if (this.machine.state === 'RUNNING') await this.runLoop.settleInterruptedRun(undefined, undefined, 'run_aborted', 'shutdown_settle_timeout');
+      if (this.machine.state === 'RUNNING') await this.runLoop.settleInterruptedRun(undefined, this.machine.activeRunId, 'run_aborted', 'shutdown_settle_timeout');
       if (this.machine.state === 'DREAMING') await this.machine.dispatch('run_error', { reason: 'shutdown' });
       if (this.machine.state !== 'DORMANT' && this.machine.state !== 'SUSPENDED') {
         await this.machine.dispatch('shutdown', { reason: 'process_stop' });

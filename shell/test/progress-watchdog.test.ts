@@ -3,7 +3,7 @@ import type { ModelCompletionInput, ModelProvider, ModelTurn } from '../src/stat
 import {
   PROGRESS_FIRST_MS, PROGRESS_INTERVAL_MS, WATCHDOG_STOP_MS,
 } from '../src/progress-watchdog.ts';
-import { makeShell, makeTempDir, recordEvents, waitUntil } from './helpers.ts';
+import { ScriptedProvider, makeShell, makeTempDir, recordEvents, waitUntil } from './helpers.ts';
 
 const NO_DREAM = { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 };
 
@@ -159,6 +159,21 @@ describe('progress watchdog', () => {
       shell.progressWatchdog.tick();
       expect(progress()).toHaveLength(0);
       expect(shell.trace.read().some((record) => record.kind === 'progress_line' || record.kind === 'progress_watchdog_stop')).toBe(false);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('a settled run leaves the watchdog table', async () => {
+    const shell = makeShell(makeTempDir('watchdog-settled-'), new ScriptedProvider([{ text: 'done', toolCalls: [] }]), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const runId = 'run-watchdog-settled';
+      await shell.host.bus.emit('agent_start', { type: 'agent_start' }, { runId });
+      const runs = (shell.progressWatchdog as unknown as { runs: Map<string, unknown> }).runs;
+      expect(runs.has(runId)).toBe(true);
+      await shell.runLoop.settleInterruptedRun(undefined, runId, 'run_aborted', 'test_settle');
+      expect(runs.has(runId)).toBe(false);
     } finally {
       await shell.stop();
     }

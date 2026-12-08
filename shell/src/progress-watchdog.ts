@@ -50,6 +50,7 @@ export class ProgressWatchdog {
     while (this.offs.length > 0) this.offs.pop()!();
     this.runs.clear();
   }
+  forget(runId: string): void { this.runs.delete(runId); }
 
   tick(now = this.shell.now()): void {
     for (const run of [...this.runs.values()]) {

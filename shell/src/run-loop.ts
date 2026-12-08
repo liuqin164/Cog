@@ -454,6 +454,7 @@ export class RunLoop {
 
   private async settleRun(input: RunSettlement): Promise<Trigger> {
     const runId = input.runId ?? '';
+    this.shell.progressWatchdog.forget(runId);
     const summary = input.summary, mutate = input.mutate !== false;
     const outcome = mutate && summary && input.lane === 'work'
       ? this.applyAssignmentOutcome(summary, input.tier, input.trigger)
