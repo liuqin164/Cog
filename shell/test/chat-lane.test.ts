@@ -154,7 +154,7 @@ describe('the conversational lane (#568)', () => {
     }
   }, 30_000);
 
-  test('a task enters the work loop with the full tool set and announces escalation', async () => {
+  test('a task enters the work loop with the full tool set and opens silently', async () => {
     const provider = new ScriptedProvider([
       { text: '先读一下。', toolCalls: [{ toolCallId: 'r1', toolName: 'read', input: { path: 'notes.txt' } }] },
       { text: '读完了。', toolCalls: [] },
@@ -170,8 +170,8 @@ describe('the conversational lane (#568)', () => {
       expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('read');
       expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('bash');
       expect(summary!.toolResults[0]!.isError).toBe(false);
-      expect(notices).toHaveLength(1);
-      expect(notices[0]).toContain('持续任务');
+      expect(notices).toEqual([]);
+      expect(shell.trace.read().some((record) => record.kind === 'assignment_opened')).toBe(true);
     } finally {
       await shell.stop();
     }

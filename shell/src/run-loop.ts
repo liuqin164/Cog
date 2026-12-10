@@ -402,7 +402,6 @@ export class RunLoop {
     };
     this.shell.machine.updateRuntime({ openAssignment: assignment });
     this.shell.trace.append('assignment_opened', { assignmentId: assignment.id, chars: brief.length });
-    this.shell.proposalsHandlers.noticeEscalation(brief);
   }
 
   private announceModelTimeout(reason: string): void {

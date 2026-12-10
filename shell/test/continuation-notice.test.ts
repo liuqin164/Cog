@@ -91,8 +91,8 @@ describe('a stopped assignment is never resumed silently', () => {
   }, 30_000);
 });
 
-describe('a chat message that becomes work is surfaced', () => {
-  test('opening an assignment emits an actionable notice on live faces', async () => {
+describe('a chat message that becomes work is not narrated', () => {
+  test('opening an assignment is traced but does not print a task banner', async () => {
     const shell = makeShell(makeTempDir('escalation-notice-'), new ScriptedProvider([
       { text: 'let me look', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'notes.txt' } }] },
       { text: 'done', toolCalls: [] },
@@ -104,10 +104,9 @@ describe('a chat message that becomes work is surfaced', () => {
     await shell.start();
     try {
       await shell.submit('what is in notes?');
-      expect(notices).toHaveLength(1);
-      expect(notices[0]).toContain('持续任务');
-      expect(notices[0]).toContain('/continue drop');
-      expect(printed.join('')).toContain('持续任务');
+      expect(shell.trace.read().some((record) => record.kind === 'assignment_opened')).toBe(true);
+      expect(notices).toEqual([]);
+      expect(printed.join('')).not.toContain('持续任务');
     } finally {
       await shell.stop();
     }

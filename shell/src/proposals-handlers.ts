@@ -103,12 +103,6 @@ export class ProposalsHandlers {
     void this.shell.host.bus.emit('terminal_print', { text: `${reason}\n` });
   }
 
-  noticeEscalation(brief: string): void {
-    const text = `这条消息已升级为持续任务「${brief.trim().slice(0, 80)}」：本轮已开始执行工具。要丢弃后续续跑，回复 /continue drop；继续说话不会停止本轮。`;
-    void this.shell.host.bus.emit('terminal_print', { text: `${text}\n` });
-    void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
-  }
-
   private dropContinuation(reason: string): CommandReply {
     if (this.continuationProposalId) this.shell.proposals.discard(this.continuationProposalId);
     this.continuationProposalId = undefined;
