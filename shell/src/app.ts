@@ -527,6 +527,7 @@ export class CompanionShell implements ShellControl, AttachShell {
 
   async start(): Promise<void> {
     if (this.started) return;
+    mkdirSync(this.config.workspaceRoot, { recursive: true, mode: 0o700 });
     this.startupPairingCode = ensureObservatoryPairingCode(this.config.dataDir);
     const lock = this.lock.acquire(process.pid, this.now());
     if (lock.recoveredStalePid) this.trace.append('stale_lock_recovered', { pid: lock.recoveredStalePid });
