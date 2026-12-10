@@ -97,7 +97,7 @@ export class ProposalsHandlers {
   offerContinuation(assignment: { id: string; text: string; stoppedStep?: string }): void {
     if (this.continuationProposalId) this.shell.proposals.discard(this.continuationProposalId);
     const task = assignment.text.trim().slice(0, 80);
-    const reason = `任务「${task}」停在 ${assignment.stoppedStep ?? '上一轮'}；要续跑，确认 /continue 或回复 /continue；要丢弃，确认 /continue drop 或按 Esc。`;
+    const reason = `任务「${task}」停在 ${assignment.stoppedStep ?? '上一轮'}；要续跑，回复 /continue；要丢弃，回复 /continue drop 或按 Esc。`;
     const { proposal } = this.shell.proposals.propose({ command: 'continue', args: assignment.id, reason });
     this.continuationProposalId = proposal.id;
     void this.shell.host.bus.emit('terminal_print', { text: `${reason}\n` });

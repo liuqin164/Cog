@@ -58,6 +58,8 @@ describe('a stopped assignment is never resumed silently', () => {
       expect(proposals).toHaveLength(1);
       expect(proposals[0]).toMatchObject({ command: 'continue', args: 'assignment-stopped' });
       expect(proposals[0]!.reason).toContain('migrate the release script from step 3');
+      expect(proposals[0]!.reason).toContain('要续跑，回复 /continue；要丢弃，回复 /continue drop 或按 Esc。');
+      expect(proposals[0]!.reason).not.toContain('确认 /continue');
 
       await shell.runCommand('continue');
       await waitUntil(() => shell.state === 'IDLE' && shell.machine.runtime.openAssignment === undefined);
