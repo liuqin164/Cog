@@ -3,7 +3,7 @@ import { SURFACING_FEEDBACK_RULES, type DeliveryCandidateInput, type KernelAgent
 import type { CompanionShell } from './app.ts';
 import { rotateLogFile, SERVICE_LOG_MAX_BYTES } from './log-rotation.ts';
 import { formatBytes, memoryPressureAction, readMemoryUsage } from './memory.ts';
-import { enqueueAway } from './presence.ts';
+import { emergenceLabel, enqueueAway } from './presence.ts';
 import { settleWithin } from './run-loop.ts';
 
 const DREAM_RETRY_BASE_MS = 5 * 60_000;
@@ -216,7 +216,7 @@ export class ResidentTick {
                 awayQueue: enqueueAway(this.shell.machine.runtime, {
                   id: item.id,
                   text: item.text,
-                  reason: item.reason,
+                  reason: emergenceLabel(item.source),
                   at,
                   ...(item.source ? { source: item.source } : {}),
                   ...(item.observedAt === undefined ? {} : { observedAt: item.observedAt }),
@@ -398,7 +398,7 @@ export class ResidentTick {
     } catch (error) {
       this.shell.trace.append('surfacing_delivery_failed', { candidateId: candidate.id, message: error instanceof Error ? error.message : String(error) });
     }
-    void this.shell.host.bus.emit('companion_emergence', { id: candidate.id, reason: candidate.reason, text: candidate.text, strength, channelId });
+    void this.shell.host.bus.emit('companion_emergence', { id: candidate.id, reason: emergenceLabel(candidate.source), text: candidate.text, strength, channelId });
     let ok = false;
     try {
       const summary = await this.shell.runLoop.executeRun(
@@ -479,7 +479,7 @@ export class ResidentTick {
       });
       if (notice.decision.decision !== 'deliver') return;
       const text = `我最近 ${notice.streak} 晚的夜间整合都失败了，记忆可能不完整。我不会假装正常——你回来时我们先补这一块。`;
-      void this.shell.host.bus.emit('companion_emergence', { id: 'health:dream-streak', reason: 'health_notice', text, strength: 'proactive', channelId: this.shell.currentChannelId() });
+      void this.shell.host.bus.emit('companion_emergence', { id: 'health:dream-streak', reason: emergenceLabel('health_notice'), text, strength: 'proactive', channelId: this.shell.currentChannelId() });
     } catch (error) {
       this.shell.trace.append('health_check_failed', { message: error instanceof Error ? error.message : String(error) });
     }
@@ -503,7 +503,7 @@ export class ResidentTick {
       highBytes: memory.highBytes,
       source: memory.source,
     }, at);
-    void this.shell.host.bus.emit('companion_emergence', { id: 'health:memory-pressure', reason: 'memory_notice', text, strength: 'proactive', channelId: this.shell.currentChannelId() });
+    void this.shell.host.bus.emit('companion_emergence', { id: 'health:memory-pressure', reason: emergenceLabel('memory_notice'), text, strength: 'proactive', channelId: this.shell.currentChannelId() });
   }
 
   rotateServiceLog(): void {
@@ -545,7 +545,7 @@ export class ResidentTick {
       awayQueue: enqueueAway(this.shell.machine.runtime, {
         id: `wake:${due.id}`,
         text: due.reason,
-        reason: `wake_intent:${due.reason}`,
+        reason: emergenceLabel('wake-intention'),
         at,
         deferred: 'absence',
       }),

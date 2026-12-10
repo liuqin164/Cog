@@ -89,6 +89,19 @@ function completedCommitments(input: AwayReportInput): PresenceReport['commitmen
 
 export const AWAY_QUEUE_LIMIT = 50;
 
+/** The owner-facing category for a surfacing candidate; the kernel's reason code stays in trace. */
+export function emergenceLabel(source?: string): string {
+  switch (source) {
+    case 'commitment': return '承诺到期';
+    case 'prospective-memory': return '计划到期';
+    case 'wake-intention': return '到点醒来';
+    case 'self_care':
+    case 'health_notice': return '自检提醒';
+    case 'memory_notice': return '记忆状态';
+    default: return '浮现';
+  }
+}
+
 export function enqueueAway(runtime: ShellRuntimeState, entry: NonNullable<ShellRuntimeState['awayQueue']>[number]): NonNullable<ShellRuntimeState['awayQueue']> {
   const queue = [...(runtime.awayQueue ?? []), entry];
   return queue.slice(-AWAY_QUEUE_LIMIT);

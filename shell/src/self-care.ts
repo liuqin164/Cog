@@ -2,7 +2,7 @@ import { statfsSync } from 'node:fs';
 import type { CompanionShell } from './app.ts';
 import { embeddingRuntimePresent } from './embedding/model.ts';
 import { formatBytes } from './memory.ts';
-import { enqueueAway } from './presence.ts';
+import { emergenceLabel, enqueueAway } from './presence.ts';
 import type { ShellRuntimeState } from './state/checkpoint.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -57,7 +57,7 @@ export class SelfCare {
           awayQueue: enqueueAway(this.shell.machine.runtime, {
             id: SELF_CARE_ID,
             text,
-            reason: SELF_CARE_ID,
+            reason: emergenceLabel('self_care'),
             source: SELF_CARE_ID,
             at,
             deferred: quiet ? 'quiet' : 'absence',
@@ -93,7 +93,7 @@ export class SelfCare {
     }, at);
     void this.shell.host.bus.emit('companion_emergence', {
       id: SELF_CARE_ID,
-      reason: SELF_CARE_ID,
+      reason: emergenceLabel('self_care'),
       text,
       strength,
       channelId: this.shell.currentChannelId(),

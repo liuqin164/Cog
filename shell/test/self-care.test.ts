@@ -62,7 +62,7 @@ describe('self_care surfacing (#532)', () => {
 
       await shell.tick(NOON);
       expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({ reason: 'self_care', strength: 'proactive' });
+      expect(events[0]).toMatchObject({ reason: '自检提醒', strength: 'proactive' });
       expect(events[0].text).toContain('昨晚记忆模型没连上（网络）');
       expect(events[0].text).toContain('6 段对话等恢复后补上');
       expect(shell.machine.runtime.emergence).toBeUndefined();
@@ -232,7 +232,7 @@ describe('self_care surfacing (#532)', () => {
       now = afterQuiet;
       await shell.tick(afterQuiet);
       expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({ reason: 'self_care', strength: 'incidental' });
+      expect(events[0]).toMatchObject({ reason: '自检提醒', strength: 'incidental' });
       expect(shell.machine.runtime.awayQueue).toHaveLength(0);
     } finally {
       await shell.stop();

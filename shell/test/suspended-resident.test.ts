@@ -101,7 +101,7 @@ describe('a suspended resident keeps its background work (#437)', () => {
 
       expect(shell.machine.wakeIntents.find((entry) => entry.id === intent.id)?.consumedAt).toBeDefined();
       const deferred = shell.machine.runtime.awayQueue?.find((entry) => entry.id === `wake:${intent.id}`);
-      expect(deferred?.reason).toBe('wake_intent:idle_checkin');
+      expect(deferred?.reason).toBe('到点醒来');
       expect(shell.trace.read().some((record) => record.kind === 'wake_intent_deferred')).toBe(true);
       expect(shell.state).toBe('SUSPENDED');
     } finally {
