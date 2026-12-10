@@ -518,8 +518,8 @@ export function nearestCommand(name: string): string | undefined {
  */
 export function unknownCommandReply(name: string): CommandReply {
   const nearest = nearestCommand(name);
-  const hint = nearest === undefined ? '没有相近的核心命令。' : `最接近的核心命令：/${nearest}。`;
-  return { text: `unknown command: /${name} 不是命令；${hint}用 / 打开命令面板。`, receipt: true };
+  const hint = nearest === undefined || nearest === name ? '' : `想用 /${nearest}？`;
+  return { text: `没有 /${name} 这个命令。${hint}`, receipt: true };
 }
 
 /** ISO 8601 (`2026-11-01`, `2026-11-01T12:00:00Z`) or a 13-digit epoch-millisecond integer. */

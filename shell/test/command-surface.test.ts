@@ -94,9 +94,10 @@ describe('unknown /foo is one receipt on every face and never reaches the model'
       expect(dispatch.overlay).toBeUndefined();
 
       // The hint points at a real command, so a typo is recoverable.
-      const hinted = /最接近的核心命令：\/(\w+)/u.exec(expected)?.[1];
+      const hinted = /想用 \/(\w+)？/u.exec(expected)?.[1];
       expect(hinted).toBeDefined();
       expect(CORE_COMMANDS.some((command) => command.name === hinted)).toBe(true);
+      expect(unknownCommandReply('exit').text).toBe('没有 /exit 这个命令。');
     } finally {
       await shell.stop();
     }
@@ -123,7 +124,7 @@ describe('unknown /foo is one receipt on every face and never reaches the model'
     channel.start();
     try {
       input.write('/nope\n');
-      await waitFor(() => output.text().includes('unknown command'));
+      await waitFor(() => output.text().includes('没有 /'));
       expect(submitted).toEqual([]);
     } finally {
       channel.stop();
