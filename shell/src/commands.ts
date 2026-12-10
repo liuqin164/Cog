@@ -360,7 +360,7 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     surfaces: ['palette', 'resident', 'tui'],
     async run(host) {
       await host.sleep();
-      return { text: '已让它进 DORMANT。关窗只是你走了，/sleep 才是让它睡。' };
+      return { text: '已让它进 DORMANT。' };
     },
   },
   {

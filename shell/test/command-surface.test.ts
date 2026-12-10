@@ -190,4 +190,10 @@ describe('plugin commands: the hint reaches the palette, a failure names the com
       await host.stop();
     }
   });
+
+  test('a /sleep notice does not repeat the sleep lecture', () => {
+    const view = new TuiView();
+    expect(dispatchTuiCommand('sleep', '', view).notice).toBe('正在让它进 DORMANT……');
+    expect(CORE_COMMANDS.find((command) => command.name === 'sleep')?.description).toContain('关窗');
+  });
 });

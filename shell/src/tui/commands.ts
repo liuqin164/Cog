@@ -86,7 +86,7 @@ export function dispatchTuiCommand(name: string, args: string, view: TuiView): T
     return { unknown: unknownCommandReply(name).text, forward: false };
   }
   const overlay = TUI_OVERLAYS[name];
-  const notice = name === 'sleep' ? '正在让它进 DORMANT……关窗只是你走了，/sleep 才是让它睡。' : undefined;
+  const notice = name === 'sleep' ? '正在让它进 DORMANT……' : undefined;
   return {
     ...(overlay ? { overlay } : {}),
     ...(notice ? { notice } : {}),
