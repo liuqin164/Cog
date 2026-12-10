@@ -45,8 +45,11 @@ export function formatReceiptDue(dueAt: number, timeZone: string): string {
 function bodyOf(receipt: AgentTurnReceipt): string {
   const content = receipt.content.replace(/^(好的|嗯|行|可以|那)[，,、\s]*/u, '').trim();
   if (receipt.kind !== 'commitment' || receipt.owner !== 'user') return content;
-  const stripped = content.replace(/^我(?:们)?(?:会|将|要|打算|准备)?\s*/u, '');
-  return `提醒你${stripped || content}`;
+  const promise = content
+    .replace(/^(?:帮我|替我)记(?:一下|下)?[：:，,\s]*/u, '')
+    .replace(/^我(?:们)?(?:会|将|要|打算|准备)?\s*/u, '')
+    .trim();
+  return promise || content;
 }
 
 export function formatAgentTurnReceipt(receipt: AgentTurnReceipt): string {

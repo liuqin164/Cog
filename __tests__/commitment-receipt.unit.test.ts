@@ -41,6 +41,14 @@ describe('the immediate commitment receipt', () => {
     expect(result.receipt?.actions).toEqual(['confirm', 'intention', 'forget']);
   });
 
+  test('the receipt quotes the owner promise without a fabricated 提醒你 clause', async () => {
+    const { backend } = fresh();
+    const plain = await say(backend, 'receipt-body-plain', '我下周一之前把方案发给你。');
+    expect(plain.receipt?.text).toBe('记下了 · 承诺：周一（11/30 18:00 JST）下周一之前把方案发给你');
+    const meta = await say(backend, 'receipt-body-meta', '帮我记一下：下周一之前把方案发给你。');
+    expect(meta.receipt?.text).toBe('记下了 · 承诺：周一（11/30 18:00 JST）下周一之前把方案发给你');
+  });
+
   test('a hedge or a wish earns no receipt and opens nothing', async () => {
     const { kernel, backend } = fresh();
     const texts = ['我周五前应该能发你。', '我希望明天能发出去。', '我尽量明天发你。'];
