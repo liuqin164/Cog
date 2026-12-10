@@ -38,17 +38,35 @@ const FIRST_PERSON = /我(?!们)/;
 const PAST = /(昨天|前天|上周|上个月|上次|之前|以前|刚才|刚刚|已经|早就|used to|yesterday|last\s+week|last\s+month)/i;
 const HYPOTHETICAL = /(如果|要是|假如|万一|倘若|一旦|若能|if\s+)/i;
 const HEDGE = /(可能|也许|说不定|大概|估计|或许|应该|不确定|不一定|说不准|可能性|尽量|maybe|perhaps|probably|might|may\b)/i;
-const HABIT = /(一般|通常|每次|总是|平时|从不|usually|always|every\s+time)/i;
+const HABIT = /(一般|通常|每次|总是|平时|从不|默认|usually|always|every\s+time)/i;
 const NEGATION = /(不会|不打算|不准备|没打算|不用|不需要|没法|不能|不想|不去|won't|will\s+not|not\s+going\s+to)/i;
 const WISH = /(希望|但愿|要是能|想(?:要|去|把)?|wish|hope)/i;
+const CORRECTION = /(不对|说错|记错|弄错|搞错|我改过来|更正(?:一下|刚才)|纠正(?:一下|刚才))/u;
 
 const QUESTION_START = /^(你|您|能否|是否|可不可以|能不能|要不要|would\s+you|could\s+you|can\s+you|do\s+you)/i;
 
 function clausesOf(text: string): string[] {
-  return text
-    .split(/[。！!；;\n]+/u)
-    .map((clause) => clause.trim().replace(/^[，,、\s]+/u, ''))
-    .filter(Boolean);
+  const merged: string[] = [];
+  for (const sentence of text.split(/[。！!；;\n]+/u)) {
+    const local: string[] = [];
+    for (const part of sentence.split(/[，,]+/u).map((clause) => clause.trim().replace(/^[，,、\s]+/u, '')).filter(Boolean)) {
+      const previous = local[local.length - 1];
+      const joins = previous !== undefined
+        && (/(说|答应|承诺|表示|称|回复|告诉)$/u.test(previous) || /^(如果|要是|假如|万一|倘若|一旦|若能)/u.test(previous));
+      const detail = previous !== undefined
+        && !CORRECTION.test(part) && !isQuestion(part)
+        && !FIRST_PERSON.test(part) && !ACTION.test(part) && !PLAN.test(part);
+      if (joins || detail) local[local.length - 1] = `${previous}，${part}`;
+      else local.push(part);
+    }
+    merged.push(...local);
+  }
+  return merged;
+}
+
+/** Backticked text is quoted material, not the agent's own plan. */
+function proseOf(clause: string): string {
+  return clause.replace(/`[^`]*`/gu, '');
 }
 
 function isQuestion(clause: string): boolean {
@@ -85,12 +103,13 @@ export function recognizeIntentions(input: {
   if (input.role !== 'assistant' && input.role !== 'agent') return [];
   const out: IntentionSignal[] = [];
   for (const clause of clausesOf(input.text)) {
-    if (isRefused(clause)) continue;
-    if (!FIRST_PERSON.test(clause) || !PLAN.test(clause) || !ACTION.test(clause)) continue;
-    if (clause.replace(PLAN, '').replace(/[我，,、\s]/gu, '').length < 4) continue;
+    const prose = proseOf(clause);
+    if (isRefused(prose) || CORRECTION.test(prose)) continue;
+    if (!FIRST_PERSON.test(prose) || !PLAN.test(prose) || !ACTION.test(prose)) continue;
+    if (prose.replace(PLAN, '').replace(/[我，,、\s]/gu, '').length < 4) continue;
     // F16 owns promise shape. A clause it claims is a commitment, not an intention.
-    if (recognizeCommitments({ text: clause, role: input.role, occurredAt: input.occurredAt, timeZone: input.timeZone }).length > 0) continue;
-    const due = parseCommitmentDue(clause, input.occurredAt, input.timeZone);
+    if (recognizeCommitments({ text: prose, role: input.role, occurredAt: input.occurredAt, timeZone: input.timeZone }).length > 0) continue;
+    const due = parseCommitmentDue(prose, input.occurredAt, input.timeZone);
     out.push({ content: contentOf(clause), dueAt: due.dueAt });
   }
   return out;

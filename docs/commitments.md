@@ -55,8 +55,10 @@ A clause is a promise when it has a **future marker** (`明天`, `周五前`, `�
 
 Refused, because the shape is not a promise: questions and requests, hypotheticals (`如果`), speaker
 hedges (`可能`, `应该`, `尽量`), habits (`一般`, `通常`, `每次`), the past (`昨天`, `已经` without a
-future marker), negation (`不会`, `不打算`) and wishes (`希望`, `想`). A third party's plan without a
-recipient ("他说他明天要去跑步") is refused; a reported promise to the owner is not.
+future marker), negation (`不会`, `不打算`), wishes (`希望`, `想`) and corrections (`不对，是周四`,
+`我记错了`). A correction revises an earlier fact; it promises nothing, so it earns no reminder.
+A third party's plan without a recipient ("他说他明天要去跑步") is refused; a reported promise to
+the owner is not.
 
 A conditional promise (`收到货以后我马上处理退款`, `等发货后我再联系你`) carries its
 `dueCondition` and no `dueAt`: only the event can start its clock. The soft markers (`稍后`, `尽快`)

@@ -61,6 +61,142 @@ describe('the immediate commitment receipt', () => {
     expect(result.receipt?.content).toContain('明天');
     expect(Array.isArray(result.receipt)).toBe(false);
   });
+
+  test('a correction of an earlier fact is not a promise and opens nothing', async () => {
+    const { kernel, backend } = fresh();
+    const projectId = 'receipt-correction';
+    const result = await say(backend, projectId, '不对，我记错了，是周四晚上陪家人，周三还是去健身。');
+    expect(result.receipt).toBeUndefined();
+    kernel.commitments.compile({ projectId, now: NOW });
+    expect(kernel.commitments.list({ projectId, now: NOW })).toHaveLength(0);
+  });
+
+  test('the agent restating a correction opens no promise, no intention and no receipt', async () => {
+    const { kernel, backend } = fresh();
+    const projectId = 'receipt-agent-correction';
+    const result = await backend.rememberTurnWithResult({
+      agentId: 'companion',
+      projectId,
+      sessionId: `s-${projectId}`,
+      turnId: `${projectId}:${NOW}`,
+      userText: '好。',
+      assistantText: '明白，我改过来：周三晚上是健身，周四晚上留给你陪家人。以后安排训练我默认放周三夜，周四夜不排、也不提醒。',
+      timestamp: NOW,
+    });
+    expect(result.receipt).toBeUndefined();
+    kernel.commitments.compile({ projectId, now: NOW });
+    kernel.intentions.compile({ projectId, now: NOW });
+    expect(kernel.commitments.list({ projectId, now: NOW })).toHaveLength(0);
+    expect(kernel.intentions.list({ projectId, now: NOW })).toHaveLength(0);
+  });
+
+  test('a plan the agent revises in the same breath opens no intention', async () => {
+    const { kernel, backend } = fresh();
+    const projectId = 'receipt-intention-correction';
+    const result = await backend.rememberTurnWithResult({
+      agentId: 'companion',
+      projectId,
+      sessionId: `s-${projectId}`,
+      turnId: `${projectId}:${NOW}`,
+      userText: '好。',
+      assistantText: '我准备周四晚上安排约练……不对，是周三晚上。',
+      timestamp: NOW,
+    });
+    expect(result.receipt).toBeUndefined();
+    kernel.intentions.compile({ projectId, now: NOW });
+    expect(kernel.intentions.list({ projectId, now: NOW })).toHaveLength(0);
+  });
+
+  test('a correction followed by a real promise keeps the promise', async () => {
+    const { backend } = fresh();
+    const result = await say(backend, 'receipt-correction-promise', '不对，是周四，我周四之前把方案发你。');
+    expect(result.receipt?.kind).toBe('commitment');
+    expect(result.receipt?.content).toBe('我周四之前把方案发你');
+    expect(result.receipt?.text).toContain('周四（11/26 18:00 JST）');
+  });
+
+  test('the agent quoting the owner task back to itself is not an agent promise', async () => {
+    const { kernel, backend } = fresh();
+    const projectId = 'receipt-agent-echo';
+    await backend.rememberTurnWithResult({
+      agentId: 'companion',
+      projectId,
+      sessionId: `s-${projectId}`,
+      turnId: `${projectId}:${NOW}`,
+      userText: '帮我记一下：下周一之前把方案发给你。',
+      assistantText: '- **截止时间**：12/14（周一）之前把方案发给我吧',
+      timestamp: NOW,
+    });
+    kernel.commitments.compile({ projectId, now: NOW });
+    const open = kernel.commitments.list({ projectId, now: NOW });
+    expect(open).toHaveLength(1);
+    expect(open[0]?.owner).toBe('user');
+  });
+
+  test('a command quoted inside the agent reply is not an agent promise', async () => {
+    const { kernel, backend } = fresh();
+    const projectId = 'receipt-quoted-command';
+    await backend.rememberTurnWithResult({
+      agentId: 'companion',
+      projectId,
+      sessionId: `s-${projectId}`,
+      turnId: `${projectId}:${NOW}`,
+      userText: '帮我记一下：下周一之前把方案发给你。',
+      assistantText: '提醒这边需要你确认：我递过去的命令是 `/commitments add "下周一(12/14)之前把方案发给 Cog" --due 2026-12-13T20:00+09:00`。',
+      timestamp: NOW,
+    });
+    kernel.commitments.compile({ projectId, now: NOW });
+    const open = kernel.commitments.list({ projectId, now: NOW });
+    expect(open).toHaveLength(1);
+    expect(open[0]?.owner).toBe('user');
+  });
+
+  test('a promise whose action is to fix something still counts', async () => {
+    const { backend } = fresh();
+    const result = await say(backend, 'receipt-fix-action', '我明天把代码改过来发你。');
+    expect(result.receipt?.kind).toBe('commitment');
+    expect(result.receipt?.content).toBe('我明天把代码改过来发你');
+  });
+
+  test('a reported promise stays the third party\'s after a comma', async () => {
+    const { backend } = fresh();
+    const result = await say(backend, 'receipt-third-party', '客服说，明天给我退款。');
+    expect(result.receipt?.kind).toBe('commitment');
+    expect(result.receipt?.owner).toBe('third-party');
+    expect(result.receipt?.content).toBe('客服说，明天给我退款');
+  });
+
+  test('a conditional promise is still refused after a comma', async () => {
+    const { backend } = fresh();
+    expect((await say(backend, 'receipt-hypothetical', '如果这周来不及，我下周一之前把方案发你。')).receipt).toBeUndefined();
+  });
+
+  test('an agent promise to someone else is not swallowed by the echo guard', async () => {
+    const { backend } = fresh();
+    const result = await backend.rememberTurnWithResult({
+      agentId: 'companion',
+      projectId: 'receipt-agent-third-party',
+      sessionId: 's-receipt-agent-third-party',
+      turnId: `receipt-agent-third-party:${NOW}`,
+      userText: '好。',
+      assistantText: '我明天把报告发给我组长。',
+      timestamp: NOW,
+    });
+    expect(result.receipt?.kind).toBe('commitment');
+    expect(result.receipt?.owner).toBe('agent');
+  });
+
+  test('a promise in its own sentence after a conditional still counts', async () => {
+    const { backend } = fresh();
+    const result = await say(backend, 'receipt-after-conditional', '如果这周来不及就算了。我明天把文件发你。');
+    expect(result.receipt?.kind).toBe('commitment');
+    expect(result.receipt?.content).toBe('我明天把文件发你');
+  });
+
+  test('a standing plan worded with 还是 is not a promise', async () => {
+    const { backend } = fresh();
+    expect((await say(backend, 'receipt-still', '我周四还是去健身。')).receipt).toBeUndefined();
+  });
 });
 
 describe('the receipt actions', () => {

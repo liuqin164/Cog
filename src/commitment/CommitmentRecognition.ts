@@ -20,7 +20,7 @@ const HOUR_MS = 60 * 60 * 1000;
 
 const FUTURE = /(明天|后天|大后天|今晚|今天|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|周|星期|个月)(后|之后|之内|以内)|tomorrow|tonight|today|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
 
-const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|通知|告诉|更新|还|补|整理|放|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
+const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|通知|告诉|更新|还(?!是|有|好|在|行|没)|补|整理|放|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
 
 const FIRST_PERSON = /我(?!们)/;
 const FIRST_PERSON_PLURAL = /我们/;
@@ -29,11 +29,14 @@ const FIRST_PERSON_ENGLISH = /\bI(?:'ll| will| am going to|'m going to)\b/i;
 const PAST = /(昨天|前天|上周|上个月|上次|之前|以前|刚才|刚刚|已经|早就|used to|yesterday|last\s+week|last\s+month)/i;
 const HYPOTHETICAL = /(如果|要是|假如|万一|倘若|一旦|若能|if\s+)/i;
 const HEDGE = /(可能|也许|说不定|大概|估计|或许|应该|不确定|不一定|说不准|可能性|尽量|maybe|perhaps|probably|might|may\b)/i;
-const HABIT = /(一般|通常|每次|总是|平时|从不|usually|always|every\s+time)/i;
+const HABIT = /(一般|通常|每次|总是|平时|从不|默认|usually|always|every\s+time)/i;
 const NEGATION = /(不会|不打算|不准备|没打算|不用|不需要|没法|不能|不想|不去|won't|will\s+not|not\s+going\s+to)/i;
 const WISH = /(希望|但愿|要是能|想(?:要|去|把)?|wish|hope)/i;
+const CORRECTION = /(不对|说错|记错|弄错|搞错|我改过来|更正(?:一下|刚才)|纠正(?:一下|刚才))/u;
+const REQUEST = /(需要你|要你|请你|麻烦你|求你)/u;
 
 const THIRD_PARTY = /(他|她|他们|她们|客服|对方|供应商|房东|同事|朋友|商家|银行|平台|卖家|买家)(说|答应|承诺|表示|称|会|将|said|promised)/i;
+const AGENT_RECEIVES_ACTION = /(发|交|送|寄|转|回复|答复|告诉|通知|上传|更新|补|还)给我(?=$|[，,。.!！?？\s]|吧|啊|呢|啦|呀|哈|嘛|哦|噢|哟)/u;
 const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|告诉|还|送|寄|转|交|send|reply|answer|contact)(我|你|me|you)/i;
 
 const CONDITION = /(发货|到货|收到|收货|开完会|会议结束|签约|审批通过|确认后)(之?后|以后|后)/;
@@ -41,10 +44,28 @@ const CONDITION = /(发货|到货|收到|收货|开完会|会议结束|签约|�
 const QUESTION_START = /^(你|您|能否|是否|可不可以|能不能|要不要|would\s+you|could\s+you|can\s+you|do\s+you)/i;
 
 function clausesOf(text: string): string[] {
-  return text
-    .split(/[。！!；;\n]+/u)
-    .map((clause) => clause.trim().replace(/^[，,、\s]+/u, ''))
-    .filter(Boolean);
+  const merged: string[] = [];
+  for (const sentence of text.split(/[。！!；;\n]+/u)) {
+    const local: string[] = [];
+    for (const part of sentence.split(/[，,]+/u).map((clause) => clause.trim().replace(/^[，,、\s]+/u, '')).filter(Boolean)) {
+      const previous = local[local.length - 1];
+      const joins = previous !== undefined
+        && (/(说|答应|承诺|表示|称|回复|告诉)$/u.test(previous) || /^(如果|要是|假如|万一|倘若|一旦|若能)/u.test(previous));
+      const detail = previous !== undefined
+        && !CORRECTION.test(part) && !isQuestion(part)
+        && !FIRST_PERSON.test(part) && !FIRST_PERSON_PLURAL.test(part) && !FIRST_PERSON_ENGLISH.test(part)
+        && !ACTION.test(part) && !FUTURE.test(part);
+      if (joins || detail) local[local.length - 1] = `${previous}，${part}`;
+      else local.push(part);
+    }
+    merged.push(...local);
+  }
+  return merged;
+}
+
+/** Backticked text is quoted material (a command, a path), not the speaker's own promise. */
+function proseOf(clause: string): string {
+  return clause.replace(/`[^`]*`/gu, '');
 }
 
 function isQuestion(clause: string): boolean {
@@ -53,6 +74,7 @@ function isQuestion(clause: string): boolean {
 
 function isRefused(clause: string): boolean {
   return isQuestion(clause)
+    || REQUEST.test(clause)
     || HYPOTHETICAL.test(clause)
     || HEDGE.test(clause)
     || HABIT.test(clause)
@@ -174,17 +196,20 @@ export function recognizeCommitments(input: {
   const out: CommitmentSignal[] = [];
   const roleOwner = ownerFor(input.role);
   for (const clause of clausesOf(input.text)) {
+    const prose = proseOf(clause);
+    if (CORRECTION.test(prose)) continue;
     const ambiguous = input.includeAmbiguous === true
-      && (HEDGE.test(clause) || WISH.test(clause))
-      && !isQuestion(clause)
-      && !HYPOTHETICAL.test(clause)
-      && !HABIT.test(clause)
-      && !NEGATION.test(clause)
-      && !(PAST.test(clause) && !FUTURE.test(clause));
-    if (isRefused(clause) && !ambiguous) continue;
+      && (HEDGE.test(prose) || WISH.test(prose))
+      && !isQuestion(prose)
+      && !HYPOTHETICAL.test(prose)
+      && !HABIT.test(prose)
+      && !REQUEST.test(prose)
+      && !NEGATION.test(prose)
+      && !(PAST.test(prose) && !FUTURE.test(prose));
+    if (isRefused(prose) && !ambiguous) continue;
 
-    if (THIRD_PARTY.test(clause) && THIRD_PARTY_RECIPIENT.test(clause) && (FUTURE.test(clause) || CONDITION.test(clause))) {
-      const due = parseCommitmentDue(clause, input.occurredAt, input.timeZone);
+    if (THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) {
+      const due = parseCommitmentDue(prose, input.occurredAt, input.timeZone);
       out.push({
         owner: 'third-party',
         content: contentOf(clause),
@@ -195,9 +220,10 @@ export function recognizeCommitments(input: {
       continue;
     }
 
-    const firstPerson = FIRST_PERSON.test(clause) || FIRST_PERSON_PLURAL.test(clause) || FIRST_PERSON_ENGLISH.test(clause);
-    if (firstPerson && (FUTURE.test(clause) || CONDITION.test(clause)) && ACTION.test(clause)) {
-      const due = parseCommitmentDue(clause, input.occurredAt, input.timeZone);
+    const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose);
+    if (roleOwner === 'agent' && AGENT_RECEIVES_ACTION.test(prose)) continue;
+    if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose)) && ACTION.test(prose)) {
+      const due = parseCommitmentDue(prose, input.occurredAt, input.timeZone);
       out.push({
         owner: roleOwner,
         content: contentOf(clause),
