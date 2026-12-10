@@ -191,22 +191,13 @@ export function recognizeCommitments(input: {
   role: MemoryEventRole;
   occurredAt: number;
   timeZone?: string;
-  includeAmbiguous?: boolean;
 }): CommitmentSignal[] {
   const out: CommitmentSignal[] = [];
   const roleOwner = ownerFor(input.role);
   for (const clause of clausesOf(input.text)) {
     const prose = proseOf(clause);
     if (CORRECTION.test(prose)) continue;
-    const ambiguous = input.includeAmbiguous === true
-      && (HEDGE.test(prose) || WISH.test(prose))
-      && !isQuestion(prose)
-      && !HYPOTHETICAL.test(prose)
-      && !HABIT.test(prose)
-      && !REQUEST.test(prose)
-      && !NEGATION.test(prose)
-      && !(PAST.test(prose) && !FUTURE.test(prose));
-    if (isRefused(prose) && !ambiguous) continue;
+    if (isRefused(prose)) continue;
 
     if (THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) {
       const due = parseCommitmentDue(prose, input.occurredAt, input.timeZone);
@@ -229,7 +220,7 @@ export function recognizeCommitments(input: {
         content: contentOf(clause),
         dueAt: due.dueAt,
         dueCondition: due.dueCondition,
-        confidence: due.dueCondition || ambiguous ? 'tentative' : 'explicit',
+        confidence: due.dueCondition ? 'tentative' : 'explicit',
       });
     }
   }

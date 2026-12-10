@@ -98,7 +98,6 @@ export function buildAgentTurnReceipt(input: {
     role: input.role,
     occurredAt: input.occurredAt,
     timeZone,
-    includeAmbiguous: true,
   })[0];
   if (commitment) {
     return receiptOf({

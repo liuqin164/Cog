@@ -41,11 +41,15 @@ describe('the immediate commitment receipt', () => {
     expect(result.receipt?.actions).toEqual(['confirm', 'intention', 'forget']);
   });
 
-  test('an ambiguous hedge defaults to a tentative commitment', async () => {
-    const { backend } = fresh();
-    const result = await say(backend, 'receipt-ambiguous', '我周五前应该能发你。');
-    expect(result.receipt?.kind).toBe('commitment');
-    expect(result.receipt?.confidence).toBe('tentative');
+  test('a hedge or a wish earns no receipt and opens nothing', async () => {
+    const { kernel, backend } = fresh();
+    const texts = ['我周五前应该能发你。', '我希望明天能发出去。', '我尽量明天发你。'];
+    for (const [index, text] of texts.entries()) {
+      const projectId = `receipt-hedge-${index}`;
+      expect((await say(backend, projectId, text)).receipt).toBeUndefined();
+      kernel.commitments.compile({ projectId, now: NOW });
+      expect(kernel.commitments.list({ projectId, now: NOW })).toHaveLength(0);
+    }
   });
 
   test('ordinary talk and a disabled switch produce no receipt', async () => {
@@ -228,16 +232,27 @@ describe('the receipt actions', () => {
     expect(result.intention?.candidateType).toBe('intention');
   });
 
-  test('confirming an ambiguous promise opens it instead of leaving the book empty', async () => {
+  test('confirming an intention receipt opens a tentative commitment', async () => {
     const { kernel, backend } = fresh();
-    const turn = await say(backend, 'receipt-confirm-ambiguous', '我周五前应该能发你。');
+    const projectId = 'receipt-intention-confirm';
+    const turn = await backend.rememberTurnWithResult({
+      agentId: 'companion',
+      projectId,
+      sessionId: `s-${projectId}`,
+      turnId: `${projectId}:${NOW}`,
+      userText: '好。',
+      assistantText: '我准备重构一下解析模块。',
+      timestamp: NOW,
+    });
+    expect(turn.receipt?.kind).toBe('intention');
     const result = kernel.reviewCommitmentReceipt({
-      projectId: 'receipt-confirm-ambiguous',
-      sourceEventId: turn.rawEventIds[0]!,
+      projectId,
+      sourceEventId: turn.rawEventIds[1]!,
       action: 'confirm',
       now: NOW + 1_000,
     });
-    expect(result.commitment?.content).toContain('发你');
+    expect(result.review.action).toBe('approve');
+    expect(result.commitment?.content).toContain('重构');
     expect(result.commitment?.confidence).toBe('tentative');
   });
 
