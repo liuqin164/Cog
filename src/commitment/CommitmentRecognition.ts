@@ -48,6 +48,11 @@ function clausesOf(text: string): string[] {
   for (const sentence of text.split(/[。！!；;\n]+/u)) {
     const local: string[] = [];
     for (const part of sentence.split(/[，,]+/u).map((clause) => clause.trim().replace(/^[，,、\s]+/u, '')).filter(Boolean)) {
+      if (/^(?:我)?(?:不对|说错|记错|弄错|搞错)(?:了)?\s*(?:[：:]\s*.*)?$/u.test(part)) {
+        local.length = 0;
+        local.push(part);
+        continue;
+      }
       const previous = local[local.length - 1];
       const joins = previous !== undefined
         && (/(说|答应|承诺|表示|称|回复|告诉)$/u.test(previous) || /^(如果|要是|假如|万一|倘若|一旦|若能)/u.test(previous));

@@ -120,6 +120,45 @@ describe('the immediate commitment receipt', () => {
     expect(kernel.intentions.list({ projectId, now: NOW })).toHaveLength(0);
   });
 
+  test('a correction after a promise retires the promise instead of nagging the wrong day', async () => {
+    const { kernel, backend } = fresh();
+    const texts = ['我明天把方案发你，说错了，是后天。', '我明天把方案发你，不对，是后天。', '我明天把方案发你，我记错了，是后天。'];
+    for (const [index, text] of texts.entries()) {
+      const projectId = `receipt-revised-${index}`;
+      expect((await say(backend, projectId, text)).receipt).toBeUndefined();
+      kernel.commitments.compile({ projectId, now: NOW });
+      expect(kernel.commitments.list({ projectId, now: NOW })).toHaveLength(0);
+    }
+  });
+
+  test('a promise followed by a hypothetical is not retired', async () => {
+    const { backend } = fresh();
+    const tails = ['不对的话你再喊我。', '记错了的话你提醒我。', '搞错了你告诉我。'];
+    for (const [index, tail] of tails.entries()) {
+      const result = await say(backend, `receipt-hypothetical-tail-${index}`, `我明天把方案发你，${tail}`);
+      expect(result.receipt?.kind).toBe('commitment');
+    }
+  });
+
+  test('a plan revised with 说错了 is retired, and a conditional tail keeps it', async () => {
+    const { kernel, backend } = fresh();
+    const revised = await backend.rememberTurnWithResult({
+      agentId: 'companion', projectId: 'intention-revised', sessionId: 's-intention-revised', turnId: 'intention-revised',
+      userText: '好。', assistantText: '我计划明天重构解析模块，说错了，是周四。', timestamp: NOW,
+    });
+    expect(revised.receipt).toBeUndefined();
+    kernel.intentions.compile({ projectId: 'intention-revised', now: NOW });
+    expect(kernel.intentions.list({ projectId: 'intention-revised', now: NOW })).toHaveLength(0);
+
+    const conditional = await backend.rememberTurnWithResult({
+      agentId: 'companion', projectId: 'intention-conditional', sessionId: 's-intention-conditional', turnId: 'intention-conditional',
+      userText: '好。', assistantText: '我计划明天重构解析模块，记错了的话你提醒我。', timestamp: NOW,
+    });
+    expect(conditional.receipt?.kind).toBe('intention');
+    kernel.intentions.compile({ projectId: 'intention-conditional', now: NOW });
+    expect(kernel.intentions.list({ projectId: 'intention-conditional', now: NOW })).toHaveLength(1);
+  });
+
   test('a correction followed by a real promise keeps the promise', async () => {
     const { backend } = fresh();
     const result = await say(backend, 'receipt-correction-promise', '不对，是周四，我周四之前把方案发你。');
