@@ -37,7 +37,8 @@ describe('the immediate commitment receipt', () => {
     expect(result.receipt?.provenance).toBe('rule_extraction');
     expect(result.receipt?.dueAt).toBe(NEXT_MONDAY);
     expect(result.receipt?.text).toContain('11/30 18:00 JST');
-    expect(result.receipt?.text).toContain('[对] [只是打算，不用提醒] [别记]');
+    expect(result.receipt?.text).not.toContain('[对]');
+    expect(result.receipt?.actions).toEqual(['confirm', 'intention', 'forget']);
   });
 
   test('an ambiguous hedge defaults to a tentative commitment', async () => {

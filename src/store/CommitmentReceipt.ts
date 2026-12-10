@@ -54,8 +54,7 @@ export function formatAgentTurnReceipt(receipt: AgentTurnReceipt): string {
   const due = receipt.dueAt !== undefined
     ? formatReceiptDue(receipt.dueAt, receipt.timeZone)
     : receipt.dueCondition ?? '';
-  const buttons = receipt.actions.map((action) => `[${RECEIPT_LABELS[action]}]`).join(' ');
-  return `记下了 · ${label}：${due}${bodyOf(receipt)}  ${buttons}`;
+  return `记下了 · ${label}：${due}${bodyOf(receipt)}`;
 }
 
 function receiptOf(input: {
