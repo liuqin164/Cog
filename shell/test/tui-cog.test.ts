@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
@@ -80,6 +81,28 @@ describe('cog command (spec §0)', () => {
       await shell.stop();
     }
   }, 20_000);
+
+  test('--headless starts a resident whose workspace did not exist yet', async () => {
+    const dir = makeTempDir();
+    const workspace = join(dir, 'fresh-workspace');
+    const dataDir = join(dir, 'data');
+    const child = spawn(process.execPath, ['run', COG, '--headless', '--data', dataDir, '--workspace', workspace, '--no-http'], { cwd: SHELL_DIR });
+    let stdout = '';
+    let residentPid: number | undefined;
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    try {
+      expect(await waitForExit(child, 30_000)).toBe(0);
+      expect(stdout).toContain('resident started');
+      expect(existsSync(workspace)).toBe(true);
+      residentPid = (JSON.parse(readFileSync(join(dataDir, 'runtime.lock'), 'utf8')) as { pid: number }).pid;
+    } finally {
+      if (residentPid !== undefined) {
+        try { process.kill(residentPid, 'SIGTERM'); } catch { /* already gone */ }
+      }
+    }
+  }, 60_000);
 
   test('--help names the command and its flags', async () => {
     const child = spawn(process.execPath, ['run', COG, '--help'], { cwd: SHELL_DIR });
