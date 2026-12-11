@@ -118,6 +118,24 @@ describe('the whole request carries the tool-output budget (#319)', () => {
     expect(fitted.toolOutput.totalTokens).toBeLessThanOrEqual(12_000);
   });
 
+  test('a folded result keeps its tail, so a long file\'s last line survives', () => {
+    const raw = `BEGIN\n${'x'.repeat(40_000)}\nEND: 7391\n`;
+    const fitted = fitRequestToBudget({
+      messages: [
+        { role: 'assistant', content: '', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'secret.txt' } }] },
+        { role: 'tool', content: raw, toolCallId: 'c1', toolName: 'read' },
+      ],
+      systemPrompt: 'SYS',
+      tools: [],
+      budgetTokens: 12_000,
+    });
+    const result = fitted.messages.find((message) => message.role === 'tool')!;
+    expect(result.content).toContain('BEGIN');
+    expect(result.content).toContain('END: 7391');
+    expect(result.content).toContain('tool output folded');
+    expect(estimateTokens(result)).toBeLessThanOrEqual(TOOL_RESULT_TOKEN_LIMIT);
+  });
+
   test('the newest result keeps its head; an older one is cut to the remaining budget', () => {
     const fitted = fitRequestToBudget({
       messages: [

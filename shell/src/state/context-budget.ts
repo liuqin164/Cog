@@ -202,9 +202,18 @@ export function fitRequestToBudget(input: {
     const stub = stubs.get(index)!;
     // A tiny result is smaller than its own stub. Rewriting it would grow the request; leave it.
     if (stub.tokens >= raw) continue;
-    const head = headToTokens(message.content, allow - stub.tokens);
-    contents.set(index, head.length === 0 ? stub.content : `${head}${stub.content}`);
-    headRoom = Math.max(0, headRoom - Math.min(raw, sessionTokens(head)));
+    // A head-only fold loses the last lines, which is often the answer (a tail command, a file's
+    // final line). Keep a tail window too: a 40 KB read whose password is on the last line should
+    // not force a guess or a re-read (#319 follow-up probe).
+    const bodyBudget = Math.max(0, allow - stub.tokens);
+    const tailBudget = message.content.includes('\n') ? Math.floor(bodyBudget * 0.2) : 0;
+    const head = headToTokens(message.content, Math.max(0, bodyBudget - tailBudget - 2));
+    const tail = tailBudget > 0 ? tailToTokens(message.content, tailBudget) : '';
+    const foldedBody = tail === ''
+      ? head
+      : `${head}\n…\n${tail}`;
+    contents.set(index, foldedBody.length === 0 ? stub.content : `${foldedBody}${stub.content}`);
+    headRoom = Math.max(0, headRoom - Math.min(raw, sessionTokens(foldedBody)));
     folded += 1;
   }
 
@@ -270,6 +279,30 @@ export function headToTokens(text: string, budget: number): string {
     end += character.length;
   }
   return text.slice(0, end);
+}
+
+/**
+ * The tail of `text` whose character-class estimate fits `budget`, walking code points backwards so
+ * the cut cannot split a surrogate pair.
+ */
+export function tailToTokens(text: string, budget: number): string {
+  if (budget <= 0) return '';
+  let used = 0;
+  let start = text.length;
+  while (start > 0) {
+    let size = 1;
+    const code = text.charCodeAt(start - 1);
+    if (code >= 0xdc00 && code <= 0xdfff && start >= 2) {
+      const high = text.charCodeAt(start - 2);
+      if (high >= 0xd800 && high <= 0xdbff) size = 2;
+    }
+    const codePoint = text.codePointAt(start - size)!;
+    const cost = codePoint < 128 ? 0.25 : 0.64;
+    if (Math.ceil(used + cost) > budget) break;
+    used += cost;
+    start -= size;
+  }
+  return text.slice(start);
 }
 
 /**
