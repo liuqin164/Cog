@@ -75,6 +75,10 @@ describe('a due instant follows the project time zone, not UTC', () => {
     expect(parseCommitmentDue('今晚8:30交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 11, 11, 30));
   });
 
+  test('a dental visit is an action commitment', () => {
+    expect(recognizeCommitments({ text: '我周六上午十点去看牙医。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 1), timeZone: 'Asia/Tokyo' })).toHaveLength(1);
+  });
+
   test('the recognizer carries the zone for every signal', () => {
     const [signal] = recognizeCommitments({
       text: '我明天把文件发你。',

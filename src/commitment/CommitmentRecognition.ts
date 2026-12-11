@@ -20,7 +20,7 @@ const HOUR_MS = 60 * 60 * 1000;
 
 const FUTURE = /(明天|后天|大后天|今晚|今天|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|周|星期|个月)(后|之后|之内|以内)|明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:上午|下午|晚上|今晚|今夜)\s*[\d一二三四五六七八九十两]+\s*点|(?:月|火|水|木|金|土|日)曜日|までに|まで|つもり|予定|します|する|後で|あとで|すぐ|tomorrow|tonight|today|need\s+to|have\s+to|must\b|going\s+to|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
 
-const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|通知|告诉|更新|还(?!是|有|好|在|行|没)|补|整理|放|接(?:孩子|人|机|回来)|送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
+const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|通知|告诉|更新|还(?!是|有|好|在|行|没)|补|整理|放|接(?:孩子|人|机|回来)|看(?:牙医|医生|病)|送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
 
 const FIRST_PERSON = /(?:我(?!们)|私|僕|俺|わたし|ぼく|おれ)/;
 const FIRST_PERSON_PLURAL = /我们/;
@@ -40,7 +40,7 @@ const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(
 // "确认一下我就帮你更新" is a confirmation request, not a promise; mining it produced a false
 // receipt in the correction probe (2026-12-11).
 // A conditional offer ("要的话我可以…") is not a promise; mining it produced a receipt.
-const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办)/u;
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我)/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
 

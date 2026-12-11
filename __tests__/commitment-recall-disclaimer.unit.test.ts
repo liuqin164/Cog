@@ -76,6 +76,10 @@ describe('a memory disclaimer is not a promise', () => {
     expect(recognizeCommitments({ text: '我昨天下午三点交了报告。', role: 'user', occurredAt: NOW })).toEqual([]);
   });
 
+  test('an assistant offer to contact is not a promise', () => {
+    expect(recognizeCommitments({ text: '要我用别的方式帮你联系（比如发消息、写信）', role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
   test('a real first-person promise still lands', () => {
     const [signal] = recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: NOW });
     expect(signal?.owner).toBe('agent');

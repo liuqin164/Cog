@@ -14,8 +14,9 @@ describe('facilities section (#593)', () => {
       expect(tail).toContain('not a continuously running process');
       expect(tail).toContain('idle wake every 12 minutes');
       expect(tail).toContain('commitments book is the reminder mechanism');
-      expect(tail).toContain('offer to create the commitment');
-      expect(tail).toContain('never say you cannot');
+      expect(tail).toContain("needs the owner's own promise with a due time");
+      expect(tail).toContain('do not say one is set without a receipt');
+      expect(tail).toContain('3/4 is ambiguous');
       expect(tail).toContain('recorded automatically and gets a receipt');
       expect(tail).toContain('do not propose a command to add a commitment');
       expect(tail).toContain('never transfer one person\'s restriction or preference');
