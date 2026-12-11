@@ -213,8 +213,7 @@ for one process.
 The resident upgrades itself from `/upgrade` in `cog`. It stages the next package beside the
 serving one, snapshots the brain before the new version opens it, runs the health gate, and rolls
 back if any check fails. Only a silent resident (`IDLE` or `DORMANT`) may start it, and the result
-is reported on the next attach. There is no automatic upgrade and no second command: the contract
-is in [`shell/UPGRADE.md`](https://github.com/liuqin164/Cog/blob/main/shell/UPGRADE.md).
+is reported on the next attach. There is no automatic upgrade and no second command.
 
 ## 5. Platforms
 

@@ -149,7 +149,7 @@ export class MemoryAtlasIndexer {
    *
    * One field, because "current" and "refresh owed" are the same fact: the first version
    * returned `refreshed` and `refreshOwed` as exact complements, and named the state with
-   * a word for an action (CODING_STANDARDS, "Projections and their dirty flag").
+   * a word for an action.
    */
   reindex(options: { projectId: string; eventId?: string; episodeId?: string }): { projectId: string; episodeIds: string[]; projectionCurrent: boolean; curatedEpisodes: number; facetEdges: number; reviewNeeded: number } {
     const episodeIds = new Set<string>();

@@ -23,7 +23,7 @@ It does not add a second resolution engine. The alias index, the project scope r
 audit are the ones `EntityStore` and `EntityGovernanceService` already own; this face reads them with
 person semantics.
 
-It does not own the Atlas, but the `person` **facet** (`GLOSSARY.md`) resolves through it. A query
+It does not own the Atlas, but the `person` **facet** resolves through it. A query
 that names a person is answered by this directory first: the reference resolves here — nickname,
 full name, relational term, and the names a merge moved onto the survivor — and the atlas entrance
 it becomes is the union of every name that person answers to. A reference nobody declared stays a

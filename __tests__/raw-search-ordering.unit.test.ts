@@ -14,9 +14,8 @@ import { makeTempDir } from './helpers/tmp.js';
  * that answers the question is then not ranked low, it is absent, and nothing
  * reports that the search had found it.
  *
- * `MEMORY_MODEL.md` already draws this line: "Chronological order is for replay
- * and audit. Recall ranking is for selecting useful current context." These tests
- * pin both halves of it.
+ * Chronological order is for replay and audit. Recall ranking is for selecting
+ * useful current context. These tests pin both halves of that line.
  */
 
 function store(): EventStore {

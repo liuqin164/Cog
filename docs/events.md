@@ -27,8 +27,8 @@ and the ticket that owns it wires it when its source exists.
 The order above is the frozen order: the contract test compares the table to `KERNEL_EVENT_TYPES`
 position by position, not as a set.
 
-`compile-done` is the one name here that `GLOSSARY.md` would otherwise rule out — its `Dream` entry
-lists "compile", "curate", "distill" and "consolidate" as words to avoid. It is kept because #155
+`compile-done` is the one name here that the project's vocabulary would otherwise rule out — "compile"
+is otherwise avoided for Dream. It is kept because #155
 froze the type names and the F2/F6 tickets are written against them; the step that produces it is
 still a Dream.
 

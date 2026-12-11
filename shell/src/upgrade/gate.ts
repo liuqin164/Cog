@@ -11,7 +11,7 @@
  *
  * The *live* half of `runDoctor` (health face, attach socket, service unit) cannot run here: the
  * resident is stopped by design while the brain is migrated. It runs after the switch instead, and a
- * failure there rolls back. The split is stated in `shell/UPGRADE.md` rather than papered over.
+ * failure there rolls back.
  */
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';

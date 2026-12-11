@@ -108,9 +108,8 @@ test('the incremental graph matches what a full rebuild produces', () => {
 test('reindex reports the projection state in both directions', () => {
   // `projectEpisodes` projects the canonical layer and leaves the dirty flag as it found
   // it, so the honest field is the store's state — `projectionCurrent` — not a
-  // `refreshed` that read like "this call refreshed it". CODING_STANDARDS asks the test
-  // to assert the flag in both directions, which is what this does: a project that owes
-  // a refresh, and one that does not.
+  // `refreshed` that read like "this call refreshed it". The test asserts the flag in
+  // both directions: a project that owes a refresh, and one that does not.
   const kernel = createKernelAt(join(makeTempDir('cogmem-reindex-state-'), 'memory.db'));
   try {
     const eventId = seedEpisode(kernel, 1, 'reindex target for the state assertion');

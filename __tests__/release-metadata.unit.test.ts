@@ -48,7 +48,6 @@ describe('core release metadata', () => {
     const readme = readText(join(coreRoot, 'README.md'));
     const contributing = readText(join(coreRoot, 'CONTRIBUTING.md'));
     const changelog = readText(join(coreRoot, 'CHANGELOG.md'));
-    const checklist = readText(join(coreRoot, 'RELEASE_CHECKLIST.md'));
 
     expect(manifest.name).toBe('cogmem');
     expect(manifest.version).toBe('5.0.0');
@@ -65,13 +64,11 @@ describe('core release metadata', () => {
     // to agree, so the README can stay a landing page.
     expect(changelog).toContain(manifest.version);
     expect(changelog).toContain('## 4.1.0');
-    expect(checklist).toContain('# Cog 5.0.0 Release Checklist');
     // 4.0 ships no ordered migration list (ADR-0007): one schema, created
     // directly. What is worth pinning is that the schema is 0034 and that the
     // number the identity check writes agrees with it.
     expect(LATEST_SCHEMA_VERSION).toBe(34);
     expect(readdirSync(join(coreRoot, 'src', 'migrations')).some((file) => file.startsWith('0034_'))).toBe(false);
-    expect(checklist).toContain('npm publish --provenance --access public');
   });
 
   test('GitHub release workflow publishes through npm trusted publishing only on release publication', () => {
@@ -207,7 +204,7 @@ describe('core release metadata', () => {
 
   test('the README stays a landing page: no version wording, no Status section, no badge', () => {
     // Ryu 2026-11-03, still in force for 5.0: the version number lives in package.json
-    // only. `CHANGELOG.md` and `RELEASE_CHECKLIST.md` are where a release fact belongs.
+    // only. `CHANGELOG.md` is where a release fact belongs.
     const readme = readText(join(coreRoot, 'README.md'));
 
     expect(readme).not.toMatch(/\b\d+\.\d+\.\d+\b/);
@@ -223,21 +220,18 @@ describe('core release metadata', () => {
     const manifest = packageJson();
 
     expect(manifest.files).toContain('README.md');
-    expect(manifest.files).toContain('MEMORY_ATLAS.md');
     expect(manifest.files).toContain('install.sh');
-    expect(manifest.files).toContain('MEMORY_MODEL.md');
     expect(manifest.files).toContain('RECALL_EXPLAINABILITY.md');
     expect(manifest.files).toContain('BENCHMARKS.md');
     expect(manifest.files).toContain('SECURITY.md');
     expect(manifest.files).toContain('CONTRIBUTING.md');
     expect(manifest.files).toContain('CHANGELOG.md');
-    expect(manifest.files).toContain('RELEASE_CHECKLIST.md');
   });
 
   test('release-facing documents and source carry no internal assignee names', () => {
     const shippedDocs = [
-      'README.md', 'SECURITY.md', 'RELEASE_CHECKLIST.md', 'CONTRIBUTING.md',
-      'MEMORY_MODEL.md', 'MEMORY_ATLAS.md', 'RECALL_EXPLAINABILITY.md', 'BENCHMARKS.md',
+      'README.md', 'SECURITY.md', 'CONTRIBUTING.md',
+      'RECALL_EXPLAINABILITY.md', 'BENCHMARKS.md',
       'CONCURRENT_ACCESS.md', 'CHANGELOG.md', 'docs/install.md', 'docs/agent-install.md',
       'docs/observatory.md', 'docs/events.md',
     ];
@@ -258,7 +252,6 @@ describe('core release metadata', () => {
     const current: Array<[string, string]> = [
       ['CHANGELOG.md (4.0.0)', released.slice(0, released.indexOf('\n## ', 1))],
       ['README.md', readText(join(coreRoot, 'README.md'))],
-      ['RELEASE_CHECKLIST.md', readText(join(coreRoot, 'RELEASE_CHECKLIST.md'))],
     ];
     for (const [file, text] of current) {
       const promised = ['cogmem migrate', 'migrate-vectors', 'verify:packed-migration'].filter((token) => text.includes(token));
@@ -266,21 +259,10 @@ describe('core release metadata', () => {
     }
   });
 
-  test('agent-facing docs describe chronological ledger, source anchors, and natural emergence metrics', () => {
-    const memoryModel = readText(join(coreRoot, 'MEMORY_MODEL.md'));
+  test('agent-facing docs describe source anchors and natural emergence metrics', () => {
     const explainability = readText(join(coreRoot, 'RECALL_EXPLAINABILITY.md'));
     const benchmarks = readText(join(coreRoot, 'BENCHMARKS.md'));
 
-    expect(memoryModel).toContain('Chronological Memory Ledger');
-    expect(memoryModel).toContain('Raw Archive');
-    expect(memoryModel).toContain('Compiled Memory');
-    expect(memoryModel).toContain('chronological order is not recall ranking');
-    expect(memoryModel).toContain('sourceRefs');
-    expect(memoryModel).toContain('not a vector RAG store');
-    expect(memoryModel).toContain('Memory Atlas projection');
-    expect(memoryModel).toContain('rawEventType');
-    expect(memoryModel).toContain('tool_result');
-    expect(memoryModel).toContain('Normalized JSON array, JSONL, CSV, and TSV transcript imports');
     expect(explainability).toContain('sourceAnchor');
     expect(explainability).toContain('filteredEvidence');
     expect(explainability).toContain('same-project');
@@ -360,14 +342,11 @@ test('shipped docs only show invocations the CLI accepts', () => {
   expect([...new Set(offenders)]).toEqual([]);
 });
 
-test('the deprecated aliases are gone, and the checklist says so', () => {
+test('the deprecated aliases are gone', () => {
   // #112 removed them. The owner chose to do it before 4.0 ships rather than in a later
   // breaking release, so the shape to hold is "no alias directory, no alias bin", not a count.
   const manifest = JSON.parse(readFileSync(join(coreRoot, 'package.json'), 'utf8')) as { bin: Record<string, string> };
   expect(Object.entries(manifest.bin).filter(([, target]) => target.includes('alias/'))).toEqual([]);
   expect(existsSync(join(coreRoot, 'src', 'bin', 'alias'))).toBe(false);
   expect(readFileSync(join(coreRoot, 'src', 'bin', 'CliArgs.ts'), 'utf8')).not.toContain('warnDeprecatedAlias');
-
-  const checklist = readFileSync(join(coreRoot, 'RELEASE_CHECKLIST.md'), 'utf8');
-  expect(checklist).toMatch(/removed in 4\.0 \(#112\)/i);
 });

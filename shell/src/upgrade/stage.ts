@@ -8,8 +8,8 @@
  * rebuild.
  *
  * Dependencies are symlinked, not copied: `node_modules` is hundreds of megabytes and a prototype
- * upgrade has no business duplicating it. The cost is stated rather than hidden — a staged tree is
- * only valid while its source tree's dependencies are (see `shell/UPGRADE.md`).
+ * upgrade has no business duplicating it. A staged tree is only valid while its source tree's
+ * dependencies are.
  */
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';

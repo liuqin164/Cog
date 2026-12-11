@@ -343,8 +343,7 @@ real** — one on disk, one serving. `GET /health` carries the serving process's
 upgrade supervisor's report carries the switch and the restart.
 
 Upgrades are started from `/upgrade` in `cog`, not from a timer, and there is no automatic upgrade.
-The resident writes the request and a supervisor stops, swaps, migrates, gates and restarts it; see
-[`shell/UPGRADE.md`](https://github.com/liuqin164/Cog/blob/main/shell/UPGRADE.md).
+The resident writes the request and a supervisor stops, swaps, migrates, gates and restarts it.
 
 Never make the service restart itself: a process that stops itself mid-upgrade leaves a unit that
 is neither the old version nor the new one, and a low-privilege process usually cannot start its
