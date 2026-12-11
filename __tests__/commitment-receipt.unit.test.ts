@@ -49,6 +49,23 @@ describe('the immediate commitment receipt', () => {
     expect(meta.receipt?.text).toBe('记下了 · 承诺：周一（11/30 18:00 JST）下周一之前把方案发给你');
   });
 
+  test('the agent saying it does not remember is not a promise', async () => {
+    const { kernel, backend } = fresh();
+    const projectId = 'receipt-disclaimer';
+    const result = await backend.rememberTurnWithResult({
+      agentId: 'companion',
+      projectId,
+      sessionId: `s-${projectId}`,
+      turnId: `${projectId}:${NOW}`,
+      userText: '你还记得我周五有什么安排吗？',
+      assistantText: '不记得——我这边的 recent turns 里没有"周五安排"的记录。你说"记忆项目 + 周五分享"，然后又把分享改到下周三，但具体的周五安排（时间、地点、内容）我这边没有存下来。',
+      timestamp: NOW,
+    });
+    expect(result.receipt).toBeUndefined();
+    kernel.commitments.compile({ projectId, now: NOW });
+    expect(kernel.commitments.list({ projectId, now: NOW })).toHaveLength(0);
+  });
+
   test('a hedge or a wish earns no receipt and opens nothing', async () => {
     const { kernel, backend } = fresh();
     const texts = ['我周五前应该能发你。', '我希望明天能发出去。', '我尽量明天发你。'];

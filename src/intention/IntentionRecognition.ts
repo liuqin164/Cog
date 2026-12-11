@@ -37,9 +37,9 @@ const FIRST_PERSON = /我(?!们)/;
 
 const PAST = /(昨天|前天|上周|上个月|上次|之前|以前|刚才|刚刚|已经|早就|used to|yesterday|last\s+week|last\s+month)/i;
 const HYPOTHETICAL = /(如果|要是|假如|万一|倘若|一旦|若能|if\s+)/i;
-const HEDGE = /(可能|也许|说不定|大概|估计|或许|应该|不确定|不一定|说不准|可能性|尽量|maybe|perhaps|probably|might|may\b)/i;
+const HEDGE = /(可能|也许|说不定|大概|估计|或许|应该|不确定|不一定|说不准|可能性|尽量|不记得|没记住|记不清|maybe|perhaps|probably|might|may\b)/i;
 const HABIT = /(一般|通常|每次|总是|平时|从不|默认|usually|always|every\s+time)/i;
-const NEGATION = /(不会|不打算|不准备|没打算|不用|不需要|没法|不能|不想|不去|won't|will\s+not|not\s+going\s+to)/i;
+const NEGATION = /(不会|不打算|不准备|没打算|不用|不需要|没法|不能|不想|不去|没有(?:存|记|找到|查|看|印象)|won't|will\s+not|not\s+going\s+to)/i;
 const WISH = /(希望|但愿|要是能|想(?:要|去|把)?|wish|hope)/i;
 const CORRECTION = /(不对|说错|记错|弄错|搞错|我改过来|更正(?:一下|刚才)|纠正(?:一下|刚才))/u;
 
