@@ -177,6 +177,21 @@ describe('the conversational lane (#568)', () => {
     }
   }, 30_000);
 
+  test('a record request stays conversational and opens no work tools', async () => {
+    const provider = new ScriptedProvider([{ text: '好。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('chat-record-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      await shell.submit('帮我记一下：下周三之前把分享稿发给你。');
+      expect(shell.runLane).toBe('chat');
+      const names = provider.calls[0]!.tools.map((tool) => tool.name);
+      expect(names).not.toContain('bash');
+      expect(names).toContain('memory');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
   test('a conversational message does not attach to or offer to resume a stopped assignment', async () => {
     const provider = new ScriptedProvider([{ text: '你好。', toolCalls: [] }]);
     const shell = makeShell(makeTempDir('chat-no-continuation-'), provider, { dream: NO_DREAM });

@@ -31,6 +31,7 @@ const TASK_INTENT = /(?:帮我|帮忙|请(?:你)?(?:帮|把|给|执行|运行|�
 export function classifyLane(text: string, openAssignment = false): RunLane {
   const line = text.trim();
   if (/^(?:继续|接着|continue|go on)[。.!！?\s]*$/iu.test(line)) return openAssignment ? 'work' : 'chat';
+  if (/^(?:请|麻烦)?(?:帮我|帮忙)?记(?:一下|下|住)(?:[：:，,]|\s)/u.test(line)) return 'chat';
   if (EXPLAIN_INTENT.test(line) && !/^(?:请|帮我|帮忙)?\s*(?:执行|运行|做|改|写|修|部署|安装|跑)/iu.test(line)) return 'chat';
   return SELF_INTENT.test(line) ? 'chat' : TASK_INTENT.test(line) ? 'work' : 'chat';
 }

@@ -638,6 +638,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
             const result = await service.captureRun(summary, threadId);
             if (result.receipt) await eventBus.emit('commitment_receipt', result.receipt);
           }
+          kernel.commitments.compile({ projectId: config.projectId, now: Date.now() });
         } catch (error) {
           trace?.append('capture_failed', {
             runId,
