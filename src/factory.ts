@@ -1,5 +1,5 @@
 import { cliArg } from './utils/CliArgument.js';
-import { describeSqliteTempDirectoryFailure } from './utils/SqliteTempDirectory.js';
+import { describeSqliteTempDirectoryFailure, resolveSqliteTempDirectory, sqliteTempDirectoryIsWritable, vacuumTempStore } from './utils/SqliteTempDirectory.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -2396,7 +2396,15 @@ export class MemoryKernel extends KernelServices {
     // previous setting is restored afterwards, because this is the kernel's own
     // connection and an in-memory temp store is the wrong default for large sorts.
     const previousTempStore = (db.prepare('PRAGMA temp_store').get() as { temp_store?: number } | undefined)?.temp_store ?? 0;
-    db.exec('PRAGMA temp_store = MEMORY');
+    // The VACUUM temp copy is the live payload. Large + writable temp directory => FILE, so a
+    // 2 GiB service cap is not spent on a second copy of the retained data (#466).
+    const pageCount = Number((db.prepare('PRAGMA page_count').get() as { page_count?: number } | undefined)?.page_count ?? 0);
+    const freelistCount = Number((db.prepare('PRAGMA freelist_count').get() as { freelist_count?: number } | undefined)?.freelist_count ?? 0);
+    const pageSize = Number((db.prepare('PRAGMA page_size').get() as { page_size?: number } | undefined)?.page_size ?? 0);
+    const liveBytes = Math.max(0, pageCount - freelistCount) * pageSize;
+    const tempDirectory = resolveSqliteTempDirectory();
+    const tempStore = vacuumTempStore(liveBytes, tempDirectory !== undefined && sqliteTempDirectoryIsWritable(tempDirectory));
+    db.exec(`PRAGMA temp_store = ${tempStore}`);
     try {
       db.exec(`VACUUM`);
     } catch (error) {

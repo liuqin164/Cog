@@ -65,6 +65,20 @@ export function ensureUsableTempSpace(
   return true;
 }
 
+/** A VACUUM whose live payload is at least this large uses a temp file, not RAM. */
+export const LARGE_VACUUM_FILE_THRESHOLD_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Where a VACUUM's temporary copy should live. The copy is the *live* payload, not the
+ * file size: after a delete most pages may be free. Small payloads stay in memory (fast,
+ * no disk); large ones go to a file when the resolved temporary directory is writable,
+ * because the 1.3x RAM multiplier can cross a service's memory cap. When the directory
+ * is not writable, memory is the only choice that does not fail (#64).
+ */
+export function vacuumTempStore(liveBytes: number, directoryWritable: boolean): 'MEMORY' | 'FILE' {
+  return directoryWritable && Number.isFinite(liveBytes) && liveBytes >= LARGE_VACUUM_FILE_THRESHOLD_BYTES ? 'FILE' : 'MEMORY';
+}
+
 const TEMP_FILE_FAILURE = /unable to open database file|SQLITE_CANTOPEN|disk I\/O error/i;
 
 /**

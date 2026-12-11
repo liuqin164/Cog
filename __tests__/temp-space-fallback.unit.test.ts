@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { makeTempDir } from './helpers/tmp.js';
-import { ensureUsableTempSpace } from '../src/utils/SqliteTempDirectory.js';
+import { LARGE_VACUUM_FILE_THRESHOLD_BYTES, ensureUsableTempSpace, vacuumTempStore } from '../src/utils/SqliteTempDirectory.js';
 
 const coreRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -76,3 +76,12 @@ test('an event append that needs temporary space survives without one', async ()
   expect(exitCode).toBe(0);
   expect(stdout).toContain('RESULT:ok total=520');
 }, 60000);
+
+
+test('#466 a large live VACUUM uses a file only when the temp directory is usable', () => {
+  expect(vacuumTempStore(LARGE_VACUUM_FILE_THRESHOLD_BYTES - 1, true)).toBe('MEMORY');
+  expect(vacuumTempStore(LARGE_VACUUM_FILE_THRESHOLD_BYTES, true)).toBe('FILE');
+  expect(vacuumTempStore(4 * 1024 * 1024 * 1024, true)).toBe('FILE');
+  expect(vacuumTempStore(4 * 1024 * 1024 * 1024, false)).toBe('MEMORY');
+  expect(vacuumTempStore(Number.NaN, true)).toBe('MEMORY');
+});
