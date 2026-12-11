@@ -33,10 +33,10 @@ const HABIT = /(一般|通常|每次|总是|平时|从不|默认|usually|always|
 const NEGATION = /(不会|不打算|不准备|没打算|不用|不需要|没法|不能|不想|不去|没有(?:存|记|找到|查|看|印象)|won't|will\s+not|not\s+going\s+to)/i;
 const WISH = /(希望|但愿|要是能|想(?:要|去|把)?|wish|hope)/i;
 const CORRECTION = /(不对|说错|记错|弄错|搞错|我改过来|更正(?:一下|刚才)|纠正(?:一下|刚才))/u;
-const REQUEST = /(需要你|要你|请你|麻烦你|求你)/u;
+const REQUEST = /(需要你|要你|请你|麻烦你|求你|^给我(?!们))/u;
 
 const THIRD_PARTY = /(他|她|他们|她们|客服|对方|供应商|房东|同事|朋友|商家|银行|平台|卖家|买家)(说|答应|承诺|表示|称|会|将|said|promised)/i;
-const AGENT_RECEIVES_ACTION = /(发|交|送|寄|转|回复|答复|告诉|通知|上传|更新|补|还)给我(?=$|[，,。.!！?？\s]|吧|啊|呢|啦|呀|哈|嘛|哦|噢|哟)/u;
+const AGENT_RECEIVES_ACTION = /(?:发|交|送|寄|转|回复|答复|告诉|通知|上传|更新|补|还)(?:给)?我(?=$|[，,。.!！?？\s）)]|吧|啊|呢|啦|呀|哈|嘛|哦|噢|哟)/u;
 const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|告诉|还|送|寄|转|交|send|reply|answer|contact)(我|你|me|you)/i;
 
 const CONDITION = /(发货|到货|收到|收货|开完会|会议结束|签约|审批通过|确认后)(之?后|以后|后)/;

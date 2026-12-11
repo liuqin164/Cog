@@ -83,6 +83,32 @@ describe('the immediate commitment receipt', () => {
     expect(kernel.commitments.list({ projectId, now: NOW })).toHaveLength(0);
   });
 
+  test('a request beginning with 给我 is not a promise', async () => {
+    const { kernel, backend } = fresh();
+    const projectId = 'receipt-give-me';
+    const result = await say(backend, projectId, '给我一个这周的运动和分享准备安排。');
+    expect(result.receipt).toBeUndefined();
+    kernel.commitments.compile({ projectId, now: NOW });
+    expect(kernel.commitments.list({ projectId, now: NOW })).toHaveLength(0);
+  });
+
+  test('an agent plan bullet telling the owner to send is not an agent promise', async () => {
+    const { kernel, backend } = fresh();
+    const projectId = 'receipt-plan-bullet';
+    const result = await backend.rememberTurnWithResult({
+      agentId: 'companion',
+      projectId,
+      sessionId: `s-${projectId}`,
+      turnId: `${projectId}:${NOW}`,
+      userText: '给我一个安排。',
+      assistantText: '**分享稿（下周三 12/16 前发我）**',
+      timestamp: NOW,
+    });
+    expect(result.receipt).toBeUndefined();
+    kernel.commitments.compile({ projectId, now: NOW });
+    expect(kernel.commitments.list({ projectId, now: NOW })).toHaveLength(0);
+  });
+
   test('a hedge or a wish earns no receipt and opens nothing', async () => {
     const { kernel, backend } = fresh();
     const texts = ['我周五前应该能发你。', '我希望明天能发出去。', '我尽量明天发你。'];
