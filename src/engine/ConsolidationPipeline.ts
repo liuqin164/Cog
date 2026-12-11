@@ -401,7 +401,7 @@ export class ConsolidationPipeline {
         enrichment_run_id: runId,
         parent_neuron_id: neuron.id
       }
-    })));
+    })), typeof neuron.metadata.projectId === 'string' ? neuron.metadata.projectId : undefined);
 
     const beliefIds: string[] = [];
     for (const belief of result.beliefs || []) {

@@ -241,3 +241,32 @@ test('#501 /forget refuses a runtime table with no erasure rule', () => {
     kernel.close();
   }
 });
+
+test('#477 a derivation row never carries a NULL project_id', () => {
+  const kernel = createMemoryKernel({ dbPath: join(makeTempDir('lineage-477-'), 'memory.sqlite'), projectTimeZone: 'UTC' });
+  try {
+    const db = kernel.factStore.getDatabase();
+    const at = Date.UTC(2026, 11, 11, 9);
+    const base = {
+      subject: 'owner', predicateFamily: 'prefers', object: 'tea', validFrom: at,
+      certaintyLevel: 'certain' as const, confidence: 0.9, status: 'verified' as const, sourceText: 'ghost',
+    };
+
+    // A source id that names no event must not silently write project_id NULL.
+    expect(() => kernel.factStore.insertFacts([{ neuronId: 'ghost-neuron', ...base }]))
+      .toThrow('derivation_project_required:ghost-neuron');
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM memory_derivations WHERE source_event_id='ghost-neuron'`).get()).toEqual({ n: 0 });
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM facts WHERE neuron_id='ghost-neuron'`).get()).toEqual({ n: 0 });
+
+    // The caller can name the project explicitly, and the row is then attributable.
+    kernel.factStore.insertFacts([{ neuronId: 'ghost-neuron', ...base }], 'project-477');
+    expect(db.prepare(`SELECT project_id FROM memory_derivations WHERE source_event_id='ghost-neuron'`).get())
+      .toEqual({ project_id: 'project-477' });
+    expect(() => kernel.factStore.insertEvents([{
+      neuronId: 'ghost-event', eventType: 'preference', validFrom: at, confidence: 0.9, status: 'verified',
+    }])).toThrow('derivation_project_required:ghost-event');
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM memory_derivations WHERE project_id IS NULL`).get()).toEqual({ n: 0 });
+  } finally {
+    kernel.close();
+  }
+});

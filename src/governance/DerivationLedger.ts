@@ -91,7 +91,7 @@ export function registerDerivation(db: Database, source: DerivationSource): void
   }
 }
 
-function projectIdForEvent(db: Database, eventId: string): string | null {
+export function projectIdForEvent(db: Database, eventId: string): string | null {
   try {
     const row = db.prepare(`SELECT project_id FROM memory_events WHERE event_id=?`).get(eventId) as { project_id?: string | null } | null;
     return row?.project_id ?? null;

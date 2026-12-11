@@ -336,6 +336,7 @@ export class DeepWritePromotionPolicy {
     const status: FactRecord['status'] = candidate.confidence >= 0.95 && evidenceArray(candidate).length > 1
       ? 'verified'
       : 'provisional';
+    const runProjectId = this.deps.candidateStore.getRun(candidate.runId)?.projectId ?? undefined;
     const [fact] = this.deps.factStore.insertFacts([{
       neuronId,
       subject,
@@ -356,7 +357,7 @@ export class DeepWritePromotionPolicy {
         deep_write_candidate_type: candidate.candidateType,
         deep_write_status: status
       }
-    }]);
+    }], runProjectId);
 
     return this.mark(candidate, 'promoted', {
       outcome: status === 'verified' ? 'promote_verified' : 'promote_provisional',

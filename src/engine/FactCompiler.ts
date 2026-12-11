@@ -568,13 +568,14 @@ export class FactCompiler {
 
     const seenFacts = new Set(this.factStore.listFactsByNeuron(input.neuron.id)
       .map((fact) => `${fact.subject}\u0000${fact.predicateFamily}\u0000${fact.predicateValue ?? ''}\u0000${fact.object ?? ''}\u0000${fact.entityId ?? ''}`));
+    const derivationProjectId = typeof input.neuron.metadata.projectId === 'string' ? input.neuron.metadata.projectId : undefined;
     const facts = this.factStore.insertFacts(factInputs.filter((fact) => {
       const key = `${fact.subject}\u0000${fact.predicateFamily}\u0000${fact.predicateValue ?? ''}\u0000${fact.object ?? ''}\u0000${fact.entityId ?? ''}`;
       if (seenFacts.has(key)) return false;
       seenFacts.add(key);
       return true;
-    }));
-    const events = this.factStore.insertEvents(eventInputs);
+    }), derivationProjectId);
+    const events = this.factStore.insertEvents(eventInputs, derivationProjectId);
     return { facts, events, entityIds: Array.from(new Set(entityIds)) };
   }
 

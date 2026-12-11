@@ -1,7 +1,7 @@
 import Database from 'bun:sqlite';
 import { randomUUID } from 'crypto';
 import type { EncryptionProvider } from '../encryption/index.js';
-import { registerDerivation } from '../governance/DerivationLedger.js';
+import { projectIdForEvent, registerDerivation } from '../governance/DerivationLedger.js';
 
 export interface FactRecord {
   factId: string;
@@ -101,7 +101,7 @@ export class FactStore {
     `);
   }
 
-  insertFacts(facts: Array<Omit<FactRecord, 'factId'>>): FactRecord[] {
+  insertFacts(facts: Array<Omit<FactRecord, 'factId'>>, projectId?: string): FactRecord[] {
     const stmt = this.db.prepare(`
       INSERT INTO facts (
         fact_id, neuron_id, unit_id, subject, predicate_family, predicate_value, object_value,
@@ -114,6 +114,8 @@ export class FactStore {
         factId: `fact-${randomUUID()}`,
         ...fact
       };
+      const resolvedProject = projectId?.trim() || projectIdForEvent(this.db, record.neuronId);
+      if (!resolvedProject) throw new Error(`derivation_project_required:${record.neuronId}`);
       stmt.run(
         record.factId,
         record.neuronId,
@@ -136,12 +138,13 @@ export class FactStore {
         kind: 'facts',
         derivedId: record.factId,
         sourceEventIds: [record.neuronId],
+        projectId: resolvedProject,
       });
       return record;
     });
   }
 
-  insertEvents(events: Array<Omit<EventRecord, 'eventId'>>): EventRecord[] {
+  insertEvents(events: Array<Omit<EventRecord, 'eventId'>>, projectId?: string): EventRecord[] {
     const stmt = this.db.prepare(`
       INSERT INTO compiled_events (
         event_id, neuron_id, unit_id, event_type, actor, target, payload_json,
@@ -154,6 +157,8 @@ export class FactStore {
         eventId: `cevt-${randomUUID()}`,
         ...event
       };
+      const resolvedProject = projectId?.trim() || projectIdForEvent(this.db, record.neuronId);
+      if (!resolvedProject) throw new Error(`derivation_project_required:${record.neuronId}`);
       stmt.run(
         record.eventId,
         record.neuronId,
@@ -172,6 +177,7 @@ export class FactStore {
         kind: 'compiled_events',
         derivedId: record.eventId,
         sourceEventIds: [record.neuronId],
+        projectId: resolvedProject,
       });
       return record;
     });
