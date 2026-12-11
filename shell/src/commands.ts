@@ -257,18 +257,17 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         if (enabled === undefined) return { text: '用法：/status budget on|off', receipt: true };
         return host.setRunBudgetEnabled?.(enabled) ?? { text: '本进程没有接上运行预算开关。', receipt: true };
       }
-      const { state, seq, costDayTokens, sandbox, failedInbound, selfCare } = host.lifecycle();
-      const sandboxLine = sandbox === 'on' ? '沙箱 开（bwrap，网络隔离）' : '沙箱 关（bwrap 不可用，bash 无隔离）';
-      const modulated = (host.surfacingFeedback?.().types ?? []).filter((type) => type.level > 0 || type.stopped);
-      const feedbackLine = modulated.length === 0
-        ? '浮现降频：无'
-        : `浮现降频：${modulated.map((type) => `${type.type} L${type.level}${type.stopped ? '（已停）' : ''} 忽略 ${type.ignoredCount}`).join(' · ')}`;
+      const { state, costDayTokens, sandbox, failedInbound, selfCare } = host.lifecycle();
+      const stateWord = ({ DORMANT: '睡着了', WAKING: '刚醒', IDLE: '待机', RUNNING: '正在做事', DREAMING: '整理记忆', SUSPENDED: '暂停' } as Record<string, string>)[state] ?? state;
+      const parts = [`今天 ${costDayTokens} token`, sandbox === 'on' ? 'bash 已隔离' : 'bash 没有沙箱隔离（bwrap 不可用）'];
       const quiet = host.quietWindow?.();
-      const quietLine = quiet === undefined
-        ? '勿扰窗：关'
-        : `勿扰窗：${String(quiet.startHour).padStart(2, '0')}:00–${String(quiet.endHour).padStart(2, '0')}:00（${quiet.active ? '生效中' : '未生效'}）`;
-      const budgetLine = `运行预算笼：${(host.runBudgetEnabled?.() ?? true) ? '开' : '关'}`;
-      return { text: `生命周期 ${state}，checkpoint seq ${seq}，本日 ${costDayTokens} token，${sandboxLine}。${quietLine}。${budgetLine}。${feedbackLine}。${selfCare}。未送达 ${failedInbound} 条。` };
+      if (quiet !== undefined) parts.push(`勿扰窗 ${String(quiet.startHour).padStart(2, '0')}:00–${String(quiet.endHour).padStart(2, '0')}:00${quiet.active ? '（生效中）' : ''}`);
+      if (!(host.runBudgetEnabled?.() ?? true)) parts.push('运行预算笼已关');
+      const modulated = (host.surfacingFeedback?.().types ?? []).filter((type) => type.level > 0 || type.stopped);
+      if (modulated.length > 0) parts.push(`浮现降频：${modulated.map((type) => `${type.type} L${type.level}${type.stopped ? '（已停）' : ''} 忽略 ${type.ignoredCount}`).join(' · ')}`);
+      if (typeof selfCare === 'string' && selfCare !== '自我照料：无') parts.push(selfCare.replace(/。$/u, ''));
+      if (failedInbound > 0) parts.push(`未送达 ${failedInbound} 条`);
+      return { text: `${stateWord}，${parts.join('，')}。` };
     },
   },
   {

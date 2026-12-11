@@ -222,7 +222,10 @@ describe('the sandbox state is visible (#284)', () => {
       { lifecycle: () => ({ state: 'IDLE', seq: 0, costDayTokens: 0, sandbox }) } as unknown as CommandHost,
       '',
     );
-    expect(reply.text).toContain(sandbox === 'on' ? '沙箱 开' : '沙箱 关');
+    expect(reply.text).toContain(sandbox === 'on' ? 'bash 已隔离' : 'bash 没有沙箱隔离');
+    expect(reply.text).toMatch(/^待机，今天 0 token，bash /u);
+    expect(reply.text).not.toContain('checkpoint');
+    expect(reply.text).not.toContain('自我照料：无');
   });
 
   test('the status overlay draws the sandbox state', () => {
