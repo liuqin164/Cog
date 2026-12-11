@@ -80,6 +80,24 @@ describe('a memory disclaimer is not a promise', () => {
     expect(recognizeCommitments({ text: '要我用别的方式帮你联系（比如发消息、写信）', role: 'assistant', occurredAt: NOW })).toEqual([]);
   });
 
+  test('an assistant ambiguity aside is not a promise', () => {
+    expect(recognizeCommitments({ text: '日期模糊（比如「周一」）我会先跟你确认是哪一天', role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
+  test('an assistant knowledge aside is not an intention', () => {
+    expect(recognizeIntentions({ text: '我只知道你说过的具体安排', role: 'assistant', occurredAt: NOW })).toEqual([]);
+    expect(recognizeIntentions({ text: '我只知道我的计划是重构解析器', role: 'assistant', occurredAt: NOW })).toHaveLength(1);
+  });
+
+  test('declining a visit or pickup is not a commitment', () => {
+    expect(recognizeCommitments({ text: '我明天没时间去医院。', role: 'user', occurredAt: NOW })).toEqual([]);
+    expect(recognizeCommitments({ text: '我明天没空去取快递。', role: 'user', occurredAt: NOW })).toEqual([]);
+  });
+
+  test('an agent promise that mentions confirming first still lands', () => {
+    expect(recognizeCommitments({ text: '我明天先跟你确认时间再发你', role: 'assistant', occurredAt: NOW })).toHaveLength(1);
+  });
+
   test('a real first-person promise still lands', () => {
     const [signal] = recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: NOW });
     expect(signal?.owner).toBe('agent');
