@@ -34,6 +34,13 @@ describe('a due instant follows the project time zone, not UTC', () => {
     expect(recognizeCommitments({ text: '周三之前把方案发给苏三', role: 'assistant', occurredAt: now, timeZone: 'Asia/Tokyo' })).toEqual([]);
   });
 
+  test('a thousands separator stays inside the amount', () => {
+    const now = Date.UTC(2026, 11, 11, 12);
+    const [signal] = recognizeCommitments({ text: '我明天要付房租 1,250 美元给房东。', role: 'user', occurredAt: now, timeZone: 'Asia/Tokyo' });
+    expect(signal?.content).toContain('1,250');
+    expect(signal?.content).not.toContain('1，250');
+  });
+
   test('the recognizer carries the zone for every signal', () => {
     const [signal] = recognizeCommitments({
       text: '我明天把文件发你。',

@@ -59,7 +59,8 @@ function clausesOf(text: string): string[] {
   const merged: string[] = [];
   for (const sentence of text.split(/[。！!；;\n]+/u)) {
     const local: string[] = [];
-    for (const part of sentence.split(/[，,]+/u).map((clause) => clause.trim().replace(/^[，,、\s]+/u, '')).filter(Boolean)) {
+    // Do not split a thousands separator: 3,000 is one number, not two clauses.
+    for (const part of sentence.split(/[，]|,(?!\d{3}(?!\d))/u).map((clause) => clause.trim().replace(/^[，,、\s]+/u, '')).filter(Boolean)) {
       if (/^(?:我)?(?:不对|说错|记错|弄错|搞错)(?:了)?\s*(?:[：:]\s*.*)?$/u.test(part)) {
         local.length = 0;
         local.push(part);
