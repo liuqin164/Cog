@@ -76,6 +76,31 @@ describe('the memory tool (#323)', () => {
     }
   });
 
+  test('a change question retries without the change marker', async () => {
+    const shell = makeShell(makeTempDir('memory-tool-change-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      await shell.backend.rememberTurnWithResult({
+        agentId: shell.config.agentId,
+        projectId: shell.config.projectId,
+        sessionId: 'seeded-earlier',
+        turnId: 'seed-323-change',
+        userText: '我早上喝拿铁，半糖。',
+        assistantText: '记下了。',
+        ingestMode: 'immediate_compile',
+      });
+      const result = await shell.host.tools.invoke(
+        'memory',
+        { toolCallId: 'm1', input: { action: 'search', query: '我早上喝的东西变过吗？' } },
+        { runId: 'r' },
+      );
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('拿铁');
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('read opens the ledger row behind a mem: key', async () => {
     const shell = makeShell(makeTempDir('memory-tool-read-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
     await shell.start();

@@ -59,15 +59,33 @@ function memoryTool(
     execute({ args }) {
       const action = requiredText(args, 'action');
       if (action === 'search') {
+        const query = requiredText(args, 'query');
         const result = backend.recall({
           agentId: config.agentId,
           projectId: config.projectId,
-          query: requiredText(args, 'query'),
+          query,
           excludeSessionId: config.sessionId,
           excludeSessionTailTurns: config.tailTurns,
           limit: SEARCH_LIMIT,
         });
-        const lines = entryLines(result.items);
+        // "变过吗/改过吗" is a question about a change, not a content term; the marker alone can
+        // make a direct lexical hit miss (2026-12-11 32-turn probe). Retry once without it.
+        const withoutChange = query
+          .replace(/(变过吗|改过吗|变了吗|改了吗|有没有变过?|有变化吗|有什么变化|变过|改过)/gu, ' ')
+          .replace(/\s+/gu, ' ')
+          .trim();
+        let items = result.items;
+        if (items.length === 0 && withoutChange !== '' && withoutChange !== query) {
+          items = backend.recall({
+            agentId: config.agentId,
+            projectId: config.projectId,
+            query: withoutChange,
+            excludeSessionId: config.sessionId,
+            excludeSessionTailTurns: config.tailTurns,
+            limit: SEARCH_LIMIT,
+          }).items;
+        }
+        const lines = entryLines(items);
         return lines.length === 0
           ? '[memory search: no matching memory]'
           : [`[memory search: ${lines.length} result(s)]`, ...lines].join('\n');
