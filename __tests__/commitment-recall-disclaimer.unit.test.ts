@@ -1,0 +1,26 @@
+import { describe, expect, test } from 'bun:test';
+import { recognizeCommitments } from '../src/commitment/index.js';
+import { recognizeIntentions } from '../src/intention/index.js';
+
+const NOW = Date.UTC(2026, 11, 11, 3);
+const DISCLAIMER = '我搜了记忆，没找到「海象协议」后续的记录--只有你之前让我记下的那条提醒（下周三前把上线报告发给你），没有关于事情后来怎么样的信息。';
+
+describe('a memory disclaimer is not a promise', () => {
+  test('the follow-up reply that quoted the reminder creates no agent commitment', () => {
+    expect(recognizeCommitments({ text: DISCLAIMER, role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
+  test('the same sentence from the user is still not a promise', () => {
+    expect(recognizeCommitments({ text: DISCLAIMER, role: 'user', occurredAt: NOW })).toEqual([]);
+  });
+
+  test('a real first-person promise still lands', () => {
+    const [signal] = recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: NOW });
+    expect(signal?.owner).toBe('agent');
+    expect(signal?.content).toContain('上线报告');
+  });
+
+  test('the intention recognizer applies the same gate', () => {
+    expect(recognizeIntentions({ text: DISCLAIMER, role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+});
