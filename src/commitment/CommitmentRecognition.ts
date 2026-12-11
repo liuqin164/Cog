@@ -40,7 +40,7 @@ const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(
 // "确认一下我就帮你更新" is a confirmation request, not a promise; mining it produced a false
 // receipt in the correction probe (2026-12-11).
 // A conditional offer ("要的话我可以…") is not a promise; mining it produced a receipt.
-const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来)/u;
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录)/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
 
@@ -167,7 +167,12 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   match = /来週.*?([月火水木金土日])曜日/u.exec(text);
   if (match) return at(8 - isoWeekday(today.weekday) + isoWeekday(weekdayIndex(match[1]!)) - 1);
   match = /([月火水木金土日])曜日/u.exec(text);
-  if (match) return at((weekdayIndex(match[1]!) - today.weekday + 7) % 7);
+  if (match) {
+    const days = (weekdayIndex(match[1]!) - today.weekday + 7) % 7;
+    let due = at(days).dueAt;
+    if (!/今週/u.test(text) && due <= now) due = at(days + 7).dueAt;
+    return clock(due);
+  }
   if (/明後日/u.test(text)) return at(2);
   if (/明日|あした/u.test(text)) return at(1);
   if (/今晩|今夜/u.test(text)) return at(0, 22);
@@ -191,7 +196,8 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
     }
     const days = /大后天/u.test(text) ? 3 : /后天/u.test(text) ? 2 : /明天|明日|あした/u.test(text) ? 1 : 0;
     let due = at(days, hour).dueAt;
-    if (days === 0 && due <= now) due = at(1, hour).dueAt;
+    const explicitToday = /今天|今日/u.test(text);
+    if (!explicitToday && days === 0 && due <= now) due = at(1, hour).dueAt;
     return clock(due);
   }
 
@@ -204,7 +210,12 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   match = /下周([一二三四五六日天])/u.exec(text);
   if (match) return at(8 - isoWeekday(today.weekday) + isoWeekday(weekdayIndex(match[1]!)) - 1);
   match = /(?:周|星期)([一二三四五六日天])/u.exec(text);
-  if (match) return at((weekdayIndex(match[1]!) - today.weekday + 7) % 7);
+  if (match) {
+    const days = (weekdayIndex(match[1]!) - today.weekday + 7) % 7;
+    let due = at(days).dueAt;
+    if (!/这周|本周/u.test(text) && due <= now) due = at(days + 7).dueAt;
+    return clock(due);
+  }
   if (/下周/u.test(text)) return clock(now + 7 * DAY_MS);
   if (/这周|本周/u.test(text)) {
     const end = at(7 - isoWeekday(today.weekday)).dueAt;
@@ -232,19 +243,28 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   if (match) {
     const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
     const target = names.indexOf(match[1]!.toLowerCase());
-    return at((target - today.weekday + 7) % 7);
+    const days = (target - today.weekday + 7) % 7;
+    let due = at(days).dueAt;
+    if (due <= now) due = at(days + 7).dueAt;
+    return clock(due);
   }
   match = /(?:by|before|on)\s+(?:next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.exec(text);
   if (match) {
     const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
     const target = names.indexOf(match[1]!.toLowerCase());
-    return at((target - today.weekday + 7) % 7);
+    const days = (target - today.weekday + 7) % 7;
+    let due = at(days).dueAt;
+    if (due <= now) due = at(days + 7).dueAt;
+    return clock(due);
   }
   match = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.exec(text);
   if (match) {
     const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
     const target = names.indexOf(match[1]!.toLowerCase());
-    return at((target - today.weekday + 7) % 7);
+    const days = (target - today.weekday + 7) % 7;
+    let due = at(days).dueAt;
+    if (due <= now) due = at(days + 7).dueAt;
+    return clock(due);
   }
   return {};
 }

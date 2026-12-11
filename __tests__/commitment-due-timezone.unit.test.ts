@@ -41,6 +41,24 @@ describe('a due instant follows the project time zone, not UTC', () => {
     expect(signal?.content).not.toContain('1，250');
   });
 
+  test('这周五 stays this Friday even when past; bare 周五 rolls', () => {
+    const now = Date.UTC(2026, 11, 11, 13);
+    expect(parseCommitmentDue('我这周五交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 11, 9));
+    expect(parseCommitmentDue('我周五交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 18, 9));
+  });
+
+  test('a weekday already past 18:00 rolls to the next week', () => {
+    const now = Date.UTC(2026, 11, 11, 13); // Fri 22:00 JST
+    expect(parseCommitmentDue('我周五交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 18, 9));
+    expect(parseCommitmentDue('I need to send it by Friday.', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 18, 9));
+  });
+
+  test('an explicit 今天 whose time passed stays today, not tomorrow', () => {
+    const now = Date.UTC(2026, 11, 11, 13); // Fri 22:00 JST
+    expect(parseCommitmentDue('我今天下午三点交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 11, 6));
+    expect(parseCommitmentDue('我下午三点交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 12, 6));
+  });
+
   test('the recognizer carries the zone for every signal', () => {
     const [signal] = recognizeCommitments({
       text: '我明天把文件发你。',

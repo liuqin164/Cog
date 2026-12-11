@@ -206,6 +206,7 @@ interface DerivedCommitment extends BasePromise {
   ambiguousEvidenceEventId?: string;
 }
 
+const BARE_COMPLETION = /^(?:我\s*)?(?:已经|早就|刚刚|终于)?\s*(?:做完了|搞定了|完成了|弄完了|好了|交了|发了|办好了)\s*[。.!！]?$|^I(?:'m| am|'ve| have)?\s*(?:done|finished)\s*[.!]?$/iu;
 const MAX_TIME = 8_640_000_000_000_000;
 const LEDGER_PAGE_SIZE = 500;
 const RAW_EVENT_WINDOW = 4000;
@@ -628,9 +629,11 @@ export class CommitmentBook {
       if (!text) continue;
       const completion = completionEvidence(text);
       if (completion) {
+        let matched = false;
         for (const promise of derived) {
           if (promise.closed || !ownerMatches(promise.owner, event)) continue;
           if (!sharesCommitmentContent(promise.content, text)) continue;
+          matched = true;
           if (completion === 'completed') {
             promise.closed = {
               status: 'completed',
@@ -639,6 +642,22 @@ export class CommitmentBook {
             };
           } else if (!promise.closed) {
             promise.ambiguousEvidenceEventId = event.eventId;
+          }
+        }
+        // A bare 「做完了」 after one reminder has no content cue to match; close the single
+        // promise that was just surfaced, within a day.
+        if (completion === 'completed' && !matched && BARE_COMPLETION.test(text.trim())) {
+          const candidates = derived.filter((promise) => !promise.closed
+            && ownerMatches(promise.owner, event)
+            && stored.get(promise.commitmentId)?.surfacedAt !== undefined
+            && event.occurredAt - stored.get(promise.commitmentId)!.surfacedAt! >= 0
+            && event.occurredAt - stored.get(promise.commitmentId)!.surfacedAt! <= 24 * 60 * 60 * 1000);
+          if (candidates.length === 1) {
+            candidates[0]!.closed = {
+              status: 'completed',
+              at: event.occurredAt,
+              sourceRefs: uniqRefs([...candidates[0]!.sourceRefs, refOf(event)]),
+            };
           }
         }
       }

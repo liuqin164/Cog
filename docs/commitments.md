@@ -79,6 +79,10 @@ it closes nothing and earns **one** question, at a natural moment, ever — the 
 mark. Completion matching requires shared content cues, so "邮件已经回了" does not close the promise
 about the invoice.
 
+A bare 「做完了」 / 「搞定了」 / 「完成了」 immediately after one reminder (within 24 hours of its
+surface mark) closes that single advertised promise even with no shared cue. If two or more promises
+were surfaced in that window, it closes none and writes no question.
+
 ## Announce once, ask once
 
 `dueForAgent` is scoped to the calling agent when the promise's turn named one, so in a project with
