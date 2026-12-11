@@ -81,6 +81,36 @@ describe('a due instant follows the project time zone, not UTC', () => {
     expect(recognizeCommitments({ text: '我周六上午十点陪孩子游泳。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 1), timeZone: 'Asia/Tokyo' })).toHaveLength(1);
   });
 
+  test('a follow-up clause keeps the debt it belongs to', () => {
+    const signal = recognizeCommitments({ text: '我欠王芳 500 块，下周还。', role: 'user', occurredAt: Date.UTC(2026, 11, 11, 21, 45), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(signal.content).toContain('王芳');
+    expect(signal.content).toContain('500');
+  });
+
+  test('colon times follow the same day anchors', () => {
+    const tomorrow = recognizeCommitments({ text: '明天上午10:00把周五的方案发你。', role: 'user', occurredAt: Date.UTC(2026, 11, 14, 1), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(new Date(tomorrow.dueAt!).toISOString()).toBe('2026-12-15T01:00:00.000Z');
+    const next = recognizeCommitments({ text: '下周五下午3:00交报告。', role: 'user', occurredAt: Date.UTC(2026, 11, 16, 1), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(new Date(next.dueAt!).toISOString()).toBe('2026-12-25T06:00:00.000Z');
+    const evening = recognizeCommitments({ text: '明晚八点把周五的方案发你。', role: 'user', occurredAt: Date.UTC(2026, 11, 14, 1), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(new Date(evening.dueAt!).toISOString()).toBe('2026-12-15T11:00:00.000Z');
+  });
+
+  test('explicit days win over a weekday mention', () => {
+    const tomorrow = recognizeCommitments({ text: '明天上午十点把周五的方案发你。', role: 'user', occurredAt: Date.UTC(2026, 11, 14, 1), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(new Date(tomorrow.dueAt!).toISOString()).toBe('2026-12-15T01:00:00.000Z');
+  });
+
+  test('next-week weekday keeps next week', () => {
+    const next = recognizeCommitments({ text: '下周五下午三点交报告。', role: 'user', occurredAt: Date.UTC(2026, 11, 16, 1), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(new Date(next.dueAt!).toISOString()).toBe('2026-12-25T06:00:00.000Z');
+  });
+
+  test('a weekday with a clock time keeps the weekday date', () => {
+    const signal = recognizeCommitments({ text: '周五下午三点交报告。', role: 'user', occurredAt: Date.UTC(2026, 11, 11, 21, 45), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(new Date(signal.dueAt!).toISOString()).toBe('2026-12-18T06:00:00.000Z');
+  });
+
   test('a dental visit is an action commitment', () => {
     expect(recognizeCommitments({ text: '我周六上午十点去看牙医。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 1), timeZone: 'Asia/Tokyo' })).toHaveLength(1);
   });

@@ -40,7 +40,7 @@ const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(
 // "确认一下我就帮你更新" is a confirmation request, not a promise; mining it produced a false
 // receipt in the correction probe (2026-12-11).
 // A conditional offer ("要的话我可以…") is not a promise; mining it produced a receipt.
-const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我)/u;
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到)/u;
 const AMBIGUITY_ASIDE = /(?:日期|时间|哪一天).{0,8}先跟你确认/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
@@ -157,10 +157,10 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   if (clockTime) {
     let hour = Number(clockTime[1]);
     const minute = Number(clockTime[2]);
-    const period = /(上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
-    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') {
+    const period = /(明早|明晚|上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
+    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') {
       if (hour < 12) hour += 12;
-    } else if ((period === '上午' || period === '早上') && hour === 12) {
+    } else if ((period === '上午' || period === '早上' || period === '明早') && hour === 12) {
       hour = 0;
     }
     const monthDay = /(\d{1,2})月(\d{1,2})[日号]/u.exec(text);
@@ -169,9 +169,13 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
       if (due <= now) due = zonedTime(today.year + 1, Number(monthDay[1]), Number(monthDay[2]), hour, minute, zone);
       return clock(due);
     }
+    const anchoredDay = /大后天|后天|明天|明日|明晚|明早|あした|今天|今日|今晚|今夜/u.test(text);
     const zhWeek = /下周([一二三四五六日天])/u.exec(text) ?? /(?:周|星期)([一二三四五六日天])/u.exec(text);
-    if (zhWeek) {
-      const days = (weekdayIndex(zhWeek[1]!) - today.weekday + 7) % 7;
+    if (zhWeek && !anchoredDay) {
+      const target = weekdayIndex(zhWeek[1]!);
+      const days = /下周/u.test(text)
+        ? 7 - isoWeekday(today.weekday) + isoWeekday(target)
+        : (target - today.weekday + 7) % 7;
       let due = localClock(today, days, hour, zone, minute);
       if (!/这周|本周|下周/u.test(text) && due <= now) due = localClock(today, days + 7, hour, zone, minute);
       return clock(due);
@@ -191,7 +195,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
     }
     if (/下个?月/u.test(text)) return clock(localClock(today, 30, hour, zone, minute));
     if (/週末/u.test(text)) return clock(localClock(today, (6 - today.weekday + 7) % 7, hour, zone, minute));
-    const days = /大后天/u.test(text) ? 3 : /明後日/u.test(text) ? 2 : /后天/u.test(text) ? 2 : /明天|明日|あした/u.test(text) ? 1 : /今日/u.test(text) ? 0 : 0;
+    const days = /大后天/u.test(text) ? 3 : /明後日/u.test(text) ? 2 : /后天/u.test(text) ? 2 : /明天|明日|明晚|明早|あした/u.test(text) ? 1 : /今日/u.test(text) ? 0 : 0;
     const due = localClock(today, days, hour, zone, minute);
     if (!/今天|今日|今晚|今夜/u.test(text) && days === 0 && due <= now) return clock(localClock(today, 1, hour, zone, minute));
     return clock(due);
@@ -230,16 +234,27 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   match = /([\d一二三四五六七八九十]+)\s*週間後/u.exec(text);
   if (match) return clock(now + chineseNumber(match[1]!) * 7 * DAY_MS);
 
-  const timeOfDay = /(上午|早上|下午|晚上|夜里|今晚|今夜)?\s*([\d一二三四五六七八九十两]+)\s*点/u.exec(text);
+  const timeOfDay = /(明早|明晚|上午|早上|下午|晚上|夜里|今晚|今夜)?\s*([\d一二三四五六七八九十两]+)\s*点/u.exec(text);
   if (timeOfDay) {
     let hour = chineseNumber(timeOfDay[2]!);
     const period = timeOfDay[1];
-    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') {
+    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') {
       if (hour < 12) hour += 12;
-    } else if ((period === '上午' || period === '早上') && hour === 12) {
+    } else if ((period === '上午' || period === '早上' || period === '明早') && hour === 12) {
       hour = 0;
     }
-    const days = /大后天/u.test(text) ? 3 : /后天/u.test(text) ? 2 : /明天|明日|あした/u.test(text) ? 1 : 0;
+    const weekday = /(?:周|星期)([一二三四五六日天])/u.exec(text);
+    const anchoredDay = /大后天|后天|明天|明日|明晚|明早|あした|今天|今日|今晚|今夜/u.test(text);
+    if (weekday && !anchoredDay) {
+      const target = weekdayIndex(weekday[1]!);
+      const days = /下周/u.test(text)
+        ? 7 - isoWeekday(today.weekday) + isoWeekday(target)
+        : (target - today.weekday + 7) % 7;
+      let due = at(days, hour).dueAt;
+      if (!/这周|本周|下周/u.test(text) && due <= now) due = at(days + 7, hour).dueAt;
+      return clock(due);
+    }
+    const days = /大后天/u.test(text) ? 3 : /后天/u.test(text) ? 2 : /明天|明日|明晚|明早|あした/u.test(text) ? 1 : 0;
     let due = at(days, hour).dueAt;
     const explicitToday = /今天|今日/u.test(text);
     if (!explicitToday && days === 0 && due <= now) due = at(1, hour).dueAt;
@@ -329,8 +344,13 @@ export function recognizeCommitments(input: {
 }): CommitmentSignal[] {
   const out: CommitmentSignal[] = [];
   const roleOwner = ownerFor(input.role);
-  for (const clause of clausesOf(input.text)) {
+  const clauses = clausesOf(input.text);
+  for (let index = 0; index < clauses.length; index += 1) {
+    const clause = clauses[index]!;
     const prose = proseOf(clause);
+    const previous = index > 0 ? clauses[index - 1]! : '';
+    const merged = SUBJECTLESS_TIME.test(prose) && previous !== '' && !FUTURE.test(proseOf(previous)) && /\d/u.test(previous);
+    const content = merged ? `${contentOf(previous)}，${contentOf(clause)}` : contentOf(clause);
     if (CORRECTION.test(prose)) continue;
     if (isRefused(prose)) continue;
     // A self-description bullet is an explanation, not a promise; mining it produced a receipt
@@ -341,7 +361,7 @@ export function recognizeCommitments(input: {
       const due = parseCommitmentDue(prose, input.occurredAt, input.timeZone);
       out.push({
         owner: 'third-party',
-        content: contentOf(clause),
+        content,
         dueAt: due.dueAt,
         dueCondition: due.dueCondition,
         confidence: 'tentative',
@@ -357,7 +377,7 @@ export function recognizeCommitments(input: {
       const due = parseCommitmentDue(prose, input.occurredAt, input.timeZone);
       out.push({
         owner: roleOwner,
-        content: contentOf(clause),
+        content,
         dueAt: due.dueAt,
         dueCondition: due.dueCondition,
         confidence: due.dueCondition ? 'tentative' : 'explicit',
@@ -380,7 +400,7 @@ export type CompletionEvidenceKind = 'completed' | 'ambiguous';
 export function completionEvidence(text: string): CompletionEvidenceKind | null {
   const ambiguous = /(应该|好像|似乎|可能|大概|也许|不确定|记不清).{0,12}(发|回|交|提交|做完|弄完|搞定|完成|处理|办|续|签|订|送|寄)|(发|回|交|提交|完成|处理|办|续|签|订|送|寄)(过|了吧)|\b(should\s+have|might\s+have|probably)\b/iu;
   if (ambiguous.test(text)) return 'ambiguous';
-  const explicit = /(已经|早就|刚刚|刚|终于)\s*(把)?.{0,10}(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|接(?:回来|到家))|(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|接(?:回来|到家))(了|好啦|好了|完了)|\b(done|sent|finished|completed)\b/iu;
+  const explicit = /(已经|早就|刚刚|刚|终于)\s*(把)?.{0,10}(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|还(?:了|完|清)|接(?:回来|到家))|(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|还(?:了|完|清)|接(?:回来|到家))(了|好啦|好了|完了)|\b(done|sent|finished|completed)\b/iu;
   if (explicit.test(text)) return 'completed';
   return null;
 }
