@@ -96,5 +96,8 @@ export class ProgressWatchdog {
       void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
     }
     this.shell.runtime?.abort('watchdog:no_user_visible_output');
+    // The stop is requested; the entry has no further work, so it leaves the table now instead of
+    // waiting for agent_settled (#592 item 1).
+    this.runs.delete(run.runId);
   }
 }
