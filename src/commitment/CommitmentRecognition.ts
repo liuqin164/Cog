@@ -18,13 +18,13 @@ export interface CommitmentSignal {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
-const FUTURE = /(明天|后天|大后天|今晚|今天|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|周|星期|个月)(后|之后|之内|以内)|明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:月|火|水|木|金|土|日)曜日|までに|まで|つもり|予定|します|する|後で|あとで|すぐ|tomorrow|tonight|today|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
+const FUTURE = /(明天|后天|大后天|今晚|今天|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|周|星期|个月)(后|之后|之内|以内)|明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:月|火|水|木|金|土|日)曜日|までに|まで|つもり|予定|します|する|後で|あとで|すぐ|tomorrow|tonight|today|need\s+to|have\s+to|must\b|going\s+to|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
 
 const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|通知|告诉|更新|还(?!是|有|好|在|行|没)|补|整理|放|送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
 
 const FIRST_PERSON = /(?:我(?!们)|私|僕|俺|わたし|ぼく|おれ)/;
 const FIRST_PERSON_PLURAL = /我们/;
-const FIRST_PERSON_ENGLISH = /\bI(?:'ll| will| am going to|'m going to)\b/i;
+const FIRST_PERSON_ENGLISH = /\bI(?:'ll| will| am going to|'m going to| need to| have to| must)\b/i;
 
 const PAST = /(昨天|前天|上周|上个月|上次|之前|以前|刚才|刚刚|已经|早就|昨日|先週|先月|前に|もう|しました|した|used to|yesterday|last\s+week|last\s+month)/i;
 const HYPOTHETICAL = /(如果|要是|假如|万一|倘若|一旦|若能|if\s+)/i;
@@ -40,6 +40,7 @@ const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(
 // "确认一下我就帮你更新" is a confirmation request, not a promise; mining it produced a false
 // receipt in the correction probe (2026-12-11).
 // A conditional offer ("要的话我可以…") is not a promise; mining it produced a receipt.
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来)/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
 
@@ -49,6 +50,7 @@ const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|
 
 const CONDITION = /(发货|到货|收到|收货|开完会|会议结束|签约|审批通过|确认后)(之?后|以后|后)/;
 
+const SUBJECTLESS_TIME = /^\s*(?:大后天|后天|明天|明早|明晚|下周|下个?月|这周|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|今晚|今早|上午|下午|晚上|\d{1,2}\s*点)/u;
 const JA_FUTURE = /(明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:月|火|水|木|金|土|日)曜日|までに|つもり|予定|します|する|後で|あとで|すぐ)/u;
 const JA_ACTION = /(送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告)/u;
 const QUESTION_START = /^(你|您|能否|是否|可不可以|能不能|要不要|would\s+you|could\s+you|can\s+you|do\s+you)/i;
@@ -225,7 +227,19 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   if (/tonight|today/u.test(text)) return /tonight/u.test(text) ? at(0, 22) : clock(now + 8 * HOUR_MS);
   if (/next\s+week/u.test(text)) return clock(now + 7 * DAY_MS);
   if (/next\s+month/u.test(text)) return clock(now + 30 * DAY_MS);
-  match = /(?:by|on)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)/i.exec(text);
+  match = /\bnext\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.exec(text);
+  if (match) {
+    const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    const target = names.indexOf(match[1]!.toLowerCase());
+    return at((target - today.weekday + 7) % 7);
+  }
+  match = /(?:by|before|on)\s+(?:next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.exec(text);
+  if (match) {
+    const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    const target = names.indexOf(match[1]!.toLowerCase());
+    return at((target - today.weekday + 7) % 7);
+  }
+  match = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.exec(text);
   if (match) {
     const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
     const target = names.indexOf(match[1]!.toLowerCase());
@@ -253,6 +267,9 @@ export function recognizeCommitments(input: {
     const prose = proseOf(clause);
     if (CORRECTION.test(prose)) continue;
     if (isRefused(prose)) continue;
+    // A self-description bullet is an explanation, not a promise; mining it produced a receipt
+    // inside the self-knowledge answer (2026-12-11).
+    if (roleOwner === 'agent' && META_EXPLANATION.test(prose)) continue;
 
     if (THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) {
       const due = parseCommitmentDue(prose, input.occurredAt, input.timeZone);
@@ -267,7 +284,8 @@ export function recognizeCommitments(input: {
     }
 
     const subjectDroppedJapanese = roleOwner === 'user' && JA_FUTURE.test(prose) && JA_ACTION.test(prose);
-    const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose) || subjectDroppedJapanese;
+    const subjectDroppedChinese = roleOwner === 'user' && SUBJECTLESS_TIME.test(prose) && FUTURE.test(prose) && ACTION.test(prose);
+    const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose) || subjectDroppedJapanese || subjectDroppedChinese;
     if (roleOwner === 'agent' && AGENT_RECEIVES_ACTION.test(prose)) continue;
     if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose)) && ACTION.test(prose)) {
       const due = parseCommitmentDue(prose, input.occurredAt, input.timeZone);

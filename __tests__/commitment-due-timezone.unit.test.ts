@@ -26,6 +26,14 @@ describe('a due instant follows the project time zone, not UTC', () => {
     expect(parseCommitmentDue('我明天把文件发你', now, 'America/New_York').dueAt).toBe(Date.UTC(2026, 2, 8, 22));
   });
 
+  test('a time-leading owner line without 我 is a promise; the same line from the agent is not', () => {
+    const now = Date.UTC(2026, 11, 14, 1);
+    const [signal] = recognizeCommitments({ text: '周三之前把方案发给苏三', role: 'user', occurredAt: now, timeZone: 'Asia/Tokyo' });
+    expect(signal?.owner).toBe('user');
+    expect(signal?.content).toContain('方案');
+    expect(recognizeCommitments({ text: '周三之前把方案发给苏三', role: 'assistant', occurredAt: now, timeZone: 'Asia/Tokyo' })).toEqual([]);
+  });
+
   test('the recognizer carries the zone for every signal', () => {
     const [signal] = recognizeCommitments({
       text: '我明天把文件发你。',

@@ -435,3 +435,17 @@ describe('a Japanese promise gets a Japanese receipt', () => {
     expect(receipt.text).not.toContain('记下了');
   });
 });
+
+describe('an English promise gets an English receipt', () => {
+  test('prefix, label and weekday are English; the promise text is untouched', () => {
+    const receipt = buildAgentTurnReceipt({
+      text: 'I need to send the Q4 report to Susan by next Wednesday.',
+      role: 'user', occurredAt: Date.UTC(2026, 11, 14, 1), timeZone: 'Asia/Tokyo', sourceEventId: 'evt-en',
+    })!;
+    expect(receipt.text).toContain('Noted');
+    expect(receipt.text).toContain('promise');
+    expect(receipt.text).toContain('Wed');
+    expect(receipt.text).toContain('Q4 report');
+    expect(receipt.text).not.toContain('记下了');
+  });
+});

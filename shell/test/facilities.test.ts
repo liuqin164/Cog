@@ -18,6 +18,7 @@ describe('facilities section (#593)', () => {
       expect(tail).toContain('never say you cannot');
       expect(tail).toContain('recorded automatically and gets a receipt');
       expect(tail).toContain('do not propose a command to add a commitment');
+      expect(tail).toContain('bash is not approval-gated');
       expect(tail).toContain('Never say an action was done, saved, or scheduled');
       expect(tail).toContain('a proposed command is not a reminder');
       expect(tail).toContain('Reply in the language the owner used');
