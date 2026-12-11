@@ -1456,7 +1456,7 @@ function renderClassification() {
   const audit = el('div', { class: 'audit' });
   audit.append(el('div', { class: 'audit-head' }, [
     el('h2', { text: '分类审计' }),
-    el('p', { class: 'dim', text: `六类角色与类型映射的只读对照。本视图 ${num(state.snapshot.nodes.length)} 个节点，来自水位线 #${num(state.snapshot.watermark)}。` }),
+    el('p', { class: 'dim', text: `六类角色与记忆类型的只读对照。本视图共 ${num(state.snapshot.nodes.length)} 个节点，数据截至事件 #${num(state.snapshot.watermark)}。` }),
   ]));
   const grid = el('div', { class: 'role-grid' });
   for (const role of STAR_ROLES) {
@@ -1475,9 +1475,11 @@ function renderClassification() {
     card.append(topTypes.length
       ? el('div', { class: 'role-types' }, topTypes.map(([type, count]) => el('span', { text: `${type} ${num(count)}` })))
       : el('p', { class: 'hint', text: '本视图没有这一类的节点。' }));
-    card.append(el('button', {
-      class: 'chip', type: 'button', text: '在星图中只看这类', onclick: () => filterRole(role.id),
-    }));
+    if (roleCount > 0) {
+      card.append(el('button', {
+        class: 'chip', type: 'button', text: '在星图中只看这类', onclick: () => filterRole(role.id),
+      }));
+    }
     grid.append(card);
   }
   audit.append(grid);
@@ -1608,9 +1610,9 @@ function renderPanel(options = {}) {
 }
 
 function renderSoulPanel(panel) {
-  panel.append(panelHeader('Soul', '内核 soul_versions 表：按智能体、逐版本保存。'));
+  panel.append(panelHeader('灵魂', '每个智能体各自保存；每次保存追加一个版本。'));
   if (!state.agent) {
-    panel.append(el('p', { class: 'dim', text: '先在范围栏选择一个智能体。Soul 没有合并视图。' }));
+    panel.append(el('p', { class: 'dim', text: '先在范围里选择一个智能体；「全部」只合并记忆，不合并灵魂。' }));
     return;
   }
   panel.append(el('p', { class: 'dim', text: `当前智能体：${state.agent}` }));
@@ -1632,7 +1634,10 @@ function renderSoul() {
     return;
   }
   if (!state.agent) {
-    root.append(emptyState('先选择一个智能体', 'Soul 按智能体分行。范围栏的「全部」是合并视图，没有合并 soul。'));
+    const hasAgents = (state.snapshot?.agents ?? []).length > 0;
+    root.append(hasAgents
+      ? emptyState('先选择一个智能体', '灵魂按智能体分开保存；「全部」只合并记忆，不合并灵魂。')
+      : emptyState('还没有灵魂记录', '同伴第一次保存灵魂后，这里会出现按智能体分开的版本。'));
     return;
   }
   if (state.soulLoading || !state.soul || state.soul.agentId !== state.agent) {
@@ -2143,7 +2148,7 @@ async function rollbackSoul(version) {
 function renderOverviewPanel(panel) {
   const snapshot = state.snapshot;
   if (!snapshot) { panel.append(loadingPanel()); return; }
-  panel.append(panelHeader('快照', `这份快照读的是水位线 ${num(snapshot.watermark)} 那一刻的库。`));
+  panel.append(panelHeader('快照', `这份快照读的是事件 #${num(snapshot.watermark)} 那一刻的库。`));
   const counts = el('div', { class: 'section' });
   counts.append(el('h2', { class: 'head', text: '规模' }));
   counts.append(el('dl', { class: 'kv' }, [
@@ -2329,7 +2334,7 @@ function renderRoundPanel(panel) {
   const scope = el('div', { class: 'section' });
   scope.append(el('dl', { class: 'kv' }, [
     el('dt', { text: '视图节点' }), el('dd', { text: num(state.snapshot.nodes.length) }),
-    el('dt', { text: '水位线' }), el('dd', { text: `#${num(state.snapshot.watermark)}` }),
+    el('dt', { text: '数据截至' }), el('dd', { text: `#${num(state.snapshot.watermark)}` }),
     el('dt', { text: '范围' }), el('dd', { text: state.agent ?? '全部' }),
   ]));
   panel.append(scope);
@@ -2438,8 +2443,8 @@ function renderHeader() {
   badge.className = `badge ${demo ? 'badge-demo' : 'badge-live'}`;
   $('source-label').textContent = demo ? 'demo · 虚构' : 'live';
   $('waterline').innerHTML = demo
-    ? '演示数据 · <b>无水位线</b>'
-    : `水位线 <b>#${num(snapshot?.watermark ?? 0)}</b> · 生成 <b>${stamp(snapshot?.generatedAt)}</b> · 范围 <b>${state.agent ? escapeHtml(state.agent) : '全部'}</b>`;
+    ? '演示数据 · <b>无真实数据</b>'
+    : `数据截至 <b>#${num(snapshot?.watermark ?? 0)}</b> · 生成 <b>${stamp(snapshot?.generatedAt)}</b> · 范围 <b>${state.agent ? escapeHtml(state.agent) : '全部'}</b>`;
   const scope = $('legend-scope');
   if (scope) scope.textContent = state.agent ? `范围 ${state.agent}` : '全部';
 }
