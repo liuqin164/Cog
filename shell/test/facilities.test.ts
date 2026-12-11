@@ -16,6 +16,8 @@ describe('facilities section (#593)', () => {
       expect(tail).toContain('commitments book is the reminder mechanism');
       expect(tail).toContain('offer to create the commitment');
       expect(tail).toContain('never say you cannot');
+      expect(tail).toContain('Reply in the language the owner used');
+      expect(tail).toContain('do not mix languages mid-sentence');
       expect(tail).toContain('Report only wakes and events that actually happened');
       expect(tail).not.toContain('idle wake every 30 minutes');
 
