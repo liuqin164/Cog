@@ -73,7 +73,7 @@ const probes: ProbeResult[] = [
     kernel.commitments.compile({ projectId: PROJECT, now: late + 1_000 });
     const result = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '那件事后来怎么样了？', limit: 5, now: late + 20 * 60_000 });
     const state = result.items[0];
-    const pass = state?.tags?.includes('state_changes') === true && state.text.includes('海象协议');
+    const pass = state?.tags?.includes('state_changes') === true && state.text.includes('海象协议') && /仍待办|快到期|已逾期/u.test(state.text);
     return { pass, detail: pass ? 'state line carries the promise' : `items=${result.items.length}` };
   }),
   await probe('two_topics', 'two topics: a menu instead of a guess', async ({ kernel, backend }) => {

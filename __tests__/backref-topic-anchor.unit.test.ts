@@ -95,7 +95,8 @@ describe('a generic "后来怎么样了" follow-up (#535 5.1)', () => {
     const result = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '那件事后来怎么样了？', limit: 5, now: NOW + 2 * HOUR });
     const first = result.items[0];
     expect(first?.tags).toContain('state_changes');
-    expect(first?.text).toContain('cancelled');
+    expect(first?.text).toContain('仍待办');
+    expect(first?.text).toContain('已取消');
     expect(first?.text).toContain('海象协议上线报告');
   });
 });

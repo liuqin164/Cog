@@ -339,13 +339,17 @@ export class AgentRecallEngine {
     };
     const anchorBigrams = new Set(bigrams(anchor.text));
     const matches = (text: string): boolean => bigrams(text).filter((pair) => anchorBigrams.has(pair)).length >= 2;
+    const statusLabel: Record<string, string> = {
+      pending: '仍待办', due_soon: '快到期', overdue: '已逾期', completed: '已完成', cancelled: '已取消',
+      active: '进行中', done: '已完成', abandoned: '已放弃', converted: '已转成承诺', stale: '已过期',
+    };
     const lines: string[] = [];
     try {
       for (const entry of this.kernel.commitments.list({ projectId, now, limit: 50, statuses: ['pending', 'due_soon', 'overdue', 'completed', 'cancelled'] })) {
         if (!matches(entry.content)) continue;
         const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
         if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
-        lines.push(`承诺「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」→ ${entry.status}`);
+        lines.push(`承诺「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」：${statusLabel[entry.status] ?? entry.status}`);
       }
     } catch { /* no commitment book */ }
     try {
@@ -353,7 +357,7 @@ export class AgentRecallEngine {
         if (!matches(entry.content)) continue;
         const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
         if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
-        lines.push(`打算「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」→ ${entry.status}`);
+        lines.push(`打算「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」：${statusLabel[entry.status] ?? entry.status}`);
       }
     } catch { /* no intention book */ }
     return lines.slice(0, 3);
