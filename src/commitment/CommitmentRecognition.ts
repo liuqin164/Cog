@@ -57,7 +57,7 @@ const QUESTION_START = /^(你|您|能否|是否|可不可以|能不能|要不要
 
 function clausesOf(text: string): string[] {
   const merged: string[] = [];
-  for (const sentence of text.split(/[。！!；;\n]+/u)) {
+  for (const sentence of text.split(/[。！!；;\n]+|(?:然后|后来|另外)(?=[\s，,]*(?:吧|那个|其实|嗯)*\s*我(?!们))/u)) {
     const local: string[] = [];
     // Do not split a thousands separator: 3,000 is one number, not two clauses.
     for (const part of sentence.split(/[，]|,(?!\d{3}(?!\d))/u).map((clause) => clause.trim().replace(/^[，,、\s]+/u, '')).filter(Boolean)) {

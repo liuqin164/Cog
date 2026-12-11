@@ -49,6 +49,24 @@ describe('a memory disclaimer is not a promise', () => {
     expect(recognizeCommitments({ text: '要让这个称呼长期写进我的人设里', role: 'assistant', occurredAt: NOW })).toEqual([]);
   });
 
+  test('an offer to arrange a reminder is not an intention', () => {
+    expect(recognizeIntentions({ text: '我按那个固定的点来安排提醒', role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
+  test('a voice-like run-on still yields the promise before 然后', () => {
+    const text = '那个明天吧明天下午三点我得去医元复查膝盖你帮我记一下然后我最近吧其实不太想吃辣的你看着办';
+    expect(recognizeCommitments({ text, role: 'user', occurredAt: NOW })).toHaveLength(1);
+  });
+
+  test('另外 inside a promise does not split it', () => {
+    expect(recognizeCommitments({ text: '我明天另外发一份给你。', role: 'user', occurredAt: NOW })).toHaveLength(1);
+    expect(recognizeCommitments({ text: '我会另外把上线报告发你。', role: 'user', occurredAt: NOW })).toHaveLength(1);
+  });
+
+  test('a behavior aside starting with 往后 is not an intention', () => {
+    expect(recognizeIntentions({ text: '往后吃的喝的我都按不辣的方向给你安排', role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
   test('a real first-person promise still lands', () => {
     const [signal] = recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: NOW });
     expect(signal?.owner).toBe('agent');
