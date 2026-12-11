@@ -65,6 +65,11 @@ interface Stream {
   signal: AbortSignal;
 }
 
+/** Every error is uncacheable: a cached 403 on a .js path poisoned a tunneled edge (#540). */
+function errorResponse(body: string, status: number, headers: Record<string, string> = {}): Response {
+  return new Response(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
+}
+
 function defaultWebRoot(): string {
   return fileURLToPath(new URL(SOURCE_LAYOUT ? '../../web-channel/' : '../web-channel/', import.meta.url));
 }
@@ -89,12 +94,12 @@ export class WebChannel {
   handle = async (request: Request, remoteAddress?: string): Promise<Response | null> => {
     const url = new URL(request.url);
     if (url.pathname !== PREFIX && !url.pathname.startsWith(`${PREFIX}/`)) return null;
-    if (this.stopped) return new Response('not_found', { status: 404 });
+    if (this.stopped) return errorResponse('not_found', 404);
     if (!this.options.routes.isLoopbackAddress(remoteAddress)) {
-      return new Response('forbidden: the web channel answers on loopback only', { status: 403 });
+      return errorResponse('forbidden: the web channel answers on loopback only', 403);
     }
     if (!this.options.routes.isLocalAuthority(request.headers.get('host') ?? url.host)) {
-      return new Response('forbidden: unexpected Host (loopback only)', { status: 403 });
+      return errorResponse('forbidden: unexpected Host (loopback only)', 403);
     }
     if (url.pathname === PREFIX || url.pathname === `${PREFIX}/`) {
       return new Response(null, { status: 302, headers: { location: '/observatory/#chat' } });
@@ -103,7 +108,7 @@ export class WebChannel {
     const staticFile = STATIC_FILES[url.pathname];
     if (staticFile && (request.method === 'GET' || request.method === 'HEAD')) {
       const file = Bun.file(join(this.options.webRoot, staticFile.file));
-      if (!(await file.exists())) return new Response(`missing_asset: ${staticFile.file}`, { status: 500 });
+      if (!(await file.exists())) return errorResponse(`missing_asset: ${staticFile.file}`, 500);
       return new Response(request.method === 'HEAD' ? null : file, {
         headers: { 'content-type': staticFile.type, 'cache-control': 'no-store' },
       });
@@ -144,7 +149,7 @@ export class WebChannel {
       return this.onResend(request);
     }
 
-    return new Response('not_found', { status: 404 });
+    return errorResponse('not_found', 404);
   };
 
   onBusEvent(name: string, payload: any): void {
@@ -206,7 +211,7 @@ export class WebChannel {
   }
 
   private methodNotAllowed(allow: string): Response {
-    return new Response('method_not_allowed', { status: 405, headers: { allow } });
+    return errorResponse('method_not_allowed', 405, { allow });
   }
 
   private async onSend(request: Request): Promise<Response> {

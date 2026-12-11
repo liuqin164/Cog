@@ -156,7 +156,9 @@ describe('web channel plugin (F12)', () => {
         expect(barTabs.filter((tab) => tab === view)).toHaveLength(1);
       }
 
-      expect((await post(base, '/channel/web/send', { text: '你好' }, '')).status).toBe(403);
+      const forbidden = await post(base, '/channel/web/send', { text: '你好' }, '');
+      expect(forbidden.status).toBe(403);
+      expect(forbidden.headers.get('cache-control')).toBe('no-store');
 
       expect((await post(base, '/channel/web/send', { text: '你好' })).status).toBe(202);
       expect((await sse.wait('user')).text).toBe('你好');
@@ -192,7 +194,9 @@ describe('web channel plugin (F12)', () => {
 
       const before = (shell.kernel as any).eventStore.queryEvents(1, 1, { projectId: [shell.config.projectId] }).total;
       await shell.pluginsAdmin.removePlugin('builtin:web-channel');
-      expect((await fetch(`${base}/channel/web/`)).status).toBe(404);
+      const removedWeb = await fetch(`${base}/channel/web/`);
+      expect(removedWeb.status).toBe(404);
+      expect(removedWeb.headers.get('cache-control')).toBe('no-store');
       const afterRemoval = await (await fetch(`${base}/observatory/`)).text();
       expect(afterRemoval).not.toContain('id="tab-chat"');
       expect(afterRemoval).toContain('id="tab-starmap"');

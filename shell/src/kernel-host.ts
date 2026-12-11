@@ -164,7 +164,7 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
         const response = await observatory.handle(request, server.requestIP(request)?.address ?? undefined);
         if (response) return response;
       }
-      return new Response('not_found', { status: 404 });
+      return new Response('not_found', { status: 404, headers: { 'cache-control': 'no-store' } });
     },
   });
   const actualPort = httpServer.port ?? options.port;
