@@ -42,6 +42,7 @@ const HABIT = /(一般|通常|每次|总是|平时|从不|默认|usually|always|
 const NEGATION = /(不会|不打算|不准备|没打算|不用|不需要|没法|不能|不想|不去|没有(?:存|记|找到|查|看|印象)|won't|will\s+not|not\s+going\s+to)/i;
 const WISH = /(希望|但愿|要是能|想(?:要|去|把)?|wish|hope)/i;
 const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(?:没有|没找到)|没有关于.{0,20}的(?:记录|信息)|只有你之前让我记下的)/u;
+const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
 const CORRECTION = /(不对|说错|记错|弄错|搞错|我改过来|更正(?:一下|刚才)|纠正(?:一下|刚才))/u;
 
@@ -89,6 +90,7 @@ function isRefused(clause: string): boolean {
     || NEGATION.test(clause)
     || RECALL_DISCLAIMER.test(clause)
     || CONFIRMATION_REQUEST.test(clause)
+    || OFFER_CUE.test(clause)
     || PAST.test(clause);
 }
 

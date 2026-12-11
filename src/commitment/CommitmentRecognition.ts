@@ -39,6 +39,8 @@ const REQUEST = /(需要你|要你|请你|麻烦你|求你|^给我(?!们))/u;
 const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(?:没有|没找到)|没有关于.{0,20}的(?:记录|信息)|只有你之前让我记下的)/u;
 // "确认一下我就帮你更新" is a confirmation request, not a promise; mining it produced a false
 // receipt in the correction probe (2026-12-11).
+// A conditional offer ("要的话我可以…") is not a promise; mining it produced a receipt.
+const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
 
 const THIRD_PARTY = /(他|她|他们|她们|客服|对方|供应商|房东|同事|朋友|商家|银行|平台|卖家|买家)(说|答应|承诺|表示|称|会|将|said|promised)/i;
@@ -88,6 +90,7 @@ function isRefused(clause: string): boolean {
     || REQUEST.test(clause)
     || RECALL_DISCLAIMER.test(clause)
     || CONFIRMATION_REQUEST.test(clause)
+    || OFFER_CUE.test(clause)
     || HYPOTHETICAL.test(clause)
     || HEDGE.test(clause)
     || HABIT.test(clause)
