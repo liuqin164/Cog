@@ -41,6 +41,10 @@ describe('a memory disclaimer is not a promise', () => {
     expect(recognizeCommitments({ text: '我已经准备好把“交房租”的提醒改到后天下午三点整', role: 'assistant', occurredAt: NOW })).toEqual([]);
   });
 
+  test('an availability aside is not a promise', () => {
+    expect(recognizeCommitments({ text: '不是要发给你的东西——真有事我再出声', role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
   test('a real first-person promise still lands', () => {
     const [signal] = recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: NOW });
     expect(signal?.owner).toBe('agent');

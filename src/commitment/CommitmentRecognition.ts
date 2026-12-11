@@ -40,7 +40,7 @@ const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(
 // "确认一下我就帮你更新" is a confirmation request, not a promise; mining it produced a false
 // receipt in the correction probe (2026-12-11).
 // A conditional offer ("要的话我可以…") is not a promise; mining it produced a receipt.
-const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录)/u;
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声)/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
 
@@ -123,9 +123,9 @@ function localDay(now: number, timeZone: string): { year: number; month: number;
   return { year, month, day, weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
 }
 
-function localClock(today: { year: number; month: number; day: number }, days: number, hour: number, timeZone: string): number {
+function localClock(today: { year: number; month: number; day: number }, days: number, hour: number, timeZone: string, minute = 0): number {
   const [year, month, day] = nextCivilDate(today.year, today.month, today.day, days, timeZone);
-  return zonedTime(year, month, day, hour, 0, timeZone);
+  return zonedTime(year, month, day, hour, minute, timeZone);
 }
 
 function weekdayIndex(token: string): number { return { 日: 0, 天: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 月: 1, 火: 2, 水: 3, 木: 4, 金: 5, 土: 6 }[token] ?? 1; }
@@ -151,6 +151,50 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   const clock = (value: number): { dueAt: number } => ({ dueAt: value });
   const today = localDay(now, zone);
   const at = (days: number, hour = 18): { dueAt: number } => clock(localClock(today, days, hour, zone));
+
+  const clockTime = /(?:^|[^\d])([01]?\d|2[0-3])[:：]([0-5]\d)/u.exec(text);
+  if (clockTime) {
+    let hour = Number(clockTime[1]);
+    const minute = Number(clockTime[2]);
+    const period = /(上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
+    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') {
+      if (hour < 12) hour += 12;
+    } else if ((period === '上午' || period === '早上') && hour === 12) {
+      hour = 0;
+    }
+    const monthDay = /(\d{1,2})月(\d{1,2})[日号]/u.exec(text);
+    if (monthDay) {
+      let due = zonedTime(today.year, Number(monthDay[1]), Number(monthDay[2]), hour, minute, zone);
+      if (due <= now) due = zonedTime(today.year + 1, Number(monthDay[1]), Number(monthDay[2]), hour, minute, zone);
+      return clock(due);
+    }
+    const zhWeek = /下周([一二三四五六日天])/u.exec(text) ?? /(?:周|星期)([一二三四五六日天])/u.exec(text);
+    if (zhWeek) {
+      const days = (weekdayIndex(zhWeek[1]!) - today.weekday + 7) % 7;
+      let due = localClock(today, days, hour, zone, minute);
+      if (!/这周|本周|下周/u.test(text) && due <= now) due = localClock(today, days + 7, hour, zone, minute);
+      return clock(due);
+    }
+    const jaWeek = /来週.*?([月火水木金土日])曜日/u.exec(text);
+    if (jaWeek) return clock(localClock(today, 8 - isoWeekday(today.weekday) + isoWeekday(weekdayIndex(jaWeek[1]!)), hour, zone, minute));
+    const jaWeekday = /([月火水木金土日])曜日/u.exec(text);
+    if (jaWeekday) {
+      const days = (weekdayIndex(jaWeekday[1]!) - today.weekday + 7) % 7;
+      let due = localClock(today, days, hour, zone, minute);
+      if (!/今週/u.test(text) && due <= now) due = localClock(today, days + 7, hour, zone, minute);
+      return clock(due);
+    }
+    if (/月底/u.test(text)) {
+      const last = new Date(Date.UTC(today.year, today.month, 0)).getUTCDate();
+      return clock(zonedTime(today.year, today.month, last, hour, minute, zone));
+    }
+    if (/下个?月/u.test(text)) return clock(localClock(today, 30, hour, zone, minute));
+    if (/週末/u.test(text)) return clock(localClock(today, (6 - today.weekday + 7) % 7, hour, zone, minute));
+    const days = /大后天/u.test(text) ? 3 : /明後日/u.test(text) ? 2 : /后天/u.test(text) ? 2 : /明天|明日|あした/u.test(text) ? 1 : /今日/u.test(text) ? 0 : 0;
+    const due = localClock(today, days, hour, zone, minute);
+    if (!/今天|今日|今晚|今夜/u.test(text) && days === 0 && due <= now) return clock(localClock(today, 1, hour, zone, minute));
+    return clock(due);
+  }
 
   let match = /([\d一二三四五六七八九十两]+)\s*(天|日)(?:之?后|之内|以内)/u.exec(text);
   if (match) return clock(now + chineseNumber(match[1]!) * DAY_MS);

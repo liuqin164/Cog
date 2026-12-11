@@ -211,6 +211,36 @@ const MAX_TIME = 8_640_000_000_000_000;
 const LEDGER_PAGE_SIZE = 500;
 const RAW_EVENT_WINDOW = 4000;
 
+function normalizedPromise(text: string): string {
+  return text
+    .replace(/(?:大后天|后天|明天|今天|今晚|下周|下个月|这周|本周|月底|上午|下午|晚上|\d{1,2}[:：]\d{2}|\d+\s*点|记得|啊|吧|呢|我|你|他|她|给|把|要|前|之前)/gu, '')
+    .replace(/[^\p{L}\p{N}]/gu, '');
+}
+
+function longestCommonSubstring(left: string, right: string): number {
+  let best = 0;
+  const previous = new Array<number>(right.length + 1).fill(0);
+  for (let i = 1; i <= left.length; i += 1) {
+    let diagonal = 0;
+    for (let j = 1; j <= right.length; j += 1) {
+      const saved = previous[j]!;
+      if (left[i - 1] === right[j - 1]) {
+        previous[j] = diagonal + 1;
+        if (previous[j]! > best) best = previous[j]!;
+      } else previous[j] = 0;
+      diagonal = saved;
+    }
+  }
+  return best;
+}
+
+function samePromiseContent(left: string, right: string): boolean {
+  const a = normalizedPromise(left);
+  const b = normalizedPromise(right);
+  if (a === '' || b === '') return false;
+  return a === b || longestCommonSubstring(a, b) >= Math.min(a.length, b.length) - 1;
+}
+
 function commitmentError(code: CommitmentErrorCode, detail?: string): Error {
   return new Error(detail ? `${code}: ${detail}` : code);
 }
@@ -352,10 +382,18 @@ export class CommitmentBook {
     const derived = this.derive(projectId, stored);
     let opened = 0;
     let closed = 0;
+    const openPromises = [...stored.values()]
+      .filter((state) => state.base && !state.closed)
+      .map((state) => state.base!);
     for (const promise of derived) {
       const state = stored.get(promise.commitmentId);
       if (!state?.base) {
+        const duplicate = promise.owner === 'user' && promise.dueAt !== undefined && openPromises.some((existing) => existing.owner === 'user'
+          && existing.dueAt === promise.dueAt
+          && samePromiseContent(existing.content, promise.content));
+        if (duplicate) continue;
         this.appendOpened(projectId, promise, now);
+        openPromises.push(promise);
         opened += 1;
       }
       if (promise.closed && !state?.closed) {

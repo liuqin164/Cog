@@ -59,6 +59,22 @@ describe('a due instant follows the project time zone, not UTC', () => {
     expect(parseCommitmentDue('我下午三点交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 12, 6));
   });
 
+  test('colon times combine with weekdays, month-end and full-width colons', () => {
+    const now = Date.UTC(2026, 11, 11, 4); // Fri 13:00 JST
+    expect(parseCommitmentDue('下周一10:00交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 14, 1));
+    expect(parseCommitmentDue('周三10:00交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 16, 1));
+    expect(parseCommitmentDue('月底10:00交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 31, 1));
+    expect(parseCommitmentDue('今夜11:30交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 11, 14, 30));
+    expect(parseCommitmentDue('明天15：00交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 12, 6));
+  });
+
+  test('a colon clock time is the stated minute, and 下午/晚上 shift it', () => {
+    const now = Date.UTC(2026, 11, 11, 4); // Fri 13:00 JST
+    expect(parseCommitmentDue('明天15:00前报告要交。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 12, 6));
+    expect(parseCommitmentDue('明天下午3:30交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 12, 6, 30));
+    expect(parseCommitmentDue('今晚8:30交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 11, 11, 30));
+  });
+
   test('the recognizer carries the zone for every signal', () => {
     const [signal] = recognizeCommitments({
       text: '我明天把文件发你。',

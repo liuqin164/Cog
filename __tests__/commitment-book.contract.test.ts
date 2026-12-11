@@ -576,6 +576,32 @@ describe('reschedule moves the due instant on an explicit owner instruction', ()
   });
 });
 
+describe('two phrasings of one promise open one entry', () => {
+  test('same owner, same due, shared cues: one entry and one reminder', () => {
+    const projectId = 'commitment-duplicate';
+    const now = Date.UTC(2026, 11, 11, 1);
+    say({ projectId, text: '明天下午三点交报告。', occurredAt: now });
+    say({ projectId, text: '记得啊，明天15:00前报告要交。', occurredAt: now + 60_000 });
+    kernel.commitments.compile({ projectId, now: now + 120_000 });
+    const entries = kernel.commitments.list({ projectId, now: now + 120_000 });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.dueAt).toBe(Date.UTC(2026, 11, 12, 15));
+    expect(kernel.commitments.surfaceDue({ projectId, now: entries[0]!.dueAt! })).toHaveLength(1);
+    expect(kernel.commitments.surfaceDue({ projectId, now: entries[0]!.dueAt! + 1 })).toEqual([]);
+  });
+});
+
+describe('distinct promises at the same instant are not deduped', () => {
+  test('交月度报告 vs 交季度报告 stay two entries', () => {
+    const projectId = 'commitment-distinct';
+    const now = Date.UTC(2026, 11, 11, 1);
+    say({ projectId, text: '明天上午10:00交月度报告。', occurredAt: now });
+    say({ projectId, text: '明天上午10:00交季度报告。', occurredAt: now + 60_000 });
+    kernel.commitments.compile({ projectId, now: now + 120_000 });
+    expect(kernel.commitments.list({ projectId, now: now + 120_000 })).toHaveLength(2);
+  });
+});
+
 describe('a bare 做完了 after one reminder closes that promise', () => {
   test('status completed, one closed row, and no later reminder', () => {
     const projectId = 'commitment-bare-done';
