@@ -224,6 +224,9 @@ describe('lane classification of the 2026-12-01 evening script', () => {
       expect(classifyLane(line)).toBe('chat');
     }
     expect(classifyLane('帮我读一下 notes.txt')).toBe('work');
+    expect(classifyLane('读工作区的 missing-file.txt，再访问 http://127.0.0.1:1/nope')).toBe('work');
+    expect(classifyLane('我今天读了一本书')).toBe('chat');
+    expect(classifyLane('我上周访问了奶奶')).toBe('chat');
     expect(classifyLane('执行')).toBe('work');
     expect(classifyLane('继续', true)).toBe('work');
     expect(classifyLane('继续', false)).toBe('chat');

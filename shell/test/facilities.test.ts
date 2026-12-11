@@ -18,6 +18,7 @@ describe('facilities section (#593)', () => {
       expect(tail).toContain('never say you cannot');
       expect(tail).toContain('recorded automatically and gets a receipt');
       expect(tail).toContain('do not propose a command to add a commitment');
+      expect(tail).toContain('You cannot create a reminder yourself');
       expect(tail).toContain('Do not bring up an open commitment in unrelated turns');
       expect(tail).toContain('When the owner asks to move a due time');
       expect(tail).toContain('Never repeat a password, one-time code, or API key');

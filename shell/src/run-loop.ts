@@ -26,7 +26,7 @@ interface RunSettlement {
 
 const EXPLAIN_INTENT = /(?:为什么|为何|怎么理解|什么意思|解释|说说|讲讲|what (?:does|is|do).* mean|explain|why|how come)/iu;
 const SELF_INTENT = /(?:你(?:自己|的|在|为什么|怎么|昨晚|最近|刚才|是不是|会|想)|wake intent|唤醒|意图|做梦|梦到|睡着|醒来|yourself|\byour\b|\byou (?:think|feel|dream|wake|mean)\b)/iu;
-const TASK_INTENT = /(?:帮我|帮忙|请(?:你)?(?:帮|把|给|执行|运行|看|查|改|写|读|做)|执行|运行|跑(?:一下|个|下)?|做(?:一下|个|下|点)|改(?:一下|下|掉|成|到|好)|写(?:一个|一条|一段|一下|个|段)|修(?:一下|改|复)|查(?:一下|下|查)|找(?:一下|下|出)|读(?:一下|下|一遍|一读)|看(?:一下|看|下|一眼)|打开|部署|安装|删除|创建|提交|推送|整理|迁移|检查|搜索|备份|重启|更新|替换|重写|清理|构建|测试|实现|加上|去掉|开始|处理|任务|脚本|代码|文件|目录|仓库|数据库|日志|命令|发布|回滚|演练|完成|请求|换|忘(?:了|掉)|试(?:一下|试)|soul|插件|what(?:'s| is) in|choose|pick|select|do (?:the|this|that|something)|start|spend|build|run|fix|edit|write|create|delete|install|deploy|commit|push|check|find|search|read|open|update|change|migrate|review|clean|test|implement|refactor|cat|ls|grep|dump|wait)/iu;
+const TASK_INTENT = /(?:帮我|帮忙|请(?:你)?(?:帮|把|给|执行|运行|看|查|改|写|读|做)|执行|运行|跑(?:一下|个|下)?|做(?:一下|个|下|点)|改(?:一下|下|掉|成|到|好)|写(?:一个|一条|一段|一下|个|段)|修(?:一下|改|复)|查(?:一下|下|查)|找(?:一下|下|出)|读(?:一下|下|一遍|一读)|看(?:一下|看|下|一眼)|打开|部署|安装|删除|创建|提交|推送|整理|迁移|检查|搜索|备份|重启|更新|替换|重写|清理|构建|测试|实现|加上|去掉|开始|处理|任务|脚本|代码|文件|目录|仓库|数据库|日志|命令|发布|回滚|演练|完成|请求|换|工作区|访问(?:一下)?\s*(?:https?|www\.|127\.|localhost)|忘(?:了|掉)|试(?:一下|试)|soul|插件|what(?:'s| is) in|choose|pick|select|do (?:the|this|that|something)|start|spend|build|run|fix|edit|write|create|delete|install|deploy|commit|push|check|find|search|read|open|update|change|migrate|review|clean|test|implement|refactor|cat|ls|grep|dump|wait)/iu;
 
 export function classifyLane(text: string, openAssignment = false): RunLane {
   const line = text.trim();
