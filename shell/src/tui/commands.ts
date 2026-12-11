@@ -146,17 +146,17 @@ function statusLines(view: TuiView): string[] {
     `生命周期：${LIFECYCLE_WORD[view.lifecycle]}`,
     `记忆：${view.status.kernelConnected ? '在线' : '断开（只读降级）'}`,
     `最近做梦：${dreams}`,
-    `快照新鲜度：${view.snapshotNote ?? '由常驻进程在下次附着时报告'}`,
+    ...(view.snapshotNote ? [`快照：${view.snapshotNote}`] : []),
     `本日预算消耗：${compactNumber(view.status.costTokens)} token`,
-    `待浮现攒压：${presence?.emergence.length ?? 0} 条`,
+    `积累的提醒：${presence?.emergence.length ?? 0} 条`,
     `临期承诺：${dueSoon} 条（待办 ${pending} 条）`,
     view.status.memoryModel?.line ?? '记忆模型：等待常驻进程应答',
     ...(view.status.selfCare ? [view.status.selfCare.line] : []),
     `下次唤醒：${view.status.nextWakeAt === undefined ? '无安排' : formatWakeAt(view.status.nextWakeAt, view.status.timeZone)}`,
-    view.status.quietWindow === undefined
-      ? '勿扰窗：关'
-      : `勿扰窗：${String(view.status.quietWindow.startHour).padStart(2, '0')}:00–${String(view.status.quietWindow.endHour).padStart(2, '0')}:00（${view.status.quietWindow.active ? '生效中' : '未生效'}）`,
-    `沙箱：${view.status.sandbox === 'off' ? '关（bwrap 不可用，bash 无隔离，结果标注 [sandbox: off]）' : view.status.sandbox === 'on' ? '开（bwrap）' : '未知（等常驻进程应答）'}`,
+    ...(view.status.quietWindow === undefined
+      ? []
+      : [`勿扰窗：${String(view.status.quietWindow.startHour).padStart(2, '0')}:00–${String(view.status.quietWindow.endHour).padStart(2, '0')}:00（${view.status.quietWindow.active ? '生效中' : '未生效'}）`]),
+    `沙箱：${view.status.sandbox === 'off' ? '关（bash 没有隔离，结果会标注）' : view.status.sandbox === 'on' ? '开（bwrap）' : '未知（等常驻进程应答）'}`,
   ];
 }
 

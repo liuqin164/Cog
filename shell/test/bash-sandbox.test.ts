@@ -234,5 +234,10 @@ describe('the sandbox state is visible (#284)', () => {
     view.overlay = { kind: 'status' };
     const text = overlayRows(view, 100, defaultRenderEnv({})).map((row) => row.map((cell) => cell.text).join('')).join('\n');
     expect(text).toContain(sandbox === 'on' ? '沙箱：开' : '沙箱：关');
+    expect(text).toContain('积累的提醒：0 条');
+    expect(text).not.toContain('快照新鲜度');
+    expect(text).not.toContain('待浮现攒压');
+    expect(text).not.toContain('由常驻进程在下次附着时报告');
+    expect(text).not.toContain('勿扰窗：关');
   });
 });
