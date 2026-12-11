@@ -152,6 +152,11 @@ export function checkPluginSpec(
   } catch (error) {
     return `plugin_unparseable: ${entry}: ${String(error)}`;
   }
+  // The loader needs an object with both fields; a source that misses them is rejected only after
+  // the owner approves and the resident restarts today. Catch the obvious shape before approval.
+  if (!/export\s+default/u.test(source) || !/\bapply\s*[:(]/u.test(source) || !/\bname\s*[:=,}]/u.test(source)) {
+    return `plugin_invalid_shape: ${entry} 必须 default-export { name, apply(ctx) { ... } }`;
+  }
   return undefined;
 }
 

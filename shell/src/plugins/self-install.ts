@@ -536,7 +536,7 @@ export function selfInstallPlugin(options: { proposals: PluginProposals; admin: 
           properties: {
             name: { type: 'string', description: 'Lowercase plugin name, e.g. "hello-clock"' },
             purpose: { type: 'string', description: 'One line telling the owner what the plugin does and why' },
-            source: { type: 'string', description: 'The full TypeScript/JavaScript module source, default-exporting a NativePlugin' },
+            source: { type: 'string', description: 'The full TypeScript/JavaScript module source; it must default-export { name, apply(ctx) }' },
             permissions: {
               type: 'object',
               description: 'The plugin permission surface: services it provides, services it injects, and what data it touches',
