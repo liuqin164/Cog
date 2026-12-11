@@ -591,6 +591,24 @@ describe('two phrasings of one promise open one entry', () => {
   });
 });
 
+describe('an implicit pickup completion closes the pickup promise', () => {
+  test('孩子接回来了 closes; 孩子还没接 does not', () => {
+    const projectId = 'commitment-pickup';
+    const now = Date.UTC(2026, 11, 14, 1);
+    say({ projectId, text: '我下午三点接孩子。', occurredAt: now });
+    kernel.commitments.compile({ projectId, now: now + 1_000 });
+    const entry = kernel.commitments.list({ projectId, now: now + 1_000 })[0]!;
+    expect(entry.content).toContain('接孩子');
+    expect(kernel.commitments.surfaceDue({ projectId, now: entry.dueAt! })).toHaveLength(1);
+    say({ projectId, text: '孩子还没接。', occurredAt: entry.dueAt! + 60_000 });
+    kernel.commitments.compile({ projectId, now: entry.dueAt! + 120_000 });
+    expect(kernel.commitments.list({ projectId, now: entry.dueAt! + 120_000 })[0]!.status).not.toBe('completed');
+    say({ projectId, text: '孩子接回来了。', occurredAt: entry.dueAt! + 180_000 });
+    kernel.commitments.compile({ projectId, now: entry.dueAt! + 240_000 });
+    expect(kernel.commitments.list({ projectId, now: entry.dueAt! + 240_000 })[0]!.status).toBe('completed');
+  });
+});
+
 describe('distinct promises at the same instant are not deduped', () => {
   test('交月度报告 vs 交季度报告 stay two entries', () => {
     const projectId = 'commitment-distinct';

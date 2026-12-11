@@ -67,6 +67,15 @@ describe('a memory disclaimer is not a promise', () => {
     expect(recognizeIntentions({ text: '往后吃的喝的我都按不辣的方向给你安排', role: 'assistant', occurredAt: NOW })).toEqual([]);
   });
 
+  test('a status aside about the todo list is not a promise', () => {
+    expect(recognizeCommitments({ text: '我看到这事已记在待办里：今天下午三点接孩子', role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
+  test('a past day with a clock time is not a future commitment', () => {
+    expect(recognizeCommitments({ text: '我昨天下午三点接孩子。', role: 'user', occurredAt: NOW })).toEqual([]);
+    expect(recognizeCommitments({ text: '我昨天下午三点交了报告。', role: 'user', occurredAt: NOW })).toEqual([]);
+  });
+
   test('a real first-person promise still lands', () => {
     const [signal] = recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: NOW });
     expect(signal?.owner).toBe('agent');
