@@ -144,7 +144,7 @@ function statusLines(view: TuiView): string[] {
   const dueSoon = view.commitments.filter((item) => item.status === 'confirmed' && item.updatedAt > 0).length;
   return [
     `生命周期：${LIFECYCLE_WORD[view.lifecycle]}`,
-    `内核：${view.status.kernelConnected ? '已连接' : '断开（只读降级）'}`,
+    `记忆：${view.status.kernelConnected ? '在线' : '断开（只读降级）'}`,
     `最近做梦：${dreams}`,
     `快照新鲜度：${view.snapshotNote ?? '由常驻进程在下次附着时报告'}`,
     `本日预算消耗：${compactNumber(view.status.costTokens)} token`,

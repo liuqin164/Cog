@@ -283,7 +283,7 @@ function renderSmall(view: TuiView, editor: LineEditor, size: TuiSize, env: Rend
 
 function statusRow(view: TuiView, width: number, env: RenderEnv): Row {
   const state = view.status.lifecycle;
-  const kernel = view.status.kernelConnected ? '内核已连接' : '内核断开';
+  const kernel = view.status.kernelConnected ? '记忆在线' : '记忆离线';
   // `/pause` is always visible: a pause the user cannot see is indistinguishable from a broken shell.
   // The glyph follows the same Unicode/ASCII fallback the rest of the frame does.
   const pause = view.status.capturePaused ? `${env.unicode ? '⏸' : '!'} 暂停捕获` : '';
