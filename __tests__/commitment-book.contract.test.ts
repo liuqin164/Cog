@@ -527,3 +527,51 @@ describe('a busy ledger still sees its newest turn', () => {
     expect(kernel.commitments.surfaceDue({ projectId, now: entries[0]!.dueAt! })).toHaveLength(0);
   }, 30_000);
 });
+
+describe('reschedule moves the due instant on an explicit owner instruction', () => {
+  test('the new instant drives status, surfacing and replay; the old occurrence is silent', () => {
+    const projectId = 'commitment-reschedule';
+    const now = Date.UTC(2026, 10, 15, 9);
+    say({ projectId, text: '我明天把文件发你。', occurredAt: now });
+    kernel.commitments.compile({ projectId, now: now + 1_000 });
+    const entry = kernel.commitments.list({ projectId, now: now + 1_000 })[0]!;
+    const newDue = now + 5 * DAY;
+
+    const moved = kernel.commitments.reschedule({
+      projectId, commitmentId: entry.commitmentId, dueAt: newDue, reason: '用户说不是明天，是下周', now: now + 2_000,
+    });
+    expect(moved.dueAt).toBe(newDue);
+    expect(moved.status).toBe('pending');
+    expect(moved.version).toBe(entry.version + 1);
+    const row = kernel.commitments.audit({ projectId, commitmentId: entry.commitmentId })
+      .find((candidate) => candidate.eventType === 'COMMITMENT_RESCHEDULED')!;
+    expect(row.payload.dueAt).toBe(newDue);
+    expect(row.payload.reason).toBe('用户说不是明天，是下周');
+
+    expect(kernel.commitments.surfaceDue({ projectId, now: entry.dueAt! })).toEqual([]);
+    expect(kernel.commitments.surfaceDue({ projectId, now: newDue })).toHaveLength(1);
+    // Replaying the ledger (a later read) keeps the override.
+    expect(kernel.commitments.list({ projectId, now: now + 3_000 })[0]!.dueAt).toBe(newDue);
+  });
+
+  test('unknown, invalid and closed promises are refused or unchanged', () => {
+    const projectId = 'commitment-reschedule-guards';
+    const now = Date.UTC(2026, 10, 15, 9);
+    expect(() => kernel.commitments.reschedule({ projectId, commitmentId: 'missing', dueAt: now + DAY }))
+      .toThrow('commitment_unknown');
+
+    say({ projectId, text: '我明天把文件发你。', occurredAt: now });
+    kernel.commitments.compile({ projectId, now: now + 1_000 });
+    const entry = kernel.commitments.list({ projectId, now: now + 1_000 })[0]!;
+    expect(() => kernel.commitments.reschedule({ projectId, commitmentId: entry.commitmentId, dueAt: Number.NaN }))
+      .toThrow('invalid_commitment_due');
+    expect(() => kernel.commitments.reschedule({ projectId, commitmentId: entry.commitmentId, dueAt: 0 }))
+      .toThrow('invalid_commitment_due');
+
+    const word = say({ projectId, text: '算了，不用发了。', occurredAt: now + 2_000 });
+    kernel.commitments.cancel({ projectId, commitmentId: entry.commitmentId, evidenceEventId: word.eventId, now: now + 3_000 });
+    const unchanged = kernel.commitments.reschedule({ projectId, commitmentId: entry.commitmentId, dueAt: now + 7 * DAY });
+    expect(unchanged.status).toBe('cancelled');
+    expect(unchanged.dueAt).toBe(entry.dueAt);
+  });
+});

@@ -19,7 +19,8 @@ code and contract disagree. Version: `COMMITMENT_CONTRACT_VERSION = 1`.
 - **No task manager.** Only promises spoken in conversation enter. There is no priority, project or
   recurring-task vocabulary; that would be a GTD product, not this book.
 - **No new storage.** An `OPENED` row is the promise, a `CLOSED` row is its completion or
-  cancellation, and `SURFACED` / `ASKED` / `DISMISSED` / `SNOOZED` rows are the discipline marks. No
+  cancellation, and `SURFACED` / `ASKED` / `DISMISSED` / `SNOOZED` rows are the discipline marks;
+`RESCHEDULED` moves the due instant itself. No
   table, no column, no migration.
 - **No observatory view this round.** The book is readable through the kernel and host API; the
   observatory page belongs with #136's follow-on design.
@@ -138,6 +139,7 @@ guarantees is deterministic:
 | `askOnce` | an `ASKED` row per promise | The one question an ambiguous completion earns. |
 | `dismiss` | a `DISMISSED` row | Silence one reminder for its current occurrence. |
 | `snooze` | a `SNOOZED` row | Silence an announced promise until the caller's `resumeAt`; a closed promise is returned unchanged. |
+| `reschedule` | a `RESCHEDULED` row | Move the promise's due instant on the owner's explicit instruction; a closed promise is returned unchanged. |
 | `complete` | a `CLOSED` row | Close on completion evidence (a real event in the project). |
 | `cancel` | a `CLOSED` row | Close on the owner's cancellation. |
 | `audit` | — | Every commitment row for the project, oldest first. |
@@ -175,6 +177,7 @@ Adding a method is an additive change and does not bump the constant. Removing o
 | `COMMITMENT_ASKED` | The one ambiguity question is asked. | `commitmentId`, `projectId`, `question`, `at` |
 | `COMMITMENT_DISMISSED` | A reminder is silenced for its occurrence. | `commitmentId`, `projectId`, `dueKey`, `at` |
 | `COMMITMENT_SNOOZED` | The owner defers an announced promise to a chosen instant. | `commitmentId`, `projectId`, `dueKey`, `resumeAt`, `reason?`, `at` |
+| `COMMITMENT_RESCHEDULED` | A later owner-confirmed due instant replaces the opening one. | `commitmentId`, `projectId`, `dueAt`, `reason?`, `at`, `version` |
 
 ## Errors (frozen)
 
@@ -187,6 +190,7 @@ Adding a method is an additive change and does not bump the constant. Removing o
 | `commitment_snooze_limit` | The promise already has three snoozes for this original due instant. |
 | `invalid_commitment_evidence` | Completion or cancellation names an event that is not in the project. |
 | `invalid_commitment_resume` | The resume instant is not finite or not after `now`. |
+| `invalid_commitment_due` | A reschedule due instant is not a positive finite time. |
 | `invalid_limit` | A read limit is not a positive integer. |
 
 ## The seed gate

@@ -938,8 +938,13 @@ export class CompanionShell implements ShellControl, AttachShell {
         void this.host.bus.emit('terminal_print', { text: `${event.message.content}\n` });
       }
     });
-    this.host.bus.on('commitment_receipt', (receipt: { text?: string }) => {
+    this.host.bus.on('commitment_receipt', (receipt: { text?: string; sourceEventId?: string; actions?: readonly string[] }) => {
       if (receipt?.text) void this.host.bus.emit('terminal_print', { text: `${receipt.text}\n` });
+      this.terminal?.rememberReceipt(receipt);
+      if (this.terminal && receipt?.actions?.length) {
+        // The labels are the terminal's buttons; print them so the exact text is discoverable.
+        void this.host.bus.emit('terminal_print', { text: '回复「对」确认；「只是打算，不用提醒」转为打算；「别记」不记这条。\n' });
+      }
     });
     this.terminal = this.host.hasService('terminal') ? this.host.getService<TerminalChannel>('terminal') : undefined;
   }
@@ -1146,6 +1151,36 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
   }
 
+  rescheduleCommitment(dueAt: number, target: string): CommandReply {
+    const projectId = this.config.projectId;
+    const now = this.now();
+    const entries = this.backend.listCommitments({ projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+    const exact = entries.find((entry) => entry.commitmentId === target);
+    const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
+    if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
+    if (matches.length > 1) {
+      return {
+        text: [
+          `找到 ${matches.length} 条承诺，请用 id 指定：`,
+          ...matches.map((entry) => `- ${entry.commitmentId} · ${entry.content.slice(0, 60)}`),
+        ].join('\n'),
+        receipt: true,
+      };
+    }
+    try {
+      const updated = this.backend.rescheduleCommitment({
+        projectId, commitmentId: matches[0]!.commitmentId, dueAt, reason: 'owner_command', now,
+      });
+      return {
+        text: `已把「${updated.content}」的到期时间改为 ${new Date(dueAt).toISOString()}。`,
+        receipt: true,
+        data: { companion_reschedule: { commitmentId: updated.commitmentId, dueAt: updated.dueAt, status: updated.status } },
+      };
+    } catch (error) {
+      return { text: `改期失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
+    }
+  }
+
   reviewCommitmentReceipt(input: {
     projectId?: string;
     sourceEventId: string;
@@ -1283,6 +1318,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     stopSurfacing: (type: string | undefined) => this.stopSurfacing(type),
     resumeSurfacing: (type: string) => this.resumeSurfacing(type),
     snooze: (minutes: number, commitmentId: string | undefined) => this.snooze(minutes, commitmentId),
+    rescheduleCommitment: (dueAt: number, target: string) => this.rescheduleCommitment(dueAt, target),
     wake: (minutes: number, reason: string) => this.wake(minutes, reason),
     quietWindow: () => (this.config.quiet ? { ...this.config.quiet, active: this.clock!.quietWindowOpen() } : undefined),
     runBudgetEnabled: () => this.config.runBudgetEnabled,

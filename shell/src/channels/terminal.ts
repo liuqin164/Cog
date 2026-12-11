@@ -14,7 +14,17 @@ export interface ShellControl {
   submit(text: string, channel?: string): Promise<unknown>;
   readonly state: string;
   runCommand(name: string, args?: string): Promise<CommandReply>;
+  reviewCommitmentReceipt?(input: {
+    sourceEventId: string;
+    action: 'confirm' | 'intention' | 'forget';
+  }): { text: string };
 }
+
+const RECEIPT_ACTION_LABELS: Record<string, string> = {
+  confirm: '对',
+  intention: '只是打算，不用提醒',
+  forget: '别记',
+};
 
 export interface TerminalChannelOptions {
   shell: ShellControl;
@@ -33,6 +43,8 @@ export class TerminalChannel {
   private reader?: Interface;
   private streamedText = '';
   private streamedNewline = false;
+  /** The last receipt's actions, consumed by exactly the next input line. */
+  private pendingReceipt?: { sourceEventId: string; actions: readonly string[] };
 
   constructor(private readonly options: TerminalChannelOptions) {}
 
@@ -57,8 +69,34 @@ export class TerminalChannel {
     });
   }
 
+  /** Called by the shell when a receipt is printed; the next exact label line acts on it. */
+  rememberReceipt(receipt: { sourceEventId?: string; actions?: readonly string[] }): void {
+    this.pendingReceipt = typeof receipt.sourceEventId === 'string' && Array.isArray(receipt.actions)
+      ? { sourceEventId: receipt.sourceEventId, actions: receipt.actions.filter((action) => typeof action === 'string') }
+      : undefined;
+  }
+
+  private takeReceiptAction(line: string): { sourceEventId: string; action: 'confirm' | 'intention' | 'forget' } | undefined {
+    const pending = this.pendingReceipt;
+    this.pendingReceipt = undefined; // only the line immediately after the receipt counts
+    if (!pending) return undefined;
+    for (const action of pending.actions) {
+      const label = RECEIPT_ACTION_LABELS[action];
+      if (label === undefined || line !== label) continue;
+      return { sourceEventId: pending.sourceEventId, action: action as 'confirm' | 'intention' | 'forget' };
+    }
+    return undefined;
+  }
+
   async handleLine(line: string): Promise<void> {
     if (line.length === 0) return;
+    const receiptAction = this.takeReceiptAction(line);
+    if (receiptAction) {
+      const result = this.options.shell.reviewCommitmentReceipt?.(receiptAction);
+      this.print(`${result?.text ?? '回执处理失败：本进程没有接上承诺册。'}\n`);
+      await this.options.captureTerminalRecord?.(line);
+      return;
+    }
     if (this.options.contract && this.options.session) {
       const ingress = this.options.contract.ingest(this.options.session, {
         accountId: this.options.accountId ?? 'terminal-owner',

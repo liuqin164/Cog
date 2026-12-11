@@ -33,6 +33,8 @@ export interface CommandHost {
   promptCache(): { hit: number; miss: number; percent: number } | undefined;
   lastDream(): { localDate: string; eventCount: number; summary: string } | undefined;
   commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number }>;
+  /** Owner-confirmed due change; the target is a commitment id or content substring. */
+  rescheduleCommitment?(dueAt: number, target: string): CommandReply;
   /**
    * The kernel curator's review queue (#231): counts by status and the candidates still unsettled.
    * Read-only; promotion and review stay on `cogmem memory govern|review`.
@@ -211,9 +213,21 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   },
   {
     name: 'commitments',
-    description: '承诺册概览',
+    description: '承诺册概览；改到期时间：reschedule <ISO 时间> <id 或内容关键词>',
+    argumentHint: 'reschedule <ISO 时间> <id 或内容关键词>',
     surfaces: ['palette', 'resident', 'tui'],
-    run(host) {
+    run(host, args) {
+      const [verb = '', ...rest] = (args ?? '').trim().split(/\s+/u).filter(Boolean);
+      if (verb === 'reschedule') {
+        const [rawWhen = '', ...targetWords] = rest;
+        const target = targetWords.join(' ').trim();
+        const dueAt = /^\d+$/u.test(rawWhen) ? Number(rawWhen) : Date.parse(rawWhen);
+        if (!Number.isFinite(dueAt) || dueAt <= 0 || target === '') {
+          return { text: '用法：/commitments reschedule <ISO 时间，如 2026-12-18T18:00:00+09:00> <承诺 id 或内容关键词>', receipt: true };
+        }
+        if (!host.rescheduleCommitment) return { text: '本进程没有接上承诺册。', receipt: true };
+        return host.rescheduleCommitment(dueAt, target);
+      }
       const items = host.commitments();
       const fulfilled = items.filter((item) => item.status === 'completed').length;
       return { text: `承诺册 ${items.length} 条（已兑现 ${fulfilled} 条）`, data: { companion_commitments: { items } } };

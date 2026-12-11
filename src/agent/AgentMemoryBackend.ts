@@ -493,6 +493,16 @@ export class KernelAgentMemoryBackend {
     return this.kernel.commitments.snooze(input);
   }
 
+  rescheduleCommitment(input: {
+    projectId: string;
+    commitmentId: string;
+    dueAt: number;
+    reason?: string;
+    now?: number;
+  }): CommitmentEntry {
+    return this.kernel.commitments.reschedule(input);
+  }
+
   /**
    * The agent's own plans (F22 of #216): the read face, and the self-governance the agent owns —
    * propose, correct, close, convert and schedule. The owner's veto is not here. Contract:
