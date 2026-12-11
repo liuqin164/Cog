@@ -18,19 +18,19 @@ export interface CommitmentSignal {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
-const FUTURE = /(明天|后天|大后天|今晚|今天|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|周|星期|个月)(后|之后|之内|以内)|tomorrow|tonight|today|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
+const FUTURE = /(明天|后天|大后天|今晚|今天|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|周|星期|个月)(后|之后|之内|以内)|明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:月|火|水|木|金|土|日)曜日|までに|まで|つもり|予定|します|する|後で|あとで|すぐ|tomorrow|tonight|today|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
 
-const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|通知|告诉|更新|还(?!是|有|好|在|行|没)|补|整理|放|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
+const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|通知|告诉|更新|还(?!是|有|好|在|行|没)|补|整理|放|送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
 
-const FIRST_PERSON = /我(?!们)/;
+const FIRST_PERSON = /(?:我(?!们)|私|僕|俺|わたし|ぼく|おれ)/;
 const FIRST_PERSON_PLURAL = /我们/;
 const FIRST_PERSON_ENGLISH = /\bI(?:'ll| will| am going to|'m going to)\b/i;
 
-const PAST = /(昨天|前天|上周|上个月|上次|之前|以前|刚才|刚刚|已经|早就|used to|yesterday|last\s+week|last\s+month)/i;
+const PAST = /(昨天|前天|上周|上个月|上次|之前|以前|刚才|刚刚|已经|早就|昨日|先週|先月|前に|もう|しました|した|used to|yesterday|last\s+week|last\s+month)/i;
 const HYPOTHETICAL = /(如果|要是|假如|万一|倘若|一旦|若能|if\s+)/i;
-const HEDGE = /(可能|也许|说不定|大概|估计|或许|应该|不确定|不一定|说不准|可能性|尽量|不记得|没记住|记不清|maybe|perhaps|probably|might|may\b)/i;
+const HEDGE = /(可能|也许|说不定|大概|估计|或许|应该|不确定|不一定|说不准|可能性|尽量|不记得|没记住|记不清|maybe|perhaps|たぶん|おそらく|かもしれ|でしょう|probably|might|may\b)/i;
 const HABIT = /(一般|通常|每次|总是|平时|从不|默认|usually|always|every\s+time)/i;
-const NEGATION = /(不会|不打算|不准备|没打算|不用|不需要|没法|不能|不想|不去|没有(?:存|记|找到|查|看|印象)|won't|will\s+not|not\s+going\s+to)/i;
+const NEGATION = /(不会|不打算|不准备|没打算|不用|不需要|没法|不能|不想|不去|没有(?:存|记|找到|查|看|印象)|won't|will\s+not|しません|しない|ません|ない|not\s+going\s+to)/i;
 const WISH = /(希望|但愿|要是能|想(?:要|去|把)?|wish|hope)/i;
 const CORRECTION = /(不对|说错|记错|弄错|搞错|我改过来|更正(?:一下|刚才)|纠正(?:一下|刚才))/u;
 const REQUEST = /(需要你|要你|请你|麻烦你|求你|^给我(?!们))/u;
@@ -49,6 +49,8 @@ const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|
 
 const CONDITION = /(发货|到货|收到|收货|开完会|会议结束|签约|审批通过|确认后)(之?后|以后|后)/;
 
+const JA_FUTURE = /(明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:月|火|水|木|金|土|日)曜日|までに|つもり|予定|します|する|後で|あとで|すぐ)/u;
+const JA_ACTION = /(送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告)/u;
 const QUESTION_START = /^(你|您|能否|是否|可不可以|能不能|要不要|would\s+you|could\s+you|can\s+you|do\s+you)/i;
 
 function clausesOf(text: string): string[] {
@@ -78,11 +80,17 @@ function clausesOf(text: string): string[] {
 
 /** Backticked text is quoted material (a command, a path), not the speaker's own promise. */
 function proseOf(clause: string): string {
-  return clause.replace(/`[^`]*`/gu, '');
+  // Quoted text is an example or a quotation, not the speaker's own promise.
+  return clause
+    .replace(/`[^`]*`/gu, '')
+    .replace(/「[^」]*」/gu, '')
+    .replace(/『[^』]*』/gu, '')
+    .replace(/“[^”]*”/gu, '')
+    .replace(/"[^"]*"/gu, '');
 }
 
 function isQuestion(clause: string): boolean {
-  return /[？?]/u.test(clause) || /(吗|呢|么)\s*$/u.test(clause) || QUESTION_START.test(clause);
+  return /[？?]/u.test(clause) || /(吗|呢|么|か)\s*$/u.test(clause) || QUESTION_START.test(clause);
 }
 
 function isRefused(clause: string): boolean {
@@ -117,7 +125,7 @@ function localClock(today: { year: number; month: number; day: number }, days: n
   return zonedTime(year, month, day, hour, 0, timeZone);
 }
 
-function weekdayIndex(token: string): number { return { 日: 0, 天: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 }[token] ?? 1; }
+function weekdayIndex(token: string): number { return { 日: 0, 天: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 月: 1, 火: 2, 水: 3, 木: 4, 金: 5, 土: 6 }[token] ?? 1; }
 
 function isoWeekday(weekday: number): number { return weekday === 0 ? 7 : weekday; }
 
@@ -152,6 +160,37 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
 
   match = /(\d{4})-(\d{2})-(\d{2})/u.exec(text);
   if (match) return clock(zonedTime(Number(match[1]), Number(match[2]), Number(match[3]), 18, 0, zone));
+
+  match = /来週.*?([月火水木金土日])曜日/u.exec(text);
+  if (match) return at(8 - isoWeekday(today.weekday) + isoWeekday(weekdayIndex(match[1]!)) - 1);
+  match = /([月火水木金土日])曜日/u.exec(text);
+  if (match) return at((weekdayIndex(match[1]!) - today.weekday + 7) % 7);
+  if (/明後日/u.test(text)) return at(2);
+  if (/明日|あした/u.test(text)) return at(1);
+  if (/今晩|今夜/u.test(text)) return at(0, 22);
+  if (/今日|きょう/u.test(text)) return clock(now + 8 * HOUR_MS);
+  if (/来週/u.test(text)) return clock(now + 7 * DAY_MS);
+  if (/来月/u.test(text)) return clock(now + 30 * DAY_MS);
+  if (/週末/u.test(text)) return at((6 - today.weekday + 7) % 7);
+  match = /([\d一二三四五六七八九十]+)\s*日後/u.exec(text);
+  if (match) return clock(now + chineseNumber(match[1]!) * DAY_MS);
+  match = /([\d一二三四五六七八九十]+)\s*週間後/u.exec(text);
+  if (match) return clock(now + chineseNumber(match[1]!) * 7 * DAY_MS);
+
+  const timeOfDay = /(上午|早上|下午|晚上|夜里|今晚|今夜)?\s*([\d一二三四五六七八九十两]+)\s*点/u.exec(text);
+  if (timeOfDay) {
+    let hour = chineseNumber(timeOfDay[2]!);
+    const period = timeOfDay[1];
+    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') {
+      if (hour < 12) hour += 12;
+    } else if ((period === '上午' || period === '早上') && hour === 12) {
+      hour = 0;
+    }
+    const days = /大后天/u.test(text) ? 3 : /后天/u.test(text) ? 2 : /明天|明日|あした/u.test(text) ? 1 : 0;
+    let due = at(days, hour).dueAt;
+    if (days === 0 && due <= now) due = at(1, hour).dueAt;
+    return clock(due);
+  }
 
   if (/大后天/u.test(text)) return at(3);
   if (/后天/u.test(text)) return at(2);
@@ -227,7 +266,8 @@ export function recognizeCommitments(input: {
       continue;
     }
 
-    const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose);
+    const subjectDroppedJapanese = roleOwner === 'user' && JA_FUTURE.test(prose) && JA_ACTION.test(prose);
+    const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose) || subjectDroppedJapanese;
     if (roleOwner === 'agent' && AGENT_RECEIVES_ACTION.test(prose)) continue;
     if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose)) && ACTION.test(prose)) {
       const due = parseCommitmentDue(prose, input.occurredAt, input.timeZone);

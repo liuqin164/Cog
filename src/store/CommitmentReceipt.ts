@@ -27,7 +27,7 @@ function zoneLabel(timeZone: string): string {
   return ZONE_LABELS[timeZone] ?? timeZone;
 }
 
-export function formatReceiptDue(dueAt: number, timeZone: string): string {
+export function formatReceiptDue(dueAt: number, timeZone: string, japanese = false): string {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     weekday: 'short',
@@ -38,7 +38,9 @@ export function formatReceiptDue(dueAt: number, timeZone: string): string {
     hourCycle: 'h23',
   }).formatToParts(dueAt);
   const part = (type: string): string => parts.find((item) => item.type === type)?.value ?? '';
-  const weekdays: Record<string, string> = { Mon: '周一', Tue: '周二', Wed: '周三', Thu: '周四', Fri: '周五', Sat: '周六', Sun: '周日' };
+  const weekdays: Record<string, string> = japanese
+    ? { Mon: '月曜日', Tue: '火曜日', Wed: '水曜日', Thu: '木曜日', Fri: '金曜日', Sat: '土曜日', Sun: '日曜日' }
+    : { Mon: '周一', Tue: '周二', Wed: '周三', Thu: '周四', Fri: '周五', Sat: '周六', Sun: '周日' };
   return `${weekdays[part('weekday')] ?? part('weekday')}（${part('month')}/${part('day')} ${part('hour')}:${part('minute')} ${zoneLabel(timeZone)}）`;
 }
 
@@ -53,11 +55,14 @@ function bodyOf(receipt: AgentTurnReceipt): string {
 }
 
 export function formatAgentTurnReceipt(receipt: AgentTurnReceipt): string {
-  const label = receipt.kind === 'commitment' ? '承诺' : '打算';
+  const japanese = /[\u3040-\u30ff]/u.test(receipt.content);
+  const label = japanese
+    ? (receipt.kind === 'commitment' ? '約束' : '予定')
+    : (receipt.kind === 'commitment' ? '承诺' : '打算');
   const due = receipt.dueAt !== undefined
-    ? formatReceiptDue(receipt.dueAt, receipt.timeZone)
+    ? formatReceiptDue(receipt.dueAt, receipt.timeZone, japanese)
     : receipt.dueCondition ?? '';
-  return `记下了 · ${label}：${due}${bodyOf(receipt)}`;
+  return `${japanese ? '承知しました' : '记下了'} · ${label}：${due}${bodyOf(receipt)}`;
 }
 
 function receiptOf(input: {

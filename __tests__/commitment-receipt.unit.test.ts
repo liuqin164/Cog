@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
 import { KernelAgentMemoryBackend } from '../src/agent/index.js';
-import { receiptTextReply } from '../src/store/CommitmentReceipt.js';
+import { buildAgentTurnReceipt, receiptTextReply } from '../src/store/CommitmentReceipt.js';
 
 const kernels: MemoryKernel[] = [];
 
@@ -419,5 +419,19 @@ describe('the nightly classifier cannot silently reclassify a confirmed commitme
       createdAt: NOW + 2_000,
     }]);
     expect(candidates[0]?.status).toBe('needs_confirmation');
+  });
+});
+
+describe('a Japanese promise gets a Japanese receipt', () => {
+  test('label, prefix and weekday are Japanese; the promise text is untouched', () => {
+    const receipt = buildAgentTurnReceipt({
+      text: '来週の水曜日までに報告書をスーザンに送ります。',
+      role: 'user', occurredAt: Date.UTC(2026, 11, 14, 1), timeZone: 'Asia/Tokyo', sourceEventId: 'evt-ja',
+    })!;
+    expect(receipt.text).toContain('承知しました');
+    expect(receipt.text).toContain('約束');
+    expect(receipt.text).toContain('水曜日');
+    expect(receipt.text).toContain('報告書をスーザンに送ります');
+    expect(receipt.text).not.toContain('记下了');
   });
 });

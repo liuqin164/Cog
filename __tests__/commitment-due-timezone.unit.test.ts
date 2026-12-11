@@ -11,6 +11,11 @@ describe('a due instant follows the project time zone, not UTC', () => {
     expect(parseCommitmentDue('我明天把文件发你', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 10, 16, 9));
   });
 
+  test('JST 下午三点 is 15:00 the next day, not the 18:00 default', () => {
+    const now = Date.UTC(2026, 11, 14, 1); // Mon 10:00 JST
+    expect(parseCommitmentDue('我明天下午三点交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 15, 6));
+  });
+
   test('JST 01:00「今晚」是当日 22:00 JST', () => {
     const now = Date.UTC(2026, 10, 14, 16);
     expect(parseCommitmentDue('我今晚把文件发你', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 10, 15, 13));
