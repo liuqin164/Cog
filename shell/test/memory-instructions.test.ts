@@ -39,9 +39,11 @@ describe('the model is told that capture and recall are already done (#277)', ()
       // One ledger, several lanes: the conversation is a view of the same memory, not a fallback.
       expect(prompt).toContain('Your memory is one ledger with several lanes');
       expect(prompt).toContain('a fact from the conversation is a fact from your memory');
-      // Naming the lane is allowed; the "not long-term memory / not saved" framing is not.
-      expect(prompt).toContain('name the lane ("from our conversation earlier")');
-      expect(prompt).toContain('Never call a conversation-lane fact "not from long-term memory"');
+      // Naming the lane is forbidden in replies; the "not long-term memory / not saved" framing is too.
+      expect(prompt).toContain('say it the way a person would ("from our conversation earlier")');
+      expect(prompt).toContain('never say lane/recent turns');
+      expect(prompt).not.toContain('name the lane ("from our conversation earlier")');
+      expect(prompt).toContain('Never call a conversation fact "not from long-term memory"');
       expect(prompt).toContain('never claim it was not stored');
       expect(prompt).not.toContain('answer from the conversation');
     } finally {

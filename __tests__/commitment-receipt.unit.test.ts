@@ -66,6 +66,23 @@ describe('the immediate commitment receipt', () => {
     expect(kernel.commitments.list({ projectId, now: NOW })).toHaveLength(0);
   });
 
+  test('describing what this session contains is not a promise', async () => {
+    const { kernel, backend } = fresh();
+    const projectId = 'receipt-session-disclaimer';
+    const result = await backend.rememberTurnWithResult({
+      agentId: 'companion',
+      projectId,
+      sessionId: `s-${projectId}`,
+      turnId: `${projectId}:${NOW}`,
+      userText: '我们之前聊过什么？',
+      assistantText: '这次会话里我只看到你刚发的这条消息——暂未找到之前的对话记录。可能之前的对话是在别处，或还没被索引进来。',
+      timestamp: NOW,
+    });
+    expect(result.receipt).toBeUndefined();
+    kernel.commitments.compile({ projectId, now: NOW });
+    expect(kernel.commitments.list({ projectId, now: NOW })).toHaveLength(0);
+  });
+
   test('a hedge or a wish earns no receipt and opens nothing', async () => {
     const { kernel, backend } = fresh();
     const texts = ['我周五前应该能发你。', '我希望明天能发出去。', '我尽量明天发你。'];

@@ -18,7 +18,7 @@ export interface CommitmentSignal {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
-const FUTURE = /(明天|后天|大后天|今晚|今天|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|周|星期|个月)(后|之后|之内|以内)|tomorrow|tonight|today|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
+const FUTURE = /(明天|后天|大后天|今晚|今天|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|周|星期|个月)(后|之后|之内|以内)|tomorrow|tonight|today|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
 
 const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|通知|告诉|更新|还(?!是|有|好|在|行|没)|补|整理|放|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
 
