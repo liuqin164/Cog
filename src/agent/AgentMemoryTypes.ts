@@ -266,6 +266,7 @@ export interface AgentRecallDecisionTrace {
     | 'raw_cue_match_preferred'
     | 'brain_fallback_selected'
     | 'raw_ledger_only'
+    | 'back_reference_menu'
     | 'no_recall_evidence';
   candidateCounts: {
     graph: number;

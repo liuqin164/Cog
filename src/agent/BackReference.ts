@@ -10,10 +10,22 @@ export interface BackReferenceDetection {
   source: 'deterministic_backref';
 }
 
+export interface BackReferenceTopicAnchor {
+  kind: 'episode' | 'commitment' | 'intention';
+  text: string;
+  cues: string[];
+  occurredAt: number;
+  eventId?: string;
+}
+
 export interface BackReferenceRewrite extends BackReferenceDetection {
   anchorText: string;
   anchorTime?: number;
   terms: string[];
+  /** The single topic the follow-up is about (5.1); `anchorText` carries its cues. */
+  topicAnchor?: BackReferenceTopicAnchor;
+  /** Two or more candidate topics: ask which one instead of guessing. */
+  topicAnchors?: BackReferenceTopicAnchor[];
 }
 
 const STATE_FOLLOW_UP = /(后来|然后|结果|现在|最近|它|他|她).{0,8}(怎么样|怎样|如何|进展|状态|结果)/u;

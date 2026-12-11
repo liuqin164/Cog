@@ -32,7 +32,7 @@ import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
 import { RecallDecisionTrace, type RecallTraceSuppression } from '../observability/RecallDecisionTrace.js';
 import { TraceStore } from '../observability/TraceStore.js';
 import { digestAnchors } from '../session/SessionDigest.js';
-import { detectBackReference, type BackReferenceRewrite } from './BackReference.js';
+import { detectBackReference, type BackReferenceRewrite, type BackReferenceTopicAnchor } from './BackReference.js';
 import type {
   AgentRecallDecisionTrace,
   AgentRecallItem,
@@ -104,7 +104,17 @@ export class AgentRecallEngine {
   recall(query: AgentRecallQuery): AgentRecallResult {
     query = this.withRelativeDates(query);
     const rewrite = this.rewriteBackReference(query);
+    if (rewrite?.topicAnchors !== undefined && rewrite.topicAnchors.length >= 2) {
+      const menu = this.followUpMenu(query, rewrite);
+      if (menu) {
+        this.recordRecallTrace(query, menu, [], rewrite);
+        return menu;
+      }
+    }
     if (rewrite?.anchorText) query = { ...query, anchorText: rewrite.anchorText };
+    if (rewrite?.topicAnchor !== undefined && rewrite.anchorTime !== undefined) {
+      query = { ...query, startTime: Math.max(query.startTime ?? 0, rewrite.anchorTime + 1) };
+    }
     if (rewrite?.followUp && rewrite.kind === 'previous_session' && rewrite.anchorTime !== undefined) {
       query = { ...query, startTime: Math.max(query.startTime ?? 0, rewrite.anchorTime) };
     }
@@ -137,6 +147,20 @@ export class AgentRecallEngine {
     if (query.anchorText?.trim()) return undefined;
     const detection = detectBackReference(query.query);
     if (!detection) return undefined;
+    if (detection.kind === 'state_follow_up') {
+      const sessionId = query.excludeSessionId ?? query.sessionId;
+      const stored = sessionId === undefined ? undefined : this.lastCanonicalIds.get(this.canonicalKey(query, sessionId));
+      const storedFresh = stored !== undefined && (query.now ?? Date.now()) - stored.at <= BACK_REFERENCE_ANCHOR_TTL_MS;
+      // The automatic lane already anchored this session; #490 keeps that anchor authoritative.
+      if (!storedFresh) {
+        const anchors = this.followUpTopicAnchors(query);
+        if (anchors.length >= 2) return { ...detection, anchorText: '', terms: [], topicAnchors: anchors };
+        if (anchors.length === 1) {
+          const [anchor] = anchors;
+          return { ...detection, anchorText: anchor.cues.join(' '), anchorTime: anchor.occurredAt, terms: anchor.cues, topicAnchor: anchor };
+        }
+      }
+    }
     try {
       const anchor = this.backReferenceAnchor(query, detection.kind);
       return {
@@ -206,6 +230,135 @@ export class AgentRecallEngine {
     return { text: [...terms].filter((term) => term.length >= 2).slice(0, 12).join(' '), occurredAt };
   }
 
+  /** 5.1 topic candidates: recent closed episodes plus open commitments and intentions, all gated. */
+  private followUpTopicAnchors(query: AgentRecallQuery): BackReferenceTopicAnchor[] {
+    const projectId = query.projectId;
+    if (!projectId) return [];
+    const now = query.now ?? Date.now();
+    const scopeQuery = { ...query, sessionId: undefined, excludeSessionId: undefined, excludeSessionBeforeTurnSeq: undefined };
+    const cuesOf = (text: string): string[] => [...new Set([...digestAnchors(text), ...extractRecallKeywords(text)])]
+      .map((term) => term.trim())
+      .filter((term) => term.length >= 2)
+      .slice(0, 12);
+    const inScope = (eventId?: string): boolean => {
+      if (!eventId) return false;
+      const event = this.kernel.eventStore.getEvent(eventId);
+      return event !== null
+        && !eventHoldsSecretMark(event)
+        && !eventHoldsLifeSensitivityMark(event)
+        && this.isRawEventInRecallScope(event, scopeQuery, query.intent);
+    };
+    const live: BackReferenceTopicAnchor[] = [];
+    const episodes: BackReferenceTopicAnchor[] = [];
+    try {
+      for (const episode of this.kernel.listEpisodes({ projectId, statuses: ['soft_sealed', 'sealed'], limit: 6 })) {
+        if (!inScope(episode.startEventId)) continue;
+        const text = (episode.summary ?? episode.topicPath ?? episode.episodeType).trim();
+        if (text === '') continue;
+        episodes.push({
+          kind: 'episode',
+          text,
+          cues: cuesOf(`${episode.topicPath ?? ''} ${text}`),
+          occurredAt: Math.max(episode.sealedAt ?? 0, episode.updatedAt),
+          eventId: episode.startEventId,
+        });
+      }
+    } catch { /* an older kernel without episodes contributes none */ }
+    try {
+      for (const entry of this.kernel.commitments.list({ projectId, now, limit: 8 })) {
+        if (entry.status === 'completed' || entry.status === 'cancelled') continue;
+        const eventId = entry.sourceRefs[0]?.eventId;
+        if (!inScope(eventId)) continue;
+        live.push({ kind: 'commitment', text: entry.content, cues: cuesOf(entry.content), occurredAt: entry.openedAt, eventId });
+      }
+    } catch { /* no commitment book */ }
+    try {
+      for (const entry of this.kernel.intentions.list({ projectId, now, statuses: ['active'], limit: 8 })) {
+        const eventId = entry.sourceRefs[0]?.eventId;
+        if (!inScope(eventId)) continue;
+        live.push({ kind: 'intention', text: entry.content, cues: cuesOf(entry.content), occurredAt: entry.openedAt, eventId });
+      }
+    } catch { /* no intention book */ }
+    const seen = new Set<string>();
+    // An open promise or plan is the current state of its topic; a closed episode is the fallback
+    // when no live record exists, so the same conversation is not offered twice.
+    return (live.length > 0 ? live : episodes)
+      .sort((left, right) => right.occurredAt - left.occurredAt)
+      .filter((anchor) => {
+        const key = normalizeQueryText(anchor.text);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 5);
+  }
+
+  /** Two or more topic candidates: a gated menu instead of a guess. */
+  private followUpMenu(query: AgentRecallQuery, rewrite: BackReferenceRewrite): AgentRecallResult | undefined {
+    const candidates: AgentRecallItem[] = [];
+    for (const anchor of rewrite.topicAnchors ?? []) {
+      const event = anchor.eventId ? this.kernel.eventStore.getEvent(anchor.eventId) : undefined;
+      if (!event) continue;
+      candidates.push({
+        id: anchor.eventId!,
+        text: anchor.text.replace(/\s+/gu, ' ').slice(0, 100),
+        tags: ['recall_menu', 'topic_anchor'],
+        source: anchor.eventId!,
+        sourceAnchor: this.toAgentSourceAnchor(event),
+      });
+    }
+    const visible = this.gateOccasionEntries(candidates, query).items;
+    if (visible.length < 2) return undefined;
+    const text = [
+      '<recent-items>',
+      '最近像是有几件事，你想问哪一件？',
+      ...visible.slice(0, 3).map((item) => `- ${item.text} · mem:${item.source}`),
+      '</recent-items>',
+    ].join('\n');
+    return {
+      recallMode: 'raw_ledger_fallback',
+      semanticIndex: false,
+      fallbackUsed: true,
+      items: [{ id: 'topic-anchor-menu', text, tags: ['recall_menu', 'topic_anchor_menu'], source: 'recall_menu' }],
+      decisionTrace: recallDecisionTrace('none', 'back_reference_menu', {
+        graph: 0, navigation: 0, scopedNavigation: 0, brainFallback: 0, rawLedger: 0, atlas: 0,
+      }, 1),
+    };
+  }
+
+  /** The topic's own state changes after the anchor: promises and plans that opened or closed. */
+  private followUpStateChanges(query: AgentRecallQuery, anchor: BackReferenceTopicAnchor): string[] {
+    const projectId = query.projectId;
+    if (!projectId) return [];
+    const now = query.now ?? Date.now();
+    const bigrams = (text: string): string[] => {
+      const chars = [...normalizeQueryText(text).replace(/\s+/gu, '')];
+      const out: string[] = [];
+      for (let index = 0; index + 1 < chars.length; index += 1) out.push(`${chars[index]}${chars[index + 1]}`);
+      return out;
+    };
+    const anchorBigrams = new Set(bigrams(anchor.text));
+    const matches = (text: string): boolean => bigrams(text).filter((pair) => anchorBigrams.has(pair)).length >= 2;
+    const lines: string[] = [];
+    try {
+      for (const entry of this.kernel.commitments.list({ projectId, now, limit: 50, statuses: ['pending', 'due_soon', 'overdue', 'completed', 'cancelled'] })) {
+        if (!matches(entry.content)) continue;
+        const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
+        if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
+        lines.push(`承诺「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」→ ${entry.status}`);
+      }
+    } catch { /* no commitment book */ }
+    try {
+      for (const entry of this.kernel.intentions.list({ projectId, now, limit: 50, statuses: ['active', 'done', 'abandoned', 'converted', 'stale'] })) {
+        if (!matches(entry.content)) continue;
+        const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
+        if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
+        lines.push(`打算「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」→ ${entry.status}`);
+      }
+    } catch { /* no intention book */ }
+    return lines.slice(0, 3);
+  }
+
   private finishBackReference(
     query: AgentRecallQuery,
     rewrite: BackReferenceRewrite | undefined,
@@ -222,7 +375,19 @@ export class AgentRecallEngine {
             - (left.sourceAnchor?.occurredAt ?? left.sourceContext?.event?.occurredAt ?? 0)
           )),
         };
-    if (ordered.items.length > 0 || !query.projectId) return ordered;
+    const changes = rewrite.topicAnchor === undefined ? [] : this.followUpStateChanges(query, rewrite.topicAnchor);
+    const withChanges = changes.length === 0
+      ? ordered
+      : {
+          ...ordered,
+          items: [{
+            id: 'topic-state-changes',
+            text: ['<state-changes>', ...changes, '</state-changes>'].join('\n'),
+            tags: ['state_changes'],
+            source: 'state_changes',
+          }, ...ordered.items],
+        };
+    if (withChanges.items.length > 0 || !query.projectId) return withChanges;
     if (gateWithheld) return ordered;
     let episodes: ReturnType<MemoryKernel['listEpisodes']>;
     try {

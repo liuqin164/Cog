@@ -1,0 +1,39 @@
+{
+  "generatedAt": "2026-12-11T05:50:21.143Z",
+  "family": "backref-followup",
+  "issue": "#535 5.1",
+  "passed": 5,
+  "total": 5,
+  "results": [
+    {
+      "id": "with_prior",
+      "title": "with prior context: the later event comes back",
+      "pass": true,
+      "detail": "later event returned"
+    },
+    {
+      "id": "without_prior",
+      "title": "without prior context: nothing is invented",
+      "pass": true,
+      "detail": "items=0"
+    },
+    {
+      "id": "cross_midnight",
+      "title": "cross-midnight: the promise is still the anchor at 00:10",
+      "pass": true,
+      "detail": "state line carries the promise"
+    },
+    {
+      "id": "two_topics",
+      "title": "two topics: a menu instead of a guess",
+      "pass": true,
+      "detail": "both topics offered"
+    },
+    {
+      "id": "sensitive",
+      "title": "a life-sensitive topic is neither anchored nor shown",
+      "pass": true,
+      "detail": "withheld"
+    }
+  ]
+}
