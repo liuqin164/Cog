@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ChannelContract, createMemoryKernel, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
 import { defaultShellConfig, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
+import { ensureWorkspaceDirectory } from './workspace.ts';
 import { StateMachine } from './state/machine.ts';
 import { CheckpointStore, type InFlightToolCall } from './state/checkpoint.ts';
 import { ShellStateLedger } from './state/state-ledger.ts';
@@ -527,7 +528,7 @@ export class CompanionShell implements ShellControl, AttachShell {
 
   async start(): Promise<void> {
     if (this.started) return;
-    mkdirSync(this.config.workspaceRoot, { recursive: true, mode: 0o700 });
+    ensureWorkspaceDirectory(this.config.workspaceRoot);
     this.startupPairingCode = ensureObservatoryPairingCode(this.config.dataDir);
     const lock = this.lock.acquire(process.pid, this.now());
     if (lock.recoveredStalePid) this.trace.append('stale_lock_recovered', { pid: lock.recoveredStalePid });

@@ -8,13 +8,14 @@
  * the spike's original headless wall.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { defaultShellConfig, type ShellConfig } from './config.ts';
 import { defaultSocketPath } from './attach/server.ts';
 import { AttachClient } from './attach/client.ts';
+import { ensureWorkspaceDirectory } from './workspace.ts';
 
 interface Parsed {
   flags: Map<string, string | true>;
@@ -107,7 +108,7 @@ function spawnResident(parsed: Parsed, config: ShellConfig): void {
   } catch {
     // A hand-run shell has no installer env file; process.env is the whole environment then.
   }
-  mkdirSync(config.workspaceRoot, { recursive: true, mode: 0o700 });
+  ensureWorkspaceDirectory(config.workspaceRoot);
   const child = spawn(process.execPath, ['run', cli, 'start', ...residentArgs(parsed)], {
     cwd: config.workspaceRoot,
     detached: true,

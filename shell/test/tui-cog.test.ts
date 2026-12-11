@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
@@ -81,6 +81,18 @@ describe('cog command (spec §0)', () => {
       await shell.stop();
     }
   }, 20_000);
+
+  test('--headless refuses a workspace path that is a file', async () => {
+    const dir = makeTempDir();
+    const workspace = join(dir, 'workspace-is-a-file');
+    writeFileSync(workspace, 'not a directory\n');
+    const child = spawn(process.execPath, ['run', COG, '--headless', '--data', join(dir, 'data'), '--workspace', workspace, '--no-http'], { cwd: SHELL_DIR });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += String(chunk); });
+    const code = await waitForExit(child);
+    expect(code).toBe(1);
+    expect(stderr).toContain('workspace_path_is_file');
+  });
 
   test('--headless starts a resident whose workspace did not exist yet', async () => {
     const dir = makeTempDir();

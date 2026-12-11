@@ -6,6 +6,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { occasionMaterialOf, occasionVisibility, type MemoryEvent, type MemoryKernel, type Occasion } from 'cogmem';
 import { maskCredentialValues, type CredentialMask } from '../credentials.ts';
 import type { TraceLog } from '../trace.ts';
+import { ensureWorkspaceDirectory } from '../workspace.ts';
 import type { NativePlugin, ToolDefinition, ToolOutcome } from './host.ts';
 import { fetchPinned, validateRemoteUrl, type LookupAddress } from './web.ts';
 
@@ -498,6 +499,9 @@ function definitions(
         required: ['command'],
       },
       execute({ args, signal }) {
+        // The workspace is derived: if it was removed while the shell runs, the next bash call
+        // recreates it instead of failing every command with ENOENT until restart.
+        ensureWorkspaceDirectory(workspaceRoot);
         if (args !== undefined && args !== null && typeof args === 'object' && 'credential' in args) {
           throw new Error('credential_not_supported: bash no longer takes a credential; use http_request with credentialRef');
         }
