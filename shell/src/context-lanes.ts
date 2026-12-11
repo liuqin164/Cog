@@ -66,7 +66,7 @@ export class ContextLanes {
       'Never invent a memory. If no lane carries a fact, say so plainly and ask; never claim it was not stored.',
     ].filter(Boolean);
     const facilities = `<facilities>\n• You are woken by the shell's scheduler, not a continuously running process: a morning wake after a dream, and otherwise an idle wake every ${Math.round(this.shell.config.idleWakeIntervalMs / 60_000)} minutes.\n• The commitments book is the reminder mechanism: record a commitment with a due time; when it comes due it surfaces on a wake and can be delivered to the owner over a bound channel. When asked about reminders or alarms, say this and offer to create the commitment; never say you cannot.\n• You can proactively deliver a message over the bound channels: ${[this.shell.config.terminalEnabled ? 'terminal' : '', ...this.shell.channelRegistry.list().filter((channel) => channel.state === 'connected').map((channel) => channel.name).sort()].filter(Boolean).join(', ') || 'none currently bound'}.\n• The tool list above is the live registry; if it includes \`bash\`, \`read\` or \`memory\`, run the command, read the file or search memory yourself first, then answer. Never hand a check you can run back to the owner.\n• Report only wakes and events that actually happened, read from state or the ledger; never recite schedule configuration as experience.\n</facilities>`;
-    const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly, in the language the owner used. Only `memory` (once or twice), `propose_command`, and `propose_soul_edit` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.selfStateBlock(), facilities, this.replyStyleBlock(), this.suspensionBlock()].filter(Boolean);
+    const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly, in the language the owner used. Only `memory` (once or twice), `propose_command`, and `propose_soul_edit` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.selfStateBlock(), this.openCommitmentsBlock(), facilities, this.replyStyleBlock(), this.suspensionBlock()].filter(Boolean);
     return { pinned: pinned.join('\n\n'), tail: tail.join('\n\n') };
   }
 
@@ -100,6 +100,24 @@ export class ContextLanes {
       const directive = this.shell.backend.soul().audit.find((row) => row.reason?.startsWith(`${REPLY_STYLE_REASON}:`))?.reason?.slice(REPLY_STYLE_REASON.length + 2).trim() ?? '';
       return directive ? `<reply-style>\n${directive}\n</reply-style>` : '';
     } catch { return ''; }
+  }
+
+  /** The promises already recorded, so the companion cannot deny one it holds. */
+  private openCommitmentsBlock(): string {
+    try {
+      const now = this.shell.now();
+      const due = (at?: number): string => at === undefined
+        ? '无到期时间'
+        : new Intl.DateTimeFormat('zh-CN', { timeZone: this.shell.config.timeZone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+      const entries = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 20 })
+        .filter((entry) => entry.status !== 'completed' && entry.status !== 'cancelled')
+        .sort((a, b) => (a.dueAt ?? Number.MAX_SAFE_INTEGER) - (b.dueAt ?? Number.MAX_SAFE_INTEGER))
+        .slice(0, 5);
+      if (entries.length === 0) return '';
+      return ['<open-commitments>', ...entries.map((entry) => `- ${due(entry.dueAt)} · ${entry.content.replace(/\s+/gu, ' ').slice(0, 120)}`), '</open-commitments>'].join('\n');
+    } catch {
+      return '';
+    }
   }
 
   private selfStateBlock(): string {
