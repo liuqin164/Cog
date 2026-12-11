@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
 import {
@@ -18,8 +16,7 @@ import {
 import { makeTempDir } from './helpers/tmp.js';
 
 /**
- * The F15 procedure-compilation contract (#192), asserted against the document it claims to
- * implement.
+ * The F15 procedure-compilation contract (#192).
  *
  * The acceptance is behavioural: a second same-domain task's start-of-work assembly carries the
  * tool choice and preference learned from the first attempt (and a project that never compiles
@@ -39,16 +36,6 @@ beforeAll(() => {
 afterAll(() => {
   kernel.close();
 });
-
-const markdown = readFileSync(fileURLToPath(new URL('../docs/procedure-compilation.md', import.meta.url)), 'utf8');
-
-function sectionAfter(heading: string): string {
-  return markdown.split(heading)[1]?.split(/\n#{2,3} /)[0] ?? '';
-}
-
-function backtickedFirstColumn(section: string): string[] {
-  return [...section.matchAll(/^\|\s*`([A-Za-z][A-Za-z0-9_.-]*)`/gmu)].map((match) => match[1]!);
-}
 
 function experience(input: {
   projectId: string;
@@ -82,27 +69,52 @@ function experience(input: {
   });
 }
 
-describe('the contract document and the frozen lists agree', () => {
-  test('the grade, origin and delivery tables are exactly their frozen lists, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Grades (frozen)'))).toEqual([...PROCEDURE_GRADES]);
-    expect(backtickedFirstColumn(sectionAfter('## Origins (frozen)'))).toEqual([...PROCEDURE_ORIGINS]);
-    expect(backtickedFirstColumn(sectionAfter('## Delivery tiers (frozen)'))).toEqual([...PROCEDURE_DELIVERY_TIERS]);
+describe('the frozen lists carry their defined values', () => {
+  test('PROCEDURE_GRADES, PROCEDURE_ORIGINS and PROCEDURE_DELIVERY_TIERS are the frozen lists, in order', () => {
+    expect([...PROCEDURE_GRADES]).toEqual(['tentative', 'established']);
+    expect([...PROCEDURE_ORIGINS]).toEqual(['imported', 'experience', 'correction']);
+    expect([...PROCEDURE_DELIVERY_TIERS]).toEqual(['recall', 'checklist']);
   });
 
-  test('the face table is exactly PROCEDURE_API_METHODS, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## The face (frozen)'))).toEqual([...PROCEDURE_API_METHODS]);
+  test('PROCEDURE_API_METHODS is the frozen face, in order', () => {
+    expect([...PROCEDURE_API_METHODS]).toEqual(['compile', 'entries', 'recall', 'assembleTask', 'audit']);
   });
 
-  test('the entry-field table is exactly PROCEDURE_ENTRY_FIELDS, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Entry fields (frozen)'))).toEqual([...PROCEDURE_ENTRY_FIELDS]);
+  test('PROCEDURE_ENTRY_FIELDS is the frozen field set, in order', () => {
+    expect([...PROCEDURE_ENTRY_FIELDS]).toEqual([
+      'entryId',
+      'domain',
+      'key',
+      'title',
+      'steps',
+      'tools',
+      'grade',
+      'origin',
+      'delivery',
+      'support',
+      'sourceRefs',
+      'recordedAt',
+      'compiledAt',
+      'version',
+      'status',
+    ]);
   });
 
-  test('the book-event table is exactly PROCEDURE_EVENT_TYPES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Book events (frozen)'))).toEqual([...PROCEDURE_EVENT_TYPES]);
+  test('PROCEDURE_EVENT_TYPES is the frozen list, in order', () => {
+    expect([...PROCEDURE_EVENT_TYPES]).toEqual([
+      'PROCEDURE_ENTRY_COMPILED',
+      'PROCEDURE_ENTRY_RETIRED',
+      'PROCEDURE_BOOK_RECOMPILED',
+    ]);
   });
 
-  test('the error table is exactly PROCEDURE_ERROR_CODES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Errors (frozen)'))).toEqual([...PROCEDURE_ERROR_CODES]);
+  test('PROCEDURE_ERROR_CODES is the frozen list, in order', () => {
+    expect([...PROCEDURE_ERROR_CODES]).toEqual([
+      'project_id_required',
+      'procedure_task_required',
+      'invalid_limit',
+      'invalid_target_tokens',
+    ]);
   });
 
   test('every frozen method exists, the version is 2, and the delivery policy has one row per tier', () => {

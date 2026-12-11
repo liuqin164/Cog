@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
 import { KernelAgentMemoryBackend } from '../src/agent/AgentMemoryBackend.js';
@@ -22,13 +20,12 @@ import {
 import { makeTempDir } from './helpers/tmp.js';
 
 /**
- * The F5 profile-compilation contract (#159), asserted against the document it claims to implement.
+ * The F5 profile-compilation contract (#159).
  *
- * Same shape as the F1–F4 contract tests: the document's frozen tables are read back and compared
- * with the code's lists. The behaviour tests below are the ticket's acceptance: a correction reaches
- * the source event and recompiles that ledger so the profile and the next recall agree; each of the
- * four ledgers has a recorded sample of what must not enter it; and cross-identity visibility is
- * #153's rule, judged on the same chain, not a second rule.
+ * The behaviour tests below are the ticket's acceptance: a correction reaches the source event and
+ * recompiles that ledger so the profile and the next recall agree; each of the four ledgers has a
+ * recorded sample of what must not enter it; and cross-identity visibility is #153's rule, judged
+ * on the same chain, not a second rule.
  */
 
 const scratch = makeTempDir('cogmem-profile-contract-');
@@ -45,52 +42,78 @@ afterAll(() => {
   kernel.close();
 });
 
-const markdown = readFileSync(fileURLToPath(new URL('../docs/profile-compilation.md', import.meta.url)), 'utf8');
-
-/** The text of one heading's section, stopping at the next heading of the same or a higher level. */
-function sectionAfter(heading: string): string {
-  return markdown.split(heading)[1]?.split(/\n#{2,3} /)[0] ?? '';
-}
-
-/** The backticked first column of every table row in a section, in order. */
-function backtickedFirstColumn(section: string): string[] {
-  return [...section.matchAll(/^\|\s*`([A-Za-z][A-Za-z0-9_.-]*)`/gmu)].map((match) => match[1]!);
-}
-
-describe('the contract document and the frozen lists agree', () => {
-  test('the ledger table is exactly PROFILE_LEDGERS, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## The ledgers (frozen)'))).toEqual([...PROFILE_LEDGERS]);
+describe('the frozen lists carry their defined values', () => {
+  test('PROFILE_LEDGERS is the frozen list, in order', () => {
+    expect([...PROFILE_LEDGERS]).toEqual(['facts', 'preferences', 'relations', 'ongoing']);
   });
 
-  test('the face table is exactly PROFILE_API_METHODS, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## The face (frozen)'))).toEqual([...PROFILE_API_METHODS]);
+  test('PROFILE_API_METHODS is the frozen face, in order', () => {
+    expect([...PROFILE_API_METHODS]).toEqual(['compile', 'entries', 'history', 'recall', 'correct', 'audit']);
   });
 
-  test('the entry-field table is exactly PROFILE_ENTRY_FIELDS, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Entry fields (frozen)'))).toEqual([...PROFILE_ENTRY_FIELDS]);
+  test('PROFILE_ENTRY_FIELDS is the frozen field set, in order', () => {
+    expect([...PROFILE_ENTRY_FIELDS]).toEqual([
+      'entryId',
+      'ledger',
+      'key',
+      'value',
+      'sourceRefs',
+      'recordedAt',
+      'compiledAt',
+      'version',
+      'status',
+    ]);
   });
 
-  test('the ledger-event table is exactly PROFILE_EVENT_TYPES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Ledger events (frozen)'))).toEqual([...PROFILE_EVENT_TYPES]);
+  test('PROFILE_EVENT_TYPES is the frozen list, in order', () => {
+    expect([...PROFILE_EVENT_TYPES]).toEqual([
+      'PROFILE_ENTRY_COMPILED',
+      'PROFILE_ENTRY_CORRECTED',
+      'PROFILE_ENTRY_RETIRED',
+      'PROFILE_LEDGER_RECOMPILED',
+    ]);
   });
 
-  test('the error table is exactly PROFILE_ERROR_CODES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Errors (frozen)'))).toEqual([...PROFILE_ERROR_CODES]);
+  test('PROFILE_ERROR_CODES is the frozen list, in order', () => {
+    expect([...PROFILE_ERROR_CODES]).toEqual([
+      'project_id_required',
+      'invalid_profile_ledger',
+      'profile_key_required',
+      'profile_value_required',
+      'profile_correction_event_required',
+      'profile_correction_event_invalid',
+      'profile_entry_unknown',
+      'invalid_limit',
+    ]);
   });
 
-  test('the exclusion table is exactly PROFILE_EXCLUSION_RULES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Exclusion rules (frozen)'))).toEqual(PROFILE_EXCLUSION_RULES.map((rule) => rule.rule));
+  test('PROFILE_EXCLUSION_RULES is the frozen list, in order', () => {
+    expect(PROFILE_EXCLUSION_RULES).toEqual([
+      { ledger: 'facts', rule: 'evidence_required' },
+      { ledger: 'facts', rule: 'transient_predicate' },
+      { ledger: 'preferences', rule: 'preference_predicate_required' },
+      { ledger: 'relations', rule: 'person_to_person_required' },
+      { ledger: 'relations', rule: 'evidence_required' },
+      { ledger: 'ongoing', rule: 'owner_confirmed_only' },
+    ]);
   });
 
-  test('the recall-priority table is exactly PROFILE_RECALL_PRIORITY, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Recall priority (frozen)'))).toEqual([...PROFILE_RECALL_PRIORITY]);
+  test('PROFILE_RECALL_PRIORITY is the frozen order', () => {
+    expect([...PROFILE_RECALL_PRIORITY]).toEqual(['ongoing', 'relations', 'preferences', 'facts']);
   });
 
-  test('the predicate and status tables are exactly their frozen lists, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Preference predicates (frozen)'))).toEqual([...PROFILE_PREFERENCE_PREDICATES]);
-    expect(backtickedFirstColumn(sectionAfter('## Transient predicates (frozen)'))).toEqual([...PROFILE_TRANSIENT_PREDICATES]);
-    expect(backtickedFirstColumn(sectionAfter('## Live fact statuses (frozen)'))).toEqual([...PROFILE_LIVE_FACT_STATUSES]);
-    expect(backtickedFirstColumn(sectionAfter('## Ongoing statuses (frozen)'))).toEqual([...PROFILE_ONGOING_STATUSES]);
+  test('the predicate and status lists are frozen, in order', () => {
+    expect([...PROFILE_PREFERENCE_PREDICATES]).toEqual([
+      'likes',
+      'dislikes',
+      'prefers',
+      'avoids',
+      'loves',
+      'hates',
+    ]);
+    expect([...PROFILE_TRANSIENT_PREDICATES]).toEqual(['has_issue', 'issue_correction']);
+    expect([...PROFILE_LIVE_FACT_STATUSES]).toEqual(['verified', 'provisional', 'provisional_enriched']);
+    expect([...PROFILE_ONGOING_STATUSES]).toEqual(['confirmed', 'deferred']);
   });
 
   test('every frozen method exists on the compiler, and the version constant is 1', () => {

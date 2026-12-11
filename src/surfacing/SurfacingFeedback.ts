@@ -7,7 +7,7 @@
  * **no table, no column, no migration**. The rules are fixed and call no model: consecutive
  * ignores raise a type's level, a level doubles the cooldown before that type may surface again,
  * a stop holds the type until the owner explicitly resumes it, and an engaged reaction clears the
- * counts so frequency can recover. The written contract is `docs/surfacing-feedback.md`, held by
+ * counts so frequency can recover. The written contract is held by
  * `__tests__/surfacing-feedback.contract.test.ts`.
  */
 import type { EventStore } from '../store/EventStore.js';

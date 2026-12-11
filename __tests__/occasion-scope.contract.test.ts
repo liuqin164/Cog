@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { KernelAgentMemoryBackend } from '../src/agent/AgentMemoryBackend.js';
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
@@ -25,7 +23,7 @@ import type { SensitivityTier } from '../src/surfacing/index.js';
 import { makeTempDir } from './helpers/tmp.js';
 
 /**
- * F8 (#162): occasion scope, asserted against `docs/occasion-scope.md`.
+ * F8 (#162): occasion scope.
  *
  * The discriminators are the ticket's: the same question in private / group / public returns
  * strictly decreasing sets on both faces; a group-bound connection that declares `private` does not
@@ -125,67 +123,44 @@ function onlySeeded(ids: string[]): Set<string> {
   return new Set(ids.filter((id) => known.has(id)));
 }
 
-describe('the contract document and the frozen lists agree', () => {
-  const markdown = readFileSync(fileURLToPath(new URL('../docs/occasion-scope.md', import.meta.url)), 'utf8');
-
-  function sectionAfter(heading: string): string {
-    return markdown.split(heading)[1]?.split(/\n#{2,3} /)[0] ?? '';
-  }
-
-  function firstColumn(section: string): string[] {
-    return [...section.matchAll(/^\|\s*`([^`]+)`\s*\|/gmu)].map((match) => match[1]!);
-  }
-
-  function tableRows(section: string): Array<{ first: string; cells: string[] }> {
-    return [...section.matchAll(/^\|\s*`([^`]+)`\s*\|(.*)\|\s*$/gmu)].map((match) => ({
-      first: match[1]!,
-      cells: match[2]!.split('|').map((cell) => cell.trim().replace(/`/g, '')),
-    }));
-  }
-
-  test('the occasion table is exactly OCCASIONS, in order', () => {
-    expect(firstColumn(sectionAfter('## Occasions (frozen)'))).toEqual([...OCCASIONS]);
+describe('the frozen lists and visibility rule carry their defined values', () => {
+  test('OCCASIONS and the strictest occasion are frozen', () => {
+    expect([...OCCASIONS]).toEqual(['private', 'group', 'public']);
     expect(OCCASION_STRICTEST).toBe('public');
     expect(OCCASION_CONTRACT_VERSION).toBe(1);
   });
 
-  test('the binding-field and material-kind tables are their frozen lists', () => {
-    expect(firstColumn(sectionAfter('### Binding fields (frozen)'))).toEqual([...CHANNEL_BINDING_FIELDS]);
-    expect(firstColumn(sectionAfter('## Material kinds (frozen)'))).toEqual([...OCCASION_MATERIAL_KINDS]);
+  test('CHANNEL_BINDING_FIELDS and OCCASION_MATERIAL_KINDS are the frozen lists', () => {
+    expect([...CHANNEL_BINDING_FIELDS]).toEqual(['channelId', 'occasion']);
+    expect([...OCCASION_MATERIAL_KINDS]).toEqual(['personal', 'third-party', 'project-public']);
   });
 
-  test('the visibility table is exactly what occasionVisibility returns', () => {
+  test('occasionVisibility returns the frozen matrix', () => {
     const combinations: Array<[OccasionMaterialKind, SensitivityTier]> = [
       ['personal', 'daily'], ['personal', 'private'], ['personal', 'high'],
       ['third-party', 'daily'], ['third-party', 'private'], ['third-party', 'high'],
       ['project-public', 'daily'],
     ];
-    const rows = tableRows(sectionAfter('## Visibility (frozen)'));
-    expect(rows.map((row) => row.first)).toEqual([...OCCASIONS]);
-    for (const row of rows) {
-      const expected = combinations.map(([kind, tier]) =>
-        occasionVisibility(row.first as Occasion, tier, { kind }).allowed ? 'allowed' : 'withheld');
-      expect(row.cells).toEqual(expected);
+    const expected: Record<Occasion, string[]> = {
+      private: ['allowed', 'allowed', 'allowed', 'allowed', 'allowed', 'allowed', 'allowed'],
+      group: ['allowed', 'withheld', 'withheld', 'allowed', 'withheld', 'withheld', 'allowed'],
+      public: ['allowed', 'withheld', 'withheld', 'withheld', 'withheld', 'withheld', 'allowed'],
+    };
+    for (const occasion of OCCASIONS) {
+      const actual = combinations.map(([kind, tier]) =>
+        occasionVisibility(occasion, tier, { kind }).allowed ? 'allowed' : 'withheld');
+      expect(actual).toEqual(expected[occasion]);
     }
   });
 
-  test('the error and API tables are their frozen lists', () => {
-    expect(firstColumn(sectionAfter('## Errors (frozen)'))).toEqual([...OCCASION_ERROR_CODES]);
-    expect(firstColumn(sectionAfter('## API (frozen)'))).toEqual([...OCCASION_SCOPE_API_METHODS]);
+  test('OCCASION_ERROR_CODES and OCCASION_SCOPE_API_METHODS are the frozen lists', () => {
+    expect([...OCCASION_ERROR_CODES]).toEqual(['invalid_channel_binding']);
+    expect([...OCCASION_SCOPE_API_METHODS]).toEqual(['register', 'resolve']);
   });
 
-  test('the withhold-reason and trace-outcome tables are their frozen lists', () => {
-    expect(firstColumn(sectionAfter('### Withhold reasons (frozen)'))).toEqual([...OCCASION_WITHHOLD_REASONS]);
-    expect(firstColumn(sectionAfter('### Decision trace (frozen)'))).toEqual([...OCCASION_TRACE_OUTCOMES]);
-  });
-
-  test('the Composition section is identical in both contracts', () => {
-    const lifeMarkdown = readFileSync(
-      fileURLToPath(new URL('../docs/life-sensitivity.md', import.meta.url)),
-      'utf8',
-    );
-    const composition = (document: string) => document.split('## Composition')[1] ?? '';
-    expect(composition(markdown)).toBe(composition(lifeMarkdown));
+  test('OCCASION_WITHHOLD_REASONS and OCCASION_TRACE_OUTCOMES are the frozen lists', () => {
+    expect([...OCCASION_WITHHOLD_REASONS]).toEqual(['occasion_private_tier', 'occasion_third_party']);
+    expect([...OCCASION_TRACE_OUTCOMES]).toEqual(['bound', 'unbound', 'mismatch']);
   });
 });
 

@@ -205,8 +205,8 @@ export class KernelAgentMemoryBackend {
    * The time context block for wake or turn start (F2 of #156), computed by the kernel at an
    * injected instant. The shell injects it into the turn; the agent does not query for it.
    *
-   * The contract (frozen field list, field meanings) is written in `docs/time-awareness.md` and
-   * asserted in `__tests__/time-awareness.contract.test.ts`.
+   * The contract (frozen field list, field meanings) is asserted in
+   * `__tests__/time-awareness.contract.test.ts`.
    */
   temporalContext(input: {
     projectId: string;
@@ -231,7 +231,8 @@ export class KernelAgentMemoryBackend {
   /**
    * The surfacing candidate query (F6 of #160): the kernel gives candidates with their reason,
    * confidence, freshness and sensitivity; the shell decides whether to speak. The contract
-   * (channels, tiers, classifier, sensitive-tag interface) is `docs/surfacing-candidates.md`.
+   * (channels, tiers, classifier, sensitive-tag interface) is frozen by
+   * `__tests__/surfacing-candidates.contract.test.ts`.
    */
   surfacingCandidates(input: SurfacingCandidatesInput): SurfacingResult {
     return this.kernel.surfacing.candidates(input, this.binding);
@@ -292,7 +293,7 @@ export class KernelAgentMemoryBackend {
   /**
    * Record the owner's reaction to a surfaced candidate (F7 of #161). The reaction is a ledger
    * event and modulates the proactive channel deterministically. Contract:
-   * `docs/surfacing-feedback.md`.
+   * `__tests__/surfacing-feedback.contract.test.ts`.
    */
   recordSurfacingFeedback(input: RecordSurfacingFeedbackInput): SurfacingFeedbackRecord {
     return this.kernel.surfacingFeedback.record(input);
@@ -377,7 +378,7 @@ export class KernelAgentMemoryBackend {
 
   /**
    * The session-context face (#191): the mechanical digest, the verbatim session recall, and the
-   * per-turn assembly. Contract: `docs/session-context.md`.
+   * per-turn assembly. Contract: `__tests__/session-context.contract.test.ts`.
    */
   sessionDigest(input: SessionDigestInput): SessionDigest {
     return this.kernel.sessionContext.digest(input);
@@ -456,7 +457,7 @@ export class KernelAgentMemoryBackend {
 
   /**
    * The procedure lane at the start of work (F15 of #192): recalled by the task description, with
-   * checklist procedures delivered whole. Contract: `docs/procedure-compilation.md`.
+   * checklist procedures delivered whole. Contract: `__tests__/procedure-compilation.contract.test.ts`.
    */
   assembleTaskProcedures(input: ProcedureAssemblyInput): ProcedureAssembly {
     return this.kernel.procedures.assembleTask(input);

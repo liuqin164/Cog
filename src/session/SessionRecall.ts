@@ -19,7 +19,7 @@ import type { ConversationSpeaker } from '../conversation/index.js';
 import type { MemoryEventRole } from '../types/index.js';
 import { requireSessionText, sessionError } from './SessionErrors.js';
 
-/** The retrieval modes, frozen by `docs/session-context.md`. */
+/** The retrieval modes, frozen by `__tests__/session-context.contract.test.ts`. */
 export const SESSION_RECALL_MODES = ['time', 'topic', 'keyword'] as const;
 export type SessionRecallMode = (typeof SESSION_RECALL_MODES)[number];
 

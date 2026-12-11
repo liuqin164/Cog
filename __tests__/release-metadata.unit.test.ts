@@ -233,7 +233,7 @@ describe('core release metadata', () => {
       'README.md', 'SECURITY.md', 'CONTRIBUTING.md',
       'RECALL_EXPLAINABILITY.md', 'BENCHMARKS.md',
       'CONCURRENT_ACCESS.md', 'CHANGELOG.md', 'docs/install.md', 'docs/agent-install.md',
-      'docs/observatory.md', 'docs/events.md',
+      'docs/events.md',
     ];
     const sources = globSync('{src,shell/src}/**/*.ts', { cwd: coreRoot });
     for (const file of [...shippedDocs, ...sources]) {

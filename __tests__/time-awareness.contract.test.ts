@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
 import {
@@ -16,14 +14,7 @@ import {
 } from '../src/temporal/index.js';
 import { makeTempDir } from './helpers/tmp.js';
 
-/**
- * The F2 time-awareness contract (#156), asserted against the document it claims to implement.
- *
- * Same shape as the F1 contract test: the document's frozen tables are read back and compared with
- * the code's lists, so a name added in one place and not the other is red. The last test pins the
- * context block's field set by computing one and comparing its keys, which catches a field the
- * table forgot.
- */
+/** The F2 time-awareness contract (#156). */
 
 const scratch = makeTempDir('cogmem-time-awareness-contract-');
 const dbPath = join(scratch, 'memory.db');
@@ -37,53 +28,52 @@ afterAll(() => {
   kernel.close();
 });
 
-const markdown = readFileSync(fileURLToPath(new URL('../docs/time-awareness.md', import.meta.url)), 'utf8');
-
-/** The text of one heading's section, stopping at the next H2 or H3. */
-function sectionAfter(heading: string): string {
-  return markdown.split(heading)[1]?.split(/\n#{2,3} /)[0] ?? '';
-}
-
-/** The backticked first column of every table row in a section, in order. */
-function backtickedFirstColumn(section: string): string[] {
-  return [...section.matchAll(/^\|\s*`([A-Za-z][A-Za-z0-9_-]*)`/gmu)].map((match) => match[1]!);
-}
-
-describe('the contract document and the frozen lists agree', () => {
-  test('the context-field table is exactly TEMPORAL_CONTEXT_FIELDS, in order', () => {
-    const documented = backtickedFirstColumn(sectionAfter('### Fields (frozen)'));
-    expect(documented.length).toBeGreaterThan(0);
-    expect(documented).toEqual([...TEMPORAL_CONTEXT_FIELDS]);
+describe('the frozen lists carry their defined values', () => {
+  test('TEMPORAL_CONTEXT_FIELDS is the frozen field set, in order', () => {
+    expect([...TEMPORAL_CONTEXT_FIELDS]).toEqual([
+      'now',
+      'timeZone',
+      'localDate',
+      'localTime',
+      'weekday',
+      'hourOfDay',
+      'dayPhase',
+      'weekPhase',
+      'lastInteractionAt',
+      'sinceLastInteractionMs',
+      'silenceMs',
+      'density',
+      'rhythm',
+      'nearestAnchor',
+    ]);
   });
 
-  test('the day-phase table is exactly DAY_PHASES, in order', () => {
-    const documented = backtickedFirstColumn(sectionAfter('### Day phases (frozen)'));
-    expect(documented).toEqual([...DAY_PHASES]);
+  test('DAY_PHASES is the frozen list, in order', () => {
+    expect([...DAY_PHASES]).toEqual(['night', 'morning', 'afternoon', 'evening']);
   });
 
-  test('the density-label table is exactly DENSITY_LABELS, in order', () => {
-    const documented = backtickedFirstColumn(sectionAfter('### Density labels (frozen)'));
-    expect(documented).toEqual([...DENSITY_LABELS]);
+  test('DENSITY_LABELS is the frozen list, in order', () => {
+    expect([...DENSITY_LABELS]).toEqual(['blank', 'quiet', 'steady', 'busy']);
   });
 
-  test('the rhythm-phase table is exactly RHYTHM_PHASES, in order', () => {
-    const documented = backtickedFirstColumn(sectionAfter('### Rhythm phases (frozen)'));
-    expect(documented).toEqual([...RHYTHM_PHASES]);
+  test('RHYTHM_PHASES is the frozen list, in order', () => {
+    expect([...RHYTHM_PHASES]).toEqual(['active', 'quiet']);
   });
 
-  test('the anchor-kind table is exactly ANCHOR_KINDS, in order', () => {
-    const documented = backtickedFirstColumn(sectionAfter('### Anchor kinds (frozen)'));
-    expect(documented).toEqual([...ANCHOR_KINDS]);
+  test('ANCHOR_KINDS is the frozen list, in order', () => {
+    expect([...ANCHOR_KINDS]).toEqual(['wake-intention', 'prospective-memory']);
   });
 
-  test('the wake-intention status table is exactly WAKE_INTENTION_STATUSES, in order', () => {
-    const documented = backtickedFirstColumn(sectionAfter('### Wake intention statuses (frozen)'));
-    expect(documented).toEqual([...WAKE_INTENTION_STATUSES]);
+  test('WAKE_INTENTION_STATUSES is the frozen list, in order', () => {
+    expect([...WAKE_INTENTION_STATUSES]).toEqual(['pending', 'fired', 'cancelled']);
   });
 
-  test('the intention ledger-event table is exactly WAKE_INTENTION_EVENT_TYPES, in order', () => {
-    const documented = backtickedFirstColumn(sectionAfter('### Ledger event types (frozen)'));
-    expect(documented).toEqual([...WAKE_INTENTION_EVENT_TYPES]);
+  test('WAKE_INTENTION_EVENT_TYPES is the frozen list, in order', () => {
+    expect([...WAKE_INTENTION_EVENT_TYPES]).toEqual([
+      'WAKE_INTENTION_SET',
+      'WAKE_INTENTION_CANCELLED',
+      'WAKE_INTENTION_FIRED',
+    ]);
   });
 
   test('the version constant is 1', () => {

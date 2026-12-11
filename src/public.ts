@@ -226,7 +226,7 @@ export type {
  * The session-context face (#191, F14): the session ledger as a compiled digest, verbatim
  * session recall, and the per-turn budgeted projection of both.
  *
- * The written contract is `docs/session-context.md`: the frozen lane order and priority, the
+ * The written contract is `__tests__/session-context.contract.test.ts`: the frozen lane order and priority, the
  * digest entry shape, the recall modes and the refusals. The mechanical digest calls no model; the
  * DREAMING-boundary compiler writes episode cards through the existing memory role.
  * @beta @since 5.0.0
@@ -296,7 +296,7 @@ export type {
 /**
  * The versioned soul table (#194, F17): one persona per agent, appended rather than updated, with
  * the owner-only save/rollback face and the agent's read/propose face. Contract:
- * `docs/soul-storage.md`.
+ * `__tests__/soul-storage.contract.test.ts`.
  * @beta @since 5.0.0
  */
 export {
@@ -335,7 +335,7 @@ export type {
  * corrected value leaves the default read and stays as history, memories attached to a person and
  * detached again, a person-scoped recall and one-hop graph, and a merge that is a governed action.
  *
- * The written contract is `docs/person-entities.md`: the frozen field, method, relation-label and
+ * The written contract is `__tests__/person-entities.contract.test.ts`: the frozen field, method, relation-label and
  * error tables. It adds no table, no column and no migration — a person is an existing
  * `entity_instances` row with `type = 'person'`.
  * @beta @since 5.0.0
@@ -578,7 +578,7 @@ export type {
  * start, the ledger-backed self-set wake intentions, and the schedule evaluation a base timer reads
  * instead of polling.
  *
- * The written contract is `docs/time-awareness.md`: the frozen context field list, the intention
+ * The written contract is `__tests__/time-awareness.contract.test.ts`: the frozen context field list, the intention
  * record shape and API, the dream-window evaluation and the `prospective-due` producer. Everything
  * takes an injected `now`, so no caller sleeps and a test drives a month in milliseconds.
  * @beta @since 5.0.0
@@ -632,7 +632,7 @@ export type {
  * recompiles that ledger, and entering default recall with its own priority and decay rather than
  * mixed into the ordinary compiled-memory ranking.
  *
- * The written contract is `docs/profile-compilation.md`: the frozen ledger, method, field, event,
+ * The written contract is `__tests__/profile-compilation.contract.test.ts`: the frozen ledger, method, field, event,
  * priority and error tables plus each ledger's exclusion rule. It adds no table, no column and no
  * migration — every version of an entry is an existing `memory_events` row.
  * @beta @since 5.0.0
@@ -674,11 +674,11 @@ export type {
  * reason, confidence, freshness and sensitivity tier; the shell decides whether to speak. Grading
  * is deterministic — no model call — and keychain-marked content is high and hard-withheld.
  *
- * The written contract is `docs/surfacing-candidates.md`: the frozen channel, source, tier,
+ * The written contract is `__tests__/surfacing-candidates.contract.test.ts`: the frozen channel, source, tier,
  * candidate-field, classifier and error tables, plus the narrow `SensitivityTagSource` interface
  * F10's life-information marks will enter through. F7's feedback face (#161) adds the owner's
  * engaged/ignored/stopped reactions and the deterministic proactive modulation; its contract is
- * `docs/surfacing-feedback.md`. @beta @since 5.0.0
+ * `__tests__/surfacing-feedback.contract.test.ts`. @beta @since 5.0.0
  */
 export {
   SENSITIVE_TAG_FIELDS,
@@ -759,7 +759,7 @@ export type {
 
 /**
  * Occasion scope (#162): the connection's channel → occasion binding, and the deterministic
- * visibility rule recall and surfacing share. Contract: `docs/occasion-scope.md`.
+ * visibility rule recall and surfacing share. Contract: `__tests__/occasion-scope.contract.test.ts`.
  * @beta @since 5.0.0
  */
 export {

@@ -191,7 +191,7 @@ A `SKILL.md` guide is read the same way, by naming the file: `cogmem import open
 
 ## Documentation
 
-- Using it — [installing](docs/install.md) · [the memory observatory](docs/observatory.md)
+- Using it — [installing](docs/install.md)
 - Understanding it — [benchmarks](BENCHMARKS.md) · [why a recall happened](RECALL_EXPLAINABILITY.md)
 - Operating it — [security and privacy](SECURITY.md) · [architecture decisions](docs/adr/)
 

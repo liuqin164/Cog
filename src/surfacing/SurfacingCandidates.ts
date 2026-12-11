@@ -4,8 +4,8 @@
  * The kernel answers with candidates and their reasons; the shell decides whether to speak, and
  * how. This face is a pull query — it owns no storage, holds no timer and calls no model. It reads
  * only products that already exist: F2's due wake intentions and prospective memories, F5's profile
- * entries, and the ledger's raw turns. The written contract is `docs/surfacing-candidates.md`,
- * held by `__tests__/surfacing-candidates.contract.test.ts`.
+ * entries, and the ledger's raw turns. The written contract is held by
+ * `__tests__/surfacing-candidates.contract.test.ts`.
  *
  * Sensitivity is deterministic. A keychain mark is high and is hard-withheld from both channels,
  * because #142 already forbids that text from every read lane. Other high candidates are withheld

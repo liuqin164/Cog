@@ -894,8 +894,8 @@ export class MemoryKernel extends KernelServices {
    * The time context block a shell hands the agent at wake or turn start (F2 of #156).
    *
    * Computed from the ledger at an injected instant — the agent never queries it, and nothing here
-   * reads `Date.now()` when `now` is given. Field meanings and the frozen field list are in
-   * `docs/time-awareness.md`.
+   * reads `Date.now()` when `now` is given. Field meanings and the frozen field list are asserted in
+   * `__tests__/time-awareness.contract.test.ts`.
    */
   temporalContext(input: {
     projectId: string;

@@ -26,7 +26,7 @@
  * `checklist` entry whose domain the task hits is included whole — no truncation, no excerpt —
  * whichever budget the caller passes.
  *
- * The written contract is `docs/procedure-compilation.md`, held by
+ * The written contract is held by
  * `__tests__/procedure-compilation.contract.test.ts`.
  */
 import { createHash } from 'node:crypto';

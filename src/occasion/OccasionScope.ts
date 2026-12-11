@@ -8,7 +8,7 @@
  *
  * The rule is deliberately small: the registry, the material classification and one visibility
  * function. The contract, including the minimal channel shape F12 will consume, is
- * `docs/occasion-scope.md`.
+ * `__tests__/occasion-scope.contract.test.ts`.
  */
 import { isImportedMaterial } from '../agent/AgentScopeRules.js';
 import type { SensitivityTier } from '../surfacing/SurfacingCandidates.js';
