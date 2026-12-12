@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createMemoryKernel } from '../src/factory.js';
+import { recognizeCommitments } from '../src/commitment/CommitmentRecognition.js';
 
 const PROJECT = 'owner-paths';
 const NOW = Date.UTC(2026, 11, 12, 0, 0);
@@ -13,6 +14,17 @@ function record(k: ReturnType<typeof kernel>, text: string, occurredAt: number) 
 }
 
 describe('owner commitment paths', () => {
+  test('special characters stay verbatim and a URL question mark is not a question', () => {
+    const k = kernel();
+    const content = '明天下午三点交报告🎉 #项目A @王芳 「终稿」 https://example.com/a?b=1&c=2';
+    record(k, content, NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW })[0]!.content).toBe(content);
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW })[0]!.dueAt).toBe(Date.UTC(2026, 11, 13, 6));
+    expect(recognizeCommitments({ text: '明天把https://example.com/a?b=1发给客户吗', role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    k.close();
+  });
+
   test('ASR homophone typos normalize into a real commitment', () => {
     const k = kernel();
     record(k, '我下个里拜三下午三电去银行跟新资料，别忘了。', NOW);
