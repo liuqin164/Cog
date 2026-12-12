@@ -953,11 +953,26 @@ export class CompanionShell implements ShellControl, AttachShell {
   }
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
     const pending = this.currentProposals().filter((proposal) => proposal.status === 'pending' && (proposal.kind === undefined || proposal.kind === 'command'));
-    const confirm = /^\s*(?:确认|确定|好的|可以)\s*[。.!！]?\s*$/u.test(text);
+    const confirmAll = /^\s*(?:全部确认|都确认|全确认)\s*[。.!！]?\s*$/u.test(text);
+    const confirm = confirmAll || /^\s*(?:确认|确定|好的|可以)\s*[。.!！]?\s*$/u.test(text);
     const cancel = /^\s*(?:算了|取消|不用了|别改了)\s*[。.!！]?\s*$/u.test(text);
     if (this.machine.runtime.suspension?.kind !== 'question' && pending.length > 0 && (confirm || cancel)) {
       const runId = `proposal-${Date.now().toString(36)}`;
       onRunStart?.(runId);
+      const commands = new Set(pending.map((proposal) => proposal.command));
+      if (confirm && !confirmAll && commands.size > 1) {
+        const groupLabel = commands.size === 2 ? '有两组' : `有 ${commands.size} 组`;
+        const assistantText = `${groupLabel}不同提议待确认：${pending.map((proposal) => `${proposal.command} ${proposal.args}`.trim()).join('；')}。请逐条确认，或说「全部确认」应用全部。`;
+        try {
+          this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 });
+          this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 });
+        } catch {}
+        const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
+        await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
+        await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
+        if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
+        return summary;
+      }
       try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
       const replies: string[] = [];
       let ok = 0;

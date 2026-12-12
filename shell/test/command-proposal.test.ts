@@ -471,3 +471,49 @@ describe('settled proposals are retained under a bound (round 23)', () => {
     expect(registry.pending()).toHaveLength(1);
   });
 });
+
+describe('natural confirmation of pending proposals', () => {
+  test('确认 applies a pending command proposal and 算了 discards it', async () => {
+    const dir = makeTempDir();
+    const shell = makeShell(dir, offering('pause', '你刚说今天很累'), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      await shell.submit('我累了');
+      expect(shell.currentProposals()).toHaveLength(1);
+      const confirmed = await shell.submit('确认');
+      expect(confirmed?.assistantText).toContain('已暂停捕获');
+      expect(shell.capturePaused).toBe(true);
+      expect(shell.currentProposals()).toHaveLength(0);
+
+      const shell2 = makeShell(makeTempDir(), offering('pause', '再试一次'), { dream: NO_DREAM });
+      await shell2.start();
+      await shell2.submit('我累了');
+      const cancelled = await shell2.submit('算了');
+      expect(cancelled?.assistantText).toContain('已作废');
+      expect(shell2.capturePaused).toBe(false);
+      expect(shell2.currentProposals()).toHaveLength(0);
+      await shell2.stop();
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('确认 refuses to apply different proposal groups until 全部确认', async () => {
+    const shell = makeShell(makeTempDir(), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      shell.proposals.propose({ command: 'pause', reason: '测试暂停' });
+      shell.proposals.propose({ command: 'status', reason: '测试状态' });
+      const asked = await shell.submit('确认');
+      expect(asked?.assistantText).toContain('有两组不同提议');
+      expect(shell.currentProposals()).toHaveLength(2);
+      expect(shell.capturePaused).toBe(false);
+      const all = await shell.submit('全部确认');
+      expect(all?.assistantText).toContain('已暂停捕获');
+      expect(shell.currentProposals()).toHaveLength(0);
+      expect(shell.capturePaused).toBe(true);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+});
