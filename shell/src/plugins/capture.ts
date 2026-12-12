@@ -531,6 +531,9 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
             if (!buffer.userEventId) {
               buffer.userEventId = written.event.eventId;
               buffer.primaryUserText = content;
+              kernel.commitments.correctContentFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              kernel.commitments.changeRecurrenceFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              kernel.commitments.cancelMinuteFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
             }
           }
         }
@@ -637,12 +640,6 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           } else {
             const result = await service.captureRun(summary, threadId);
             if (result.receipt) await eventBus.emit('commitment_receipt', result.receipt);
-          }
-          const correctionText = buffer?.primaryUserText ?? buffer?.userText ?? '';
-          if (origin === 'user' && buffer?.userEventId && correctionText) {
-            kernel.commitments.correctContentFromText({ projectId: config.projectId, text: correctionText, evidenceEventId: buffer.userEventId, now: Date.now() });
-            kernel.commitments.changeRecurrenceFromText({ projectId: config.projectId, text: correctionText, evidenceEventId: buffer.userEventId, now: Date.now() });
-            kernel.commitments.cancelMinuteFromText({ projectId: config.projectId, text: correctionText, evidenceEventId: buffer.userEventId, now: Date.now() });
           }
           kernel.commitments.compile({ projectId: config.projectId, now: Date.now() });
         } catch (error) {

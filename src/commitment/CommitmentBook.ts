@@ -20,6 +20,7 @@
 import { createHash } from 'node:crypto';
 
 import type { EventStore } from '../store/EventStore.js';
+import { localDateFor, resolveTimeZone, zonedTime } from '../utils/LocalDateContext.js';
 import type { MemoryEvent, MemorySourceRef } from '../types/index.js';
 import {
   COMMITMENT_OWNERS,
@@ -190,6 +191,8 @@ interface BasePromise {
   dueAt?: number;
   dueCondition?: string;
   recurrenceDays?: number;
+  recurrenceMonths?: number;
+  recurrenceDay?: number;
   relativeMinutes?: boolean;
   confidence: CommitmentConfidence;
   sourceRefs: MemorySourceRef[];
@@ -322,6 +325,27 @@ function isOpenStatus(status: CommitmentStatus): status is 'pending' | 'due_soon
 }
 
 /** The occurrence a mark applies to: the original due instant, or the latest snooze resume. */
+function addMonthsClamped(timestamp: number, months: number, anchor: number | undefined, zone: string): number {
+  const [year, month, day] = localDateFor(timestamp, zone).split('-').map(Number) as [number, number, number];
+  const monthIndex = month - 1 + months;
+  const nextYear = year + Math.floor(monthIndex / 12);
+  const nextMonth = ((monthIndex % 12) + 12) % 12;
+  const last = new Date(Date.UTC(nextYear, nextMonth + 1, 0)).getUTCDate();
+  const timeOfDayMs = timestamp - zonedTime(year, month, day, 0, 0, zone);
+  return zonedTime(nextYear, nextMonth + 1, Math.min(anchor ?? day, last), 0, 0, zone) + timeOfDayMs;
+}
+
+function nextRecurrence(timestamp: number, days: number | undefined, months: number | undefined, anchor: number | undefined, now: number, zone: string): number {
+  if (months && months > 0) {
+    let next = timestamp;
+    do { next = addMonthsClamped(next, months, anchor, zone); } while (next <= now);
+    return next;
+  }
+  let next = timestamp + (days ?? 1) * 86_400_000;
+  while (next <= now) next += (days ?? 1) * 86_400_000;
+  return next;
+}
+
 function occurrenceKeyOf(state: StoredCommitment, dueAt: number | undefined): number {
   return state.resumeAt ?? dueAt ?? 0;
 }
@@ -410,11 +434,11 @@ export class CommitmentBook {
         opened += 1;
       }
       if (promise.closed && !state?.closed) {
+        const months = promise.recurrenceMonths;
         const days = promise.recurrenceDays;
-        if (days && days > 0 && promise.owner === 'user' && state?.base) {
+        if (((days && days > 0) || (months && months > 0)) && promise.owner === 'user' && state?.base) {
           if (state.lastCompletionAt === promise.closed.at) continue;
-          let next = (state.dueOverride ?? promise.dueAt ?? now) + days * 86_400_000;
-          while (next <= now) next += days * 86_400_000;
+          const next = nextRecurrence(state.dueOverride ?? promise.dueAt ?? now, days, months, promise.recurrenceDay, now, resolveTimeZone(this.events.getProjectTimeZone()));
           this.appendMark(projectId, promise.commitmentId, 'COMMITMENT_UPDATED', { dueAt: next, occurrenceCompleted: true, completionAt: promise.closed.at, evidenceEventId: promise.closed.sourceRefs[promise.closed.sourceRefs.length - 1]?.eventId, at: now }, now);
           state.dueOverride = next;
           state.lastCompletionAt = promise.closed.at;
@@ -608,6 +632,7 @@ export class CommitmentBook {
 
   correctContentFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'corrected' | 'ambiguous' | 'none'; entry?: CommitmentEntry } {
     const projectId = requiredText(input.projectId, 'project_id_required');
+    if (/(?:时间|日期).{0,10}(?:改成|改为|改到)/u.test(input.text)) return { status: 'none' };
     const match = /([^\s，。！？]{1,20}?)(?:改成|改为|改到)([^\s，。！？]{1,40})/u.exec(input.text);
     if (!match) return { status: 'none' };
     const parts = match[1]!.split(/[里的]/u);
@@ -634,10 +659,10 @@ export class CommitmentBook {
     if (!state || !entry) throw commitmentError('commitment_unknown', commitmentId);
     if (state.closed) return entry;
     const days = state.base?.recurrenceDays;
-    if (!days) return entry;
+    const months = state.base?.recurrenceMonths;
+    if (!days && !months) return entry;
     const dueKey = occurrenceKeyOf(state, entry.dueAt);
-    let next = (entry.dueAt ?? now) + days * 86_400_000;
-    while (next <= now) next += days * 86_400_000;
+    const next = nextRecurrence(entry.dueAt ?? now, days, months, state.base?.recurrenceDay, now, resolveTimeZone(this.events.getProjectTimeZone()));
     this.appendMark(projectId, commitmentId, 'COMMITMENT_SKIPPED', { dueKey, dueAt: next, evidenceEventId: evidence.eventId, at: now }, now);
     state.dueOverride = next;
     state.resumeAt = undefined;
@@ -649,9 +674,9 @@ export class CommitmentBook {
 
   changeRecurrenceFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'skipped' | 'cancelled' | 'ambiguous' | 'none' } {
     const projectId = requiredText(input.projectId, 'project_id_required');
-    if (!/(取消|不开了|不进行|停办|停掉|别开了)/u.test(input.text)) return { status: 'none' };
+    if (!/(取消|不开了|不进行|停办|停掉|别开了|不交了|不付了|不再交|不再付|不续了)/u.test(input.text)) return { status: 'none' };
     const states = this.states(projectId);
-    const matches = [...states.values()].filter((state) => state.base && !state.closed && (state.base.recurrenceDays ?? 0) > 0 && sharesCommitmentContent(state.base.content, input.text));
+    const matches = [...states.values()].filter((state) => state.base && !state.closed && ((state.base.recurrenceDays ?? 0) > 0 || (state.base.recurrenceMonths ?? 0) > 0) && sharesCommitmentContent(state.base.content, input.text));
     if (matches.length === 0) return { status: 'none' };
     if (matches.length > 1) return { status: 'ambiguous' };
     const commitmentId = matches[0]!.base!.commitmentId;
@@ -667,7 +692,9 @@ export class CommitmentBook {
   cancelMinuteFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'cancelled' | 'ambiguous' | 'none' } {
     const projectId = requiredText(input.projectId, 'project_id_required');
     if (!/(?:不用|不要|别|无需)(?:再)?提醒/u.test(input.text)) return { status: 'none' };
-    const matches = [...this.states(projectId).values()].filter((state) => state.base && !state.closed && state.base.relativeMinutes === true);
+    const target = (/(?:不用|不要|别|无需)(?:再)?提醒(?:我)?\s*([^，,。！!；;\s]*)/u.exec(input.text)?.[1] ?? '').replace(/[了。！!\s]/gu, '').trim();
+    let matches = [...this.states(projectId).values()].filter((state) => state.base && !state.closed && state.base.relativeMinutes === true);
+    if (target) matches = matches.filter((state) => state.base!.content.includes(target));
     if (matches.length === 0) return { status: 'none' };
     if (matches.length > 1) return { status: 'ambiguous' };
     this.cancel({ projectId, commitmentId: matches[0]!.base!.commitmentId, evidenceEventId: input.evidenceEventId, now: input.now });
@@ -720,11 +747,11 @@ export class CommitmentBook {
     if (!state || !entry) throw commitmentError('commitment_unknown', input.commitmentId);
     if (state.closed) return entry;
     const days = state.base?.recurrenceDays;
-    if (days && days > 0) {
+    const months = state.base?.recurrenceMonths;
+    if ((days && days > 0) || (months && months > 0)) {
       const evidence = this.events.getEvent(input.evidenceEventId);
       if (!evidence || (evidence.projectId ?? '') !== projectId) throw commitmentError('invalid_commitment_evidence', input.evidenceEventId);
-      let next = (dueAtOf(state) ?? now) + days * 86_400_000;
-      while (next <= now) next += days * 86_400_000;
+      const next = nextRecurrence(dueAtOf(state) ?? now, days, months, state.base?.recurrenceDay, now, resolveTimeZone(this.events.getProjectTimeZone()));
       this.appendMark(projectId, state.base!.commitmentId, 'COMMITMENT_UPDATED', { dueAt: next, occurrenceCompleted: true, completionAt: evidence.occurredAt, evidenceEventId: evidence.eventId, at: now }, now);
       state.lastCompletionAt = evidence.occurredAt;
       state.dueOverride = next;
@@ -861,6 +888,8 @@ export class CommitmentBook {
           dueAt: signal.dueAt,
           dueCondition: signal.dueCondition,
           recurrenceDays: signal.recurrenceDays,
+          recurrenceMonths: signal.recurrenceMonths,
+          recurrenceDay: signal.recurrenceDay,
           relativeMinutes: signal.relativeMinutes,
           confidence: signal.confidence,
           sourceRefs: [refOf(event)],
@@ -1026,6 +1055,8 @@ function baseFromPayload(payload: Record<string, unknown>): BasePromise | undefi
     dueAt: typeof payload.dueAt === 'number' ? payload.dueAt : undefined,
     dueCondition: typeof payload.dueCondition === 'string' ? payload.dueCondition : undefined,
     recurrenceDays: typeof payload.recurrenceDays === 'number' ? payload.recurrenceDays : undefined,
+    recurrenceMonths: typeof payload.recurrenceMonths === 'number' ? payload.recurrenceMonths : undefined,
+    recurrenceDay: typeof payload.recurrenceDay === 'number' ? payload.recurrenceDay : undefined,
     relativeMinutes: payload.relativeMinutes === true,
     confidence: payload.confidence === 'tentative' ? 'tentative' : 'explicit',
     sourceRefs: Array.isArray(payload.sourceRefs) ? payload.sourceRefs as MemorySourceRef[] : [],

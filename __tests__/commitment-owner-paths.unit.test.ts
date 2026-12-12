@@ -24,6 +24,19 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a targeted cancellation closes only the named minute reminder', () => {
+    const k = kernel();
+    record(k, '五分钟后提醒我关火', NOW);
+    record(k, '十分钟后提醒我喝水', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const evidence = record(k, '不用提醒关火了，谢谢', NOW + 60_000);
+    expect(k.commitments.cancelMinuteFromText({ projectId: PROJECT, text: '不用提醒关火了，谢谢', evidenceEventId: evidence.eventId, now: NOW + 60_000 }).status).toBe('cancelled');
+    const entries = k.commitments.list({ projectId: PROJECT, now: NOW + 60_000, limit: 10 });
+    expect(entries.find((entry) => entry.content.includes('关火'))!.status).toBe('cancelled');
+    expect(entries.find((entry) => entry.content.includes('喝水'))!.status).not.toBe('cancelled');
+    k.close();
+  });
+
   test('two nearby minute reminders surface once each in due order', () => {
     const k = kernel();
     record(k, '十分钟后提醒我喝水', NOW);
@@ -83,6 +96,97 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('common-noun subjects and pronouns do not become owner promises', () => {
+    const k = kernel();
+    record(k, '明天房费交了', NOW);
+    record(k, '明天报告送过来', NOW);
+    record(k, '明天王芳送文件', NOW);
+    record(k, '明天我和王芳上午十点开会', NOW);
+    record(k, '她明天下午三点来取文件', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entries = k.commitments.list({ projectId: PROJECT, now: NOW, limit: 20 });
+    expect(entries).toHaveLength(3);
+    expect(entries.map((entry) => entry.content).sort()).toEqual(['她明天下午三点来取文件', '明天我和王芳上午十点开会', '明天王芳送文件']);
+    expect(entries.filter((entry) => entry.owner === 'third-party')).toHaveLength(2);
+    expect(entries.filter((entry) => entry.owner === 'user')).toHaveLength(1);
+    k.close();
+  });
+
+  test('a monthly eight-am due keeps its local date across months', () => {
+    const k = kernel();
+    const jan15 = Date.UTC(2026, 0, 15, 1);
+    record(k, '每月1号上午八点交房租', jan15);
+    k.commitments.compile({ projectId: PROJECT, now: jan15 });
+    expect(k.commitments.list({ projectId: PROJECT, now: jan15 })[0]!.dueAt).toBe(Date.UTC(2026, 0, 31, 23));
+    const feb1 = Date.UTC(2026, 1, 1, 1);
+    record(k, '房租交了', feb1);
+    k.commitments.compile({ projectId: PROJECT, now: feb1 });
+    expect(k.commitments.list({ projectId: PROJECT, now: feb1 })[0]!.dueAt).toBe(Date.UTC(2026, 1, 28, 23));
+    k.close();
+  });
+
+  test('a three-character Chinese month day parses as the anchor', () => {
+    const k = kernel();
+    const jan15 = Date.UTC(2026, 0, 15, 1);
+    record(k, '每月三十一号上午九点交房租', jan15);
+    k.commitments.compile({ projectId: PROJECT, now: jan15 });
+    const entry = k.commitments.list({ projectId: PROJECT, now: jan15 })[0]!;
+    expect(entry.dueAt).toBe(Date.UTC(2026, 0, 31, 0));
+    k.close();
+  });
+
+  test('monthly month-end clamps February and then returns to the 31st', () => {
+    const k = kernel();
+    const jan31 = Date.UTC(2026, 0, 31, 1);
+    record(k, '每月31号上午九点交房租', jan31);
+    k.commitments.compile({ projectId: PROJECT, now: jan31 });
+    expect(k.commitments.list({ projectId: PROJECT, now: jan31 })[0]!.dueAt).toBe(Date.UTC(2026, 1, 28, 0));
+    const feb28 = Date.UTC(2026, 1, 28, 1);
+    record(k, '房租交了', feb28);
+    k.commitments.compile({ projectId: PROJECT, now: feb28 });
+    expect(k.commitments.list({ projectId: PROJECT, now: feb28 })[0]!.dueAt).toBe(Date.UTC(2026, 2, 31, 0));
+    k.commitments.compile({ projectId: PROJECT, now: feb28 });
+    expect(k.commitments.list({ projectId: PROJECT, now: feb28 })[0]!.dueAt).toBe(Date.UTC(2026, 2, 31, 0));
+    k.close();
+  });
+
+  test('monthly skip and series cancel work like weekly', () => {
+    const k = kernel();
+    record(k, '每月1号上午九点交房租', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW })[0]!.dueAt).toBe(Date.UTC(2027, 0, 1, 0));
+    const skip = record(k, '下个月的房租取消，后面的照常', NOW + 60_000);
+    expect(k.commitments.changeRecurrenceFromText({ projectId: PROJECT, text: '下个月的房租取消，后面的照常', evidenceEventId: skip.eventId, now: NOW + 60_000 }).status).toBe('skipped');
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 60_000 })[0]!.dueAt).toBe(Date.UTC(2027, 1, 1, 0));
+    const cancel = record(k, '房租以后都不交了', NOW + 120_000);
+    expect(k.commitments.changeRecurrenceFromText({ projectId: PROJECT, text: '房租以后都不交了', evidenceEventId: cancel.eventId, now: NOW + 120_000 }).status).toBe('cancelled');
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 120_000 })[0]!.status).toBe('cancelled');
+    k.close();
+  });
+
+  test('半个小时后 is a thirty-minute reminder', () => {
+    const k = kernel();
+    record(k, '半个小时后提醒我关火', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW })[0]!.dueAt).toBe(NOW + 30 * 60_000);
+    k.close();
+  });
+
+  test('relative hours and half cross midnight and surface once', () => {
+    const k = kernel();
+    const late = Date.UTC(2026, 11, 12, 14, 30);
+    record(k, '两小时后提醒我吃药', late);
+    record(k, '一个半小时后提醒我关火', late);
+    k.commitments.compile({ projectId: PROJECT, now: late });
+    const entries = k.commitments.list({ projectId: PROJECT, now: late, limit: 10 });
+    expect(entries.map((entry) => entry.dueAt).sort()).toEqual([Date.UTC(2026, 11, 12, 16), Date.UTC(2026, 11, 12, 16, 30)]);
+    expect(k.commitments.surfaceDue({ projectId: PROJECT, owner: 'user', now: Date.UTC(2026, 11, 12, 15) })).toEqual([]);
+    expect(k.commitments.surfaceDue({ projectId: PROJECT, owner: 'user', now: Date.UTC(2026, 11, 12, 16), limit: 10 })).toHaveLength(1);
+    expect(k.commitments.surfaceDue({ projectId: PROJECT, owner: 'user', now: Date.UTC(2026, 11, 12, 16, 30), limit: 10 })).toHaveLength(1);
+    expect(k.commitments.surfaceDue({ projectId: PROJECT, owner: 'user', now: Date.UTC(2026, 11, 12, 16, 30), limit: 10 })).toEqual([]);
+    k.close();
+  });
+
   test('skipping one week keeps the weekly series and cancelling the series closes it', () => {
     const k = kernel();
     record(k, '每周一上午九点开周会', NOW);
@@ -130,6 +234,17 @@ describe('owner commitment paths', () => {
     const result = k.commitments.correctContentFromText({ projectId: PROJECT, text: '明天上午的复查改成下午', evidenceEventId: evidence.eventId, now: NOW + 60_000 });
     expect(result.status).toBe('none');
     expect(k.commitments.list({ projectId: PROJECT, now: NOW + 60_000 })[0]!.content).toBe('明天上午去医元复查');
+    k.close();
+  });
+
+  test('a combined content and time correction is not half-applied', () => {
+    const k = kernel();
+    record(k, '明天去医元复查', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const evidence = record(k, '把医元改成医院，时间改成下午三点', NOW + 60_000);
+    const result = k.commitments.correctContentFromText({ projectId: PROJECT, text: '把医元改成医院，时间改成下午三点', evidenceEventId: evidence.eventId, now: NOW + 60_000 });
+    expect(result.status).toBe('none');
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 60_000 })[0]!.content).toBe('明天去医元复查');
     k.close();
   });
 

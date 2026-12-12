@@ -14,15 +14,17 @@ export interface CommitmentSignal {
   dueCondition?: string;
   confidence: CommitmentConfidence;
   recurrenceDays?: number;
+  recurrenceMonths?: number;
+  recurrenceDay?: number;
   relativeMinutes?: boolean;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
-const FUTURE = /(明天|后天|大后天|今晚|今天|每天|每日|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|分钟|分|周|星期|个月)(后|之后|之内|以内)|明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:上午|下午|晚上|今晚|今夜)\s*[\d一二三四五六七八九十两]+\s*点|(?:月|火|水|木|金|土|日)曜日|までに|まで|つもり|予定|します|する|後で|あとで|すぐ|tomorrow|tonight|today|need\s+to|have\s+to|must\b|going\s+to|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
+const FUTURE = /(明天|后天|大后天|今晚|今天|每天|每日|每月|每个月|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|分钟|分|周|星期|个月)(后|之后|之内|以内)|明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:上午|下午|晚上|今晚|今夜)\s*[\d一二三四五六七八九十两]+\s*点|(?:月|火|水|木|金|土|日)曜日|までに|まで|つもり|予定|します|する|後で|あとで|すぐ|tomorrow|tonight|today|need\s+to|have\s+to|must\b|going\s+to|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
 
-const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|还(?!是|有|好|在|行|没)|补|整理|放|接(?:孩子|人|机|回来)|看(?:牙医|医生|病)|去(?:医院|诊所|公司|学校|机场|车站|役所|银行|超市|健身房)|取(?:货|快递|件|护照|票|钱|东西)|拿(?:药|快递|件|东西)|复查|陪|开(?:周会|会|工|庭)|请(?!问|假|教|示|求)|送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
+const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|还(?!是|有|好|在|行|没)|补|整理|放|接(?:孩子|人|机|回来)|看(?:牙医|医生|病)|去(?:医院|诊所|公司|学校|机场|车站|役所|银行|超市|健身房)|取(?:货|快递|件|护照|票|钱|东西|文件)|拿(?:药|快递|件|东西)|复查|体检|陪|开(?:周会|会|工|庭)|请(?!问|假|教|示|求)|送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
 
 const FIRST_PERSON = /(?:我(?!们)|私|僕|俺|わたし|ぼく|おれ)/;
 const FIRST_PERSON_PLURAL = /我们/;
@@ -42,7 +44,7 @@ const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(
 // "确认一下我就帮你更新" is a confirmation request, not a promise; mining it produced a false
 // receipt in the correction probe (2026-12-11).
 // A conditional offer ("要的话我可以…") is not a promise; mining it produced a receipt.
-const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接)/u;
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|我这边只跟着|只跟着|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接)/u;
 const AMBIGUITY_ASIDE = /(?:日期|时间|哪一天).{0,8}先跟你确认/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
@@ -51,9 +53,10 @@ const THIRD_PARTY = /(他|她|他们|她们|客服|对方|供应商|房东|同�
 const AGENT_RECEIVES_ACTION = /(?:发|交|送|寄|转|回复|答复|告诉|通知|上传|更新|补|还)(?:给)?我(?=$|[，,。.!！?？\s）)]|吧|啊|呢|啦|呀|哈|嘛|哦|噢|哟)/u;
 const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|告诉|还|送|寄|转|交|send|reply|answer|contact)(我|你|me|you)/i;
 
+const RELATIVE_DURATION = /(?:(?:[\d一二三四五六七八九十两]+\s*)?半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*(?:分钟|分)|[\d一二三四五六七八九十两]+\s*个?\s*半\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*个?\s*(?:小时|钟头))(?:后|之后|以后|之内|以内)/u;
 const CONDITION = /(发货|到货|收到|收货|开(?:周会|会|工|庭)|开完会|会议结束|签约|审批通过|确认后)(之?后|以后|后)/;
 
-const SUBJECTLESS_TIME = /^\s*(?:大后天|后天|明天|明早|明晚|下周|下个?月|这周|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|今晚|今早|上午|下午|晚上|每天|每日|\d{1,2}\s*点|\d+\s*分钟)/u;
+const SUBJECTLESS_TIME = /^\s*(?:大后天|后天|明天|明早|明晚|下周|下个?月|这周|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|今晚|今早|上午|下午|晚上|每天|每日|每月|每个月|\d{1,2}\s*点|\d+\s*分钟)/u;
 const JA_FUTURE = /(明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:月|火|水|木|金|土|日)曜日|までに|つもり|予定|します|する|後で|あとで|すぐ)/u;
 const JA_ACTION = /(送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告)/u;
 const QUESTION_START = /^(你|您|能否|是否|可不可以|能不能|要不要|would\s+you|could\s+you|can\s+you|do\s+you)/i;
@@ -86,18 +89,22 @@ function clausesOf(text: string): string[] {
 }
 
 /** Backticked text is quoted material (a command, a path), not the speaker's own promise. */
+const RELATIVE_HEAD = /^\s*(?:半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*个?\s*半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*(?:分钟|分|个?\s*(?:小时|钟头)))(?:后|之后|以后|之内|以内)/u;
 const TIME_HEAD = /^\s*(?:(?:大后天|后天|明天|明早|明晚|今天|今晚|今夜|下周|下个?月|这周|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|中午|晚上|凌晨|早上|明早|\d{1,2}[:：]\d{2}|[\d一二三四五六七八九十两]{1,3}\s*点)\s*)+/u;
 
 const SURNAMES = /^[赵钱孙李周吴郑王冯陈卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜谢邹喻柏窦章云苏潘葛范彭郎鲁韦昌马苗凤花方俞任袁柳鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于傅皮卞齐康伍余顾孟平黄和穆萧尹姚邵汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯管卢莫房裘缪解应宗丁宣邓郁单杭洪包诸左石崔吉龚程邢裴陆荣翁荀羊惠甄曲家封芮储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯全郗班仰秋仲伊宫宁仇栾甘厉戎祖武符刘景詹束龙叶幸司韶黎白怀蒲鄂索咸赖卓蔺屠蒙池乔闻党翟谭贡劳姬申扶冉宰郦雍桑桂濮牛寿通边燕冀浦尚农温庄晏柴瞿阎慕连茹习艾鱼容向古易慎戈廖庾居衡步都耿满弘匡国文寇广禄阙东欧沃利蔚越隆师巩聂晁融冷辛简饶曾沙养鞠丰巢关蒯相查荆红游权盖益桓公]/u;
 const ROLE_SUBJECT = /^(?:客户|同事|朋友|供应商|房东|快递员|医生|护士|老师|司机|客服|对方|商家|银行|平台|卖家|买家|领导|经理|邻居|家人|爸|妈|哥|姐|弟|妹)/u;
-const ACTION_AT_START = /^(?:送|来|去|取|拿|开|做|帮|负责|寄|发|交|带|接|准备|安排|复查|处理|确认|联系|通知|告诉|更新|还|补|整理|放|陪|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒)/u;
+const COMMON_NOUN_TAIL = /[费件递告单票钱事物料款税险房水电气油卡码表业租药饭菜酒米面]/u;
+const PRONOUN_SUBJECT = /^(?:他|她|他们|她们)(?!说|答应|承诺|表示|称)/u;
+const ACTION_AT_START = /^(?:送|来|去|取|拿|开|做|帮|负责|寄|发|交|带|接|准备|安排|复查|体检|处理|确认|联系|通知|告诉|更新|还|补|整理|放|陪|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒)/u;
 function explicitOtherSubject(prose: string): boolean {
   if (FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose)) return false;
-  const rest = prose.replace(TIME_HEAD, '').trim();
+  const rest = prose.replace(TIME_HEAD, '').replace(RELATIVE_HEAD, '').trim();
   for (let length = 2; length <= 4; length += 1) {
     const subject = rest.slice(0, length);
     if (subject.length < length) return false;
     if (FUTURE.test(subject) || ACTION.test(subject)) continue;
+    if (COMMON_NOUN_TAIL.test(subject.slice(-1))) continue;
     if (!SURNAMES.test(subject) && !ROLE_SUBJECT.test(subject)) continue;
     const after = rest.slice(length).replace(TIME_HEAD, '').trim();
     if (ACTION_AT_START.test(after)) return true;
@@ -182,6 +189,9 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   if (condition) return { dueCondition: condition[0] };
   const relative = /([\d一二三四五六七八九十两]+)\s*(?:分钟|分)(?:后|之后|以后|之内|以内)/u.exec(text);
   if (relative) return { dueAt: now + chineseNumber(relative[1]!) * 60_000 };
+  const relativeHalf = /([\d一二三四五六七八九十两]+)\s*个?\s*半\s*(?:小时|钟头)(?:后|之后|以后|之内|以内)/u.exec(text);
+  if (relativeHalf) return { dueAt: now + (chineseNumber(relativeHalf[1]!) * 60 + 30) * 60_000 };
+  if (/半\s*个?\s*(?:小时|钟头)(?:后|之后|以后|之内|以内)/u.test(text)) return { dueAt: now + 30 * 60_000 };
 
   const zone = resolveTimeZone(timeZone);
   const named = NAMED_ZONES.find((item) => text.includes(`${item.name}时间`));
@@ -190,6 +200,25 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   const today = localDay(now, zone);
   const at = (days: number, hour = 18, minute = 0): { dueAt: number } => clock(localClock(today, days, hour, zone, minute));
 
+  const monthly = /(?:每月|每个月)\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(text);
+  if (monthly) {
+    const day = chineseNumber(monthly[1]!);
+    const clockTime = /(?:^|[^\d])([01]?\d|2[0-3])[:：]([0-5]\d)/u.exec(text);
+    const spoken = /(?:上午|早上|下午|晚上|夜里|今晚|今夜)?\s*([\d一二三四五六七八九十两]+)\s*点/u.exec(text);
+    let hour = clockTime ? Number(clockTime[1]) : spoken ? chineseNumber(spoken[1]!) : 18;
+    const minute = clockTime ? Number(clockTime[2]) : 0;
+    const period = /(上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
+    if ((period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') && hour < 12) hour += 12;
+    else if ((period === '上午' || period === '早上') && hour === 12) hour = 0;
+    for (let offset = 0; offset < 4; offset += 1) {
+      const monthIndex = today.month - 1 + offset;
+      const year = today.year + Math.floor(monthIndex / 12);
+      const month = (monthIndex % 12) + 1;
+      const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      const due = zonedTime(year, month, Math.min(day, last), hour, minute, zone);
+      if (due > now) return clock(due);
+    }
+  }
   if (/下个?月(?:的)?今天|下个?月同日/u.test(text)) {
     const month = today.month === 12 ? 1 : today.month + 1;
     const year = today.month === 12 ? today.year + 1 : today.year;
@@ -422,6 +451,21 @@ export function recognizeCommitments(input: {
       : prose;
     if (isRefused(screened)) continue;
     if (roleOwner === 'user' && !recordRequest && /^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)/u.test(prose)) continue;
+    if (roleOwner === 'user' && /^(?:[\p{Script=Han}]{1,4}费|快递|报告|账单|房租|水电费|煤气费)(?:已经|已|都|也)?(?:交了|付了|到了|送过来|送来了|收到|扣了)(?:[。！!]?$)/u.test(prose.replace(TIME_HEAD, '').trim())) continue;
+    const subjectView = prose.replace(TIME_HEAD, '').replace(RELATIVE_HEAD, '').trim();
+    if (roleOwner === 'user' && PRONOUN_SUBJECT.test(subjectView)) {
+      const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
+      if (ACTION.test(prose) && (due.dueAt !== undefined || due.dueCondition)) {
+        out.push({
+          owner: 'third-party',
+          content,
+          dueAt: due.dueAt,
+          dueCondition: due.dueCondition,
+          confidence: 'tentative',
+        });
+      }
+      continue;
+    }
     if (roleOwner === 'user' && explicitOtherSubject(prose)) {
       const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       if (due.dueAt !== undefined || due.dueCondition) {
@@ -452,10 +496,10 @@ export function recognizeCommitments(input: {
     }
 
     const subjectDroppedJapanese = roleOwner === 'user' && JA_FUTURE.test(prose) && JA_ACTION.test(prose);
-    const subjectDroppedChinese = roleOwner === 'user' && ((SUBJECTLESS_TIME.test(prose) && FUTURE.test(prose) && ACTION.test(prose)) || (/^(?:每|每个)(?:周|星期|天|日)/u.test(prose) && ACTION.test(prose)));
+    const subjectDroppedChinese = roleOwner === 'user' && ((SUBJECTLESS_TIME.test(prose) && FUTURE.test(prose) && ACTION.test(prose)) || (RELATIVE_DURATION.test(prose) && ACTION.test(prose)) || (/^(?:每|每个)(?:周|星期|天|日|月)/u.test(prose) && ACTION.test(prose)));
     const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose) || subjectDroppedJapanese || subjectDroppedChinese;
     if (roleOwner === 'agent' && AGENT_RECEIVES_ACTION.test(prose)) continue;
-    if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose)) && ACTION.test(prose)) {
+    if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose) || RELATIVE_DURATION.test(prose)) && ACTION.test(prose)) {
       const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       out.push({
         owner: roleOwner,
@@ -463,8 +507,8 @@ export function recognizeCommitments(input: {
         dueAt: due.dueAt,
         dueCondition: due.dueCondition,
         confidence: due.dueCondition ? 'tentative' : 'explicit',
-        ...(/(?:每周|每星期|每个星期|每礼拜)/u.test(prose) ? { recurrenceDays: 7 } : (/(?:每天|每日|每早|每晚)/u.test(prose) ? { recurrenceDays: 1 } : {})),
-        ...(/[\d一二三四五六七八九十两]+\s*(?:分钟|分)(?:后|之后|以后|之内|以内)/u.test(prose) ? { relativeMinutes: true } : {}),
+        ...(/(?:每周|每星期|每个星期|每礼拜)/u.test(prose) ? { recurrenceDays: 7 } : (/(?:每天|每日|每早|每晚)/u.test(prose) ? { recurrenceDays: 1 } : (/(?:每月|每个月)/u.test(prose) ? { recurrenceMonths: 1, recurrenceDay: chineseNumber(/(?:每月|每个月)\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(prose)?.[1] ?? '1') } : {}))),
+        ...(RELATIVE_DURATION.test(prose) ? { relativeMinutes: true } : {}),
       });
     }
   }
