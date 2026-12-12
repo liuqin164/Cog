@@ -181,9 +181,8 @@ function nextRecurrence(timestamp: number, days: number | undefined, months: num
     do { next = addMonthsClamped(next, months, anchorDay, zone); } while (next <= now);
     return next;
   }
-  let next = timestamp + (days ?? 1) * 86_400_000;
-  while (next <= now) next += (days ?? 1) * 86_400_000;
-  return next;
+  let next = timestamp; const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(timestamp)); const hour = Number(clock.find((part) => part.type === 'hour')?.value ?? 0); const minute = Number(clock.find((part) => part.type === 'minute')?.value ?? 0); do { const [year, month, day] = localDateFor(next, zone).split('-').map(Number) as [number, number, number]; const target = new Date(Date.UTC(year, month - 1, day + (days ?? 1)));
+    next = zonedTime(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate(), hour, minute, zone); } while (next <= now); return next;
 }
 function occurrenceKeyOf(state: StoredCommitment, dueAt: number | undefined): number { return state.resumeAt ?? dueAt ?? 0;
 }
@@ -448,6 +447,7 @@ export class CommitmentBook { private readonly events: EventStore;
     commitmentId: string;
     dueAt: number;
     reason?: string;
+    evidenceEventId?: string;
     now?: number;
   }): CommitmentEntry { const projectId = requiredText(input.projectId, 'project_id_required');
     const commitmentId = requiredText(input.commitmentId, 'commitment_id_required');
@@ -459,7 +459,7 @@ export class CommitmentBook { private readonly events: EventStore;
     if (!Number.isFinite(input.dueAt) || input.dueAt <= 0) { throw commitmentError('invalid_commitment_due', String(input.dueAt));
     }
     const version = state.version + 1;
-    this.appendMark(projectId, commitmentId, 'COMMITMENT_RESCHEDULED', { dueAt: input.dueAt, ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}), at: now, version, }, now);
+    this.appendMark(projectId, commitmentId, 'COMMITMENT_RESCHEDULED', { dueAt: input.dueAt, ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}), ...(input.evidenceEventId ? { evidenceEventId: input.evidenceEventId } : {}), at: now, version, }, now);
     state.dueOverride = input.dueAt;
     state.resumeAt = undefined;
     state.surfacedDueKey = undefined;

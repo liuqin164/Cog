@@ -112,16 +112,9 @@ export class ContextLanes {
       const recent = closed
         .filter((entry) => entry.closedAt !== undefined && now - entry.closedAt <= 10 * 60_000)
         .slice(0, 5);
-      const recentUpdates = new Set(this.shell.kernel.commitments.audit({ projectId: this.shell.config.projectId })
-        .filter((row) => (row.eventType === 'COMMITMENT_UPDATED' || row.eventType === 'COMMITMENT_RESCHEDULED' || row.eventType === 'COMMITMENT_SKIPPED') && now - row.occurredAt <= 10 * 60_000)
-        .map((row) => row.commitmentId));
-      const updated = open
-        .filter((entry) => recentUpdates.has(entry.commitmentId) && (entry.status === 'pending' || entry.status === 'due_soon' || entry.status === 'overdue'))
-        .slice(0, 5);
       const blocks = [
         entries.length > 0 ? ['<open-commitments>', ...(totalOpen > entries.length ? [`- 共 ${totalOpen} 条，这里显示前 ${entries.length} 条`] : []), ...entries.map((entry) => `- ${due(entry.dueAt)} · ${entry.content.replace(/\s+/gu, ' ').slice(0, 120)}`), '</open-commitments>'].join('\n') : '',
         recent.length >= 2 ? ['<recently-closed>', ...recent.map((entry) => `- ${entry.status} · ${entry.content.replace(/\s+/gu, ' ').slice(0, 120)}`), '</recently-closed>'].join('\n') : '',
-        updated.length > 0 ? ['<recently-updated>', ...updated.map((entry) => `- ${entry.content.replace(/\s+/gu, ' ').slice(0, 120)}`), '</recently-updated>'].join('\n') : '',
       ].filter(Boolean);
       return blocks.join('\n');
     } catch {

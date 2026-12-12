@@ -107,8 +107,8 @@ function memoryTool(
       }
       if (action === 'calc_history') {
         const chainId = typeof args?.chainId === 'string' && args.chainId.trim() ? args.chainId.trim() : undefined;
-        const rows = kernel.eventStore.getDatabase().query("SELECT payload_json FROM memory_events WHERE project_id = ? AND payload_json LIKE ? ORDER BY rowid ASC").all(config.projectId, '%"calculation"%') as Array<{ payload_json: string }>;
-        const steps = rows.map((row) => JSON.parse(row.payload_json) as { metadata?: { calculation?: { chainId: string; step: number; expression: string; result: number } } }).map((payload) => payload.metadata?.calculation).filter((calc): calc is { chainId: string; step: number; expression: string; result: number } => calc != null && (chainId === undefined || calc.chainId === chainId));
+        const rows = kernel.eventStore.getDatabase().query("SELECT payload_json FROM memory_events WHERE project_id = ? AND source_id = 'calculator' AND (? IS NULL OR json_extract(payload_json, '$.metadata.calculation.chainId') = ?) ORDER BY rowid ASC").all(config.projectId, chainId ?? null, chainId ?? null) as Array<{ payload_json: string }>;
+        const steps = rows.map((row) => JSON.parse(row.payload_json) as { metadata?: { calculation?: { chainId: string; step: number; expression: string; result: number } } }).map((payload) => payload.metadata?.calculation).filter((calc): calc is { chainId: string; step: number; expression: string; result: number } => calc != null);
         if (steps.length === 0) return '[calc_history: no calculation]';
         return steps.map((calc) => `${calc.chainId} #${calc.step}: ${calc.expression} = ${calc.result}`).join('\n');
       }

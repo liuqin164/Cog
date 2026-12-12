@@ -229,3 +229,31 @@ describe('下周X and 这周 follow ISO weekday numbering', () => {
     expect(parseCommitmentDue('我这周把方案给你', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 10, 22, 9));
   });
 });
+
+describe('recurrence keeps wall time across DST', () => {
+  function nextAfterComplete(now: number): number {
+    const scratch = makeTempDir('cogmem-commitment-dst-');
+    const kernel = createMemoryKernel({ dbPath: join(scratch, 'memory.db'), projectTimeZone: 'Europe/London' });
+    try {
+      const projectId = 'commitment-london';
+      kernel.recordRawEvent({ projectId, threadId: 't', role: 'user', content: '每周一交周报。', occurredAt: now });
+      kernel.commitments.compile({ projectId, now });
+      const entry = kernel.commitments.list({ projectId, now })[0]!;
+      kernel.commitments.reschedule({ projectId, commitmentId: entry.commitmentId, dueAt: now, now: now + 1 });
+      const done = kernel.recordRawEvent({ projectId, threadId: 't', role: 'user', content: '做完了。', occurredAt: now + 2 });
+      kernel.commitments.complete({ projectId, commitmentId: entry.commitmentId, evidenceEventId: done.eventId, now: now + 2 });
+      kernel.commitments.compile({ projectId, now: now + 3 });
+      return kernel.commitments.list({ projectId, now: now + 3 })[0]!.dueAt!;
+    } finally {
+      kernel.close();
+    }
+  }
+
+  test('spring-forward week keeps 09:00 London', () => {
+    expect(nextAfterComplete(Date.UTC(2027, 2, 22, 9))).toBe(Date.UTC(2027, 2, 29, 8));
+  });
+
+  test('fall-back anchor keeps 09:00 London', () => {
+    expect(nextAfterComplete(Date.UTC(2027, 9, 31, 9))).toBe(Date.UTC(2027, 10, 7, 9));
+  });
+});

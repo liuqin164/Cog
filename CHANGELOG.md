@@ -2,6 +2,14 @@
 
 ## 5.0.0 (unreleased)
 
+- **Owner-facing commitments and goals grew an explicit control surface.** Open commitments now
+  surface in the prompt only while relevant, owners can reschedule, correct, hold, cancel and close
+  them in natural language, receipts quote the owner's words, recurring items roll to the next
+  occurrence, and `/goal` plus `/commitments <person|date>` give deterministic command access.
+  Follow-up questions resolve topic anchors and state changes, and web/Telegram/terminal share one
+  pending-proposal list. User-visible effect, in one line: a promise made once is visible, editable
+  and recallable across restarts without asking again.
+
 - **A stopped task no longer resumes silently (#562).** When a
   work run stops with its assignment still open, the next unrelated message no longer attaches to it:
   the assignment is set aside and the owner is offered `/continue` (resume) or `/continue drop`

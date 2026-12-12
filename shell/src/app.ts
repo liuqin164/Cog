@@ -1213,8 +1213,9 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
     if (matches[0]!.dueAt === dueAt) return { text: `「${matches[0]!.content}」已经是 ${new Date(dueAt).toISOString()}，没有重复改期。`, receipt: true };
     try {
+      const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(projectId) as { event_id?: string } | undefined;
       const updated = this.backend.rescheduleCommitment({
-        projectId, commitmentId: matches[0]!.commitmentId, dueAt, reason: 'owner_command', now,
+        projectId, commitmentId: matches[0]!.commitmentId, dueAt, reason: 'owner_command', ...(evidence?.event_id ? { evidenceEventId: evidence.event_id } : {}), now,
       });
       return {
         text: `已把「${updated.content}」的到期时间改为 ${new Date(dueAt).toISOString()}。`,

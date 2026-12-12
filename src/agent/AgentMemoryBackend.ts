@@ -365,6 +365,7 @@ export class KernelAgentMemoryBackend {
     commitmentId: string;
     dueAt: number;
     reason?: string;
+    evidenceEventId?: string;
     now?: number;
   }): CommitmentEntry {
     return this.kernel.commitments.reschedule(input);
