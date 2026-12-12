@@ -507,6 +507,8 @@ export function nearestCommand(name: string): string | undefined {
   return best;
 }
 export function unknownCommandReply(name: string): CommandReply {
+  const moved: Record<string, string> = { memory: '已移除；数据库路径见 /status', snooze: '已并入 /commitments snooze', why: '已并入 /surfacing why' };
+  if (Object.hasOwn(moved, name)) return { text: `/${name} ${moved[name]}。`, receipt: true };
   const nearest = nearestCommand(name);
   const hint = nearest === undefined || nearest === name ? '' : `想用 /${nearest}？`;
   return { text: `没有 /${name} 这个命令。${hint}`, receipt: true };
