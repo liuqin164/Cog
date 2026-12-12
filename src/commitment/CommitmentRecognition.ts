@@ -100,7 +100,7 @@ function proseOf(clause: string): string { return clause
     .replace(/“[^”]*”/gu, '')
     .replace(/"[^"]*"/gu, '');
 }
-function isQuestion(clause: string): boolean { return /[？?]/u.test(clause) || /(吗|呢|么|か)\s*$/u.test(clause) || QUESTION_START.test(clause);
+function isQuestion(clause: string): boolean { const text = clause.replace(/https?:\/\/[!-~]+/giu, ''); return /[？?]/u.test(text) || /(吗|呢|么|か)\s*$/u.test(text) || QUESTION_START.test(text);
 }
 function isRefused(clause: string): boolean { return isQuestion(clause)
     || REQUEST.test(clause)

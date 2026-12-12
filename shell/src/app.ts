@@ -966,6 +966,35 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
       return summary;
     }
+    const selective = /^只确认\s*(.+)$/u.exec(normalized);
+    if (selective && pending.length > 0) {
+      const target = selective[1]!.replace(/那个|这条|提案/gu, '').trim();
+      const matches = pending.filter((proposal) => `${proposal.command} ${proposal.args} ${proposal.reason}`.includes(target) || (target.includes('会议') && proposal.args.includes('开会')));
+      if (matches.length === 1) {
+        const runId = `proposal-${Date.now().toString(36)}`;
+        onRunStart?.(runId);
+        try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
+        const result = await this.proposalsHandlers.confirmProposal(matches[0]!.id);
+        const assistantText = result.ok ? result.reply?.text ?? `已执行：${matches[0]!.command} ${matches[0]!.args}` : `未执行：${result.reason ?? 'unknown'}`;
+        try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {}
+        const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
+        await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
+        await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
+        if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
+        return summary;
+      }
+      const assistantText = matches.length === 0 ? '没有匹配的待确认提议。' : '匹配到多条提议，请用更具体的说法指定。';
+      const runId = `proposal-${Date.now().toString(36)}`;
+      try {
+        this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 });
+        this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 });
+      } catch {}
+      const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
+      await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
+      await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
+      if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
+      return summary;
+    }
     if (this.machine.runtime.suspension?.kind !== 'question' && pending.length > 0 && (confirm || cancel)) {
       const runId = `proposal-${Date.now().toString(36)}`;
       onRunStart?.(runId);
@@ -991,15 +1020,13 @@ export class CompanionShell implements ShellControl, AttachShell {
           this.discardProposal(proposal.id);
           replies.push(`已作废：${proposal.command} ${proposal.args}`.trim());
         } else {
-          const result = await this.confirmProposal(proposal.id);
+          const result = await this.proposalsHandlers.confirmProposal(proposal.id);
           if (result.ok) ok += 1;
           replies.push(result.ok ? result.reply?.text ?? `已执行：${proposal.command} ${proposal.args}`.trim() : `未执行：${proposal.command} ${result.reason ?? 'unknown'}`);
         }
       }
       const assistantText = replies.join('\n');
-      if (cancel || ok === 0) {
-        try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {}
-      }
+      try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {}
       const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
       await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
       await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
