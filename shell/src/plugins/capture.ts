@@ -4,6 +4,7 @@ import { SecretRedactor } from '../kernel-host.ts';
 import type { TraceLog } from '../trace.ts';
 import type { NativePlugin } from './host.ts';
 
+let pendingCorrection: { projectId: string; from: string; to: string } | undefined;
 export const MAX_CAPTURED_TOOL_RESULT_CHARS = 48_000;
 const MEMORY_REQUEST_RE = /记住|不要忘记|别忘记|remember|don't forget/i;
 const TOOL_REFERENCE_RE = /工具|读取|读到|文件|结果|这条|这个|tool|read|result/i;
@@ -531,8 +532,22 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
             if (!buffer.userEventId) {
               buffer.userEventId = written.event.eventId;
               buffer.primaryUserText = content;
-              kernel.commitments.correctContentFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              const ordinal = /^\s*第\s*([一二三1-3])\s*(?:条|个)\s*[。.!！]?\s*$/u.exec(content)?.[1];
+              const ordinalIndex = ordinal ? '一二三'.indexOf(ordinal) : -1;
+              const ordinalPosition = ordinalIndex >= 0 ? ordinalIndex : ordinal ? Number(ordinal) - 1 : -1;
+              const selected = ordinal && pendingCorrection?.projectId === config.projectId && ordinalPosition >= 0
+                ? kernel.commitments.list({ projectId: config.projectId, now: Date.now(), statuses: ['pending', 'due_soon', 'overdue'], limit: 100 }).filter((entry) => entry.content.includes(pendingCorrection!.from))[ordinalPosition]
+                : undefined;
+              if (selected && pendingCorrection) {
+                kernel.commitments.correctContent({ projectId: config.projectId, commitmentId: selected.commitmentId, content: selected.content.replace(pendingCorrection.from, pendingCorrection.to), evidenceEventId: written.event.eventId, now: Date.now() });
+                pendingCorrection = undefined;
+              } else {
+                const correction = kernel.commitments.correctContentFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+                pendingCorrection = correction.status === 'ambiguous' && correction.from && correction.to ? { projectId: config.projectId, from: correction.from, to: correction.to } : undefined;
+              }
               kernel.commitments.changeRecurrenceFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              kernel.commitments.completeBatchFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              kernel.commitments.cancelBatchFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
               kernel.commitments.cancelMinuteFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
             }
           }

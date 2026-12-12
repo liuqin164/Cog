@@ -151,6 +151,8 @@ guarantees is deterministic:
 | `skipOccurrence` | a `SKIPPED` row | Skip one occurrence of a recurring promise and advance to the next; the series stays open. |
 | `changeRecurrenceFromText` | a `SKIPPED` or `CLOSED` row | Apply a plain-chat recurring skip or series cancellation when exactly one series matches. |
 | `cancelMinuteFromText` | a `CLOSED` row | Cancel the one open relative-minute reminder when the owner says not to remind; ambiguous sets are left alone. |
+| `completeBatchFromText` | `CLOSED` rows | Close two open promises on a batch completion; three or more is refused as ambiguous. |
+| `cancelBatchFromText` | `CLOSED` rows | Close two open promises on a batch cancellation; three or more is refused as ambiguous. |
 | `audit` | — | Every commitment row for the project, oldest first. |
 
 Adding a method is an additive change and does not bump the constant. Removing or renaming one does.

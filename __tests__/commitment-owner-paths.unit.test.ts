@@ -112,6 +112,125 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('batch cancellation closes two rows and refuses to guess at three', () => {
+    const k = kernel();
+    record(k, '明天交报告', NOW);
+    record(k, '明天开会', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const cancel = record(k, '刚才那两件都不用做了', NOW + 60_000);
+    expect(k.commitments.cancelBatchFromText({ projectId: PROJECT, text: '刚才那两件都不用做了', evidenceEventId: cancel.eventId, now: NOW + 60_000 }).status).toBe('cancelled');
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 60_000, limit: 10 }).every((entry) => entry.status === 'cancelled')).toBe(true);
+    const k2 = kernel();
+    record(k2, '明天交报告', NOW);
+    record(k2, '明天开会', NOW);
+    record(k2, '明天交房租', NOW);
+    k2.commitments.compile({ projectId: PROJECT, now: NOW });
+    const evidence = record(k2, '这两件都做完了', NOW + 60_000);
+    expect(k2.commitments.completeBatchFromText({ projectId: PROJECT, text: '这两件都做完了', evidenceEventId: evidence.eventId, now: NOW + 60_000 }).status).toBe('ambiguous');
+    expect(k2.commitments.list({ projectId: PROJECT, now: NOW + 60_000, limit: 10 }).every((entry) => entry.status !== 'completed')).toBe(true);
+    k2.close(); k.close();
+  });
+
+  test('a yearly leap-day promise clamps and returns to February 29', () => {
+    const k = kernel();
+    const jan15 = Date.UTC(2026, 0, 15, 1);
+    record(k, '每年2月29号交保险', jan15);
+    k.commitments.compile({ projectId: PROJECT, now: jan15 });
+    expect(k.commitments.list({ projectId: PROJECT, now: jan15 })[0]!.dueAt).toBe(Date.UTC(2026, 1, 28, 9));
+    const feb28 = Date.UTC(2026, 1, 28, 10);
+    record(k, '保险交了', feb28);
+    k.commitments.compile({ projectId: PROJECT, now: feb28 });
+    expect(k.commitments.list({ projectId: PROJECT, now: feb28 })[0]!.dueAt).toBe(Date.UTC(2027, 1, 28, 9));
+    const feb27 = Date.UTC(2027, 1, 28, 10);
+    record(k, '保险又交了', feb27);
+    k.commitments.compile({ projectId: PROJECT, now: feb27 });
+    expect(k.commitments.list({ projectId: PROJECT, now: feb27 })[0]!.dueAt).toBe(Date.UTC(2028, 1, 29, 9));
+    k.close();
+  });
+
+  test('yearly Chinese date parses and skip/cancel keep the series semantics', () => {
+    const k = kernel();
+    const jan15 = Date.UTC(2026, 0, 15, 1);
+    record(k, '每年三月十五号交保险', jan15);
+    k.commitments.compile({ projectId: PROJECT, now: jan15 });
+    expect(k.commitments.list({ projectId: PROJECT, now: jan15 })[0]!.dueAt).toBe(Date.UTC(2026, 2, 15, 9));
+    const skip = record(k, '今年的保险取消，明年照常', jan15 + 60_000);
+    expect(k.commitments.changeRecurrenceFromText({ projectId: PROJECT, text: '今年的保险取消，明年照常', evidenceEventId: skip.eventId, now: jan15 + 60_000 }).status).toBe('skipped');
+    expect(k.commitments.list({ projectId: PROJECT, now: jan15 + 60_000 })[0]!.dueAt).toBe(Date.UTC(2027, 2, 15, 9));
+    const cancel = record(k, '保险以后都不交了', jan15 + 120_000);
+    expect(k.commitments.changeRecurrenceFromText({ projectId: PROJECT, text: '保险以后都不交了', evidenceEventId: cancel.eventId, now: jan15 + 120_000 }).status).toBe('cancelled');
+    expect(k.commitments.list({ projectId: PROJECT, now: jan15 + 120_000 })[0]!.status).toBe('cancelled');
+    k.close();
+  });
+
+  test('a lead-time reminder is separate from the meeting instant', () => {
+    const k = kernel();
+    record(k, '明天下午三点开会，提前半小时提醒我', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entries = k.commitments.list({ projectId: PROJECT, now: NOW, limit: 10 });
+    expect(entries.map((entry) => entry.content).sort()).toEqual(['提前半小时提醒我', '明天下午三点开会']);
+    const meeting = entries.find((entry) => entry.content.includes('开会'))!;
+    const reminder = entries.find((entry) => entry.content.includes('提前'))!;
+    expect(meeting.dueAt).toBe(Date.UTC(2026, 11, 13, 6));
+    expect(reminder.dueAt).toBe(Date.UTC(2026, 11, 13, 5, 30));
+    k.close();
+  });
+
+  test('a lead-time reminder inherits the previous clause day', () => {
+    const k = kernel();
+    record(k, '明天上午十点交报告，下午三点开会，提前半小时提醒我', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entries = k.commitments.list({ projectId: PROJECT, now: NOW, limit: 10 });
+    const reminder = entries.find((entry) => entry.content.includes('提前'))!;
+    expect(reminder.dueAt).toBe(Date.UTC(2026, 11, 13, 5, 30));
+    k.close();
+  });
+
+  test('batch cancellation ignores a conditional future', () => {
+    const k = kernel();
+    record(k, '明天交报告', NOW);
+    record(k, '明天开会', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const evidence = record(k, '如果明天这两件都做不完，就都取消', NOW + 60_000);
+    expect(k.commitments.cancelBatchFromText({ projectId: PROJECT, text: '如果明天这两件都做不完，就都取消', evidenceEventId: evidence.eventId, now: NOW + 60_000 }).status).toBe('none');
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 60_000, limit: 10 }).every((entry) => entry.status !== 'cancelled')).toBe(true);
+    k.close();
+  });
+
+  test('batch completion ignores questions and future statements', () => {
+    const k = kernel();
+    record(k, '明天交报告', NOW);
+    record(k, '明天开会', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const question = record(k, '这两件都做完了吗？', NOW + 60_000);
+    expect(k.commitments.completeBatchFromText({ projectId: PROJECT, text: '这两件都做完了吗？', evidenceEventId: question.eventId, now: NOW + 60_000 }).status).toBe('none');
+    const future = record(k, '明天我把两件都交了', NOW + 120_000);
+    expect(k.commitments.completeBatchFromText({ projectId: PROJECT, text: '明天我把两件都交了', evidenceEventId: future.eventId, now: NOW + 120_000 }).status).toBe('none');
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 120_000, limit: 10 }).every((entry) => entry.status !== 'completed')).toBe(true);
+    k.close();
+  });
+
+  test('batch completion, batch cancellation and mixed verbs hit their own rows', () => {
+    const k = kernel();
+    record(k, '明天交报告', NOW);
+    record(k, '明天开会', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const done = record(k, '这两件都做完了', NOW + 60_000);
+    expect(k.commitments.completeBatchFromText({ projectId: PROJECT, text: '这两件都做完了', evidenceEventId: done.eventId, now: NOW + 60_000 }).status).toBe('completed');
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 60_000, limit: 10 }).every((entry) => entry.status === 'completed')).toBe(true);
+    const k2 = kernel();
+    record(k2, '明天交报告', NOW);
+    record(k2, '明天开会', NOW);
+    k2.commitments.compile({ projectId: PROJECT, now: NOW });
+    const mixed = record(k2, '报告交了，会议取消了', NOW + 60_000);
+    k2.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
+    const rows = k2.commitments.list({ projectId: PROJECT, now: NOW + 60_000, limit: 10 });
+    expect(rows.find((entry) => entry.content.includes('报告'))!.status).toBe('completed');
+    expect(rows.find((entry) => entry.content.includes('开会'))!.status).toBe('cancelled');
+    k2.close();
+    k.close();
+  });
+
   test('a monthly eight-am due keeps its local date across months', () => {
     const k = kernel();
     const jan15 = Date.UTC(2026, 0, 15, 1);
@@ -193,6 +312,7 @@ describe('owner commitment paths', () => {
     k.commitments.compile({ projectId: PROJECT, now: NOW });
     const skipEvidence = record(k, '下周的周会取消，后面的照常', NOW + 60_000);
     expect(k.commitments.changeRecurrenceFromText({ projectId: PROJECT, text: '下周的周会取消，后面的照常', evidenceEventId: skipEvidence.eventId, now: NOW + 60_000 }).status).toBe('skipped');
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
     const open = k.commitments.list({ projectId: PROJECT, now: NOW + 60_000 })[0]!;
     expect(open.dueAt).toBe(Date.UTC(2026, 11, 21, 0, 0));
     expect(open.status).not.toBe('cancelled');
