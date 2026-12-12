@@ -96,6 +96,7 @@ async function openObservatory(
 ): Promise<{ db: Database; handle: (request: Request, remoteAddress?: string) => Promise<Response | null> } | undefined> {
   if (!dbPath || dbPath === ':memory:' || dbPath.startsWith('file:')) return undefined;
   const db = new Database(dbPath, { readonly: true });
+  const resident = kernel as MemoryKernel;
   const atlas = (kernel as { memoryAtlasService?: { node(...args: unknown[]): any } }).memoryAtlasService;
   const events = (kernel as { events?: unknown }).events as Parameters<typeof createObservatoryRoutes>[1];
   const soul = (kernel as { soul?: unknown }).soul as Parameters<typeof createObservatoryRoutes>[2];
@@ -103,6 +104,7 @@ async function openObservatory(
     db,
     nodeDetail: atlas ? (nodeId: string, projectId: string) => atlas.node(nodeId, { projectId, includeEvidence: true, evidenceLimit: 8, refresh: false, staleOk: true }) : undefined,
     connectedAgents,
+    books: (projectId: string) => ({ commitments: resident.commitments.list({ projectId, limit: 100 }), intentions: resident.intentions.list({ projectId, limit: 100 }) }),
     tracePath: tracePath ?? (dbPath ? join(dirname(dbPath), 'shell-events.jsonl') : undefined),
   });
   return {

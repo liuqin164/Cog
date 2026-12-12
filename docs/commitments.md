@@ -147,6 +147,10 @@ guarantees is deterministic:
 | `complete` | a `CLOSED` row | Close on completion evidence (a real event in the project). |
 | `cancel` | a `CLOSED` row | Close on the owner's cancellation. |
 | `correctContent` | an `UPDATED` row | Replace the promise's wording on the owner's explicit correction; the opening row stays as evidence. |
+| `correctContentFromText` | an `UPDATED` row | Apply a plain-chat wording correction when exactly one open promise matches; ambiguous targets are left alone. |
+| `skipOccurrence` | a `SKIPPED` row | Skip one occurrence of a recurring promise and advance to the next; the series stays open. |
+| `changeRecurrenceFromText` | a `SKIPPED` or `CLOSED` row | Apply a plain-chat recurring skip or series cancellation when exactly one series matches. |
+| `cancelMinuteFromText` | a `CLOSED` row | Cancel the one open relative-minute reminder when the owner says not to remind; ambiguous sets are left alone. |
 | `audit` | — | Every commitment row for the project, oldest first. |
 
 Adding a method is an additive change and does not bump the constant. Removing or renaming one does.
@@ -184,6 +188,7 @@ Adding a method is an additive change and does not bump the constant. Removing o
 | `COMMITMENT_SNOOZED` | The owner defers an announced promise to a chosen instant. | `commitmentId`, `projectId`, `dueKey`, `resumeAt`, `reason?`, `at` |
 | `COMMITMENT_RESCHEDULED` | A later owner-confirmed due instant replaces the opening one. | `commitmentId`, `projectId`, `dueAt`, `reason?`, `at`, `version` |
 | `COMMITMENT_UPDATED` | An owner-confirmed wording fix, or a recurring promise's completed occurrence advanced to its next due instant. | `commitmentId`, `projectId`, `content?`, `dueAt?`, `completionAt?`, `at`, `version` |
+| `COMMITMENT_SKIPPED` | One occurrence of a recurring promise is skipped and the next due instant is recorded. | `commitmentId`, `projectId`, `dueKey`, `dueAt`, `evidenceEventId`, `at` |
 
 ## Errors (frozen)
 

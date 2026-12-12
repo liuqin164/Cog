@@ -46,6 +46,7 @@ export const COMMITMENT_EVENT_TYPES = [
   'COMMITMENT_SNOOZED',
   'COMMITMENT_RESCHEDULED',
   'COMMITMENT_UPDATED',
+  'COMMITMENT_SKIPPED',
 ] as const;
 export type CommitmentEventType = (typeof COMMITMENT_EVENT_TYPES)[number];
 
@@ -62,6 +63,10 @@ export const COMMITMENT_API_METHODS = [
   'complete',
   'cancel',
   'correctContent',
+  'correctContentFromText',
+  'skipOccurrence',
+  'changeRecurrenceFromText',
+  'cancelMinuteFromText',
   'audit',
 ] as const;
 
@@ -450,6 +455,7 @@ export class CommitmentBook {
     const now = input.now ?? Date.now();
     const limit = this.limitOf(input.limit);
     const out: CommitmentSurfacing[] = [];
+    const candidates: Array<{ commitmentId: string; state: StoredCommitment; entry: CommitmentEntry & { status: 'due_soon' | 'overdue' }; dueKey: number }> = [];
     for (const [commitmentId, state] of this.states(projectId)) {
       const entry = toEntry(state, now);
       if (!entry || !isOpenStatus(entry.status)) continue;
@@ -460,6 +466,10 @@ export class CommitmentBook {
       if (state.base?.relativeMinutes && now < entry.dueAt!) continue;
       const dueKey = occurrenceKeyOf(state, entry.dueAt);
       if (state.surfacedDueKey === dueKey || state.dismissedDueKey === dueKey) continue;
+      candidates.push({ commitmentId, state, entry: entry as CommitmentEntry & { status: 'due_soon' | 'overdue' }, dueKey });
+    }
+    candidates.sort((left, right) => (left.entry.dueAt ?? 0) - (right.entry.dueAt ?? 0));
+    for (const { commitmentId, state, entry, dueKey } of candidates) {
       this.appendMark(projectId, commitmentId, 'COMMITMENT_SURFACED', { dueKey, at: now }, now);
       state.surfacedDueKey = dueKey;
       state.surfacedAt = now;
@@ -594,6 +604,74 @@ export class CommitmentBook {
     state.contentOverride = content;
     state.version += 1;
     return toEntry(state, now)!;
+  }
+
+  correctContentFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'corrected' | 'ambiguous' | 'none'; entry?: CommitmentEntry } {
+    const projectId = requiredText(input.projectId, 'project_id_required');
+    const match = /([^\s，。！？]{1,20}?)(?:改成|改为|改到)([^\s，。！？]{1,40})/u.exec(input.text);
+    if (!match) return { status: 'none' };
+    const parts = match[1]!.split(/[里的]/u);
+    const from = (parts[parts.length - 1] ?? '').replace(/^(?:刚才|刚刚|上一条|那条|这条|这个|那个|承诺|记录|条目)+/u, '').trim();
+    const to = match[2]!.trim();
+    if (!from || !to) return { status: 'none' };
+    if (/^(?:大后天|后天|明天|今天|今晚|下周|下个?月|这周|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|中午|晚上|凌晨|早上|\d{1,2}[:：]\d{2}|[\d一二三四五六七八九十两]{1,3}\s*点)/u.test(to)) return { status: 'none' };
+    const now = input.now ?? Date.now();
+    const matches = this.entries(projectId, now).filter((entry) => isOpenStatus(entry.status) && entry.content.includes(from));
+    if (matches.length === 0) return { status: 'none' };
+    if (matches.length > 1) return { status: 'ambiguous' };
+    const content = matches[0]!.content.replace(from, to);
+    return { status: 'corrected', entry: this.correctContent({ projectId, commitmentId: matches[0]!.commitmentId, content, evidenceEventId: input.evidenceEventId, now }) };
+  }
+
+  skipOccurrence(input: { projectId: string; commitmentId: string; evidenceEventId: string; now?: number }): CommitmentEntry {
+    const projectId = requiredText(input.projectId, 'project_id_required');
+    const commitmentId = requiredText(input.commitmentId, 'commitment_id_required');
+    const now = input.now ?? Date.now();
+    const evidence = this.events.getEvent(input.evidenceEventId);
+    if (!evidence || (evidence.projectId ?? '') !== projectId) throw commitmentError('invalid_commitment_evidence', input.evidenceEventId);
+    const state = this.states(projectId).get(commitmentId);
+    const entry = state ? toEntry(state, now) : null;
+    if (!state || !entry) throw commitmentError('commitment_unknown', commitmentId);
+    if (state.closed) return entry;
+    const days = state.base?.recurrenceDays;
+    if (!days) return entry;
+    const dueKey = occurrenceKeyOf(state, entry.dueAt);
+    let next = (entry.dueAt ?? now) + days * 86_400_000;
+    while (next <= now) next += days * 86_400_000;
+    this.appendMark(projectId, commitmentId, 'COMMITMENT_SKIPPED', { dueKey, dueAt: next, evidenceEventId: evidence.eventId, at: now }, now);
+    state.dueOverride = next;
+    state.resumeAt = undefined;
+    state.surfacedDueKey = undefined;
+    state.dismissedDueKey = undefined;
+    state.version += 1;
+    return toEntry(state, now)!;
+  }
+
+  changeRecurrenceFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'skipped' | 'cancelled' | 'ambiguous' | 'none' } {
+    const projectId = requiredText(input.projectId, 'project_id_required');
+    if (!/(取消|不开了|不进行|停办|停掉|别开了)/u.test(input.text)) return { status: 'none' };
+    const states = this.states(projectId);
+    const matches = [...states.values()].filter((state) => state.base && !state.closed && (state.base.recurrenceDays ?? 0) > 0 && sharesCommitmentContent(state.base.content, input.text));
+    if (matches.length === 0) return { status: 'none' };
+    if (matches.length > 1) return { status: 'ambiguous' };
+    const commitmentId = matches[0]!.base!.commitmentId;
+    const now = input.now ?? Date.now();
+    if (/(以后都不|以后不|再也不|全部取消|以后都别|永久取消|彻底取消|系列取消)/u.test(input.text)) {
+      this.cancel({ projectId, commitmentId, evidenceEventId: input.evidenceEventId, now });
+      return { status: 'cancelled' };
+    }
+    this.skipOccurrence({ projectId, commitmentId, evidenceEventId: input.evidenceEventId, now });
+    return { status: 'skipped' };
+  }
+
+  cancelMinuteFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'cancelled' | 'ambiguous' | 'none' } {
+    const projectId = requiredText(input.projectId, 'project_id_required');
+    if (!/(?:不用|不要|别|无需)(?:再)?提醒/u.test(input.text)) return { status: 'none' };
+    const matches = [...this.states(projectId).values()].filter((state) => state.base && !state.closed && state.base.relativeMinutes === true);
+    if (matches.length === 0) return { status: 'none' };
+    if (matches.length > 1) return { status: 'ambiguous' };
+    this.cancel({ projectId, commitmentId: matches[0]!.base!.commitmentId, evidenceEventId: input.evidenceEventId, now: input.now });
+    return { status: 'cancelled' };
   }
 
   /**
@@ -838,6 +916,12 @@ export class CommitmentBook {
       } else if (eventType === 'COMMITMENT_SNOOZED') {
         state.resumeAt = Number(row.payload.resumeAt ?? row.event.occurredAt);
         state.snoozeCount += 1;
+      } else if (eventType === 'COMMITMENT_SKIPPED') {
+        state.dueOverride = Number(row.payload.dueAt);
+        state.resumeAt = undefined;
+        state.surfacedDueKey = undefined;
+        state.dismissedDueKey = undefined;
+        state.version = Number(row.payload.version ?? state.version + 1);
       } else if (eventType === 'COMMITMENT_UPDATED') {
         if (typeof row.payload.content === 'string') state.contentOverride = row.payload.content;
         if (row.payload.dueAt !== undefined) state.dueOverride = Number(row.payload.dueAt);
@@ -896,7 +980,7 @@ export class CommitmentBook {
   private appendMark(
     projectId: string,
     commitmentId: string,
-    eventType: 'COMMITMENT_SURFACED' | 'COMMITMENT_ASKED' | 'COMMITMENT_DISMISSED' | 'COMMITMENT_SNOOZED' | 'COMMITMENT_RESCHEDULED' | 'COMMITMENT_UPDATED',
+    eventType: 'COMMITMENT_SURFACED' | 'COMMITMENT_ASKED' | 'COMMITMENT_DISMISSED' | 'COMMITMENT_SNOOZED' | 'COMMITMENT_RESCHEDULED' | 'COMMITMENT_UPDATED' | 'COMMITMENT_SKIPPED',
     payload: Record<string, unknown>,
     now: number,
   ): void {
