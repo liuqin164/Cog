@@ -18,7 +18,7 @@ export interface CommandHost {
   contextTools(): string[];
   promptCache(): { hit: number; miss: number; percent: number } | undefined;
   lastDream(): { localDate: string; eventCount: number; summary: string } | undefined;
-  commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number }>;
+  commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number; dueAt?: number }>;
   rescheduleCommitment?(dueAt: number, target: string): CommandReply;
   cancelCommitment?(target: string): CommandReply;
   correctCommitment?(target: string, content: string): CommandReply;
@@ -202,6 +202,12 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         if (page > pages) return { text: `第 ${page} 页不存在；共 ${items.length} 条开放承诺，${pages} 页。`, receipt: true };
         const shown = items.slice((page - 1) * size, page * size);
         return { text: [`承诺册第 ${page} 页（共 ${items.length} 条，显示 ${shown.length} 条）：`, ...shown.map((item) => `- ${item.title} · ${item.status}`)].join('\n'), receipt: true, data: { companion_commitments: { items: shown, page, total: items.length } } };
+      }
+      if (verb !== '') {
+        const query = args.trim();
+        const matches = items.filter((item) => item.title.includes(query) || (item.dueAt !== undefined && new Date(item.dueAt).toISOString().slice(0, 10) === query));
+        if (matches.length === 0) return { text: `没有匹配「${query}」的开放承诺。`, receipt: true };
+        return { text: [`匹配 ${matches.length} 条：`, ...matches.slice(0, 20).map((item) => `- ${item.dueAt ? new Date(item.dueAt).toISOString().slice(0, 16) : '无日期'} · ${item.title} · ${item.status}`)].join('\n'), receipt: true, data: { companion_commitments: { items: matches } } };
       }
       return { text: `承诺册 ${items.length} 条开放承诺；/commitments page 1 查看前 20 条`, data: { companion_commitments: { items } } };
     },

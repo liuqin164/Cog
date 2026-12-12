@@ -974,7 +974,8 @@ export class CompanionShell implements ShellControl, AttachShell {
         const runId = `proposal-${Date.now().toString(36)}`;
         onRunStart?.(runId);
         try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
-        const result = await this.proposalsHandlers.confirmProposal(matches[0]!.id);
+        const stale = this.proposalStale(matches[0]!);
+        const result = stale ? { ok: false, reason: stale } : await this.proposalsHandlers.confirmProposal(matches[0]!.id);
         const assistantText = result.ok ? result.reply?.text ?? `已执行：${matches[0]!.command} ${matches[0]!.args}` : `未执行：${result.reason ?? 'unknown'}`;
         try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {}
         const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
@@ -1020,7 +1021,8 @@ export class CompanionShell implements ShellControl, AttachShell {
           this.discardProposal(proposal.id);
           replies.push(`已作废：${proposal.command} ${proposal.args}`.trim());
         } else {
-          const result = await this.proposalsHandlers.confirmProposal(proposal.id);
+          const stale = this.proposalStale(proposal);
+          const result = stale ? { ok: false, reason: stale } : await this.proposalsHandlers.confirmProposal(proposal.id);
           if (result.ok) ok += 1;
           replies.push(result.ok ? result.reply?.text ?? `已执行：${proposal.command} ${proposal.args}`.trim() : `未执行：${proposal.command} ${result.reason ?? 'unknown'}`);
         }
@@ -1125,11 +1127,11 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { ok: false, text: error instanceof Error ? error.message : String(error) };
     }
   }
-  commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number }> {
+  commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number; dueAt?: number }> {
     try {
       return this.kernel.commitments.listPage({ projectId: this.config.projectId, offset: 0, limit: 5000, now: this.now() })
         .filter((entry) => entry.status === 'pending' || entry.status === 'due_soon' || entry.status === 'overdue')
-        .map((entry) => ({ candidateId: entry.commitmentId, title: entry.content, status: entry.status, updatedAt: entry.openedAt }));
+        .map((entry) => ({ candidateId: entry.commitmentId, title: entry.content, status: entry.status, updatedAt: entry.openedAt, dueAt: entry.dueAt }));
     } catch (error) {
       this.trace.append('commitments_read_failed', { message: error instanceof Error ? error.message : String(error) });
       return [];
@@ -1305,7 +1307,24 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `命令 /${name} 失败：${message}`, receipt: true };
     }
   }
+  private proposalStale(proposal: CommandProposal): string | undefined {
+    if (proposal.command !== 'commitments' || !proposal.args.startsWith('reschedule ')) return undefined;
+    const target = proposal.args.replace(/^reschedule\s+\S+\s+/u, '').trim();
+    if (target === '') return undefined;
+    const entries = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+    const matches = entries.filter((entry) => entry.commitmentId === target || entry.content.includes(target));
+    if (matches.length !== 1) return undefined;
+    const entry = matches[0]!;
+    const latest = this.kernel.commitments.audit({ projectId: this.config.projectId, commitmentId: entry.commitmentId })
+      .filter((row) => row.eventType === 'COMMITMENT_RESCHEDULED' || row.eventType === 'COMMITMENT_UPDATED' || row.eventType === 'COMMITMENT_CLOSED' || row.eventType === 'COMMITMENT_SKIPPED')
+      .at(-1);
+    if (latest && latest.occurredAt > proposal.createdAt) return `提案已失效：目标已变为「${entry.content}」${entry.dueAt ? ` ${new Date(entry.dueAt).toISOString()}` : ''}`;
+    return undefined;
+  }
   async confirmProposal(id: string): Promise<{ ok: boolean; proposal?: CommandProposal; reason?: string; reply?: CommandReply }> {
+    const pending = this.proposals.get(id);
+    const stale = pending ? this.proposalStale(pending) : undefined;
+    if (pending && stale) return { ok: false, proposal: pending, reason: stale };
     const result = await this.proposalsHandlers.confirmProposal(id);
     if (result.ok && result.reply?.text && result.proposal && result.proposal.kind !== 'plugin' && result.proposal.kind !== 'credential') this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${id}:0`, role: 'assistant', content: result.reply.text, eventOrdinal: 0 });
     return result;
