@@ -1308,11 +1308,16 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
   }
   private proposalStale(proposal: CommandProposal): string | undefined {
-    if (proposal.command !== 'commitments' || !proposal.args.startsWith('reschedule ')) return undefined;
-    const target = proposal.args.replace(/^reschedule\s+\S+\s+/u, '').trim();
+    if (proposal.command !== 'commitments') return undefined;
+    let target = '';
+    if (proposal.args.startsWith('reschedule ')) target = proposal.args.replace(/^reschedule\s+\S+\s+/u, '').trim();
+    else if (proposal.args.startsWith('cancel ')) target = proposal.args.slice('cancel '.length).trim();
+    else if (proposal.args.startsWith('correct ')) target = proposal.args.slice('correct '.length).split('|')[0]!.trim();
+    else return undefined;
     if (target === '') return undefined;
     const entries = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
     const matches = entries.filter((entry) => entry.commitmentId === target || entry.content.includes(target));
+    if (matches.length === 0) return '提案已失效：目标已不在开放列表';
     if (matches.length !== 1) return undefined;
     const entry = matches[0]!;
     const latest = this.kernel.commitments.audit({ projectId: this.config.projectId, commitmentId: entry.commitmentId })
