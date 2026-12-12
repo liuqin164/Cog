@@ -12,6 +12,7 @@ export const PROPOSABLE_COMMANDS = [
   'memory',
   'soul',
   'commitments',
+  'snooze',
   'help',
   'continue',
 ] as const;
