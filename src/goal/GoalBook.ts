@@ -14,7 +14,7 @@ function text(value: unknown, field: string): string {
 }
 export class GoalBook {
   constructor(private readonly events: EventStore) {}
-  open(input: { projectId: string; objective: string; criteria: string; deadlineAt?: number; now?: number }): Goal {
+  open(input: { projectId: string; objective: string; criteria: string; deadlineAt?: number | null; now?: number }): Goal {
     const objective = text(input.objective, 'objective');
     const criteria = text(input.criteria, 'criteria');
     const existing = this.list(input.projectId).find((goal) => goal.status !== 'done' && goal.objective === objective && goal.criteria === criteria);
@@ -28,7 +28,7 @@ export class GoalBook {
       projectId: input.projectId,
       role: 'system',
       occurredAt: now,
-      payload: { goalId, objective, criteria, status: 'active', ...(input.deadlineAt ? { deadlineAt: input.deadlineAt } : {}) },
+      payload: { goalId, objective, criteria, status: 'active', ...(typeof input.deadlineAt === 'number' ? { deadlineAt: input.deadlineAt } : {}) },
     });
     return this.get(input.projectId, goalId)!;
   }
@@ -85,11 +85,13 @@ export class GoalBook {
     const first = body(opened);
     let status: GoalStatus = 'active';
     let deadlineAt: number | undefined;
+    let deadlineCleared = false;
     let confirmedByOwner = false;
     const progress: GoalProgress[] = [];
     for (const event of events) {
       const payload = body(event);
       if (event.eventType === 'GOAL_UPDATED' && (payload.status === 'active' || payload.status === 'paused')) status = payload.status;
+      if (event.eventType === 'GOAL_UPDATED' && payload.deadlineAt === null) { deadlineAt = undefined; deadlineCleared = true; }
       if (event.eventType === 'GOAL_UPDATED' && typeof payload.deadlineAt === 'number') deadlineAt = payload.deadlineAt;
       if (event.eventType === 'GOAL_PROGRESS') {
         progress.push({
@@ -113,7 +115,7 @@ export class GoalBook {
       createdAt: opened.occurredAt,
       updatedAt: events.at(-1)?.occurredAt ?? opened.occurredAt,
       confirmedByOwner,
-      deadlineAt: deadlineAt ?? (typeof first.deadlineAt === 'number' ? first.deadlineAt : undefined),
+      deadlineAt: deadlineCleared ? undefined : deadlineAt ?? (typeof first.deadlineAt === 'number' ? first.deadlineAt : undefined),
       progress,
     };
   }

@@ -1409,9 +1409,9 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (all.length === 0) return { text: '还没有目标。用 /goal set <目标> | <完成标准> 设一个。', receipt: true };
       return { text: all.map((goal) => `${goal.status.padEnd(7)} ${goal.goalId.slice(0, 8)} ${goal.objective}`).join('\n'), receipt: true, data: { goals: all } };
     },
-    goalSet: (objective: string, criteria: string, deadlineAt?: number) => {
+    goalSet: (objective: string, criteria: string, deadlineAt?: number | null) => {
       try {
-        const goal = this.goals().open({ projectId: this.config.projectId, objective, criteria, ...(deadlineAt ? { deadlineAt } : {}), now: this.now() });
+        const goal = this.goals().open({ projectId: this.config.projectId, objective, criteria, ...(deadlineAt !== undefined ? { deadlineAt } : {}), now: this.now() });
         return { text: `已设目标：${goal.objective}\n完成标准：${goal.criteria}${goal.deadlineAt ? `\n截止：${new Date(goal.deadlineAt).toISOString()}` : ''}`, receipt: true, data: { goal } };
       } catch (error) { return { text: `设目标失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
     },
