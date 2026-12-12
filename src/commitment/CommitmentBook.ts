@@ -540,7 +540,7 @@ export class CommitmentBook { private readonly events: EventStore;
       for (const clause of text.split(/[，,。;；]/u).map((part) => part.trim()).filter(Boolean)) { const completion = completionEvidence(clause);
         const cancellation = cancellationEvidence(clause);
         if (!completion && !cancellation) continue;
-        for (const promise of derived) { const recurring = (promise.recurrenceDays ?? 0) > 0 || (promise.recurrenceMonths ?? 0) > 0 || (promise.recurrenceYears ?? 0) > 0;
+        for (const promise of derived) { if (event.role !== 'user' && promise.owner !== 'agent') continue; const recurring = (promise.recurrenceDays ?? 0) > 0 || (promise.recurrenceMonths ?? 0) > 0 || (promise.recurrenceYears ?? 0) > 0;
           if ((promise.closed && !recurring) || !ownerMatches(promise.owner, event)) continue;
           const shared = sharesCommitmentContent(promise.content, clause) || (/会议/u.test(clause) && /开会/u.test(promise.content)) || (/开会/u.test(clause) && /会议/u.test(promise.content));
           if (!shared) continue;
@@ -550,11 +550,11 @@ export class CommitmentBook { private readonly events: EventStore;
             matchedCompletion = true;
           } else if (!promise.closed) { promise.ambiguousEvidenceEventId = event.eventId;
           } } }
-      if (!matchedCompletion && BARE_COMPLETION.test(text.trim())) { const candidates = derived.filter((promise) => !promise.closed
+      if (!matchedCompletion && BARE_COMPLETION.test(text.trim())) { const candidates = event.role === 'user' ? derived.filter((promise) => !promise.closed
           && ownerMatches(promise.owner, event)
           && stored.get(promise.commitmentId)?.surfacedAt !== undefined
           && event.occurredAt - stored.get(promise.commitmentId)!.surfacedAt! >= 0
-          && event.occurredAt - stored.get(promise.commitmentId)!.surfacedAt! <= 24 * 60 * 60 * 1000);
+          && event.occurredAt - stored.get(promise.commitmentId)!.surfacedAt! <= 24 * 60 * 60 * 1000) : [];
         if (candidates.length === 1) { candidates[0]!.closed = { status: 'completed', at: event.occurredAt, sourceRefs: uniqRefs([...candidates[0]!.sourceRefs, refOf(event)]), };
         } }
       const completes = metadataOf(event).completesCommitment;

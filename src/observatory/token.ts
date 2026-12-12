@@ -36,9 +36,11 @@ function recordPairingFailure(dataDir: string, current: PairingRecord): undefine
 export function mintObservatoryPairingCode(dataDir: string, now = Date.now()): string {
   const code = randomBytes(4).toString('hex');
   writePairingFile(dataDir, { code, expiresAt: now + PAIRING_TTL_MS, failedAttempts: 0 });
+  ensureObservatoryToken(dataDir);
   return code;
 }
 export function ensureObservatoryPairingCode(dataDir: string, now = Date.now()): string | undefined {
+  ensureObservatoryToken(dataDir);
   const current = readPairingFile(dataDir);
   if (current && current.expiresAt > now && current.failedAttempts < PAIRING_MAX_FAILURES) return undefined;
   return mintObservatoryPairingCode(dataDir, now);

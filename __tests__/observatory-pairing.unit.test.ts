@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createObservatoryRoutes } from '../src/observatory/routes.js';
@@ -25,6 +25,30 @@ async function pair(code: string, host = '127.0.0.1:7338'): Promise<Response> {
 }
 
 describe('observatory pairing (#543)', () => {
+  test('minting a code leaves a write token behind', () => {
+    const dir = makeTempDir('cogmem-observatory-mint-');
+    try {
+      mintObservatoryPairingCode(dir);
+      const path = observatoryTokenPath(dir);
+      expect(existsSync(path)).toBe(true);
+      expect(readFileSync(path, 'utf8').trim().length).toBe(64);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('an existing pairing code repairs a missing write token', () => {
+    const dir = makeTempDir('cogmem-observatory-repair-');
+    try {
+      mintObservatoryPairingCode(dir);
+      unlinkSync(observatoryTokenPath(dir));
+      expect(ensureObservatoryPairingCode(dir)).toBeUndefined();
+      expect(existsSync(observatoryTokenPath(dir))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('a minted code exchanges once for the write token', async () => {
     const code = mintObservatoryPairingCode(scratch);
     const first = await pair(code);

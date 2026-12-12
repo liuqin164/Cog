@@ -969,7 +969,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     const selective = /^只确认\s*(.+)$/u.exec(normalized);
     if (selective && pending.length > 0) {
       const target = selective[1]!.replace(/那个|这条|提案/gu, '').trim();
-      const matches = pending.filter((proposal) => `${proposal.command} ${proposal.args} ${proposal.reason}`.includes(target) || (target.includes('会议') && proposal.args.includes('开会')));
+      const matches = pending.filter((proposal) => { const haystack = `${proposal.command} ${proposal.args} ${proposal.reason}`; return haystack.includes(target) || ((target.includes('会议') || target.includes('会')) && /[会議议]|开会/u.test(haystack)); });
       if (matches.length === 1) {
         const runId = `proposal-${Date.now().toString(36)}`;
         onRunStart?.(runId);

@@ -482,4 +482,13 @@ describe('owner commitment paths', () => {
     expect(() => k.commitments.correctContent({ projectId: PROJECT, commitmentId: entry.commitmentId, content: '别的项目', evidenceEventId: foreign.eventId, now: NOW })).toThrow();
     k.close();
   });
+
+  test('an assistant proposal note is not owner completion evidence', () => {
+    const k = kernel();
+    record(k, '明天下午三点和王芳开会。', NOW);
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我已经把改动提交给你确认：把会议改到四点。', occurredAt: NOW + 1_000, sourceId: 'test' });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2_000 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2_000 })[0]!.status).not.toBe('completed');
+    k.close();
+  });
 });
