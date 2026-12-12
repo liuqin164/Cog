@@ -181,6 +181,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   compiledThroughEventId?: string;
   workLabel = '';
   private goalBookStore?: GoalBook;
+  private goalSelectedId?: string;
   runTurns = 0;
   runTokens = 0;
   runTier: CageTier = 'autonomous';
@@ -1313,10 +1314,16 @@ export class CompanionShell implements ShellControl, AttachShell {
   }
 
   goalContext(): string {
-    const active = this.goals().active(this.config.projectId);
-    if (!active) return '';
-    const last = active.progress.at(-1);
-    return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>';
+    try {
+      const all = this.goals().list(this.config.projectId);
+      const selected = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId) : undefined;
+      const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active');
+      if (!active) return '';
+      const last = active.progress.at(-1);
+      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>';
+    } catch {
+      return '';
+    }
   }
 
   private goals(): GoalBook {
@@ -1325,7 +1332,7 @@ export class CompanionShell implements ShellControl, AttachShell {
 
   private goalLine(): CommandReply {
     const all = this.goals().list(this.config.projectId);
-    const active = all.find((goal) => goal.status !== 'done');
+    const active = this.selectedGoal();
     if (!active) return { text: all.length === 0 ? '还没有目标。用 /goal set <目标> | <完成标准> 设一个。' : '当前没有进行中的目标。', receipt: true, data: { goals: all } };
     const progress = active.progress.slice(-3).map((item) => `- ${new Date(item.at).toISOString()}: ${item.note}`).join('\n');
     return {
@@ -1333,6 +1340,12 @@ export class CompanionShell implements ShellControl, AttachShell {
       receipt: true,
       data: { goal: active },
     };
+  }
+
+  private selectedGoal(): ReturnType<GoalBook['active']> {
+    const all = this.goals().list(this.config.projectId);
+    const chosen = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId && goal.status !== 'done') : undefined;
+    return chosen ?? all.find((goal) => goal.status !== 'done');
   }
 
   private readonly commandHost: CommandHost = {
@@ -1354,15 +1367,30 @@ export class CompanionShell implements ShellControl, AttachShell {
     snooze: (minutes: number, commitmentId: string | undefined) => this.snooze(minutes, commitmentId),
     rescheduleCommitment: (dueAt: number, target: string) => this.rescheduleCommitment(dueAt, target),
     goalView: () => this.goalLine(),
+    goalList: () => {
+      const all = this.goals().list(this.config.projectId);
+      if (all.length === 0) return { text: '还没有目标。用 /goal set <目标> | <完成标准> 设一个。', receipt: true };
+      return { text: all.map((goal) => `${goal.status.padEnd(7)} ${goal.goalId.slice(0, 8)} ${goal.objective}`).join('\n'), receipt: true, data: { goals: all } };
+    },
     goalSet: (objective: string, criteria: string) => {
       try {
         const goal = this.goals().open({ projectId: this.config.projectId, objective, criteria, now: this.now() });
         return { text: `已设目标：${goal.objective}\n完成标准：${goal.criteria}`, receipt: true, data: { goal } };
       } catch (error) { return { text: `设目标失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
     },
+    goalUse: (target: string) => {
+      const goals = this.goals().list(this.config.projectId).filter((goal) => goal.status !== 'done');
+      const exact = goals.find((goal) => goal.goalId === target);
+      const prefixed = target.length >= 4 ? goals.filter((goal) => goal.goalId.startsWith(target)) : [];
+      const matches = exact ? [exact] : prefixed.length > 0 ? prefixed : goals.filter((goal) => goal.objective.includes(target));
+      if (matches.length === 0) return { text: `没找到目标：${target}`, receipt: true };
+      if (matches.length > 1) return { text: `匹配到 ${matches.length} 个目标，请用 id 指定。`, receipt: true, data: { goals: matches } };
+      this.goalSelectedId = matches[0]!.goalId;
+      return { text: `已选中目标：${matches[0]!.objective}`, receipt: true, data: { goal: matches[0] } };
+    },
     goalProgress: (note: string) => {
       try {
-        const active = this.goals().active(this.config.projectId);
+        const active = this.selectedGoal();
         if (!active) return { text: '没有进行中的目标。', receipt: true };
         const goal = this.goals().progress({ projectId: this.config.projectId, goalId: active.goalId, note, now: this.now() });
         return { text: `已记进展：${note}`, receipt: true, data: { goal } };
@@ -1370,7 +1398,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     },
     goalStatus: (status: 'active' | 'paused') => {
       try {
-        const active = this.goals().active(this.config.projectId);
+        const active = this.selectedGoal();
         if (!active) return { text: '没有进行中的目标。', receipt: true };
         const goal = this.goals().setStatus({ projectId: this.config.projectId, goalId: active.goalId, status, now: this.now() });
         return { text: status === 'paused' ? '目标已暂停。' : '目标已继续。', receipt: true, data: { goal } };
@@ -1386,7 +1414,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     },
     goalDone: () => {
       try {
-        const active = this.goals().active(this.config.projectId);
+        const active = this.selectedGoal();
         if (!active) return { text: '没有进行中的目标。', receipt: true };
         const goal = this.goals().confirmDone({ projectId: this.config.projectId, goalId: active.goalId, now: this.now() });
         return { text: `目标已完成（主人确认）：${goal.objective}`, receipt: true, data: { goal } };

@@ -62,23 +62,25 @@ describe('the conversational lane (#568)', () => {
     }
   }, 30_000);
 
-  test('memory is capped at two calls per conversational message', async () => {
+  test('memory is capped at three calls per conversational message', async () => {
     const provider = new ScriptedProvider([
       { text: '', toolCalls: [{ toolCallId: 'm1', toolName: 'memory', input: { action: 'search', query: 'one' } }] },
       { text: '', toolCalls: [{ toolCallId: 'm2', toolName: 'memory', input: { action: 'search', query: 'two' } }] },
       { text: '', toolCalls: [{ toolCallId: 'm3', toolName: 'memory', input: { action: 'search', query: 'three' } }] },
+      { text: '', toolCalls: [{ toolCallId: 'm4', toolName: 'memory', input: { action: 'search', query: 'four' } }] },
       { text: '记不清了。', toolCalls: [] },
     ]);
     const shell = makeShell(makeTempDir('chat-memory-cap-'), provider, { dream: NO_DREAM });
     await shell.start();
     try {
       const summary = await shell.submit('你还记得我吗？');
-      expect(summary!.toolCalls).toHaveLength(3);
+      expect(summary!.toolCalls).toHaveLength(4);
       expect(summary!.toolResults[0]!.isError).toBe(false);
       expect(summary!.toolResults[1]!.isError).toBe(false);
-      expect(summary!.toolResults[2]!.isError).toBe(true);
-      expect(summary!.toolResults[2]!.output).toContain('chat_memory_cap_exceeded');
-      expect(provider.calls).toHaveLength(4);
+      expect(summary!.toolResults[2]!.isError).toBe(false);
+      expect(summary!.toolResults[3]!.isError).toBe(true);
+      expect(summary!.toolResults[3]!.output).toContain('chat_memory_cap_exceeded');
+      expect(provider.calls).toHaveLength(5);
     } finally {
       await shell.stop();
     }

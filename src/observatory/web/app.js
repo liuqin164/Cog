@@ -2632,21 +2632,21 @@ const I18N = {
     classification: '分类审计', soul: '灵魂', timeline: '时间线', recalls: '召回检查', round: '本轮记忆',
     credentials: '凭据', health: '健康', viewNote: '对话、星图、审计与灵魂，在一个外壳里切换',
     inspectorTitle: '记忆星图 · 缩略', inspectorNote: '点开进完整星图。亮起的星，是同伴此刻正用着的记忆。',
-    goalNew: '设目标', goalProgress: '进展', goalDone: '完成', goalNone: '（无目标）',
+    goalNew: '设目标', goalProgress: '进展', goalDone: '完成', goalNone: '（无目标）', statusActive: '进行中', statusPaused: '已暂停', statusDone: '已完成',
   },
   ja: {
     title: 'Cog 記憶観測所', project: 'プロジェクト', language: '言語', goal: '目標', memory: '記憶', settings: '設定',
     classification: '分類監査', soul: '魂', timeline: 'タイムライン', recalls: '想起検査', round: '今回の記憶',
     credentials: '認証情報', health: '健全性', viewNote: '会話・星図・監査・魂を一つの画面で切り替えます',
     inspectorTitle: '記憶星図 · 縮図', inspectorNote: '開くと完全な星図です。光る星は、相棒が今使っている記憶です。',
-    goalNew: '目標を設定', goalProgress: '進捗', goalDone: '完了', goalNone: '（目標なし）',
+    goalNew: '目標を設定', goalProgress: '進捗', goalDone: '完了', goalNone: '（目標なし）', statusActive: '進行中', statusPaused: '一時停止', statusDone: '完了',
   },
   en: {
     title: 'Cog Memory Observatory', project: 'Project', language: 'Language', goal: 'Goal', memory: 'Memory', settings: 'Settings',
     classification: 'Classification audit', soul: 'Soul', timeline: 'Timeline', recalls: 'Recall check', round: 'This turn',
     credentials: 'Credentials', health: 'Health', viewNote: 'Chat, starmap, audit and soul in one shell',
     inspectorTitle: 'Memory starmap · mini', inspectorNote: 'Open the full starmap. Lit stars are the memories the companion is using now.',
-    goalNew: 'Set goal', goalProgress: 'Progress', goalDone: 'Done', goalNone: '(no goal)',
+    goalNew: 'Set goal', goalProgress: 'Progress', goalDone: 'Done', goalNone: '(no goal)', statusActive: 'Active', statusPaused: 'Paused', statusDone: 'Done',
   },
 };
 const LANG_KEY = 'cog-observatory-lang';
@@ -2669,6 +2669,8 @@ function renderGoals() {
   if (!state.goals?.length) {
     select.append(el('option', { value: '', text: t('goalNone') }));
     state.goalActive = null;
+    const status = $('goal-status');
+    if (status) status.textContent = '';
     return;
   }
   const active = state.goals.find((goal) => goal.status !== 'done');
@@ -2681,6 +2683,11 @@ function renderGoals() {
     }));
   }
   if (state.goalActive) select.value = state.goalActive;
+  const status = $('goal-status');
+  if (status) {
+    const current = state.goals.find((goal) => goal.goalId === state.goalActive);
+    status.textContent = current ? `${t('goal')}: ${current.status === 'active' ? t('statusActive') : current.status === 'paused' ? t('statusPaused') : t('statusDone')}` : '';
+  }
 }
 
 async function loadGoals() {

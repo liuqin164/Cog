@@ -14,6 +14,8 @@ export interface BrowserConfig { backend: BrowserBackend; stealth: false }
 const CONFIG_FILE = 'browser.json';
 const TOOLS = ['browser_fetch', 'browser_screenshot'] as const;
 const MAX_CHARS = 30_000;
+const MAX_BYTES = 5 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 20_000;
 
 export function readBrowserConfig(dataDir: string): BrowserConfig {
   const path = join(dataDir, CONFIG_FILE);
@@ -63,6 +65,7 @@ async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }
       method: 'GET',
       redirect: 'manual',
       headers: { Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1', 'Accept-Encoding': 'identity', 'User-Agent': 'Mozilla/5.0 (compatible; cogmem-browser/1.0)' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     }, current.pin);
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
@@ -72,7 +75,11 @@ async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }
       continue;
     }
     if (!response.ok) throw new Error(`browser_http_${response.status}`);
-    return { html: await response.text(), finalUrl: current.url.href };
+    const declaredLength = Number(response.headers.get('content-length') ?? '');
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_BYTES) throw new Error('browser_page_too_large');
+    const html = await response.text();
+    if (Buffer.byteLength(html) > MAX_BYTES) throw new Error('browser_page_too_large');
+    return { html, finalUrl: current.url.href };
   }
   throw new Error('browser_too_many_redirects');
 }

@@ -37,10 +37,12 @@ export interface CommandHost {
   rescheduleCommitment?(dueAt: number, target: string): CommandReply;
   /** Goal MVP: owner-facing set/progress/pause/done. */
   goalView?(): CommandReply;
+  goalList?(): CommandReply;
   goalSet?(objective: string, criteria: string): CommandReply;
   goalProgress?(note: string): CommandReply;
   goalStatus?(status: 'active' | 'paused'): CommandReply;
   goalDone?(): CommandReply;
+  goalUse?(target: string): CommandReply;
   browserBackend?(): { backend: string; available: string[] };
   setBrowserBackend?(backend: string): CommandReply;
   /**
@@ -333,9 +335,14 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
       const trimmed = args.trim();
-      if (trimmed === '' || trimmed === 'list') return host.goalView?.() ?? { text: '目标簿不可用。', receipt: true };
+      if (trimmed === 'list') return host.goalList?.() ?? { text: '目标簿不可用。', receipt: true };
+      if (trimmed === '') return host.goalView?.() ?? { text: '目标簿不可用。', receipt: true };
       const [verb = '', ...rest] = trimmed.split(/\s+/u);
       const body = rest.join(' ').trim();
+      if (verb === 'use' || verb === 'select') {
+        if (!body) return { text: '用法：/goal use <目标 id 或关键词>', receipt: true };
+        return host.goalUse?.(body) ?? { text: '目标簿不可用。', receipt: true };
+      }
       if (verb === 'set') {
         const [objective = '', criteria = ''] = body.split('|').map((part) => part.trim());
         if (!objective) return { text: '用法：/goal set <目标> | <完成标准>', receipt: true };
@@ -348,7 +355,7 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       if (verb === 'pause') return host.goalStatus?.('paused') ?? { text: '目标簿不可用。', receipt: true };
       if (verb === 'resume') return host.goalStatus?.('active') ?? { text: '目标簿不可用。', receipt: true };
       if (verb === 'done') return host.goalDone?.() ?? { text: '目标簿不可用。', receipt: true };
-      return { text: '用法：/goal；/goal set 目标 | 标准；/goal progress 进展；/goal pause|resume|done', receipt: true };
+      return { text: '用法：/goal；/goal set 目标 | 标准；/goal use 目标；/goal progress 进展；/goal pause|resume|done', receipt: true };
     },
   },
   {

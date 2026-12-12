@@ -44,12 +44,12 @@ function memoryTool(
   return {
     name: 'memory',
     description:
-      'Search or read Cogmem memory on demand. action="search" with query runs the same kernel recall as the lane and returns up to 5 entries, each with a mem:<eventId> key. action="read" with eventId opens that ledger row verbatim; it is the same as read mem:<eventId>. action="recent" with n (1-200) returns the newest n entries of this session, newest first. Use search when the recall lane did not answer, and say whether it found the memory or not.',
+      'Cogmem memory. action="search" query returns up to 5 lane-matched entries with mem:<eventId>. action="read" eventId opens that ledger row. action="recent" n returns this session\'s newest turns. action="procedure" query returns compiled steps/tools; use it for "how did you do X". Use search when the lane missed; say whether it found the memory.',
     replay: 'safe',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['search', 'read', 'recent'] },
+        action: { type: 'string', enum: ['search', 'read', 'recent', 'procedure'] },
         query: { type: 'string' },
         eventId: { type: 'string' },
         n: { type: 'integer' },
@@ -86,9 +86,33 @@ function memoryTool(
           }).items;
         }
         const lines = entryLines(items);
-        return lines.length === 0
-          ? '[memory search: no matching memory]'
-          : [`[memory search: ${lines.length} result(s)]`, ...lines].join('\n');
+        const procedures = kernel.procedures.recall({ projectId: config.projectId, task: query, limit: 2 });
+        const procedureLines = procedures.map((entry) => {
+          const anchor = entry.sourceRefs[0]?.eventId;
+          return [
+            `- [procedure] ${entry.domain}/${entry.key}`,
+            ...entry.steps.slice(0, 4).map((step) => `  - ${step.length > 300 ? `${step.slice(0, 300)}…` : step}`),
+            `  tools: ${entry.tools.join(', ') || 'none'}`,
+            ...(anchor ? [`  mem:${anchor}`] : []),
+          ].join('\n');
+        });
+        if (lines.length === 0 && procedureLines.length === 0) return '[memory search: no matching memory]';
+        return [`[memory search: ${lines.length} turn(s), ${procedureLines.length} procedure(s)]`, ...procedureLines, ...lines].join('\n');
+      }
+      if (action === 'procedure') {
+        const query = requiredText(args, 'query');
+        const entries = kernel.procedures.recall({ projectId: config.projectId, task: query, limit: 3 });
+        if (entries.length === 0) return '[memory procedure: no matching procedure]';
+        const lines = entries.map((entry) => {
+          const anchor = entry.sourceRefs[0]?.eventId;
+          return [
+            `- ${entry.domain}/${entry.key} (${entry.grade}, ${entry.origin})`,
+            ...entry.steps.slice(0, 8).map((step) => `  - ${step.length > 300 ? `${step.slice(0, 300)}…` : step}`),
+            `  tools: ${entry.tools.join(', ') || 'none'}`,
+            ...(anchor ? [`  mem:${anchor}`] : []),
+          ].join('\n');
+        });
+        return [`[memory procedure: ${entries.length} result(s)]`, ...lines].join('\n');
       }
       if (action === 'read') {
         const requested = requiredText(args, 'eventId');
@@ -114,7 +138,7 @@ function memoryTool(
           ...page.items.map((item) => `- ${item.speaker}: ${item.text}\n  mem:${item.eventId}`),
         ].join('\n');
       }
-      throw new Error('invalid_arguments: "action" must be search, read or recent');
+      throw new Error('invalid_arguments: "action" must be search, read, recent or procedure');
     },
   };
 }
