@@ -238,9 +238,11 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       }
       const { state, costDayTokens, sandbox, failedInbound, selfCare } = host.lifecycle();
       const stateWord = ({ DORMANT: '睡着了', WAKING: '刚醒', IDLE: '待机', RUNNING: '正在做事', DREAMING: '整理记忆', SUSPENDED: '暂停' } as Record<string, string>)[state] ?? state;
-      const parts = [`今天 ${costDayTokens} token`, sandbox === 'on' ? 'bash 已隔离' : 'bash 没有沙箱隔离（bwrap 不可用）'];
+      let database = '';
+      try { database = `数据库 ${host.config().dbPath}`; } catch {}
+      const parts = [`今天 ${costDayTokens} token`, ...(database ? [database] : []), sandbox === 'on' ? 'bash 已隔离' : 'bash 没有沙箱隔离（bwrap 不可用）'];
       const quiet = host.quietWindow?.();
-      if (quiet !== undefined) parts.push(`勿扰窗 ${String(quiet.startHour).padStart(2, '0')}:00–${String(quiet.endHour).padStart(2, '0')}:00${quiet.active ? '（生效中）' : ''}`);
+      if (quiet !== undefined && typeof quiet.startHour === 'number' && typeof quiet.endHour === 'number') parts.push(`勿扰窗 ${String(quiet.startHour).padStart(2, '0')}:00–${String(quiet.endHour).padStart(2, '0')}:00${quiet.active ? '（生效中）' : ''}`);
       if (!(host.runBudgetEnabled?.() ?? true)) parts.push('运行预算笼已关');
       const modulated = (host.surfacingFeedback?.().types ?? []).filter((type) => type.level > 0 || type.stopped);
       if (modulated.length > 0) parts.push(`浮现降频：${modulated.map((type) => `${type.type} L${type.level}${type.stopped ? '（已停）' : ''} 忽略 ${type.ignoredCount}`).join(' · ')}`);

@@ -952,6 +952,35 @@ export class CompanionShell implements ShellControl, AttachShell {
     return this.contextLanes.targetTokens();
   }
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
+    const pending = this.currentProposals().filter((proposal) => proposal.status === 'pending' && (proposal.kind === undefined || proposal.kind === 'command'));
+    const confirm = /^\s*(?:确认|确定|好的|可以)\s*[。.!！]?\s*$/u.test(text);
+    const cancel = /^\s*(?:算了|取消|不用了|别改了)\s*[。.!！]?\s*$/u.test(text);
+    if (this.machine.runtime.suspension?.kind !== 'question' && pending.length > 0 && (confirm || cancel)) {
+      const runId = `proposal-${Date.now().toString(36)}`;
+      onRunStart?.(runId);
+      try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
+      const replies: string[] = [];
+      let ok = 0;
+      for (const proposal of pending) {
+        if (cancel) {
+          this.discardProposal(proposal.id);
+          replies.push(`已作废：${proposal.command} ${proposal.args}`.trim());
+        } else {
+          const result = await this.confirmProposal(proposal.id);
+          if (result.ok) ok += 1;
+          replies.push(result.ok ? result.reply?.text ?? `已执行：${proposal.command} ${proposal.args}`.trim() : `未执行：${proposal.command} ${result.reason ?? 'unknown'}`);
+        }
+      }
+      const assistantText = replies.join('\n');
+      if (cancel || ok === 0) {
+        try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {}
+      }
+      const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
+      await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
+      await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
+      if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
+      return summary;
+    }
     const summary = await this.runLoop.submit(text, channel, onRunStart);
     if (!summary || !/(?:改成|改为|改到)/u.test(text) && !/^\s*第\s*[一二三1-3]\s*(?:条|个)\s*[。.!！]?\s*$/u.test(text)) return summary;
     try {
