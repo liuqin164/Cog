@@ -154,6 +154,19 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   const today = localDay(now, zone);
   const at = (days: number, hour = 18): { dueAt: number } => clock(localClock(today, days, hour, zone));
 
+  if (/下个?月(?:的)?今天|下个?月同日/u.test(text)) {
+    const month = today.month === 12 ? 1 : today.month + 1;
+    const year = today.month === 12 ? today.year + 1 : today.year;
+    const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const clockTime = /(?:^|[^\d])([01]?\d|2[0-3])[:：]([0-5]\d)/u.exec(text);
+    const spoken = /(?:上午|早上|下午|晚上|夜里|今晚|今夜|明早|明晚)?\s*([\d一二三四五六七八九十两]+)\s*点/u.exec(text);
+    let hour = clockTime ? Number(clockTime[1]) : spoken ? chineseNumber(spoken[1]!) : 18;
+    const minute = clockTime ? Number(clockTime[2]) : 0;
+    const period = /(明早|明晚|上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
+    if ((period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') && hour < 12) hour += 12;
+    else if ((period === '上午' || period === '早上' || period === '明早') && hour === 12) hour = 0;
+    return clock(zonedTime(year, month, Math.min(today.day, last), hour, minute, zone));
+  }
   const clockTime = /(?:^|[^\d])([01]?\d|2[0-3])[:：]([0-5]\d)/u.exec(text);
   if (clockTime) {
     let hour = Number(clockTime[1]);

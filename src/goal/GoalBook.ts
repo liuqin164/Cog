@@ -31,6 +31,10 @@ export class GoalBook {
   constructor(private readonly events: EventStore) {}
 
   open(input: { projectId: string; objective: string; criteria: string; now?: number }): Goal {
+    const objective = text(input.objective, 'objective');
+    const criteria = text(input.criteria, 'criteria');
+    const existing = this.list(input.projectId).find((goal) => goal.status !== 'done' && goal.objective === objective && goal.criteria === criteria);
+    if (existing && existing.objective === objective && existing.criteria === criteria) return existing;
     const goalId = randomUUID();
     const now = input.now ?? Date.now();
     this.events.append({
@@ -40,7 +44,7 @@ export class GoalBook {
       projectId: input.projectId,
       role: 'system',
       occurredAt: now,
-      payload: { goalId, objective: text(input.objective, 'objective'), criteria: text(input.criteria, 'criteria'), status: 'active' },
+      payload: { goalId, objective, criteria, status: 'active' },
     });
     return this.get(input.projectId, goalId)!;
   }

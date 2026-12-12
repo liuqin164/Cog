@@ -21,6 +21,19 @@ describe('goal book', () => {
     expect(goals.active('p')).toBeUndefined();
   });
 
+  test('repeating the same goal does not create a second one', () => {
+    const { goals } = book();
+    const a = goals.open({ projectId: 'p', objective: 'same', criteria: 'same' });
+    const b = goals.open({ projectId: 'p', objective: 'same', criteria: 'same' });
+    expect(b.goalId).toBe(a.goalId);
+    expect(goals.list('p')).toHaveLength(1);
+    const other = goals.open({ projectId: 'p', objective: 'other', criteria: 'other' });
+    const again = goals.open({ projectId: 'p', objective: 'same', criteria: 'same' });
+    expect(again.goalId).toBe(a.goalId);
+    expect(again.goalId).not.toBe(other.goalId);
+    expect(goals.list('p')).toHaveLength(2);
+  });
+
   test('evidence completion needs a real ledger event', () => {
     const { events, goals } = book();
     const goal = goals.open({ projectId: 'p', objective: 'ship', criteria: 'evidence' });
