@@ -999,7 +999,21 @@ export class CompanionShell implements ShellControl, AttachShell {
   }
 
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
-    return this.runLoop.submit(text, channel, onRunStart);
+    const summary = await this.runLoop.submit(text, channel, onRunStart);
+    if (!summary || !/(?:改成|改为|改到)/u.test(text) && !/^\s*第\s*[一二三1-3]\s*(?:条|个)\s*[。.!！]?\s*$/u.test(text)) return summary;
+    try {
+      const userEvent = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
+      const latest = this.kernel.commitments.audit({ projectId: this.config.projectId })
+        .filter((row) => row.eventType === 'COMMITMENT_UPDATED' && row.payload.evidenceEventId === userEvent?.event_id)
+        .at(-1);
+      const content = typeof latest?.payload.content === 'string' ? latest.payload.content : undefined;
+      if (content && !summary.assistantText.includes(content)) {
+        const receipt = `已更正：${content}\n\n`;
+        summary.assistantText = receipt + summary.assistantText;
+        if (summary.lastAssistantText !== undefined) summary.lastAssistantText = receipt + summary.lastAssistantText;
+      }
+    } catch {}
+    return summary;
   }
 
   resendFailedInbound(id?: string, onRunStart?: (runId: string) => void): CommandReply & { ok: boolean } {

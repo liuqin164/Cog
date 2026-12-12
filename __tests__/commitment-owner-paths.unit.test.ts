@@ -13,6 +13,26 @@ function record(k: ReturnType<typeof kernel>, text: string, occurredAt: number) 
 }
 
 describe('owner commitment paths', () => {
+  test('ASR homophone typos normalize into a real commitment', () => {
+    const k = kernel();
+    record(k, '我下个里拜三下午三电去银行跟新资料，别忘了。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW })[0]!;
+    expect(entry.content).toContain('下周三下午三点去银行更新资料');
+    expect(entry.dueAt).toBe(Date.UTC(2026, 11, 16, 6));
+    k.close();
+  });
+
+  test('a long-silence due promise surfaces once and stays silent', () => {
+    const k = kernel();
+    record(k, '两小时后提醒我吃药。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const late = NOW + 48 * 3_600_000;
+    expect(k.commitments.surfaceDue({ projectId: PROJECT, owner: 'user', now: late })).toHaveLength(1);
+    expect(k.commitments.surfaceDue({ projectId: PROJECT, owner: 'user', now: late + 60_000 })).toEqual([]);
+    k.close();
+  });
+
   test('an early cancellation kills a minute reminder and it never surfaces', () => {
     const k = kernel();
     record(k, '十分钟后提醒我关火', NOW);
@@ -173,6 +193,37 @@ describe('owner commitment paths', () => {
     const reminder = entries.find((entry) => entry.content.includes('提前'))!;
     expect(meeting.dueAt).toBe(Date.UTC(2026, 11, 13, 6));
     expect(reminder.dueAt).toBe(Date.UTC(2026, 11, 13, 5, 30));
+    k.close();
+  });
+
+  test('a lead reminder links across a silent clause', () => {
+    const k = kernel();
+    record(k, '嗯，明天下午三点开会，提前半小时提醒我', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const meeting = k.commitments.list({ projectId: PROJECT, now: NOW, limit: 10 }).find((entry) => entry.content.includes('开会'))!;
+    k.commitments.reschedule({ projectId: PROJECT, commitmentId: meeting.commitmentId, dueAt: Date.UTC(2026, 11, 13, 7), now: NOW });
+    const reminder = k.commitments.list({ projectId: PROJECT, now: NOW, limit: 10 }).find((entry) => entry.content.includes('提前'))!;
+    expect(reminder.dueAt).toBe(Date.UTC(2026, 11, 13, 6, 30));
+    k.close();
+  });
+
+  test('ASR normalization does not rewrite 跟新同事', () => {
+    const k = kernel();
+    record(k, '我明天跟新同事开会', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW })[0]!.content).toContain('跟新同事');
+    k.close();
+  });
+
+  test('rescheduling the meeting moves its lead-time reminder', () => {
+    const k = kernel();
+    record(k, '明天下午三点开会，提前半小时提醒我', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const meeting = k.commitments.list({ projectId: PROJECT, now: NOW, limit: 10 }).find((entry) => entry.content.includes('开会'))!;
+    k.commitments.reschedule({ projectId: PROJECT, commitmentId: meeting.commitmentId, dueAt: Date.UTC(2026, 11, 13, 7), now: NOW });
+    const entries = k.commitments.list({ projectId: PROJECT, now: NOW, limit: 10 });
+    expect(entries.find((entry) => entry.content.includes('开会'))!.dueAt).toBe(Date.UTC(2026, 11, 13, 7));
+    expect(entries.find((entry) => entry.content.includes('提前'))!.dueAt).toBe(Date.UTC(2026, 11, 13, 6, 30));
     k.close();
   });
 

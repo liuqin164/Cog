@@ -198,6 +198,8 @@ interface BasePromise {
   recurrenceYears?: number;
   recurrenceMonth?: number;
   recurrenceDay?: number;
+  parentCommitmentId?: string;
+  leadMs?: number;
   relativeMinutes?: boolean;
   confidence: CommitmentConfidence;
   sourceRefs: MemorySourceRef[];
@@ -781,6 +783,17 @@ export class CommitmentBook {
     state.surfacedDueKey = undefined;
     state.dismissedDueKey = undefined;
     state.version = version;
+    for (const child of this.states(projectId).values()) {
+      const leadMs = child.base?.leadMs;
+      if (!child.base || child.closed || child.base.parentCommitmentId !== commitmentId || leadMs === undefined) continue;
+      const childDue = input.dueAt - leadMs;
+      this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at: now }, now);
+      child.dueOverride = childDue;
+      child.resumeAt = undefined;
+      child.surfacedDueKey = undefined;
+      child.dismissedDueKey = undefined;
+      child.version += 1;
+    }
     return toEntry(state, now)!;
   }
 
@@ -949,6 +962,8 @@ export class CommitmentBook {
           recurrenceMonth: signal.recurrenceMonth,
           recurrenceDay: signal.recurrenceDay,
           relativeMinutes: signal.relativeMinutes,
+          parentCommitmentId: typeof signal.leadFor === 'number' ? commitmentIdOf(projectId, event.eventId, signal.leadFor) : undefined,
+          leadMs: signal.leadMs,
           confidence: signal.confidence,
           sourceRefs: [refOf(event)],
           openedAt: event.occurredAt,
@@ -1118,6 +1133,8 @@ function baseFromPayload(payload: Record<string, unknown>): BasePromise | undefi
     recurrenceMonth: typeof payload.recurrenceMonth === 'number' ? payload.recurrenceMonth : undefined,
     recurrenceDay: typeof payload.recurrenceDay === 'number' ? payload.recurrenceDay : undefined,
     relativeMinutes: payload.relativeMinutes === true,
+    parentCommitmentId: typeof payload.parentCommitmentId === 'string' ? payload.parentCommitmentId : undefined,
+    leadMs: typeof payload.leadMs === 'number' ? payload.leadMs : undefined,
     confidence: payload.confidence === 'tentative' ? 'tentative' : 'explicit',
     sourceRefs: Array.isArray(payload.sourceRefs) ? payload.sourceRefs as MemorySourceRef[] : [],
     openedAt: Number(payload.openedAt ?? 0),

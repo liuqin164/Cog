@@ -18,6 +18,8 @@ export interface CommitmentSignal {
   recurrenceYears?: number;
   recurrenceMonth?: number;
   recurrenceDay?: number;
+  leadFor?: number;
+  leadMs?: number;
   relativeMinutes?: boolean;
 }
 
@@ -46,7 +48,7 @@ const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(
 // "确认一下我就帮你更新" is a confirmation request, not a promise; mining it produced a false
 // receipt in the correction probe (2026-12-11).
 // A conditional offer ("要的话我可以…") is not a promise; mining it produced a receipt.
-const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|我这边只跟着|只跟着|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接)/u;
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|我这边只跟着|只跟着|时间和你确认|我把时间|我这边只看到|我就知道|下一条递|改字命令|两条都改完|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接)/u;
 const AMBIGUITY_ASIDE = /(?:日期|时间|哪一天).{0,8}先跟你确认/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
@@ -62,6 +64,14 @@ const SUBJECTLESS_TIME = /^\s*(?:大后天|后天|明天|明早|明晚|下周|�
 const JA_FUTURE = /(明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:月|火|水|木|金|土|日)曜日|までに|つもり|予定|します|する|後で|あとで|すぐ)/u;
 const JA_ACTION = /(送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告)/u;
 const QUESTION_START = /^(你|您|能否|是否|可不可以|能不能|要不要|would\s+you|could\s+you|can\s+you|do\s+you)/i;
+
+function normalizeAsrText(text: string): string {
+  return text
+    .replace(/里拜/gu, '礼拜')
+    .replace(/下个?礼拜([一二三四五六日天])/gu, '下周$1')
+    .replace(/([0-9一二三四五六七八九十两])电(?![话视脑影梯池])/gu, '$1点')
+    .replace(/跟新(?!同事|来|朋友|领导)/gu, '更新');
+}
 
 function clausesOf(text: string): string[] {
   const merged: string[] = [];
@@ -187,6 +197,7 @@ const NAMED_ZONES: ReadonlyArray<{ name: string; zone: string }> = [
   { name: '悉尼', zone: 'Australia/Sydney' },
 ];
 export function parseCommitmentDue(text: string, now: number, timeZone?: string): { dueAt?: number; dueCondition?: string } {
+  text = normalizeAsrText(text);
   const condition = CONDITION.exec(text);
   if (condition) return { dueCondition: condition[0] };
   const relative = /([\d一二三四五六七八九十两]+)\s*(?:分钟|分)(?:后|之后|以后|之内|以内)/u.exec(text);
@@ -451,10 +462,13 @@ export function recognizeCommitments(input: {
   timeZone?: string;
 }): CommitmentSignal[] {
   const out: CommitmentSignal[] = [];
+  const text = normalizeAsrText(input.text);
   const roleOwner = ownerFor(input.role);
-  if (roleOwner === 'user' && /(?:不用|不要|别|无需)(?:再)?提醒(?:我)?\s*[。！!]?$/u.test(input.text.trim()) && !/(?:太早|提前|早了)/u.test(input.text)) return out;
-  const clauses = clausesOf(input.text);
+  if (roleOwner === 'user' && /(?:不用|不要|别|无需)(?:再)?提醒(?:我)?\s*[。！!]?$/u.test(text.trim()) && !/(?:太早|提前|早了)/u.test(input.text)) return out;
+  const clauses = clausesOf(text);
   let inheritedDay: string | undefined;
+  let lastSignalIndex = -1;
+  let lastSignalClause = -1;
   for (let index = 0; index < clauses.length; index += 1) {
     const clause = clauses[index]!;
     const prose = proseOf(clause);
@@ -472,13 +486,14 @@ export function recognizeCommitments(input: {
       : prose;
     if (isRefused(screened)) continue;
     const lead = /提前\s*(半|[\d一二三四五六七八九十两]+)\s*个?\s*(小时|分钟|分)(?:提醒|叫我|通知)/u.exec(prose);
+    const emit = (signal: CommitmentSignal): void => { out.push(signal); lastSignalIndex = out.length - 1; lastSignalClause = index; };
     if (roleOwner === 'user' && lead && previous) {
       const previousOwn = /(大后天|后天|明天|今天|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|下个?月|月底|每天|每日|每周|每月|每年)/u.exec(previous)?.[1];
       const previousDue = parseCommitmentDue(previousOwn === undefined && inheritedDay ? `${inheritedDay}${previous}` : previous, input.occurredAt, input.timeZone).dueAt;
       if (previousDue !== undefined) {
         const amount = lead[1] === '半' ? 30 : chineseNumber(lead[1]!);
         const offset = lead[1] === '半' ? 30 * 60_000 : /小时/u.test(lead[2]!) ? amount * 3_600_000 : amount * 60_000;
-        out.push({ owner: 'user', content, dueAt: previousDue - offset, confidence: 'explicit', relativeMinutes: true });
+        emit({ owner: 'user', content, dueAt: previousDue - offset, confidence: 'explicit', relativeMinutes: true, ...(lastSignalClause === index - 1 ? { leadFor: lastSignalIndex } : {}), leadMs: offset });
       }
       continue;
     }
@@ -488,7 +503,7 @@ export function recognizeCommitments(input: {
     if (roleOwner === 'user' && PRONOUN_SUBJECT.test(subjectView)) {
       const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       if (ACTION.test(prose) && (due.dueAt !== undefined || due.dueCondition)) {
-        out.push({
+        emit({
           owner: 'third-party',
           content,
           dueAt: due.dueAt,
@@ -501,7 +516,7 @@ export function recognizeCommitments(input: {
     if (roleOwner === 'user' && explicitOtherSubject(prose)) {
       const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       if (due.dueAt !== undefined || due.dueCondition) {
-        out.push({
+        emit({
           owner: 'third-party',
           content,
           dueAt: due.dueAt,
@@ -517,7 +532,7 @@ export function recognizeCommitments(input: {
 
     if (THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) {
       const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
-      out.push({
+      emit({
         owner: 'third-party',
         content,
         dueAt: due.dueAt,
@@ -533,7 +548,7 @@ export function recognizeCommitments(input: {
     if (roleOwner === 'agent' && AGENT_RECEIVES_ACTION.test(prose)) continue;
     if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose) || RELATIVE_DURATION.test(prose)) && ACTION.test(prose)) {
       const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
-      out.push({
+      emit({
         owner: roleOwner,
         content,
         dueAt: due.dueAt,
