@@ -101,18 +101,18 @@ export class ContextLanes {
       const due = (at?: number): string => at === undefined
         ? '无到期时间'
         : new Intl.DateTimeFormat('zh-CN', { timeZone: this.shell.config.timeZone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
-      const all = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 30 });
-      const entries = all
-        .filter((entry) => entry.status !== 'completed' && entry.status !== 'cancelled')
+      const open = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+      const closed = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 100, statuses: ['completed', 'cancelled'] });
+      const entries = open
         .sort((a, b) => (a.dueAt ?? Number.MAX_SAFE_INTEGER) - (b.dueAt ?? Number.MAX_SAFE_INTEGER))
         .slice(0, 5);
-      const recent = all
-        .filter((entry) => (entry.status === 'completed' || entry.status === 'cancelled') && entry.closedAt !== undefined && now - entry.closedAt <= 10 * 60_000)
+      const recent = closed
+        .filter((entry) => entry.closedAt !== undefined && now - entry.closedAt <= 10 * 60_000)
         .slice(0, 5);
       const recentUpdates = new Set(this.shell.kernel.commitments.audit({ projectId: this.shell.config.projectId })
         .filter((row) => (row.eventType === 'COMMITMENT_UPDATED' || row.eventType === 'COMMITMENT_RESCHEDULED' || row.eventType === 'COMMITMENT_SKIPPED') && now - row.occurredAt <= 10 * 60_000)
         .map((row) => row.commitmentId));
-      const updated = all
+      const updated = open
         .filter((entry) => recentUpdates.has(entry.commitmentId) && (entry.status === 'pending' || entry.status === 'due_soon' || entry.status === 'overdue'))
         .slice(0, 5);
       const blocks = [

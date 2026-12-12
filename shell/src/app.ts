@@ -960,10 +960,13 @@ export class CompanionShell implements ShellControl, AttachShell {
         .filter((row) => row.eventType === 'COMMITMENT_UPDATED' && row.payload.evidenceEventId === userEvent?.event_id)
         .at(-1);
       const content = typeof latest?.payload.content === 'string' ? latest.payload.content : undefined;
-      if (content && !summary.assistantText.includes(content)) {
+      if (content) {
         const receipt = `已更正：${content}\n\n`;
-        summary.assistantText = receipt + summary.assistantText;
-        if (summary.lastAssistantText !== undefined) summary.lastAssistantText = receipt + summary.lastAssistantText;
+        const pending = /(确认|待|还没|尚未|等执行)/u;
+        const aboutCorrection = /(更正|改成|改字|医元|医院|修改)/u;
+        const clean = (text: string): string => text.split('\n').filter((line) => !(pending.test(line) && aboutCorrection.test(line))).join('\n').trim();
+        summary.assistantText = receipt + clean(summary.assistantText);
+        if (summary.lastAssistantText !== undefined) summary.lastAssistantText = receipt + clean(summary.lastAssistantText);
       }
     } catch {}
     return summary;
