@@ -2,16 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { CompanionShell } from './app.ts';
 import type { CommandReply } from './commands.ts';
 import { executeProposal, type CommandProposal, type ProposalConfirmation } from './proposals.ts';
-
 const MAX_RETAINED_CONSTRAINTS = 8;
-
 export class ProposalsHandlers {
-  /** The proposal that offers `/continue` for the current pause; Esc on it is the owner's refusal. */
   private suspensionProposalId?: string;
   private continuationProposalId?: string;
-
   constructor(private readonly shell: CompanionShell) {}
-
   async confirmProposal(id: string): Promise<{ ok: boolean; proposal?: CommandProposal; reason?: string; reply?: CommandReply }> {
     const credential = this.shell.credentials.proposal(id);
     if (credential) return { ok: false, proposal: credential, reason: 'credential_input_required' };
@@ -48,8 +43,6 @@ export class ProposalsHandlers {
       ...(outcome.reply ? { reply: outcome.reply } : {}),
     };
   }
-
-  /** The user's "Esc": retire a pending proposal; it can never be confirmed after this. */
   discardProposal(id: string): CommandProposal | undefined {
     const credential = this.shell.credentials.proposal(id);
     if (credential) {
@@ -69,15 +62,12 @@ export class ProposalsHandlers {
     }
     return proposal;
   }
-
-  /** The pending offers, for tests and any face that wants the list rather than the transcript. */
   currentProposals(): CommandProposal[] {
     return [...this.shell.proposals.pending(), ...this.shell.pluginProposals.pending(), ...this.shell.credentials.pending().flatMap((request) => {
       const proposal = this.shell.credentials.proposal(request.id);
       return proposal ? [proposal] : [];
     })];
   }
-
   offerResume(suspensionId: string): void {
     const suspension = this.shell.machine.runtime.suspension;
     if (!suspension || suspension.id !== suspensionId || suspension.kind !== 'budget') return;
@@ -93,7 +83,6 @@ export class ProposalsHandlers {
     this.suspensionProposalId = proposal.id;
     void this.shell.host.bus.emit('terminal_print', { text: `预算到顶：${reason}\n` });
   }
-
   offerContinuation(assignment: { id: string; text: string; stoppedStep?: string }): void {
     if (this.continuationProposalId) this.shell.proposals.discard(this.continuationProposalId);
     const task = assignment.text.trim().slice(0, 80);
@@ -102,7 +91,6 @@ export class ProposalsHandlers {
     this.continuationProposalId = proposal.id;
     void this.shell.host.bus.emit('terminal_print', { text: `${reason}\n` });
   }
-
   private dropContinuation(reason: string): CommandReply {
     if (this.continuationProposalId) this.shell.proposals.discard(this.continuationProposalId);
     this.continuationProposalId = undefined;
@@ -121,7 +109,6 @@ export class ProposalsHandlers {
     });
     return { text: '已丢弃待续任务，后续新消息不会再挂上它。', receipt: true };
   }
-
   continueSuspended(args?: string): CommandReply {
     if (args?.trim() === 'drop') return this.dropContinuation('owner_discarded');
     const suspension = this.shell.machine.runtime.suspension;
@@ -144,7 +131,6 @@ export class ProposalsHandlers {
     }
     return { text: '现在没有挂起的 run，不需要续跑。', receipt: true };
   }
-
   private resumeSuspended(suspension: NonNullable<CompanionShell['machine']['runtime']['suspension']>): CommandReply {
     if (this.shell.statusFace.dailyBudgetExceeded()) this.shell.statusFace.announceDailyBudget('budget_approved');
     const assignment = this.shell.machine.runtime.openAssignment;
@@ -167,7 +153,6 @@ export class ProposalsHandlers {
     }, 0);
     return { text: `已批准：追加 ${grant.tokens} token / ${grant.turns} 回合，原地续跑。`, receipt: true };
   }
-
   private async resumeSuspendedRun(userText: string, grant?: { tokens: number; turns: number }): Promise<void> {
     if (this.shell.machine.state !== 'SUSPENDED') {
       this.shell.trace.append('suspension_resume_skipped', { reason: `state:${this.shell.machine.state}` });
@@ -175,7 +160,6 @@ export class ProposalsHandlers {
     }
     await this.shell.runLoop.executeRun(userText, 'message_received', 'budget_approved', 'budget_approved', grant);
   }
-
   private rejectSuspended(): void {
     const suspension = this.shell.machine.runtime.suspension;
     if (this.shell.machine.state !== 'SUSPENDED' || !suspension) return;
@@ -191,7 +175,6 @@ export class ProposalsHandlers {
       this.shell.trace.append('suspension_reject_failed', { id: suspension.id, message: error instanceof Error ? error.message : String(error) }),
     );
   }
-
   supersedeSuspension(reason: string): void {
     const suspension = this.shell.machine.runtime.suspension;
     if (!suspension) return;
@@ -206,7 +189,6 @@ export class ProposalsHandlers {
     });
     this.shell.machine.updateRuntime({ suspension: undefined });
   }
-
   askUser(input: { question: string; context?: string }): { ok: boolean; text: string } {
     const question = input.question.trim();
     if (question === '') return { ok: false, text: 'invalid_arguments: "question" must be a non-empty string' };
@@ -222,7 +204,6 @@ export class ProposalsHandlers {
     this.shell.trace.append('question_registered', { chars: question.length, contextChars: contextRef?.length ?? 0 });
     return { ok: true, text: '已登记问题：这次 run 到此挂起，用户回答后原任务原地续跑。不要再调用工具，也不要假装已经得到回答。' };
   }
-
   declareTask(input: { action?: string; runId?: string; domain?: string; key?: string; checklist?: boolean }): { ok: boolean; text: string } {
     const action = input.action;
     if (action !== 'start' && action !== 'end') {
@@ -295,5 +276,4 @@ export class ProposalsHandlers {
     });
     return { ok: true, text: '已声明新任务：旧 assignment 已收束，新任务以最新用户消息为简报；后续只围绕它继续。' };
   }
-
 }

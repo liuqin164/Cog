@@ -1,12 +1,10 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
 import { KernelEventStreamError, type KernelEvent, type KernelEventType, type KernelEventStream } from '../events/index.js';
 import type { CandidateReviewResult } from '../governance/CandidateReviewService.js';
 import { SoulError, type SoulSnapshot, type SoulVersion } from '../soul/index.js';
 import type { MemoryObservatory } from './MemoryObservatory.js';
 import { OBSERVATORY_TOKEN_HEADER, exchangeObservatoryPairingCode, observatoryTokenPath, observatoryTokensMatch } from './token.js';
-
 export const OBSERVATORY_PREFIX = '/observatory';
 export interface ObservatorySoulFace {
   snapshot(agentId: string): SoulSnapshot;
@@ -102,7 +100,6 @@ export interface ObservatoryChannelFace {
   start(id: string, ref: string): { ok: boolean; channel?: ObservatoryChannelCard; error?: string };
   disconnect(id: string): { ok: boolean; channel?: ObservatoryChannelCard; error?: string };
 }
-
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/observatory/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/channels.js': { file: 'channels.js', type: 'text/javascript; charset=utf-8' },
@@ -161,14 +158,11 @@ export function jsonResponse(body: unknown, status = 200, acceptEncoding?: strin
     },
   });
 }
-
 const EVENT_STREAM_HEARTBEAT_MS = 15_000;
-
 function queryParam(url: URL, name: string): string | undefined {
   const value = url.searchParams.get(name);
   return value === null || value === '' ? undefined : value;
 }
-
 export async function readJsonBody(request: Request): Promise<Record<string, unknown> | null> {
   const text = await request.text();
   if (!text.trim()) return {};
@@ -181,7 +175,6 @@ export async function readJsonBody(request: Request): Promise<Record<string, unk
     return null;
   }
 }
-
 export function refuseWrite(request: Request, token: string | undefined, acceptEncoding?: string | null): Response | null {
   const contentType = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
   if (contentType !== 'application/json') {
@@ -202,11 +195,9 @@ export function refuseWrite(request: Request, token: string | undefined, acceptE
   }
   return null;
 }
-
 function createEventStreamResponse(events: KernelEventStream, url: URL, signal: AbortSignal): Response {
   const types = queryParam(url, 'types')?.split(',').map((type) => type.trim()).filter(Boolean) as KernelEventType[] | undefined;
   const sinceParam = queryParam(url, 'since');
-
   const queue: KernelEvent[] = [];
   let wake: (() => void) | null = null;
   let finished = false;
@@ -232,7 +223,6 @@ function createEventStreamResponse(events: KernelEventStream, url: URL, signal: 
     }
     throw error;
   }
-
   const encoder = new TextEncoder();
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   const stop = (): void => {
@@ -245,7 +235,6 @@ function createEventStreamResponse(events: KernelEventStream, url: URL, signal: 
   };
   signal.addEventListener('abort', stop, { once: true });
   if (signal.aborted) stop();
-
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(encoder.encode(': connected\n\n'));
@@ -268,7 +257,6 @@ function createEventStreamResponse(events: KernelEventStream, url: URL, signal: 
       stop();
     },
   });
-
   return new Response(stream, {
     headers: {
       'content-type': 'text/event-stream; charset=utf-8',
@@ -277,7 +265,6 @@ function createEventStreamResponse(events: KernelEventStream, url: URL, signal: 
     },
   });
 }
-
 export function createObservatoryRoutes(
   observatory: MemoryObservatory,
   events: KernelEventStream,
@@ -286,7 +273,6 @@ export function createObservatoryRoutes(
 ) {
   const webRoot = defaultWebRoot();
   const indexFile = `${webRoot}index.html`;
-
   async function page(): Promise<Response> {
     let html = await Bun.file(indexFile).text();
     const slots = options.uiSlots?.() ?? [];
@@ -309,18 +295,15 @@ export function createObservatoryRoutes(
       .replace('<!--ui:companion-->', `<script>window.__COGMEM_COMPANION__=${data}</script>`);
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   }
-
   return async function handleObservatory(request: Request, remoteAddress?: string): Promise<Response | null> {
     const url = new URL(request.url);
     if (url.pathname !== OBSERVATORY_PREFIX && !url.pathname.startsWith(`${OBSERVATORY_PREFIX}/`)) return null;
-
     if (!isLoopbackAddress(remoteAddress)) {
       return new Response('forbidden: the observatory answers on loopback only', { status: 403 });
     }
     if (!isLocalAuthority(request.headers.get('host') ?? url.host)) {
       return new Response('forbidden: unexpected Host (loopback only)', { status: 403 });
     }
-
     const acceptEncoding = request.headers.get('accept-encoding');
     if (url.pathname === '/observatory/pair') {
       if (request.method !== 'POST') return new Response('method_not_allowed', { status: 405, headers: { allow: 'POST' } });
@@ -381,7 +364,6 @@ export function createObservatoryRoutes(
         return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500, acceptEncoding);
       }
     }
-
     const credentialRead = url.pathname === '/observatory/credentials';
     const credentialSubmit = url.pathname === '/observatory/credentials/submit';
     const credentialCancel = url.pathname === '/observatory/credentials/cancel';
@@ -425,7 +407,6 @@ export function createObservatoryRoutes(
         return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500, acceptEncoding);
       }
     }
-
     const candidateRead = url.pathname === '/observatory/candidates';
     const candidateBatch = url.pathname === '/observatory/candidates/batch';
     const candidateAction = url.pathname.match(/^\/observatory\/candidates\/([^/]+)\/(promote|reject|defer)$/u);
@@ -511,7 +492,6 @@ export function createObservatoryRoutes(
         return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 400, acceptEncoding);
       }
     }
-
     const channelRead = url.pathname === '/observatory/channels';
     const channelAction = url.pathname.match(/^\/observatory\/channels\/([a-z0-9-]+)\/(begin|start|disconnect)$/u);
     if (channelRead || channelAction) {
@@ -542,25 +522,21 @@ export function createObservatoryRoutes(
         return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500, acceptEncoding);
       }
     }
-
     if (request.method !== 'GET' && request.method !== 'HEAD' && !(url.pathname === '/observatory/goal' && request.method === 'POST')) {
       return new Response('method_not_allowed: this endpoint is read-only', { status: 405, headers: { allow: 'GET, HEAD' } });
     }
-
     if (url.pathname === OBSERVATORY_PREFIX) return new Response(null, { status: 301, headers: { location: `${OBSERVATORY_PREFIX}/${url.search}` } });
     if (url.pathname === '/observatory/' || url.pathname === '/observatory/index.html') return page();
     if (url.pathname === '/observatory/events') {
       if (request.method === 'HEAD') return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET' } });
       return createEventStreamResponse(events, url, request.signal);
     }
-
     const staticFile = STATIC_FILES[url.pathname];
     if (staticFile) {
       const file = Bun.file(`${webRoot}${staticFile.file}`);
       if (!(await file.exists())) return new Response(`missing_asset: ${staticFile.file}`, { status: 500 });
       return new Response(file, { headers: { 'content-type': staticFile.type, 'cache-control': 'no-store' } });
     }
-
     const project = url.searchParams.get('project') ?? undefined;
     const agent = url.searchParams.get('agent') ?? undefined;
     try {
@@ -626,7 +602,6 @@ export function createObservatoryRoutes(
     } catch (error) {
       return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500, acceptEncoding);
     }
-
     return jsonResponse({
       error: 'not_found',
       endpoints: ['/snapshot', '/node/:id', '/timeline', '/recalls', '/recalls/:recallId', '/health', '/events', '/soul', '/soul/rollback', '/credentials', '/pair'],

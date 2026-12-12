@@ -19,7 +19,6 @@ import {
   type AsyncEnrichmentTrigger,
   type AsyncEnrichmentWriteback
 } from '../types/AsyncEnrichment.js';
-
 export interface ConsolidationResult {
   gate: MemoryGateResult;
   binding: BindingResult;
@@ -33,22 +32,12 @@ export interface ConsolidationResult {
   compiledEntityIds: string[];
   rejectedCount: number;
 }
-
-/**
- * Online lightweight compilation pipeline.
- * Responsibilities stay intentionally narrow:
- * - raw episodes are already durably written before this stage runs
- * - apply the minimal gate and binder needed for the current session
- * - emit provisional facts / events / entity hints for near-term recall
- * - leave deep semantic reconciliation to the offline consolidation layer
- */
 export class ConsolidationPipeline {
   private beliefExtractor: BeliefExtractor;
   private memoryGate: MemoryGate;
   private asyncEnrichmentHook: AsyncEnrichmentHook;
   private asyncEnrichmentEnabled: boolean;
   private lowConfidenceThreshold: number;
-
   constructor(
     private beliefStore: BeliefStore,
     private interactionBinder: InteractionBinder,
@@ -70,7 +59,6 @@ export class ConsolidationPipeline {
     this.asyncEnrichmentEnabled = options.enabled === true;
     this.lowConfidenceThreshold = options.lowConfidenceThreshold ?? 0.72;
   }
-
   consolidate(neuron: Neuron, sourceEventId: string): ConsolidationResult {
     const aaakSummary = this.ensureAAAKSummary(neuron);
     const gate = this.memoryGate.classify(neuron.content);
@@ -78,7 +66,6 @@ export class ConsolidationPipeline {
     const interactionUnit = binding.unit;
     const tags = neuron.metadata.tags || [];
     const isProfileOnlyImport = tags.includes('ingest:profile_only');
-
     if (isProfileOnlyImport) {
       return {
         gate,
@@ -94,7 +81,6 @@ export class ConsolidationPipeline {
         rejectedCount: 0
       };
     }
-
     const semanticCompilation = this.semanticCompiler.compileMemory({
       text: interactionUnit?.semanticText || neuron.content,
       projectId: neuron.metadata.projectId,
@@ -119,7 +105,6 @@ export class ConsolidationPipeline {
       },
       createdAt: neuron.metadata.createdAt
     });
-
     if (gate.memoryClass === 'drop') {
       return {
         gate,
@@ -135,13 +120,11 @@ export class ConsolidationPipeline {
         rejectedCount: 0
       };
     }
-
     const compiled = this.factCompiler.compile({
       neuron,
       unit: interactionUnit,
       semanticCompilation
     });
-
     if (gate.memoryClass === 'bind_first' && !binding.bound) {
       return {
         gate,
@@ -157,20 +140,16 @@ export class ConsolidationPipeline {
         rejectedCount: 0
       };
     }
-
     const candidates = gate.memoryClass === 'short_term'
       ? []
       : this.extractBeliefCandidates(neuron, sourceEventId);
-
     const beliefs: BeliefRecord[] = [];
     let rejectedCount = 0;
-
     for (const candidate of candidates) {
       const result = this.beliefStore.upsert(candidate, neuron.metadata.createdAt);
       if (result.belief) beliefs.push(result.belief);
       else rejectedCount += 1;
     }
-
     const result = {
       gate,
       binding,
@@ -184,29 +163,23 @@ export class ConsolidationPipeline {
       compiledEntityIds: compiled.entityIds,
       rejectedCount
     };
-
     this.dispatchAsyncEnrichment(neuron, sourceEventId, result);
     return result;
   }
-
   private ensureAAAKSummary(neuron: Neuron): string | undefined {
     if (neuron.metadata.aaak_summary) return neuron.metadata.aaak_summary;
-
     const importance = this.calculateImportance(neuron.content);
     const summary = aaakGenerator.generateSummarySync(
       neuron.content,
       neuron.metadata.type,
       importance
     );
-
     neuron.metadata.aaak_summary = summary;
     return summary;
   }
-
   private extractBeliefCandidates(neuron: Neuron, sourceEventId: string): BeliefCandidate[] {
     return this.beliefExtractor.extract({ neuron, sourceEventId });
   }
-
   private calculateImportance(content: string): number {
     const len = content.length;
     if (len < 50) return 1;
@@ -215,17 +188,14 @@ export class ConsolidationPipeline {
     if (len < 500) return 4;
     return 5;
   }
-
   private dispatchAsyncEnrichment(
     neuron: Neuron,
     sourceEventId: string,
     consolidation: ConsolidationResult
   ): void {
     if (!this.asyncEnrichmentEnabled) return;
-
     const triggers = this.collectAsyncEnrichmentTriggers(consolidation);
     if (triggers.length === 0) return;
-
     const runId = createAsyncEnrichmentRunId();
     queueMicrotask(() => {
       Promise.resolve(
@@ -255,7 +225,6 @@ export class ConsolidationPipeline {
         .catch(() => undefined);
     });
   }
-
   private collectAsyncEnrichmentTriggers(consolidation: ConsolidationResult): AsyncEnrichmentTrigger[] {
     const triggers: AsyncEnrichmentTrigger[] = [];
     if (consolidation.compiledFacts.length === 0) {
@@ -290,7 +259,6 @@ export class ConsolidationPipeline {
     }
     return triggers;
   }
-
   private buildAsyncEnrichmentEntityBinding(neuron: Neuron, consolidation: ConsolidationResult): AsyncEnrichmentEntityBinding {
     const compiledEntities = consolidation.compiledEntityIds
       .map((entityId) => this.entityStore.getByEntityId(entityId))
@@ -307,7 +275,6 @@ export class ConsolidationPipeline {
     if (candidate && compiledEntities.length > 0 && compiledEntities.every((entity) => !entity.canonicalName.toLowerCase().includes(candidate.toLowerCase()))) {
       suspiciousReasons.push('explicit_unseen_name_mismatch');
     }
-
     return {
       compiledEntityIds: consolidation.compiledEntityIds,
       compiledEntities,
@@ -315,7 +282,6 @@ export class ConsolidationPipeline {
       reasons: suspiciousReasons
     };
   }
-
   private buildAsyncEnrichmentContext(neuron: Neuron, consolidation: ConsolidationResult): AsyncEnrichmentContextSnapshot {
     const recentEntities = Array.from(new Map(
       [
@@ -328,22 +294,18 @@ export class ConsolidationPipeline {
         .filter((entity): entity is NonNullable<typeof entity> => Boolean(entity))
         .map((entity) => [entity.entityId, entity])
     ).values()).slice(0, 6);
-
     const recentFacts = this.factStore.listFactsByEntityIds(recentEntities.map((entity) => entity.entityId), { limit: 12 });
     const recentPreferenceFacts = recentFacts.filter((fact) => fact.predicateFamily === 'likes' || fact.predicateFamily === 'dislikes');
-
     return {
       recentEntities,
       recentFacts,
       recentPreferenceFacts
     };
   }
-
   private hasSelfCorrectionPattern(consolidation: ConsolidationResult): boolean {
     const text = consolidation.interactionUnit?.semanticText || '';
     return /(不对|不是|更正|改口)/.test(text) && /(左耳|右耳)/.test(text);
   }
-
   private hasSuspiciousUnseenEntityBinding(consolidation: ConsolidationResult): boolean {
     const semanticEntityHints = consolidation.semanticCompilation?.entities.map((entity) => entity.text) || [];
     const compiledEntityNames = consolidation.compiledEntityIds
@@ -356,7 +318,6 @@ export class ConsolidationPipeline {
     return semanticEntityHints.some((hint) => hint === candidate)
       || (compiledEntityNames.length > 0 && compiledEntityNames.every((name) => !name.toLowerCase().includes(candidate.toLowerCase())));
   }
-
   private persistAsyncEnrichmentResult(
     runId: string,
     neuron: Neuron,
@@ -391,7 +352,6 @@ export class ConsolidationPipeline {
       });
       return record;
     });
-
     const facts = this.factStore.insertFacts((result.facts || []).map((fact) => ({
       ...fact,
       metadata: {
@@ -402,7 +362,6 @@ export class ConsolidationPipeline {
         parent_neuron_id: neuron.id
       }
     })), typeof neuron.metadata.projectId === 'string' ? neuron.metadata.projectId : undefined);
-
     const beliefIds: string[] = [];
     for (const belief of result.beliefs || []) {
       const upserted = this.beliefStore.upsert({
@@ -419,7 +378,6 @@ export class ConsolidationPipeline {
       }, Date.now());
       if (upserted.belief) beliefIds.push(upserted.belief.id);
     }
-
     return { entities, facts, beliefIds };
   }
 }

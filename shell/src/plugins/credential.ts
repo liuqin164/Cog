@@ -1,6 +1,5 @@
 import type { CredentialService } from '../credentials.ts';
 import type { NativePlugin, ToolOutcome } from './host.ts';
-
 export function credentialPlugin(): NativePlugin {
   return {
     name: 'credential-requests',

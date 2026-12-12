@@ -2,7 +2,6 @@ import type { AgentRecallItem, KernelAgentMemoryBackend, MemoryKernel, Occasion 
 import type { TraceLog } from '../trace.ts';
 import type { NativePlugin, ToolDefinition } from './host.ts';
 import { readMemoryEvent } from './builtin-tools.ts';
-
 export interface MemoryToolConfig {
   agentId: string;
   projectId: string;
@@ -11,17 +10,14 @@ export interface MemoryToolConfig {
   occasion?: () => Occasion;
   onMemoryRead?: (eventId: string) => void;
 }
-
 const SEARCH_LIMIT = 5;
 const RECENT_MAX = 200;
 const SEARCH_TEXT_MAX = 2_000;
-
 function requiredText(args: any, key: string): string {
   const value = args?.[key];
   if (typeof value !== 'string' || value.trim() === '') throw new Error(`invalid_arguments: "${key}" is required`);
   return value.trim();
 }
-
 function entryLines(items: readonly AgentRecallItem[]): string[] {
   return items.map((item) => {
     const eventId = item.sourceAnchor?.eventId;
@@ -34,7 +30,6 @@ function entryLines(items: readonly AgentRecallItem[]): string[] {
     return [`- ${prefix}${text}`, ...(meta.length === 0 ? [] : [`  ${meta.join(' ')}`])].join('\n');
   });
 }
-
 function memoryTool(
   config: MemoryToolConfig,
   backend: KernelAgentMemoryBackend,
@@ -70,8 +65,6 @@ function memoryTool(
           excludeSessionTailTurns: config.tailTurns,
           limit: SEARCH_LIMIT,
         });
-        // "变过吗/改过吗" is a question about a change, not a content term; the marker alone can
-        // make a direct lexical hit miss (2026-12-11 32-turn probe). Retry once without it.
         const withoutChange = query
           .replace(/(变过吗|改过吗|变了吗|改了吗|有没有变过?|有变化吗|有什么变化|变过|改过)/gu, ' ')
           .replace(/\s+/gu, ' ')
@@ -162,7 +155,6 @@ function memoryTool(
     },
   };
 }
-
 export function memoryToolPlugin(config: MemoryToolConfig): NativePlugin {
   return {
     name: 'memory-tool',

@@ -1,44 +1,28 @@
-/** The core command table (spec §7): one source for the palette, resident and TUI faces. */
 import { readCompanionName, writeCompanionName } from './companion-name.ts';
 import { readSoul } from './install/soul.ts';
 import { contextMetricsLine, laneReportLines, type ContextMetrics, type LaneAssemblyView } from './state/session-lanes.ts';
 import type { ToolOutputAccount } from './state/context-budget.ts';
-
 export type CommandSurface = 'palette' | 'resident' | 'tui';
-
 export interface CommandReply {
   text: string;
   data?: Record<string, unknown>;
-  /** The third visual style (spec §7): the TUI shows this in the transcript, not in an overlay. */
   receipt?: boolean;
 }
-
-/** Everything a handler may ask of the shell; `CompanionShell` provides it as `commandHost`. */
 export interface CommandHost {
   config(): { dbPath: string; dataDir: string; agentId: string; contextSweetSpot: number };
   lifecycle(): { state: string; seq: number; costDayTokens: number; sandbox: 'on' | 'off'; failedInbound: number; selfCare: string };
   contextTokens(): number;
-  /** The newest request's tool-output account (#319); `undefined` before the first request. */
   contextToolOutput?(): ToolOutputAccount | undefined;
-  /** The newest six-lane assembly; `undefined` before the first request of the process. */
   contextLanes(): LaneAssemblyView | undefined;
-  /** The projection counts behind that assembly (#268); `undefined` with no assembly. */
   contextMetrics(): ContextMetrics | undefined;
   contextTools(): string[];
-  /**
-   * The provider-reported prompt-cache account for the run in flight (#165 round 21); `undefined`
-   * when no provider reported a cache field. Never filled from round 17's estimate: the estimate is
-   * not a cache measurement, and a made-up ratio is worse than no line.
-   */
   promptCache(): { hit: number; miss: number; percent: number } | undefined;
   lastDream(): { localDate: string; eventCount: number; summary: string } | undefined;
   commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number }>;
-  /** Owner-confirmed due change; the target is a commitment id or content substring. */
   rescheduleCommitment?(dueAt: number, target: string): CommandReply;
   cancelCommitment?(target: string): CommandReply;
   correctCommitment?(target: string, content: string): CommandReply;
   holdAssignment?(): CommandReply | Promise<CommandReply>;
-  /** Goal MVP: owner-facing set/progress/pause/done. */
   goalView?(): CommandReply;
   goalList?(): CommandReply;
   goalSet?(objective: string, criteria: string): CommandReply;
@@ -48,10 +32,6 @@ export interface CommandHost {
   goalUse?(target: string): CommandReply;
   browserBackend?(): { backend: string; available: string[] };
   setBrowserBackend?(backend: string): CommandReply;
-  /**
-   * The kernel curator's review queue (#231): counts by status and the candidates still unsettled.
-   * Read-only; promotion and review stay on `cogmem memory govern|review`.
-   */
   candidateQueue(): {
     counts: {
       candidate: number;
@@ -72,81 +52,44 @@ export interface CommandHost {
       promotionTargetType?: string;
     }>;
   };
-  /** F7's per-source modulation, for the status face. */
   surfacingFeedback?(): {
     types: Array<{ type: string; level: number; stopped: boolean; cooldownUntil: number | null; ignoredCount: number }>;
   };
-  /** F7: the owner stops or restarts one proactive source. */
   stopSurfacing?(type?: string): CommandReply;
   resumeSurfacing?(type: string): CommandReply;
-  /** F16: move a surfaced promise's occurrence to `minutes` from now. */
   snooze?(minutes: number, commitmentId?: string): CommandReply;
-  /** F2: register the agent's own wake intention. */
   wake?(minutes: number, reason: string): CommandReply;
   resendFailedInbound?(id?: string): CommandReply;
-  /** #328: the configured do-not-disturb window and whether it is open now. */
   quietWindow?(): { startHour: number; endHour: number; active: boolean } | undefined;
   runBudgetEnabled?(): boolean;
   setRunBudgetEnabled?(enabled: boolean): CommandReply;
   whyReport(): string;
   capturePaused(): boolean;
   setCapturePaused(paused: boolean): void;
-  /**
-   * `/continue`: approve the additional budget a paused work run asked for and resume it in place
-   * (#228). A receipt when there is nothing paused or the pause is a question rather than a budget.
-   */
   continueSuspended(args?: string): CommandReply;
-  /**
-   * `/forget` (#232): show the half-open window and its ledger row count, then delete exactly that
-   * window through F9's `deleteRange`. The preview is the confirmation step; nothing is deleted
-   * until `forgetConfirm`.
-   */
   forgetPreview(start: number, end: number): CommandReply;
   forgetConfirm(): CommandReply;
-  /** `/export`: F9's archive to `path`, or a timestamped file under the data dir. */
   exportMemory(path: string | undefined): CommandReply;
-  /**
-   * `/correct`: one owner correction of a current profile entry, through the profile face. With no
-   * profile match the key may name a practice: that path only proposes, and
-   * `confirmProcedureCorrection` is what writes the mark (#264).
-   */
   correctProfile(key: string, value: string): Promise<CommandReply>;
-  /** `/correct confirm`: apply the pending practice proposal, if any. */
   confirmProcedureCorrection(): CommandReply | Promise<CommandReply>;
   sessionModel(): string;
   modelRoutes(): string[];
   modelRouter(): { active: string; lines: string[]; storeError?: string } | undefined;
   switchRoute(name: string): { ok: true; name: string; model: string } | { ok: false; message: string };
   sleep(): Promise<void>;
-  /**
-   * The resident-form upgrade (#165): refused unless the lifecycle is silent (IDLE/DORMANT), staged
-   * beside the serving tree, and handed to an out-of-process supervisor. Every refusal is a receipt
-   * that says why, because "nothing happened and nobody said why" is the failure mode this command
-   * exists to avoid.
-   */
   upgrade(source: string): Promise<CommandReply>;
-  /** The native plugin registry and this process's load results — the "is it actually loaded" face. */
   pluginReport(): CommandReply;
-  /**
-   * Register one native plugin spec in `<dataDir>/plugins.json` and make it effective. The restart is the
-   * existing service-manager path, not a new supervisor; without a manager the receipt says so.
-   */
   installPlugin(spec: string): Promise<CommandReply>;
   removePlugin(spec: string): Promise<CommandReply>;
 }
-
 export interface CoreCommand {
   name: string;
   description: string;
   argumentHint?: string;
-  /** Which faces may dispatch it. */
   surfaces: readonly CommandSurface[];
-  /** The palette hides this until more than one model route is configured (`/model`). */
   needsMultipleRoutes?: boolean;
-  /** The one handler every declared surface reaches. */
   run(host: CommandHost, args: string): CommandReply | Promise<CommandReply>;
 }
-
 export const CORE_COMMANDS: readonly CoreCommand[] = [
   {
     name: 'soul',
@@ -161,8 +104,6 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         if (!renamed) return { text: '改名没有完成：install.json 不存在或写不进去；名字仍是原样。', receipt: true };
         return { text: `名字已改为 ${renamed}。`, receipt: true };
       }
-      // Read back the kernel's newest version. The star-sea editor writes new versions; this is
-      // the resident's read-only receipt.
       const { dbPath, agentId } = host.config();
       const name = readCompanionName(host.config().dataDir) ?? agentId;
       const row = readSoul(dbPath, agentId);
@@ -173,12 +114,6 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         data: { soul: { version: row.version, bytes, agentId: row.agentId } },
       };
     },
-  },
-  {
-    name: 'memory',
-    description: '打开星海（记忆地址）',
-    surfaces: ['palette', 'resident', 'tui'],
-    run: (host) => ({ text: `星海（记忆图）前端不在本壳内；记忆库文件：${host.config().dbPath}` }),
   },
   {
     name: 'forget',
@@ -231,6 +166,12 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
       const [verb = '', ...rest] = (args ?? '').trim().split(/\s+/u).filter(Boolean);
+      if (verb === 'snooze') {
+        const [rawMinutes = '', id] = rest;
+        const minutes = Number(rawMinutes);
+        if (!Number.isInteger(minutes) || minutes <= 0) return { text: '用法：/commitments snooze <分钟> [承诺 id]', receipt: true };
+        return host.snooze?.(minutes, id) ?? { text: '本进程没有接上承诺册。', receipt: true };
+      }
       if (verb === 'reschedule') {
         const [rawWhen = '', ...targetWords] = rest;
         const target = targetWords.join(' ').trim();
@@ -326,19 +267,6 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     },
   },
   {
-    name: 'snooze',
-    description: '把已浮现的承诺顺延（分钟）',
-    argumentHint: '<分钟> [承诺 id]',
-    surfaces: ['palette', 'resident', 'tui'],
-    run(host, args) {
-      const [rawMinutes = '', id] = args.trim().split(/\s+/u).filter(Boolean);
-      const minutes = Number(rawMinutes);
-      if (!Number.isInteger(minutes) || minutes <= 0) return { text: '用法：/snooze <分钟> [承诺 id]', receipt: true };
-      if (!host.snooze) return { text: '本进程没有接上承诺册。', receipt: true };
-      return host.snooze(minutes, id);
-    },
-  },
-  {
     name: 'browser',
     description: '浏览器后端：/browser 查看；/browser system|chromium|obscura|none 选择（stealth 固定关）',
     surfaces: ['palette', 'resident', 'tui'],
@@ -398,10 +326,11 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   {
     name: 'surfacing',
     description: '浮现反馈：查看降频，或让某个来源停下 / 恢复',
-    argumentHint: '[stop [来源] | resume <来源>]',
+    argumentHint: '[why | stop [来源] | resume <来源>]',
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
       const [verb = '', type] = args.trim().split(/\s+/u).filter(Boolean);
+      if (verb === 'why') return { text: host.whyReport(), receipt: true };
       if (verb === 'stop') return host.stopSurfacing?.(type) ?? { text: '本进程没有接上浮现反馈。', receipt: true };
       if (verb === 'resume' && type !== undefined) return host.resumeSurfacing?.(type) ?? { text: '本进程没有接上浮现反馈。', receipt: true };
       const state = host.surfacingFeedback?.();
@@ -432,8 +361,6 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         }
       }
       const cache = host.promptCache();
-      // Only a provider-reported account earns a line. With nothing reported there is none, because
-      // "0%" is a claim the provider never made.
       if (cache) lines.push(`provider 实报 prompt 缓存命中 ${cache.percent}%（命中 ${cache.hit} / 未命中 ${cache.miss} token）。`);
       else lines.push('provider 缓存：上游未回报缓存字段。');
       const tools = host.contextTools();
@@ -496,8 +423,6 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     surfaces: ['palette', 'resident', 'tui'],
     run(host) {
       if (host.capturePaused()) return { text: '已在暂停捕获中：此刻壳不把会话内容写进内核。/resume 恢复。', receipt: true };
-      // The write is the receipt's precondition: if the checkpoint write fails the machine halts
-      // and this never claims a pause that the next process would not know about.
       host.setCapturePaused(true);
       return { text: '已暂停捕获：壳不再把新的会话内容写进内核。这个状态随 checkpoint 持久化，重启后仍是暂停；/resume 恢复。', receipt: true };
     },
@@ -517,12 +442,6 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     description: '续跑挂起或停下的任务；/continue drop 丢弃待续任务',
     surfaces: ['palette', 'resident', 'tui'],
     run: (host, args) => host.continueSuspended(args),
-  },
-  {
-    name: 'why',
-    description: '看最近一次召回决策痕迹（只读）',
-    surfaces: ['palette', 'resident', 'tui'],
-    run: (host) => ({ text: host.whyReport(), receipt: true }),
   },
   {
     name: 'model',
@@ -558,18 +477,13 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   {
     name: 'exit',
     description: '断开附着（常驻进程继续）',
-    // The TUI detaches itself; there is nothing for the resident to answer.
     surfaces: ['palette', 'tui'],
     run: () => ({ text: '断开附着。常驻进程继续运行。', receipt: true }),
   },
 ];
-
-/** The table entry a face is allowed to dispatch, or `undefined` for "not my command". */
 export function coreCommandFor(name: string, surface: CommandSurface): CoreCommand | undefined {
   return CORE_COMMANDS.find((command) => command.name === name && command.surfaces.includes(surface));
 }
-
-/** The palette's availability rule (spec §7): whether a face may present a core command right now. */
 export function availableCoreCommand(
   name: string,
   surface: CommandSurface,
@@ -580,11 +494,6 @@ export function availableCoreCommand(
   if (command.needsMultipleRoutes === true && options.multipleRoutes !== true) return undefined;
   return command;
 }
-
-/**
- * The closest core name by edit distance. This is the hint an unknown `/foo` gets on every face, so
- * a typo points at a real command instead of silently becoming a model prompt.
- */
 export function nearestCommand(name: string): string | undefined {
   let best: string | undefined;
   let bestDistance = Infinity;
@@ -597,26 +506,16 @@ export function nearestCommand(name: string): string | undefined {
   }
   return best;
 }
-
-/**
- * The one unknown-command answer all three faces give (spec §7): a system receipt, a closest-command
- * hint, and never a fall-through to the model. Three faces used to answer three different ways —
- * the terminal refused, the resident returned bare text, the TUI forwarded and swallowed it.
- */
 export function unknownCommandReply(name: string): CommandReply {
   const nearest = nearestCommand(name);
   const hint = nearest === undefined || nearest === name ? '' : `想用 /${nearest}？`;
   return { text: `没有 /${name} 这个命令。${hint}`, receipt: true };
 }
-
-/** ISO 8601 (`2026-11-01`, `2026-11-01T12:00:00Z`) or a 13-digit epoch-millisecond integer. */
 function parseInstant(text: string): number | undefined {
   if (/^\d{13}$/u.test(text)) return Number(text);
   const parsed = Date.parse(text.includes('T') ? text : text.replace(' ', 'T'));
   return Number.isFinite(parsed) ? parsed : undefined;
 }
-
-/** Two-row Levenshtein; the longest core name is nine characters, so this is not a hot path. */
 function editDistance(a: string, b: string): number {
   let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
   for (let i = 1; i <= a.length; i += 1) {

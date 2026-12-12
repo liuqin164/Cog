@@ -1,22 +1,3 @@
-/**
- * cogmem — public API surface for v2.0+
- *
- * Stability tiers:
- *   @stable      — covered by SemVer; no breaking changes within a major
- *   @beta        — available for integration; may change before next stable minor
- *   @experimental — no stability promise; can change or be removed at any time
- *
- * Only explicitly listed symbols are part of the public entrypoint. Internal
- * implementation modules stay importable inside the source tree, but are not
- * exported for third-party packages.
- */
-
-// ─── @stable ─────────────────────────────────────────────────────────────────
-
-/**
- * Primary entry point and kernel lifecycle.
- * @stable @since 1.0.0
- */
 export {
   MemoryKernel,
   createMemoryKernel,
@@ -115,11 +96,6 @@ export {
   type TopicRelationRecord,
   type TopicStatus,
 } from './topic/index.js';
-
-/**
- * Cogmem runtime home and structured configuration helpers.
- * @stable @since 2.0.0
- */
 export {
   defaultCogmemConfigPath,
   defaultCogmemHome,
@@ -194,17 +170,6 @@ export {
   type ProspectiveMemoryType,
   type ResolveProspectiveMemoryInput,
 } from './prospective/index.js';
-
-/**
- * The conversation-native capture face (#157): a turn is a record with a speaker, a channel, a
- * thread and an occasion, stored in its own capture lane next to the tool rows and in the same
- * ledger.
- *
- * The written contract is `docs/conversation-capture.md`: the frozen speaker value set, the turn
- * shape, the lane marker and the speaker→ledger-role mapping. It adds a method and touches no
- * existing write face.
- * @beta @since 5.0.0
- */
 export {
   CONVERSATION_CAPTURE_CONTRACT_VERSION,
   CONVERSATION_CAPTURE_ERROR_CODES,
@@ -221,16 +186,6 @@ export type {
   ConversationTurnQuery,
   ConversationTurnRecord,
 } from './conversation/index.js';
-
-/**
- * The session-context face (#191, F14): the session ledger as a compiled digest, verbatim
- * session recall, and the per-turn budgeted projection of both.
- *
- * The written contract is `__tests__/session-context.contract.test.ts`: the frozen lane order and priority, the
- * digest entry shape, the recall modes and the refusals. The mechanical digest calls no model; the
- * DREAMING-boundary compiler writes episode cards through the existing memory role.
- * @beta @since 5.0.0
- */
 export {
   SESSION_CONTEXT_API_METHODS,
   SESSION_CONTEXT_CONTRACT_VERSION,
@@ -292,13 +247,6 @@ export type {
   SessionTurnRead,
   SessionTurnReadInput,
 } from './session/index.js';
-
-/**
- * The versioned soul table (#194, F17): one persona per agent, appended rather than updated, with
- * the owner-only save/rollback face and the agent's read/propose face. Contract:
- * `__tests__/soul-storage.contract.test.ts`.
- * @beta @since 5.0.0
- */
 export {
   SOUL_API_METHODS,
   SOUL_AUDIT_ACTIONS,
@@ -328,18 +276,6 @@ export type {
   SoulSnapshot,
   SoulVersion,
 } from './soul/index.js';
-
-/**
- * The person entity layer (#158, F4): `MemoryKernel.persons` — a stable person id that nicknames,
- * full names and relational terms resolve to, relation edges, versioned attributes where a
- * corrected value leaves the default read and stays as history, memories attached to a person and
- * detached again, a person-scoped recall and one-hop graph, and a merge that is a governed action.
- *
- * The written contract is `__tests__/person-entities.contract.test.ts`: the frozen field, method, relation-label and
- * error tables. It adds no table, no column and no migration — a person is an existing
- * `entity_instances` row with `type = 'person'`.
- * @beta @since 5.0.0
- */
 export {
   PERSON_API_METHODS,
   PERSON_CONTRACT_VERSION,
@@ -367,7 +303,6 @@ export type {
   RelatePersonsInput,
   RevisePersonAttributeInput,
 } from './person/index.js';
-
 export {
   BrainEvalRunner,
   type BrainEvalMetrics,
@@ -404,11 +339,6 @@ export {
   type StrategyRolloutReport,
   type StrategyVectorCandidate,
 } from './strategy/index.js';
-
-/**
- * Agent framework integration facade.
- * @stable @since 2.0.0
- */
 export {
   compileAgentRecallQuery,
   COGMEM_RECALL_BLOCK_RE,
@@ -448,25 +378,7 @@ export {
   type StripCogmemRecallBlocksResult,
   type UpdateSessionWorkingStateInput,
 } from './agent/index.js';
-
-/**
- * Escape untrusted text that a host renders as a memory lane body (#347): the
- * same escaping as `serializeUntrustedMemory`, but line breaks are kept and a
- * line that spells a lane header cannot open another lane.
- *
- * @stable @since 5.0.0
- */
 export { serializeUntrustedLaneText } from './agent/UntrustedMemorySerializer.js';
-
-/**
- * Core recall pipeline.
- * @stable @since 1.0.0
- */
-
-/**
- * Neuron types — the fundamental memory unit.
- * @stable @since 1.0.0
- */
 export type {
   MemoryEvent,
   MemoryEventContext,
@@ -479,11 +391,6 @@ export type {
   OrderingConfidence,
 } from './types/index.js';
 export type { ImportanceLevel } from './core/ImportanceLevels.js';
-
-/**
- * Extension point interfaces for host runtimes and third-party adapters.
- * @stable @since 1.9.6
- */
 export type {
   AutonomyContext,
   IAuditLedger,
@@ -493,11 +400,6 @@ export type {
   ISkillMemoryStore,
   SkillCandidateLike,
 } from './types/ExtensionPoints.js';
-
-/**
- * Cross-device snapshot: export / import / error types.
- * @stable @since 1.9.7
- */
 export {
   ChecksumError,
   DimensionMismatchError,
@@ -508,15 +410,6 @@ export {
   SnapshotVersionError,
 } from './snapshot/index.js';
 export type { ImportOptions, ImportResult, SnapshotHeader, SnapshotMeta } from './snapshot/index.js';
-
-/**
- * Security: AES-256-GCM encryption provider, PII redaction and the secret redaction primitive.
- *
- * `redactSecretText` / `countSecretFindings` / `secretFindingsMetadata` are the one secret pattern
- * table (`SECRET_PATTERNS`) every capture surface can call before a write (#189). The frozen names
- * and signatures are in `docs/life-sensitivity.md#public-redaction-face-189-frozen`.
- * @stable @since 1.14.0
- */
 export { AesGcmEncryptionProvider, isEncryptedPayload } from './encryption/index.js';
 export type { EncryptionProvider } from './encryption/index.js';
 export {
@@ -546,18 +439,6 @@ export type {
   RedactionPolicy,
   RedactionResult,
 } from './governance/index.js';
-
-// ─── @beta ───────────────────────────────────────────────────────────────────
-
-/**
- * The kernel's memory event stream: subscribe instead of polling for new ledger rows, a finished
- * Dream pass, and — once F2/F6 wire them — due prospective memories and pending candidates.
- *
- * The written contract is `docs/events.md`: frozen type list, cursor semantics, filter semantics,
- * error codes and version discipline. `MemoryKernel.events` is the stream; a shell binds
- * `KernelAgentMemoryBackend.subscribe` so it depends on the host API and not the kernel field.
- * @beta @since 5.0.0
- */
 export {
   DEFAULT_EVENT_BUFFER_CAPACITY,
   EVENT_CONTRACT_VERSION,
@@ -572,17 +453,6 @@ export type {
   KernelEventSubscription,
   KernelEventType,
 } from './events/index.js';
-
-/**
- * The time-awareness face (F2 of #156): the context block a shell hands the agent at wake or turn
- * start, the ledger-backed self-set wake intentions, and the schedule evaluation a base timer reads
- * instead of polling.
- *
- * The written contract is `__tests__/time-awareness.contract.test.ts`: the frozen context field list, the intention
- * record shape and API, the dream-window evaluation and the `prospective-due` producer. Everything
- * takes an injected `now`, so no caller sleeps and a test drives a month in milliseconds.
- * @beta @since 5.0.0
- */
 export {
   ANCHOR_KINDS,
   DAY_PHASES,
@@ -624,19 +494,6 @@ export type {
   WakeTickInput,
   WakeTickResult,
 } from './temporal/index.js';
-
-/**
- * The profile compilation face (F5 of #159): the owner's long-term understanding as a formal
- * compiled product in four ledgers — facts, preferences, relations, ongoing items — every entry
- * carrying its `sourceRefs`, correctable by the owner so the correction reaches the source event and
- * recompiles that ledger, and entering default recall with its own priority and decay rather than
- * mixed into the ordinary compiled-memory ranking.
- *
- * The written contract is `__tests__/profile-compilation.contract.test.ts`: the frozen ledger, method, field, event,
- * priority and error tables plus each ledger's exclusion rule. It adds no table, no column and no
- * migration — every version of an entry is an existing `memory_events` row.
- * @beta @since 5.0.0
- */
 export {
   PROFILE_API_METHODS,
   PROFILE_CONTRACT_VERSION,
@@ -667,19 +524,6 @@ export type {
   ProfileRecallEntry,
   ProfileRecallInput,
 } from './profile/index.js';
-
-/**
- * The surfacing candidate face (F6 of #160): the kernel's half of emergence. A query distinguishes
- * the proactive channel from the asked channel and returns candidates with their source refs,
- * reason, confidence, freshness and sensitivity tier; the shell decides whether to speak. Grading
- * is deterministic — no model call — and keychain-marked content is high and hard-withheld.
- *
- * The written contract is `__tests__/surfacing-candidates.contract.test.ts`: the frozen channel, source, tier,
- * candidate-field, classifier and error tables, plus the narrow `SensitivityTagSource` interface
- * F10's life-information marks will enter through. F7's feedback face (#161) adds the owner's
- * engaged/ignored/stopped reactions and the deterministic proactive modulation; its contract is
- * `__tests__/surfacing-feedback.contract.test.ts`. @beta @since 5.0.0
- */
 export {
   SENSITIVE_TAG_FIELDS,
   SENSITIVE_TAG_QUERY_FIELDS,
@@ -756,12 +600,6 @@ export type {
   SurfacingResumeRecord,
   SurfacingTypeState,
 } from './surfacing/index.js';
-
-/**
- * Occasion scope (#162): the connection's channel → occasion binding, and the deterministic
- * visibility rule recall and surfacing share. Contract: `__tests__/occasion-scope.contract.test.ts`.
- * @beta @since 5.0.0
- */
 export {
   CHANNEL_BINDING_FIELDS,
   OCCASION_CONTRACT_VERSION,
@@ -787,13 +625,6 @@ export type {
   OccasionWithholdReason,
   ResolvedOccasion,
 } from './occasion/index.js';
-
-/**
- * Channel contract v1 (#166, F12): the one shape a shell and a channel share — message in,
- * surfacing out with three strengths, presence and account identity. The occasion comes from the
- * F8 registration, never from the call. Contract: `docs/channel-contract.md`.
- * @beta @since 5.0.0
- */
 export {
   CHANNEL_ACCOUNT_FIELDS,
   CHANNEL_ACCOUNT_ROLES,
@@ -839,13 +670,6 @@ export type {
   ChannelSurfacingStrength,
   ChannelTraceOutcome,
 } from './channel/index.js';
-
-/**
- * Delivery routing (#195, F18): the deterministic last mile between F6's candidates and F12's
- * channels. It reads existing signals only and returns a traced deliver/accumulate/suppress
- * decision. Contract: `docs/delivery-routing.md`.
- * @beta @since 5.0.0
- */
 export {
   DELIVERY_API_METHODS,
   DELIVERY_BATCH_FIELDS,
@@ -890,12 +714,6 @@ export type {
   DeliveryUrgency,
   DeliveryUserState,
 } from './delivery/index.js';
-
-/**
- * The memory-sovereignty face (#163, F9): pause/resume, time-range deletion, a human-readable
- * archive export and the audit read that names what was paused, deleted and exported.
- * @beta @since 5.0.0
- */
 export {
   MemorySovereigntyService,
   SOVEREIGNTY_ACTIONS,
@@ -919,51 +737,16 @@ export type {
   SovereigntyExportResult,
   SovereigntyStatus,
 } from './sovereignty/index.js';
-
-/**
- * Embedding provider interface and utilities.
- * @beta @since 1.9.5
- */
 export type { EmbeddingProvider } from './embedding/EmbeddingProvider.js';
 export { EmbeddingUnavailableError, embedOne } from './embedding/EmbeddingProvider.js';
 export { OllamaEmbeddingProvider } from './embedding/OllamaEmbeddingProvider.js';
 export { QwenAPIEmbeddingProvider } from './embedding/QwenAPIEmbeddingProvider.js';
-
-/**
- * Model role registry and its role configuration types.
- * @beta @since 5.0.0
- */
 export { ModelRegistry } from './models/ModelRegistry.js';
 export type { ModelRoleConfig, ModelRoleName, ModelTextUsage } from './models/ModelRole.js';
-
-/**
- * Re-embedding status for observability.
- * @beta @since 1.9.8
- */
-
 export { EntityGovernanceService } from './entity/index.js';
 export type { EntityMergeCandidate, EntityMergeCandidateStatus, ProposeEntityMergeInput } from './entity/index.js';
-
-/**
- * Durable vector store — sqlite-vec.
- * @beta @since 1.12.0
- */
 export { MemoryBindingStore } from './store/MemoryBindingStore.js';
 export type { UpsertMemoryEntityInput, UpsertMemoryTopicInput } from './store/MemoryBindingStore.js';
-
-/**
- * Offline consolidation — advanced use only.
- * @beta @since 1.9.0
- */
-
-/**
- * @beta @since 1.0.0
- */
-
-/**
- * Source adapters and the workspace profiles the import bridge reads.
- * @beta @since 2.0.0
- */
 export {
   ConversationMarkdownAdapter,
   HermesWorkspaceProfile,
@@ -989,17 +772,6 @@ export type {
   SourceAdapterRecord,
   SourceDefinition,
 } from './adapters/index.js';
-
-/**
- * Pulse/universe recall orchestration. Agent backends use this by default;
- * advanced integrations can inspect or compose these pieces directly.
- * @beta @since 2.0.0
- */
-
-/**
- * Recall explainability helpers.
- * @beta @since 2.0.0
- */
 export type { DreamBacklogStatus } from './store/DreamLedgerStore.js';
 export { MemoryFrameStore, frameSourceFingerprint } from './store/MemoryFrameStore.js';
 export type { MemoryFrameSaveInput } from './store/MemoryFrameStore.js';
@@ -1008,18 +780,9 @@ export * from './semantic/index.js';
 export { AtlasPathRetriever, DimensionAwareRanker, MultidimensionalQueryPlanner } from './recall/index.js';
 export { assertLocalDate, localDateFor, localDateRange, resolveProjectClockContext, resolveTimeZone } from './utils/LocalDateContext.js';
 export type { ProjectClockContext, ProjectClockSource } from './utils/LocalDateContext.js';
-
-// ─── @experimental ───────────────────────────────────────────────────────────
-
-/**
- * Chinese-language lexicons for entity hints, stopwords, and topic classification.
- * @experimental @since 1.13.0
- */
 export { ZH_ENTITY_HINTS, ZH_STOPWORDS, ZH_TOPIC_LEXICON } from './lexicon/zh/index.js';
 export type { ChineseTopicLexiconEntry } from './lexicon/zh/index.js';
-// The shared-memory types a host integrates against; the SQLite adapter stays internal (ADR-0004).
 export type { SharedCollection, SharedItem, SharedMemoryPort, SharedRetraction } from './ports/index.js';
-
 export { MemoryObservatory } from './observatory/MemoryObservatory.js';
 export type { MemoryObservatoryOptions } from './observatory/MemoryObservatory.js';
 export { createObservatoryCandidateFace } from './observatory/candidates.js';
@@ -1047,7 +810,5 @@ export {
 } from './install/InstallSteps.js';
 export type { InstallGateDiagnostic, InstallStep } from './install/InstallSteps.js';
 export { printJsonDocument } from './bin/CliJson.js';
-
-
 export { GoalBook } from './goal/GoalBook.js';
-export type { Goal, GoalStatus, GoalProgress } from './goal/GoalBook.js';
+export type { Goal } from './goal/GoalBook.js';

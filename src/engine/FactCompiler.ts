@@ -26,21 +26,17 @@ import {
   normalizeLexiconText,
   ownerAssertion
 } from '../lexicon/coreMemoryLexicon.js';
-
 export interface FactCompilationResult {
   facts: FactRecord[];
   events: EventRecord[];
   entityIds: string[];
 }
-
 type ResolvedEntityRef = { entityId: string; canonicalName: string };
-
 export class FactCompiler {
   constructor(
     private factStore: FactStore,
     private entityStore: EntityStore
   ) {}
-
   compile(input: {
     neuron: Neuron;
     unit?: InteractionUnitRecord | null;
@@ -108,7 +104,6 @@ export class FactCompiler {
         mentionType: 'declared',
         createdAt
       });
-
       if (ownershipSignal || purchaseSignal || (input.semanticCompilation?.ownershipSignals.length || 0) > 0) {
         factInputs.push({
           neuronId: input.neuron.id,
@@ -136,7 +131,6 @@ export class FactCompiler {
           }
         });
       }
-
       if (purchaseSignal) {
         factInputs.push({
           neuronId: input.neuron.id,
@@ -155,7 +149,6 @@ export class FactCompiler {
             fact_origin: 'original_compiler_fact'
           }
         });
-
         const previousDeviceReference = input.semanticCompilation?.relativeReferences.find((reference) => isPreviousReference(reference)) || '前一个';
         const previousDevice = this.entityStore.resolveReference(previousDeviceReference, 'device', { projectId });
         if (previousDevice && previousDevice.entityId !== entity.entityId) {
@@ -170,7 +163,6 @@ export class FactCompiler {
         }
       }
     }
-
     if (!isInteractionEventSemantic && input.semanticCompilation?.topics.some((topic) => topic.topic === 'connectivity_issue') && primaryDeviceEntityId) {
       this.entityStore.addAttribute({
         entityId: primaryDeviceEntityId,
@@ -180,7 +172,6 @@ export class FactCompiler {
         createdAt
       });
     }
-
     if (!isInteractionEventSemantic && !primaryDeviceEntityId && input.semanticCompilation?.ownershipSignals.length) {
       const semanticEntity = input.semanticCompilation.entities.find((entity) => entity.type === 'device');
       if (semanticEntity) {
@@ -208,7 +199,6 @@ export class FactCompiler {
         });
       }
     }
-
     const issueMatches = !isInteractionEventSemantic
       ? this.extractIssueMatches(workingText, input.semanticCompilation?.issueHints || [])
       : [];
@@ -272,7 +262,6 @@ export class FactCompiler {
           }
         });
       }
-
       if (resolvedDevice) {
         entityIds.push(resolvedDevice.entityId);
         this.entityStore.recordMention({
@@ -346,11 +335,9 @@ export class FactCompiler {
         });
       }
     }
-
     if (selfCorrectionArtifact) {
       factInputs.push(selfCorrectionArtifact);
     }
-
     const projectCandidate = !isInteractionEventSemantic ? extractProjectCandidate(workingText) : undefined;
     const projectMatch = projectCandidate ? [projectCandidate, projectCandidate] : null;
     if (projectMatch) {
@@ -446,7 +433,6 @@ export class FactCompiler {
         });
       }
     }
-
     const projectReference = !isInteractionEventSemantic
       ? extractRelativeReferences(workingText).find((reference) => /项目|project/i.test(reference))
       : undefined;
@@ -469,7 +455,6 @@ export class FactCompiler {
         createdAt
       });
     }
-
     const latestPreference = extractPreference(ownerText) || extractNegativePreferenceCue(ownerText);
     if (latestPreference?.kind === 'like') {
       factInputs.push({
@@ -489,7 +474,6 @@ export class FactCompiler {
         }
       });
     }
-
     if (latestPreference?.kind === 'dislike') {
       factInputs.push({
         neuronId: input.neuron.id,
@@ -508,7 +492,6 @@ export class FactCompiler {
         }
       });
     }
-
     for (const hint of extractOwnerProfileFacts(ownerText)) {
       factInputs.push({
         neuronId: input.neuron.id,
@@ -527,7 +510,6 @@ export class FactCompiler {
         }
       });
     }
-
     if (sourceText.startsWith(`${INTERACTION_EVENT_PREFIX.approved}:`)) {
       const target = sourceText.replace(new RegExp(`^${INTERACTION_EVENT_PREFIX.approved}:\\s*`, 'i'), '');
       const archiveProject = extractApprovedArchiveProject(target);
@@ -547,7 +529,6 @@ export class FactCompiler {
         status: 'verified'
       });
     }
-
     if (sourceText.startsWith(`${INTERACTION_EVENT_PREFIX.rejected}:`)) {
       const target = sourceText.replace(new RegExp(`^${INTERACTION_EVENT_PREFIX.rejected}:\\s*`, 'i'), '');
       eventInputs.push({
@@ -565,7 +546,6 @@ export class FactCompiler {
         status: 'verified'
       });
     }
-
     const seenFacts = new Set(this.factStore.listFactsByNeuron(input.neuron.id)
       .map((fact) => `${fact.subject}\u0000${fact.predicateFamily}\u0000${fact.predicateValue ?? ''}\u0000${fact.object ?? ''}\u0000${fact.entityId ?? ''}`));
     const derivationProjectId = typeof input.neuron.metadata.projectId === 'string' ? input.neuron.metadata.projectId : undefined;
@@ -578,11 +558,9 @@ export class FactCompiler {
     const events = this.factStore.insertEvents(eventInputs, derivationProjectId);
     return { facts, events, entityIds: Array.from(new Set(entityIds)) };
   }
-
   private normalizeName(value: string): string {
     return value.trim().replace(/\s+/g, ' ');
   }
-
   private extractIssueMatches(
     text: string,
     issueHints: string[]
@@ -599,7 +577,6 @@ export class FactCompiler {
         issueFamily: this.inferIssueFamily(issue)
       });
     }
-
     if (matches.size === 0) {
       const latest = extractLatestIssueReference(text);
       if (latest) {
@@ -609,14 +586,11 @@ export class FactCompiler {
         });
       }
     }
-
     return Array.from(matches.values());
   }
-
   private normalizeIssueValue(value: string): string {
     return inferIssueValue(value) || this.normalizeName(value);
   }
-
   private buildIssueMetadata(
     issue: string,
     sourcePhrase: string,
@@ -633,7 +607,6 @@ export class FactCompiler {
       sourceTextSnapshot: sourceText
     };
   }
-
   private buildContinuityMetadata(input: {
     issue: string;
     sourceText: string;
@@ -663,7 +636,6 @@ export class FactCompiler {
       : undefined;
     const followUpCue = /(follow(?:ing)? up|还是|依旧|仍然|又|still|again)/i.test(input.sourceText);
     const handoffCue = /(handoff|handover|交接|接手|下一轮|next session)/i.test(input.sourceText);
-
     if (followUpCue || matchingIssueHistory.length > 0) {
       continuityFamilies.add('repeated_follow_up_continuity');
     }
@@ -676,14 +648,12 @@ export class FactCompiler {
     if (input.projectId && input.entity) {
       continuityFamilies.add('narrow_device_project_continuity');
     }
-
     const crossDayAnchor = matchingIssueHistory.find((fact) =>
       input.createdAt - fact.validFrom >= 24 * 60 * 60 * 1000
     );
     if (crossDayAnchor) {
       continuityFamilies.add('repeated_same_entity_cross_day_continuity');
     }
-
     return {
       continuityFamilies: Array.from(continuityFamilies),
       continuityAnswerEligible: continuityFamilies.size > 0,
@@ -709,7 +679,6 @@ export class FactCompiler {
       ens1DisplayFields: ['ens1AnswerSurfaceDisplayName', 'ens1ProjectAnswerSurfaceName']
     };
   }
-
   private buildWriteTimeBindingMetadata(input: {
     sourceText: string;
     type: 'device' | 'project';
@@ -718,13 +687,11 @@ export class FactCompiler {
   }): Record<string, unknown> {
     const relativeReference = extractRelativeReferences(input.sourceText)[0];
     if (!relativeReference || !input.entity) return {};
-
     const candidates = this.entityStore.listReferenceCandidatesWithRelativeSupport(relativeReference, input.type, {
       projectId: input.projectId
     });
     const top = candidates[0];
     if (!top || top.entity.entityId !== input.entity.entityId) return {};
-
     return {
       writeTimeRelativeBindingApplied: true,
       writeTimeRelativeBindingReference: relativeReference,
@@ -741,7 +708,6 @@ export class FactCompiler {
       ens1RelativeReferenceLandingCanonicalName: top.entity.canonicalName
     };
   }
-
   private resolveContinuityProjectSurfaceName(
     sourceText: string,
     projectId: string,
@@ -749,7 +715,6 @@ export class FactCompiler {
   ): string | undefined {
     const explicit = extractProjectCandidate(sourceText);
     if (explicit) return this.normalizeName(explicit);
-
     const timeline = this.entityStore.getEntityTimeline({
       type: 'project',
       projectId,
@@ -758,7 +723,6 @@ export class FactCompiler {
     const matched = timeline.find((item) => item.createdAt <= createdAt);
     return matched?.canonicalName;
   }
-
   private extractIssuePhrase(segment: string): string | null {
     const normalized = this.normalizeName(segment);
     if (/配对(?:也)?很慢/.test(normalized)) return '配对慢';
@@ -768,14 +732,12 @@ export class FactCompiler {
     if (!inferred) return null;
     return qualifier && !inferred.startsWith(qualifier) ? `${qualifier}${inferred}` : inferred;
   }
-
   private inferIssueFamily(issue: string): string {
     if (/断连/.test(issue)) return 'connectivity_issue';
     if (/(杂音|电流声)/.test(issue)) return 'sound_issue';
     if (/(卡顿|配对慢)/.test(issue)) return 'performance_issue';
     return 'generic_issue';
   }
-
   private buildSelfCorrectionArtifact(input: {
     neuron: Neuron;
     unitId?: string;
@@ -785,10 +747,8 @@ export class FactCompiler {
     semanticCompilation?: SemanticCompilation;
   }): Omit<FactRecord, 'factId'> | null {
     if (!this.isSelfCorrectionSurface(input.workingText)) return null;
-
     const correctionTo = this.extractCorrectionSide(input.workingText);
     if (!correctionTo) return null;
-
     const correctionFrom = this.extractNegatedCorrectionSide(input.workingText, correctionTo);
     const resolvedDevice = this.resolveImplicitEntity('它', 'device', input.projectId)
       || this.entityStore.findLatestByType('device');
@@ -807,7 +767,6 @@ export class FactCompiler {
       ? (inferIssueValue(`${recentIssue.metadata?.issueOriginalWording || recentIssue.predicateValue || recentIssue.sourceText}`) || '异常')
       : '异常';
     const correctionIssue = `${correctionTo}${issueStem}`;
-
     return {
       neuronId: input.neuron.id,
       unitId: input.unitId,
@@ -833,14 +792,12 @@ export class FactCompiler {
       })
     };
   }
-
   private isSelfCorrectionSurface(text: string): boolean {
     const hasEarSurface = /(左耳|右耳)/.test(text) || /\b(left ear|right ear)\b/i.test(text);
     if (!hasEarSurface) return false;
     return /(不对|不是|更正|改口)/.test(text)
       || /\b(no|actually|correction|not)\b/i.test(text);
   }
-
   private extractCorrectionSide(text: string): string | null {
     if (/右耳/.test(text)) return '右耳';
     if (/左耳/.test(text)) return '左耳';
@@ -848,31 +805,26 @@ export class FactCompiler {
     if (/left ear/i.test(text)) return '左耳';
     return null;
   }
-
   private extractNegatedCorrectionSide(text: string, correctionTo: string): string | undefined {
     if (/不是左耳|not left ear/i.test(text) && correctionTo !== '左耳') return '左耳';
     if (/不是右耳|not right ear/i.test(text) && correctionTo !== '右耳') return '右耳';
     return undefined;
   }
-
   private factMatchesCorrectionSide(fact: FactRecord, correctionTo: string): boolean {
     const haystack = `${fact.predicateValue || ''} ${fact.metadata?.issueOriginalWording || ''}`;
     return haystack.includes(correctionTo);
   }
-
   private extractPendingEntityReference(sourceText: string, relativeReferences: string[]): string | null {
     const normalizedReferences = relativeReferences.length > 0 ? relativeReferences : extractRelativeReferences(sourceText);
     const explicit = normalizedReferences.find(Boolean);
     if (explicit) return explicit;
     return null;
   }
-
   private isRelativeProjectSurface(text: string): boolean {
     const normalized = normalizeLexiconText(text).trim();
     return /^(这个|那个|前一个|上一个|新的|新|旧的|旧).{0,4}项目$/i.test(normalized)
       || /^(this|that|the previous|previous|the new|new|old)\s+project$/i.test(normalized);
   }
-
   private resolveImplicitEntity(sourceText: string, type: string, projectId?: string): ResolvedEntityRef | null {
     const relativeReferences = extractRelativeReferences(sourceText);
     if (relativeReferences.length > 0) {
@@ -893,18 +845,15 @@ export class FactCompiler {
       }
       return this.entityStore.resolveReference(matched, type, { projectId });
     }
-
     const direct = this.entityStore.resolveReference(sourceText, type, {
       projectId
     });
     if (direct) return direct;
-
     if (type === 'device' && hasIssueSignal(sourceText)) {
       return this.entityStore.resolveReference('它', 'device', { projectId });
     }
     return null;
   }
-
   private resolveRelativeEntitySafely(reference: string, type: string, projectId?: string): ResolvedEntityRef | null {
     const candidates = this.entityStore.listReferenceCandidatesWithRelativeSupport(reference, type, {
       projectId
@@ -912,19 +861,16 @@ export class FactCompiler {
     const best = candidates[0];
     const runnerUp = candidates[1];
     if (!best) return null;
-
     const minScore = isPreviousReference(reference) ? 0.68 : 0.7;
     const margin = runnerUp ? best.score - runnerUp.score : best.score;
     if (best.score < minScore || margin < 0.22) {
       return null;
     }
-
     return {
       entityId: best.entity.entityId,
       canonicalName: best.entity.canonicalName
     };
   }
-
   private isWeakRelativeReferenceSurface(reference: string, type: string): boolean {
     const normalized = normalizeLexiconText(reference).trim().toLowerCase();
     if (type === 'device') {
@@ -935,13 +881,11 @@ export class FactCompiler {
     }
     return false;
   }
-
   private pickSpecificRelativeReference(references: string[], type: string): string | null {
     const typed = references
       .filter((reference) => inferReferenceType(reference, reference) === type)
       .sort((a, b) => b.length - a.length);
     if (typed.length > 0) return typed[0] || null;
-
     const sorted = [...references].sort((a, b) => b.length - a.length);
     return sorted[0] || null;
   }

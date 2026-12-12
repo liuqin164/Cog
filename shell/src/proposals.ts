@@ -1,5 +1,4 @@
 export type ProposalStatus = 'pending' | 'executed' | 'discarded' | 'rejected';
-
 export const PROPOSABLE_COMMANDS = [
   'pause',
   'resume',
@@ -8,109 +7,67 @@ export const PROPOSABLE_COMMANDS = [
   'context',
   'dream',
   'model',
-  'why',
-  'memory',
   'soul',
   'commitments',
-  'snooze',
   'help',
   'continue',
 ] as const;
-
 export function isProposableCommand(command: string): boolean {
   return (PROPOSABLE_COMMANDS as readonly string[]).includes(command);
 }
-
 export interface CredentialField {
   name: string;
   label?: string;
   secret?: boolean;
 }
-
 export interface CredentialRequestSpec {
   service: string;
   purpose: string;
   fields: CredentialField[];
   allowedOrigins?: string[];
 }
-
 export interface CommandProposal {
   id: string;
   kind?: 'command' | 'plugin' | 'credential';
   credential?: CredentialRequestSpec;
-  /** The core command's name, without the slash (`pause`). */
   command: string;
   args: string;
-  /** One line the agent gives the user for why it is offering this. */
   reason: string;
-  /** Extra lines a proposal needs read before the owner decides. */
   detail?: string[];
   status: ProposalStatus;
   createdAt: number;
-  /** Set once it executed: the command's own receipt text. */
   resultText?: string;
-  /** Set when the command was refused at propose time (not in `PROPOSABLE_COMMANDS`). */
   rejectedReason?: string;
 }
-
-/**
- * The user's decision. The agent cannot construct this — only a confirm key in the TUI (routed to
- * the resident over the control socket) does — which is what makes `executeProposal` a user gate
- * rather than a second dispatcher.
- */
 export interface ProposalConfirmation {
   kind: 'user-confirm';
   proposalId: string;
   at: number;
 }
-
-/**
- * Retention for settled proposals (#165 round 23). A settled entry is kept for one reason: a late
- * confirm can be told *why* it refused (`proposal_not_pending: executed`) instead of "no such
- * proposal". That is worth a bounded amount of memory, not the process's lifetime. Pending
- * proposals are never touched by retention — nothing here can execute or discard one.
- */
-// ponytail: 64 entries and 24h are sized for a companion that offers a command a few times a day and
-// lives for months: 64 covers every offer of a day and more, well past when a late confirm matters,
-// and the TTL releases the rest early. Constants rather than constructor options because nothing has
-// needed to tune them; lift them into `CommandProposals`' options the day something does.
 export const MAX_SETTLED_PROPOSALS = 64;
 export const SETTLED_PROPOSAL_TTL_MS = 24 * 60 * 60 * 1000;
-
 export interface ProposalTrace {
   append(kind: string, record?: Record<string, unknown>, now?: number): void;
 }
-
 export interface ProposeInput {
   command: string;
   args?: string;
   reason: string;
 }
-
 export interface ProposeResult {
   proposal: CommandProposal;
   accepted: boolean;
   created: boolean;
 }
-
 export class CommandProposals {
   private readonly byId = new Map<string, CommandProposal>();
   private seq = 0;
-
   constructor(
     private readonly isAvailable: (command: string) => boolean,
     private readonly trace: ProposalTrace,
     private readonly now: () => number,
     private readonly onChange?: (proposal: CommandProposal) => void,
   ) {}
-
-  /**
-   * Bounded retention, enforced lazily at the two points that can observe it: a new offer, and a
-   * lookup (which is what a late confirm is). No timer — a resident that offers nothing accumulates
-   * nothing. The map's insertion order is offer order, so the head of the settled list is the oldest.
-   * The TTL is measured from the offer: an offer that sat pending past the TTL is swept the next time
-   * the registry prunes, once it is settled. Pending entries are skipped, never pruned.
-   */
   private prune(): void {
     const at = this.now();
     const settled = [...this.byId].filter(([, proposal]) => proposal.status !== 'pending');
@@ -119,7 +76,6 @@ export class CommandProposals {
       if (index < overCap || at - proposal.createdAt > SETTLED_PROPOSAL_TTL_MS) this.byId.delete(id);
     });
   }
-
   propose(input: ProposeInput): ProposeResult {
     const at = this.now();
     const { command, args } = normalize(input.command, input.args);
@@ -147,18 +103,13 @@ export class CommandProposals {
     this.prune();
     return { proposal, accepted: true, created: true };
   }
-
-  /** Prunes first, so a confirm for an expired settled entry answers "no such proposal". */
   get(id: string): CommandProposal | undefined {
     this.prune();
     return this.byId.get(id);
   }
-
   pending(): CommandProposal[] {
     return [...this.byId.values()].filter((proposal) => proposal.status === 'pending');
   }
-
-  /** Discard is the user's other answer: the proposal retires and can never be confirmed after it. */
   discard(id: string): CommandProposal | undefined {
     const proposal = this.byId.get(id);
     if (!proposal || proposal.status !== 'pending') return undefined;
@@ -167,32 +118,20 @@ export class CommandProposals {
     this.onChange?.(proposal);
     return proposal;
   }
-
-  /** Called by `executeProposal` when the confirmed proposal settled; keeps `onChange` in one place. */
   settled(proposal: CommandProposal): void {
     this.onChange?.(proposal);
   }
 }
-
 export interface ProposalExecutionDeps {
-  /** The same dispatch a typed `/name` takes; a proposal never opens its own. */
   dispatch(command: string, args: string): Promise<{ text: string }>;
   trace: ProposalTrace;
   now(): number;
 }
-
 export interface ProposalExecution {
   ok: boolean;
   reason?: string;
   reply?: { text: string };
 }
-
-/**
- * The one execution entry. It refuses everything except a pending proposal named by a fresh
- * user-confirmation event: no confirmation, an id that does not match, a proposal already spent,
- * or no proposal at all — each refuses without dispatching, and each refusal is traced. The status
- * is flipped to `executed` before the dispatch, so a re-entrant confirm cannot run it twice.
- */
 export async function executeProposal(
   proposal: CommandProposal | undefined,
   confirmation: ProposalConfirmation | undefined,
@@ -210,7 +149,6 @@ export async function executeProposal(
   if (proposal.status !== 'pending') return refuse(`proposal_not_pending: ${proposal.status}`);
   if (!confirmation || confirmation.kind !== 'user-confirm') return refuse('user_confirmation_required');
   if (confirmation.proposalId !== proposal.id) return refuse('confirmation_id_mismatch');
-
   proposal.status = 'executed';
   deps.trace.append('command_proposal_confirmed', { id: proposal.id, command: proposal.command, args: proposal.args, at: confirmation.at }, deps.now());
   try {
@@ -219,15 +157,12 @@ export async function executeProposal(
     deps.trace.append('command_proposal_executed', { id: proposal.id, command: proposal.command, args: proposal.args, status: 'executed', replyChars: reply.text.length }, deps.now());
     return { ok: true, reply };
   } catch (error) {
-    // A dispatch that threw still ran: the proposal is spent either way, and the failure is named.
     const message = error instanceof Error ? error.message : String(error);
     proposal.resultText = `命令 /${proposal.command} 失败：${message}`;
     deps.trace.append('command_proposal_executed', { id: proposal.id, command: proposal.command, args: proposal.args, status: 'failed', message }, deps.now());
     return { ok: true, reply: { text: proposal.resultText } };
   }
 }
-
-/** Accept `/pause`, `pause` and `/model mg-fast` alike; args in the command field are folded in. */
 function normalize(command: string, args: string | undefined): { command: string; args: string } {
   const [name = '', ...rest] = command.trim().replace(/^\/+/u, '').split(/\s+/u);
   const extra = rest.join(' ').trim();

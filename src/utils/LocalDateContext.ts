@@ -1,15 +1,12 @@
 export type ProjectClockSource = 'explicit' | 'project_config' | 'host_environment' | 'utc_fallback';
-
 export interface ProjectClockContext {
   now: number;
   timeZone: string;
   localDateNow: string;
   source: ProjectClockSource;
 }
-
 const DAY_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 const CIVIL_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
-
 function dayFormatter(timeZone: string): Intl.DateTimeFormat {
   let formatter = DAY_FORMATTERS.get(timeZone);
   if (!formatter) {
@@ -18,7 +15,6 @@ function dayFormatter(timeZone: string): Intl.DateTimeFormat {
   }
   return formatter;
 }
-
 function civilFormatter(timeZone: string): Intl.DateTimeFormat {
   let formatter = CIVIL_FORMATTERS.get(timeZone);
   if (!formatter) {
@@ -27,7 +23,6 @@ function civilFormatter(timeZone: string): Intl.DateTimeFormat {
   }
   return formatter;
 }
-
 function assertTimeZone(timeZone: string): string {
   try {
     dayFormatter(timeZone);
@@ -36,13 +31,11 @@ function assertTimeZone(timeZone: string): string {
     throw new Error(`invalid_time_zone:${timeZone}`);
   }
 }
-
 export function resolveTimeZone(timeZone?: string): string {
   if (timeZone) return assertTimeZone(timeZone);
   const host = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return host ? assertTimeZone(host) : 'UTC';
 }
-
 export function resolveProjectClockContext(input: {
   now?: number;
   localDateNow?: string;
@@ -66,7 +59,6 @@ export function resolveProjectClockContext(input: {
   assertLocalDate(localDateNow, timeZone);
   return { now, timeZone, localDateNow, source };
 }
-
 export function assertLocalDate(value: string, timeZone?: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error(`invalid_local_date:${value}`);
   const [year, month, day] = value.split('-').map(Number);
@@ -77,21 +69,17 @@ export function assertLocalDate(value: string, timeZone?: string): string {
   if (localDateFor(midnight, zone) !== value) throw new Error(`invalid_civil_date:${value}:${zone}`);
   return value;
 }
-
 export function localDateFor(ms: number, timeZone?: string): string {
   const parts = dayFormatter(resolveTimeZone(timeZone)).formatToParts(new Date(ms));
   const value = (type: string) => parts.find((part) => part.type === type)?.value ?? '01';
   return `${value('year')}-${value('month')}-${value('day')}`;
 }
-
 export function localDateRange(year: number, month: number, day: number, endYear: number, endMonth: number, endDay: number, timeZone?: string): { from: number; to: number } {
   const zone = resolveTimeZone(timeZone);
   assertLocalDate(formatCivilDate(year, month, day), zone);
   assertLocalDate(formatCivilDate(endYear, endMonth, endDay), zone);
   return { from: zonedTime(year, month, day, 0, 0, timeZone), to: zonedTime(endYear, endMonth, endDay, 0, 0, timeZone) };
 }
-
-/** Advance an already-valid civil date without treating the result as user input. */
 export function nextCivilDate(year: number, month: number, day: number, days = 1, timeZone?: string): readonly [number, number, number] {
   const zone = resolveTimeZone(timeZone);
   assertLocalDate(formatCivilDate(year, month, day), zone);
@@ -108,12 +96,10 @@ export function nextCivilDate(year: number, month: number, day: number, days = 1
     }
   }
 }
-
 function formatCivilDate(year: number, month: number, day: number): string {
   if (![year, month, day].every((value) => Number.isInteger(value))) throw new Error('invalid_local_date');
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
-
 export function zonedTime(year: number, month: number, day: number, hour: number, minute: number, timeZone?: string): number {
   const formatter = civilFormatter(resolveTimeZone(timeZone));
   const wall = Date.UTC(year, month - 1, day, hour, minute);

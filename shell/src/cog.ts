@@ -1,12 +1,4 @@
 #!/usr/bin/env bun
-/**
- * `cog`: the terminal interface. Attach to a running resident, or bring one up and attach to it.
- *
- * The process boundary is the point of this file. The resident is spawned detached with the control
- * socket on and its own line channel off; this process owns only the terminal. Killing this process
- * therefore kills a view, never the companion — and `--headless` skips the view entirely, which is
- * the spike's original headless wall.
- */
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,12 +8,10 @@ import { defaultShellConfig, type ShellConfig } from './config.ts';
 import { defaultSocketPath } from './attach/server.ts';
 import { AttachClient } from './attach/client.ts';
 import { ensureWorkspaceDirectory } from './workspace.ts';
-
 interface Parsed {
   flags: Map<string, string | true>;
   positionals: string[];
 }
-
 function parse(argv: string[]): Parsed {
   const flags = new Map<string, string | true>();
   const positionals: string[] = [];
@@ -40,12 +30,10 @@ function parse(argv: string[]): Parsed {
   }
   return { flags, positionals };
 }
-
 function stringFlag(parsed: Parsed, name: string): string | undefined {
   const value = parsed.flags.get(name);
   return typeof value === 'string' ? value : undefined;
 }
-
 function shellOverrides(parsed: Parsed): Partial<ShellConfig> {
   const overrides: Partial<ShellConfig> = { attach: { enabled: true } };
   for (const [flag, field] of [['workspace', 'workspaceRoot'], ['data', 'dataDir'], ['db', 'dbPath'], ['project', 'projectId'], ['agent', 'agentId']] as const) {
@@ -58,8 +46,6 @@ function shellOverrides(parsed: Parsed): Partial<ShellConfig> {
   if (parsed.flags.get('no-http')) overrides.http = { ...base.http, enabled: false };
   return overrides;
 }
-
-/** The resident flags `cog` passes through so the two processes agree on dirs and identity. */
 function residentArgs(parsed: Parsed): string[] {
   const args = ['--attach', '--no-terminal'];
   for (const flag of ['workspace', 'data', 'db', 'project', 'agent', 'http-port']) {
@@ -69,7 +55,6 @@ function residentArgs(parsed: Parsed): string[] {
   if (parsed.flags.get('no-http')) args.push('--no-http');
   return args;
 }
-
 async function tryConnect(socketPath: string, timeoutMs = 1_500): Promise<AttachClient | undefined> {
   if (!existsSync(socketPath)) return undefined;
   const client = new AttachClient();
@@ -80,7 +65,6 @@ async function tryConnect(socketPath: string, timeoutMs = 1_500): Promise<Attach
     return undefined;
   }
 }
-
 async function waitForSocket(socketPath: string, timeoutMs = 20_000): Promise<boolean> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
@@ -93,12 +77,8 @@ async function waitForSocket(socketPath: string, timeoutMs = 20_000): Promise<bo
   }
   return false;
 }
-
 function spawnResident(parsed: Parsed, config: ShellConfig): void {
-  // Source runs the .ts beside this file; the published build runs the emitted .js beside it.
   const cli = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url));
-  // The installer's 0600 env file is what carries the model key, session id and rhythm; a resident
-  // started by a bare `cog` must read it exactly as the service unit's EnvironmentFile would.
   const env: Record<string, string> = {};
   try {
     for (const line of readFileSync(join(config.dataDir, 'env'), 'utf8').split('\n')) {
@@ -106,7 +86,6 @@ function spawnResident(parsed: Parsed, config: ShellConfig): void {
       if (match) env[match[1]!] = match[2]!;
     }
   } catch {
-    // A hand-run shell has no installer env file; process.env is the whole environment then.
   }
   ensureWorkspaceDirectory(config.workspaceRoot);
   const child = spawn(process.execPath, ['run', cli, 'start', ...residentArgs(parsed)], {
@@ -117,17 +96,14 @@ function spawnResident(parsed: Parsed, config: ShellConfig): void {
   });
   child.unref();
 }
-
 async function main(): Promise<number> {
   const parsed = parse(process.argv.slice(2));
   const config = defaultShellConfig(shellOverrides(parsed));
   const socketPath = config.attach.socketPath ?? defaultSocketPath(config.dataDir);
-
   if (parsed.flags.get('help')) {
     process.stdout.write('cog [--headless] [--workspace d] [--data d] [--db f] [--project id] [--agent id] [--http-port n] [--no-http]\n');
     return 0;
   }
-
   let client = await tryConnect(socketPath);
   if (!client) {
     spawnResident(parsed, config);
@@ -149,9 +125,7 @@ async function main(): Promise<number> {
     process.stdout.write(`cog: resident already running (socket ${socketPath})\n`);
     return 0;
   }
-
   if (!process.stdout.isTTY) return runLineMode(client, socketPath);
-
   client.close();
   const { TuiApp } = await import(import.meta.url.endsWith('.ts') ? './tui/app.ts' : './tui/app.js');
   const app = new TuiApp({
@@ -174,8 +148,6 @@ async function main(): Promise<number> {
   await new Promise(() => {});
   return 0;
 }
-
-/** Non-TTY degradation (§0): a line in, a line out, no界面. */
 function runLineMode(client: AttachClient, socketPath: string): Promise<number> {
   const reader = createInterface({ input: process.stdin, terminal: false });
   const upgrade = client.snapshot?.presence?.upgrade;
@@ -205,7 +177,6 @@ function runLineMode(client: AttachClient, socketPath: string): Promise<number> 
     process.exit(0);
   });
   process.stderr.write(`cog: 非 TTY，行模式附着到 ${socketPath}\n`);
-  // Hold the process open for the life of the pipe: returning here exits `cog` after one prompt.
   return new Promise((resolvePromise) => {
     reader.on('close', () => {
       client.close();
@@ -213,7 +184,6 @@ function runLineMode(client: AttachClient, socketPath: string): Promise<number> 
     });
   });
 }
-
 main()
   .then((code) => process.exit(code))
   .catch((error) => {

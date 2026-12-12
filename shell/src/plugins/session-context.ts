@@ -1,44 +1,21 @@
-/**
- * The six-lane context assembly (#249 A5).
- *
- * Every request is one projection of the kernel's session ledger, fitted to the model route's
- * target bandwidth. `pinned` and `profile` become the fixed system prompt; the digest opens the
- * system block inserted before the newest user line, so the stable prefix continues across that
- * boundary. The per-turn time block closes the block. The kernel owns the lane order, the downgrade
- * rule and the browse-only pointers; this plugin only supplies the shell's material and places the
- * result where the provider reads it.
- *
- * The split between `prepareRequest` and `transformContext` is deliberate. `prepareRequest` assembles
- * the turn once and reuses it until the ledger's newest sequence advances; it is where the request's
- * system prompt can be replaced. The message block is injected later at `transformContext`, after
- * the loop has appended any tool-loadout declaration to the transcript — replacing messages at
- * `prepareRequest` would drop that declaration.
- */
 import { renderBrowseStub, type AgentRecallItem, type KernelAgentMemoryBackend, type SessionContextAssembly, type SessionContextItem, type SessionContextLane, type SessionDigestEntry } from 'cogmem';
 import type { AgentMessage } from '../state/agent-loop.ts';
 import { accountRequest, TOOL_RESULT_RESERVE, type ToolDeclaration } from '../state/context-budget.ts';
 import type { NativePlugin } from './host.ts';
-
 export interface SessionContextPluginConfig {
   agentId: string;
   projectId: string;
   sessionId: string;
   previousSessionId?: () => string | undefined;
-  /** The model route's sweet spot, read at request time so a route switch takes effect. */
   targetTokens: () => number;
-  /** The provider's measured estimate/actual ratio, so the lanes and the fit share one ruler (#439). */
   calibrationFactor?: (model?: string) => number;
   clock: () => { now: number; timeZone?: string };
-  /** How many recent turns stay verbatim; the kernel splits the rest into the digest. */
   tailTurns: number;
   pinned: () => string[];
   profile: () => string[];
   workingSet?: () => string[];
-  /** Wake intents and the open assignment; the kernel merges these into `working_set`. */
   openLoops?: (query?: string, toolNames?: readonly string[], runId?: string) => SessionContextItem[];
-  /** The per-turn part of the system prompt: time context and a pending question. */
   variablePrompt: () => string;
-  /** Finished tasks' digest stubs (#263), built from ledger rows and kept across restarts. */
   digestStubs?: () => readonly SessionDigestEntry[];
   ledgerSeq: () => number;
   onAssembly?: (assembly: SessionContextAssembly) => void;
@@ -47,7 +24,6 @@ export interface SessionContextPluginConfig {
   recallLimit?: number;
   excludedRecallEventIds?: (query?: string) => readonly string[];
 }
-
 export function sessionContextPlugin(config: SessionContextPluginConfig): NativePlugin {
   return {
     name: 'session-context',
@@ -91,7 +67,6 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
         config.onAssemblySuccess?.();
         return stableSystemPrompt(assembly);
       };
-
       ctx.on('prepareRequest', (value: unknown, busCtx?: { runId?: string }) => {
         if (!value || typeof value !== 'object') return value;
         const request = value as { messages?: AgentMessage[]; systemPrompt?: string; [key: string]: unknown };
@@ -151,7 +126,6 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
           return value;
         }
       });
-
       ctx.on('transformContext', (value: unknown) => {
         const variable = config.variablePrompt();
         if (!Array.isArray(value) || (!pendingBlock && !variable)) return value;
@@ -166,32 +140,23 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
     },
   };
 }
-
 function newestUserIndex(messages: readonly AgentMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (messages[index].role === 'user') return index;
   }
   return -1;
 }
-
 function newestUserText(messages: readonly AgentMessage[]): string | undefined {
   const index = newestUserIndex(messages);
   const text = index >= 0 ? messages[index].content.trim() : '';
   return text === '' ? undefined : text;
 }
-
 function requestToolNames(messages: readonly AgentMessage[]): string[] {
   return messages.flatMap((message) => [
     ...(message.toolCalls ?? []).map((call) => call.toolName),
     ...(message.toolName ? [message.toolName] : []),
   ]);
 }
-
-/**
- * What a stub may be named by: the newest user message and the latest model output the request
- * carries (#253). The model's own words are included because a run can refer back to a stub on the
- * next request without the owner repeating the term.
- */
 function recentText(messages: readonly AgentMessage[]): string[] {
   const texts: string[] = [];
   const user = newestUserText(messages);
@@ -206,11 +171,8 @@ function recentText(messages: readonly AgentMessage[]): string[] {
   }
   return texts;
 }
-
 function toContextItem(item: AgentRecallItem): SessionContextItem {
   const eventId = item.sourceAnchor?.eventId;
-  // The companion is one process with the kernel. Its drill-down is the builtin `read` tool, not
-  // the operator's CLI: that CLI resolves its own config and may be a different database (#277).
   const sourceLocator = eventId === undefined ? undefined : `read mem:${eventId}`;
   return {
     id: eventId ?? item.id,
@@ -222,19 +184,11 @@ function toContextItem(item: AgentRecallItem): SessionContextItem {
     ...(item.trust === undefined ? {} : { trust: item.trust }),
   };
 }
-
-/**
- * The lane's bytes for the request. The kernel drops a downgraded lane's stub when the rest of the
- * assembly already exceeds the budget; the pointer is still the whole point of the downgrade, so the
- * shell restores it from `browseIds`. The recall lane already carries the kernel's
- * `COGMEM_RECALL_CONTEXT` map, so the shell adds no second envelope.
- */
 function requestLaneText(lane: SessionContextLane): string {
   return lane.text || (lane.status === 'downgraded' && lane.browseIds.length > 0
     ? renderBrowseStub(lane.lane, lane.browseIds)
     : '');
 }
-
 function stableSystemPrompt(assembly: SessionContextAssembly): string {
   const pinned = assembly.lanes.find((lane) => lane.lane === 'pinned');
   const profile = assembly.lanes.find((lane) => lane.lane === 'profile');

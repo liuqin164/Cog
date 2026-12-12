@@ -1,6 +1,5 @@
 import type { MemoryEvent } from '../types/index.js';
 import { uniqueNonEmpty } from './AgentRecallText.js';
-
 export function metadataWithCollection(
   metadata: Record<string, unknown> | undefined,
   collection: string | undefined
@@ -16,17 +15,14 @@ export function metadataWithCollection(
     tags: uniqueNonEmpty([...existingTags, ...tags]),
   };
 }
-
 export function collectionTags(collection: string | undefined): string[] {
   const normalized = normalizeCollection(collection);
   return normalized ? [`collection:${normalized}`] : [];
 }
-
 export function normalizeCollection(collection: string | undefined): string | undefined {
   const normalized = String(collection || '').trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, '_');
   return normalized || undefined;
 }
-
 export function isAllowedRawEventCollection(event: MemoryEvent, collection: string | undefined): boolean {
   const payload = event.payload && typeof event.payload === 'object'
     ? event.payload as { metadata?: Record<string, unknown> }
@@ -36,7 +32,6 @@ export function isAllowedRawEventCollection(event: MemoryEvent, collection: stri
     : [];
   return isAllowedCollectionTags(tags, collection);
 }
-
 export function isAllowedCollectionTags(tags: string[], collection: string | undefined): boolean {
   const tagsOfCollection = tags.filter((tag) => tag.startsWith('collection:'));
   const requested = normalizeCollection(collection);

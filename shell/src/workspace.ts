@@ -1,10 +1,4 @@
 import { mkdirSync, statSync } from 'node:fs';
-
-/**
- * The configured workspace must be a directory. A fresh path is created (0700); a path that is a
- * file is refused with a named error instead of the raw EEXIST from mkdir. Both the resident and the
- * `cog` front door create it before spawn, so they share this.
- */
 export function ensureWorkspaceDirectory(path: string): void {
   try {
     const info = statSync(path);

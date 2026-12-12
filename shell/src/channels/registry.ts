@@ -3,15 +3,12 @@ export interface ChannelConfigField {
   label?: string;
   secret?: boolean;
 }
-
 export type ChannelState = 'disconnected' | 'pairing' | 'connected' | 'error';
-
 export interface ChannelStatus {
   state: ChannelState;
   detail?: string;
   pairingCode?: string;
 }
-
 export interface ChannelEntry {
   id: string;
   name: string;
@@ -21,17 +18,14 @@ export interface ChannelEntry {
   start?(ref: string): { ok: boolean; error?: string };
   disconnect?(): { ok: boolean; error?: string };
 }
-
 export interface ChannelCard extends ChannelStatus {
   id: string;
   name: string;
   config: ChannelConfigField[];
   connectable: boolean;
 }
-
 export class ChannelRegistry {
   private readonly entries = new Map<string, ChannelEntry>();
-
   register(entry: ChannelEntry): () => void {
     if (this.entries.has(entry.id)) throw new Error(`channel_already_registered: ${entry.id}`);
     this.entries.set(entry.id, entry);
@@ -39,11 +33,9 @@ export class ChannelRegistry {
       if (this.entries.get(entry.id) === entry) this.entries.delete(entry.id);
     };
   }
-
   unregister(id: string): void {
     this.entries.delete(id);
   }
-
   list(): ChannelCard[] {
     return [...this.entries.values()].map((entry) => {
       let status: ChannelStatus;
@@ -61,7 +53,6 @@ export class ChannelRegistry {
       };
     });
   }
-
   begin(id: string): { ok: boolean; requestId?: string; error?: string } {
     const entry = this.entries.get(id);
     if (!entry) return { ok: false, error: 'unknown_channel' };
@@ -72,7 +63,6 @@ export class ChannelRegistry {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
-
   start(id: string, ref: string): { ok: boolean; error?: string } {
     const entry = this.entries.get(id);
     if (!entry) return { ok: false, error: 'unknown_channel' };
@@ -83,7 +73,6 @@ export class ChannelRegistry {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
-
   disconnect(id: string): { ok: boolean; error?: string } {
     const entry = this.entries.get(id);
     if (!entry) return { ok: false, error: 'unknown_channel' };

@@ -1,11 +1,3 @@
-/**
- * The interactive TUI process: raw stdin, a diffing writer, and the key handling that turns both
- * into editing and sending.
- *
- * Everything that decides *what* is shown lives in `view`/`layout`; this file only decides *when* to
- * redraw and which keystroke means what. It holds the terminal for as long as it runs, so every exit
- * path — clean, Ctrl+C, or a crash — restores it.
- */
 import type { ReadStream, WriteStream } from 'node:tty';
 import { AttachClient } from '../attach/client.ts';
 import type { AttachServerMessage, AttachSnapshot } from '../attach/server.ts';
@@ -16,18 +8,15 @@ import { inputCursorPosition, renderTui, TranscriptCache, type TuiSize } from '.
 import { dispatchTuiCommand, filterCommands, paletteCommands } from './commands.ts';
 import { TuiView, type ShellEvent } from './view.ts';
 import type { CommandProposal, CredentialField } from '../proposals.ts';
-
 export interface TuiAppOptions {
   socketPath: string;
   input?: ReadStream;
   output?: WriteStream;
   env?: NodeJS.ProcessEnv;
   historyPath?: string;
-  /** Injectable for tests: returns a client already connected, with its attach snapshot. */
   connect?: (path: string) => Promise<{ client: AttachClient; snapshot: AttachSnapshot }>;
   onExit?: (reason: string) => void;
 }
-
 export class TuiApp {
   private readonly view = new TuiView();
   private editor!: LineEditor;
@@ -54,9 +43,7 @@ export class TuiApp {
     error?: string;
   };
   private credentialDraft?: string;
-
   constructor(private readonly options: TuiAppOptions) {}
-
   async start(): Promise<void> {
     const input = this.options.input ?? (process.stdin as unknown as ReadStream);
     const output = this.options.output ?? (process.stdout as unknown as WriteStream);
@@ -64,7 +51,6 @@ export class TuiApp {
     this.editor = new LineEditor(this.options.historyPath ? loadHistory(this.options.historyPath) : []);
     this.renderer = new DiffRenderer((chunk) => output.write(chunk), this.renderEnv);
     this.cache = new TranscriptCache(this.renderEnv);
-
     const { client, snapshot } = this.options.connect
       ? await this.options.connect(this.options.socketPath)
       : await connectDefault(this.options.socketPath);
@@ -73,16 +59,13 @@ export class TuiApp {
     this.startPendingCredential();
     client.onEvent = (message) => this.onServerMessage(message);
     client.onClose = (reason) => this.stop(`attach_lost:${reason}`);
-
     enterTerminal(input, output);
     input.on('data', (chunk: string | Buffer) => this.onInput(chunk.toString()));
     output.on('resize', () => this.scheduleRender());
     this.renderTimer = setInterval(() => this.scheduleRender(), 500);
     this.render();
-
     process.once('exit', () => this.restoreTerminal());
   }
-
   private onServerMessage(message: AttachServerMessage): void {
     if (message.t === 'event') {
       this.view.applyEvent({ name: message.name, payload: message.payload, ctx: message.ctx } as ShellEvent);
@@ -92,7 +75,6 @@ export class TuiApp {
     }
     if (message.t === 'bye') this.stop(`resident:${message.reason}`);
   }
-
   private onInput(chunk: string): void {
     const { stripped, wheel } = extractWheel(chunk);
     if (wheel !== 0) {
@@ -100,7 +82,6 @@ export class TuiApp {
       this.scheduleRender();
     }
     for (const key of this.decoder.push(stripped)) this.handleKey(key);
-    // Esc is one byte with no terminator; give a sequence a moment to arrive, then deliver it.
     if (this.decoder.pendingEscape) {
       if (this.escapeTimer) clearTimeout(this.escapeTimer);
       this.escapeTimer = setTimeout(() => {
@@ -109,7 +90,6 @@ export class TuiApp {
       }, 40);
     }
   }
-
   private handleKey(key: Key): void {
     if (key.name === 'ctrl' && key.text === 'c') {
       if (this.detachArmed) {
@@ -122,22 +102,17 @@ export class TuiApp {
       return;
     }
     this.detachArmed = false;
-
     if (this.credential) {
       this.handleCredentialKey(key);
       return;
     }
-
     if (this.view.lifecycle === 'DREAMING') {
       this.client.send({ t: 'wake' });
       this.view.applyEvent({ name: 'companion_transition', payload: { state: 'WAKING' } });
       this.scheduleRender();
       return;
     }
-
     const palette = this.paletteOpen();
-    // A pending proposal is the actionable element: Enter runs it, Esc retires it. Both keys act on
-    // the selected proposal, or on the newest pending one when nothing is selected.
     const pendingProposal = this.editor.isEmpty() ? this.view.pendingProposal() : undefined;
     if (key.name === 'esc') {
       if (this.view.overlay) this.view.overlay = undefined;
@@ -218,16 +193,13 @@ export class TuiApp {
       this.scheduleRender();
     }
   }
-
   private followIfAtBottom(): void {
     if (this.view.scrollTop <= 0) this.view.followTail();
   }
-
   private startPendingCredential(): void {
     const pending = this.view.pendingProposal();
     if (pending?.proposal.kind === 'credential') this.beginCredential(pending.proposal);
   }
-
   private applyCredentialEvent(name: string, payload: any): void {
     if (name !== 'companion_command_proposal') return;
     const proposal = payload?.proposal as CommandProposal | undefined;
@@ -241,7 +213,6 @@ export class TuiApp {
       this.startPendingCredential();
     }
   }
-
   private beginCredential(proposal: CommandProposal): void {
     const spec = proposal.credential;
     if (!spec || spec.fields.length === 0) return;
@@ -260,7 +231,6 @@ export class TuiApp {
     this.view.overlay = undefined;
     this.refreshCredential();
   }
-
   private refreshCredential(): void {
     const credential = this.credential;
     if (!credential) return;
@@ -278,7 +248,6 @@ export class TuiApp {
       ...(credential.error ? { error: credential.error } : {}),
     };
   }
-
   private clearCredential(): void {
     this.credential = undefined;
     this.view.credential = undefined;
@@ -287,7 +256,6 @@ export class TuiApp {
       this.credentialDraft = undefined;
     }
   }
-
   private handleCredentialKey(key: Key): void {
     const credential = this.credential;
     if (!credential) return;
@@ -339,11 +307,9 @@ export class TuiApp {
     this.clearCredential();
     this.scheduleRender();
   }
-
   private paletteOpen(): boolean {
     return this.editor.text.startsWith('/') && !/\s/u.test(this.editor.text) && !this.view.overlay;
   }
-
   private submit(): void {
     const text = this.editor.submit();
     if (text === undefined) return;
@@ -353,19 +319,14 @@ export class TuiApp {
       this.runCommand(text);
       return;
     }
-    // A line sent while it is working is a steer; the queue bar shows it immediately and the server
-    // confirms with the authoritative pending list.
     if (this.view.lifecycle === 'RUNNING') this.view.queued = [...this.view.queued, text];
     this.client.send({ t: 'submit', text });
     this.scheduleRender();
   }
-
   private runCommand(text: string): void {
     const [name = '', ...rest] = text.slice(1).trim().split(/\s+/u);
     const args = rest.join(' ');
     this.editor.setText('');
-    // One decision function for every `/name`: which overlay it opens, whether the resident answers,
-    // and — for a name no face owns — the same receipt the terminal and the resident give.
     const dispatch = dispatchTuiCommand(name, args, this.view);
     if (dispatch.exit) {
       this.stop('exit');
@@ -381,7 +342,6 @@ export class TuiApp {
     if (dispatch.forward) this.client.send({ t: 'command', name, args });
     this.scheduleRender();
   }
-
   private scheduleRender(): void {
     if (this.pendingRender || this.stopped) return;
     this.pendingRender = true;
@@ -390,12 +350,10 @@ export class TuiApp {
       if (!this.stopped) this.render();
     });
   }
-
   private size(): TuiSize {
     const output = (this.options.output ?? process.stdout) as WriteStream;
     return { width: output.columns ?? 80, height: output.rows ?? 24 };
   }
-
   render(): void {
     const output = this.options.output ?? (process.stdout as unknown as WriteStream);
     const size = this.size();
@@ -407,7 +365,6 @@ export class TuiApp {
       this.cursorWritten = true;
     }
   }
-
   stop(reason: string): void {
     if (this.stopped) return;
     this.stopped = true;
@@ -416,13 +373,11 @@ export class TuiApp {
     try {
       if (this.options.historyPath) saveHistory(this.options.historyPath, this.editor.historyList());
     } catch {
-      // History is a convenience; losing it must not block the exit.
     }
     this.client?.close();
     this.restoreTerminal();
     this.options.onExit?.(reason);
   }
-
   private restoreTerminal(): void {
     if (!this.cursorWritten) return;
     this.cursorWritten = false;
@@ -433,24 +388,19 @@ export class TuiApp {
       (input as unknown as { setRawMode?(mode: boolean): void }).setRawMode?.(false);
       input.pause();
     } catch {
-      // A terminal that cannot be restored is already gone.
     }
   }
 }
-
 async function connectDefault(path: string): Promise<{ client: AttachClient; snapshot: AttachSnapshot }> {
   const client = new AttachClient();
   const snapshot = await client.connect(path);
   return { client, snapshot };
 }
-
 function enterTerminal(input: ReadStream, output: WriteStream): void {
   output.write('\u001b[?1049h\u001b[?25l\u001b[?1000h\u001b[?1006h');
   (input as unknown as { setRawMode?(mode: boolean): void }).setRawMode?.(true);
   input.resume();
 }
-
-/** SGR mouse: button 64 is wheel-up, 65 wheel-down. Returns the chunk with those sequences removed. */
 export function extractWheel(chunk: string): { stripped: string; wheel: number } {
   let wheel = 0;
   const stripped = chunk.replace(/\u001b\[<(\d+);(\d+);(\d+)([Mm])/gu, (_match, button: string) => {

@@ -1,16 +1,7 @@
-/**
- * The task-boundary declaration (#246 A2).
- *
- * The shell attaches every new user message to the open assignment, because "is this a new task"
- * is a semantic judgement and guessing it from words is forbidden. The front model says it
- * explicitly here instead; the shell settles the old assignment and the trace keeps the shape.
- */
 import type { NativePlugin, ToolOutcome } from './host.ts';
-
 export interface AssignmentHost {
   declareTask(input: { action?: string; runId?: string; domain?: string; key?: string; checklist?: boolean }): { ok: boolean; text: string };
 }
-
 export function assignmentPlugin(): NativePlugin {
   return {
     name: 'assignment',

@@ -7,7 +7,6 @@ import type { CommandReply } from '../commands.ts';
 import type { CommandProposal } from '../proposals.ts';
 import type { CredentialSubmission } from '../credentials.ts';
 import { TuiView, type PresenceReport, type StatusState, type TranscriptEntry, type WorkState } from '../tui/view.ts';
-
 export const TUI_EVENTS = [
   'message_start',
   'message_update',
@@ -29,7 +28,6 @@ export const TUI_EVENTS = [
   'companion_snapshot_note',
   'commitment_receipt',
 ] as const;
-
 export interface AttachSnapshot {
   status: StatusState;
   entries: TranscriptEntry[];
@@ -39,15 +37,12 @@ export interface AttachSnapshot {
   commitments: Array<{ candidateId: string; title: string; status: string; updatedAt: number }>;
   lastDream?: { localDate: string; eventCount: number; summary: string };
   modelRoutes: string[];
-  /** The plugin half of the palette, which only the resident can enumerate (spec §7). */
   commands: Array<{ name: string; description?: string; argumentHint?: string }>;
   snapshotNote?: string;
 }
-
 export type AttachClientMessage =
   | { t: 'submit'; text: string }
   | { t: 'command'; name: string; args?: string }
-  /** The user's answer to a command proposal (spec §7): Enter or Esc on the element. */
   | { t: 'command-confirm'; id: string }
   | { t: 'command-discard'; id: string }
   | { t: 'commitment-receipt'; sourceEventId: string; action: 'confirm' | 'intention' | 'forget' }
@@ -59,13 +54,11 @@ export type AttachClientMessage =
   | { t: 'probe-remember'; text: string; turnId?: string }
   | { t: 'probe-recall'; query: string }
   | { t: 'probe-embed'; text: string };
-
 export type AttachServerMessage =
   | ({ t: 'snapshot' } & AttachSnapshot)
   | { t: 'event'; name: string; payload: any; ctx?: { runId?: string } }
   | { t: 'probe'; op: 'remember' | 'recall' | 'embed'; ok: boolean; text: string; dimensions?: number }
   | { t: 'bye'; reason: string };
-
 export interface AttachShell {
   submit(text: string, channel?: string): Promise<unknown>;
   wakeFromSleep(): Promise<void>;
@@ -93,29 +86,24 @@ export interface AttachShell {
   probeRecall(query: string): Promise<{ ok: boolean; text: string }>;
   probeEmbed(text: string): Promise<{ ok: boolean; text: string; dimensions?: number }>;
 }
-
 export interface AttachServerOptions {
   socketPath: string;
   shell: AttachShell;
   bus: EventBus;
   trace?: TraceLog;
 }
-
 export class AttachServer {
   readonly path: string;
   readonly mirror = new TuiView();
   private server?: Server;
   private readonly clients = new Set<Socket>();
   private started = false;
-
   constructor(private readonly options: AttachServerOptions) {
     this.path = options.socketPath;
   }
-
   get clientCount(): number {
     return this.clients.size;
   }
-
   async start(): Promise<void> {
     if (this.started) return;
     if (existsSync(this.path)) rmSync(this.path, { force: true });
@@ -126,7 +114,6 @@ export class AttachServer {
         try {
           chmodSync(this.path, 0o600);
         } catch {
-          // A socket whose mode cannot be tightened is still usable by this user; the trace names it.
           this.options.trace?.append('attach_chmod_failed', { path: this.path });
         }
         resolvePromise();
@@ -142,7 +129,6 @@ export class AttachServer {
     this.started = true;
     this.options.trace?.append('attach_server_started', { path: this.path });
   }
-
   private onConnection(socket: Socket): void {
     this.clients.add(socket);
     this.options.trace?.append('attach_client_connected', { clients: this.clients.size });
@@ -168,7 +154,6 @@ export class AttachServer {
     socket.on('close', drop);
     socket.on('error', drop);
   }
-
   private async onMessage(socket: Socket, line: string): Promise<void> {
     let message: AttachClientMessage;
     try {
@@ -180,17 +165,12 @@ export class AttachServer {
     try {
       await this.dispatch(socket, message);
     } catch (error) {
-      // A failing client request is reported to that client and nowhere else: the resident must not
-      // inherit a view's bad input.
       this.send(socket, { t: 'event', name: 'companion_degraded', payload: { reason: error instanceof Error ? error.message : String(error) } });
     }
   }
-
   private async dispatch(socket: Socket, message: AttachClientMessage): Promise<void> {
     switch (message.t) {
       case 'submit': {
-        // A slash line is a command on every face, including a raw attach client that sends it as
-        // `submit` instead of the TUI's `command` message (#277). It must never become a model turn.
         const text = message.text.trim();
         if (text.startsWith('/')) {
           const [name = '', ...rest] = text.slice(1).split(/\s+/u);
@@ -209,8 +189,6 @@ export class AttachServer {
         break;
       }
       case 'command-confirm': {
-        // The shell emits the updated proposal on the bus (mirror included), so only a refusal needs
-        // its own line: an accepted proposal's element already carries the command's receipt text.
         const result = await this.options.shell.confirmProposal(message.id);
         if (!result.ok) {
           this.send(socket, { t: 'event', name: 'companion_command_result', payload: { name: 'proposal', text: `提议未执行：${result.reason ?? 'unknown'}`, receipt: true } });
@@ -270,20 +248,17 @@ export class AttachServer {
         break;
     }
   }
-
   private sendCommandReply(socket: Socket, name: string, result: CommandReply): void {
     this.send(socket, { t: 'event', name: 'companion_command_result', payload: { name, text: result.text, receipt: result.receipt === true } });
     if (result.data) {
       for (const [eventName, payload] of Object.entries(result.data)) this.send(socket, { t: 'event', name: eventName, payload });
     }
   }
-
   private pushSteering(): void {
     const queued = this.options.shell.currentQueued();
     this.mirror.applyEvent({ name: 'companion_steering', payload: { queued } });
     this.broadcast({ t: 'event', name: 'companion_steering', payload: { queued } });
   }
-
   snapshot(): AttachSnapshot {
     const presence = this.options.shell.awayReport();
     return {
@@ -299,7 +274,6 @@ export class AttachServer {
       snapshotNote: this.options.shell.snapshotNote(),
     };
   }
-
   broadcast(message: AttachServerMessage): void {
     const line = `${JSON.stringify(message)}\n`;
     for (const socket of [...this.clients]) {
@@ -310,7 +284,6 @@ export class AttachServer {
       }
     }
   }
-
   send(socket: Socket, message: AttachServerMessage): void {
     try {
       socket.write(`${JSON.stringify(message)}\n`);
@@ -318,7 +291,6 @@ export class AttachServer {
       this.clients.delete(socket);
     }
   }
-
   async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
@@ -329,12 +301,10 @@ export class AttachServer {
     try {
       rmSync(this.path, { force: true });
     } catch {
-      // A socket file left behind is reclaimed by the next start, which removes it first.
     }
     this.options.trace?.append('attach_server_stopped', { path: this.path });
   }
 }
-
 export function defaultSocketPath(dataDir: string): string {
   return join(dataDir, 'attach.sock');
 }

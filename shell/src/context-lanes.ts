@@ -8,7 +8,6 @@ import { SecretRedactor } from './kernel-host.ts';
 import { currentPluginDossiers, type PluginDossier } from './plugins/self-install.ts';
 import type { TraceRecord } from './trace.ts';
 import { formatWakeAt } from './tui/frame.ts';
-
 const MAX_TASK_STUB_QUOTE_CHARS = 240;
 const MAX_TASK_STUBS = 20;
 const TASK_STUB_RETRY_MS = 60 * 60_000;
@@ -21,15 +20,12 @@ const REPLY_STYLE_PREFIX = '回复风格（主人重复要求）：';
 const REPLY_STYLE_RE = /(?:模板|格式|排版|简短|简洁|精简|啰嗦|冗长|长篇大论|小标题|分节|加粗|粗体|列点|标题|编号|列表|markdown|\btemplat\w*|\bformat\w*|\bconcise\b|\bbrief\w*|\bverbose\b|\bbullet\w*)/iu;
 const REPLY_FORMAT_RE = /(?:标题|编号|列表|分段|分节|markdown|\bformat\w*|\bbullet\w*)/iu;
 const REPLY_REQUEST_RE = /(?:不要|别|不用|不必|不能|能不能|可不可以|以后|回复|回答|改成|换成|写成|请用|\bkeep\b|\bmake\b|\breply\b|\banswer\b|\bdon't\b|\bdo not\b)/iu;
-
 export class ContextLanes {
   private readonly redactor = new SecretRedactor();
   private soulFailureTraced = false;
   private pluginDossiers?: PluginDossier[];
   private recapCache?: { runId: string; item?: SessionContextItem };
-
   constructor(private readonly shell: CompanionShell) {}
-
   recordRepeatedStyleDirective(text: string): void {
     if (this.shell.runLane !== 'chat' || !replyStyleDirective(text)) return;
     try {
@@ -50,7 +46,6 @@ export class ContextLanes {
       this.shell.trace.append('reply_style_record_failed', { message: error instanceof Error ? error.message : String(error) });
     }
   }
-
   systemPromptSections(): { pinned: string; tail: string } {
     const pinned = [
       this.soulText(),
@@ -71,7 +66,6 @@ export class ContextLanes {
     const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly, in the language the owner used. Only `memory` (once or twice), `propose_command`, and `propose_soul_edit` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.selfStateBlock(), this.openCommitmentsBlock(), this.shell.goalContext(), facilities, this.replyStyleBlock(), this.suspensionBlock()].filter(Boolean);
     return { pinned: pinned.join('\n\n'), tail: tail.join('\n\n') };
   }
-
   private openAssignmentBlock(): string {
     const assignment = this.shell.machine.runtime.openAssignment;
     if (!assignment || this.shell.hideAssignmentContext) return '';
@@ -84,7 +78,6 @@ export class ContextLanes {
       '</open-assignment>',
     ].filter(Boolean).join('\n');
   }
-
   private suspensionBlock(): string {
     const suspension = this.shell.machine.runtime.suspension;
     if (!suspension || suspension.kind !== 'question' || suspension.question === undefined) return '';
@@ -96,15 +89,12 @@ export class ContextLanes {
       '</pending-question>',
     ].filter(Boolean).join('\n');
   }
-
   private replyStyleBlock(): string {
     try {
       const directive = this.shell.backend.soul().audit.find((row) => row.reason?.startsWith(`${REPLY_STYLE_REASON}:`))?.reason?.slice(REPLY_STYLE_REASON.length + 2).trim() ?? '';
       return directive ? `<reply-style>\n${directive}\n</reply-style>` : '';
     } catch { return ''; }
   }
-
-  /** The promises already recorded, so the companion cannot deny one it holds. */
   private openCommitmentsBlock(): string {
     try {
       const now = this.shell.now();
@@ -135,7 +125,6 @@ export class ContextLanes {
       return '';
     }
   }
-
   private selfStateBlock(): string {
     const now = this.shell.now();
     const context = this.shell.clock?.timeContext(now);
@@ -156,20 +145,16 @@ export class ContextLanes {
     lines.push(`run budget: ${this.shell.config.runBudgetEnabled ? 'on' : 'off'}`, `today's tokens: ${this.shell.statusFace.dailySpent(now)} / ${this.shell.config.dailyBudget.maxTokensPerDay}`, '</self-state>');
     return lines.join('\n');
   }
-
   systemPrompt(): string {
     const { pinned, tail } = this.systemPromptSections();
     return [pinned, tail].filter(Boolean).join('\n\n');
   }
-
   targetTokens(): number {
     return this.shell.modelRouter?.targetTokens ?? this.shell.config.contextSweetSpot;
   }
-
   lanePinned(): string[] {
     return this.systemPromptSections().pinned.split('\n\n').filter(Boolean);
   }
-
   laneProfile(): string[] {
     try {
       return this.shell.kernel.profile
@@ -180,7 +165,6 @@ export class ContextLanes {
       return [];
     }
   }
-
   laneOpenLoops(query?: string, toolNames: readonly string[] = [], runId?: string): SessionContextItem[] {
     const items: SessionContextItem[] = [];
     const assignment = this.shell.machine.runtime.openAssignment;
@@ -196,14 +180,12 @@ export class ContextLanes {
     }
     return items;
   }
-
   private laneChannelRecap(runId?: string): SessionContextItem[] {
     if (runId && this.recapCache?.runId === runId) return this.recapCache.item ? [this.recapCache.item] : [];
     const item = this.buildChannelRecap(runId);
     if (runId) this.recapCache = { runId, item };
     return item ? [item] : [];
   }
-
   private buildChannelRecap(runId?: string): SessionContextItem | undefined {
     const channel = this.shell.currentChannel;
     if (!channel) return undefined;
@@ -257,7 +239,6 @@ export class ContextLanes {
       return undefined;
     }
   }
-
   private lanePluginDossiers(query: string | undefined, toolNames: readonly string[]): SessionContextItem[] {
     const mentioned = (query ?? '').toLowerCase();
     const called = new Set(toolNames);
@@ -270,7 +251,6 @@ export class ContextLanes {
     const records = this.shell.trace.read();
     return matched.map((dossier) => ({ id: dossier.id, text: this.renderPluginDossier(dossier, records) }));
   }
-
   private renderPluginDossier(dossier: PluginDossier, records: readonly TraceRecord[]): string {
     const incidents = records
       .filter((record) => (record.kind === 'plugin_failed' && record.name === dossier.name)
@@ -289,7 +269,6 @@ export class ContextLanes {
       '</plugin-dossier>',
     ].join('\n');
   }
-
   private sourceState(dossier: PluginDossier): string {
     try {
       const current = createHash('sha256').update(readFileSync(dossier.sourcePath)).digest('hex');
@@ -298,7 +277,6 @@ export class ContextLanes {
       return 'missing';
     }
   }
-
   laneProcedures(): SessionContextItem[] {
     const assignment = this.shell.machine.runtime.openAssignment;
     if (!assignment || this.shell.hideAssignmentContext) return [];
@@ -331,13 +309,11 @@ export class ContextLanes {
       return [];
     }
   }
-
   laneDigestStubs(): SessionDigestEntry[] {
     this.materializeTaskProcedure(false);
     this.materializeTaskEndStub(undefined, undefined, this.shell.machine.activeRunId);
     return [...(this.shell.machine.runtime.taskStubs ?? [])];
   }
-
   materializeTaskProcedure(final: boolean): void {
     const pending = this.shell.machine.runtime.lastEndedTask;
     const declaration = pending?.procedure;
@@ -435,7 +411,6 @@ export class ContextLanes {
       tools: evidence.tools,
     });
   }
-
   private taskProcedureWritten(declarationEventId: string): boolean {
     try {
       return this.shell.backend.taskProcedureRecorded({
@@ -450,7 +425,6 @@ export class ContextLanes {
       return false;
     }
   }
-
   materializeTaskEndStub(turnId?: string, runId?: string, deferRunId?: string): void {
     const pending = this.shell.machine.runtime.lastEndedTask;
     if (!pending) return;
@@ -508,7 +482,6 @@ export class ContextLanes {
       chars: stub.text.length,
     });
   }
-
   private soulText(): string {
     try {
       return this.shell.kernel.soul.read(this.shell.config.agentId)?.content ?? '';
@@ -520,7 +493,6 @@ export class ContextLanes {
       return '';
     }
   }
-
   recordPrompt(input: {
     runId: string;
     sessionId: string;
@@ -537,13 +509,10 @@ export class ContextLanes {
       ...marked.metadata,
     });
   }
-
 }
-
 function replyStyleDirective(text: string): boolean {
   return !/^(?:为什么|为何|怎么|是不是)|[?？]$|吗[。.!！]?$/u.test(text.trim()) && (REPLY_STYLE_RE.test(text) || REPLY_FORMAT_RE.test(text)) && REPLY_REQUEST_RE.test(text);
 }
-
 function buildTaskStub(
   turns: readonly SessionTurn[],
   input: { startedAt: number; turnId: string },
@@ -580,7 +549,6 @@ function buildTaskStub(
     anchor: digestAnchors(text).length > 0,
   };
 }
-
 function procedureEvidenceOf(calls: readonly SessionToolCall[]): { steps: string[]; tools: string[]; declarationEventId: string } | undefined {
   const end = calls.findIndex((call) =>
     call.toolName === 'declare_task'
@@ -595,7 +563,6 @@ function procedureEvidenceOf(calls: readonly SessionToolCall[]): { steps: string
   const tools = [...new Set(ordered.map((call) => call.toolName))].slice(0, 8);
   return { steps, tools, declarationEventId: calls[end]!.eventId };
 }
-
 function compactToolInput(input: unknown): string {
   if (input === undefined) return '';
   const text = typeof input === 'string' ? input : JSON.stringify(input);
@@ -603,24 +570,20 @@ function compactToolInput(input: unknown): string {
   const oneLine = text.replace(/\s+/gu, ' ').trim();
   return oneLine.length <= 120 ? oneLine : `${oneLine.slice(0, 119)}…`;
 }
-
 function exactLinePrefix(text: string, limit: number): string {
   const line = text.split('\n').find((candidate) => candidate.trim() !== '') ?? text;
   return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`;
 }
-
 function plain(value: string, limit: number): string {
   const text = value.replace(/\b(?:wake|proposal|plugin-proposal|credential)-[a-z0-9]+(?:-[a-z0-9]+)*\b/giu, '').replace(/\s+/gu, ' ').trim();
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
 }
-
 function wakeMeaning(reason: string): string {
   if (reason === 'idle_checkin') return 'my own idle check-in, not a message to you';
   if (reason === 'morning_after_dream') return 'my morning check-in after dreaming, not a message to you';
   if (reason.startsWith('upgrade_report:')) return 'the upgrade report I promised you, not a new message';
   return `my own scheduled check-in: ${plain(reason, 80) || 'scheduled'}`;
 }
-
 function proposalTitle(proposal: { kind?: string; command: string; args: string; reason: string; credential?: { service: string } }): string {
   const title = proposal.kind === 'plugin' ? `插件「${plain(proposal.args || proposal.reason, 40)}」` : proposal.kind === 'credential' ? `凭据「${plain(proposal.credential?.service ?? proposal.args, 40)}」` : `/${proposal.command}`;
   return `${title} — ${plain(proposal.reason, 70)}`;

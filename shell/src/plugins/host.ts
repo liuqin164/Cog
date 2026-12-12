@@ -1,26 +1,11 @@
 import { EventBus, type BusHandler, type BusResult } from '../bus.ts';
 import type { ToolResult } from '../state/agent-loop.ts';
-
 export const RESERVED_BUILTIN_TOOLS: readonly string[] = ['read', 'write', 'edit', 'bash', 'http_request'];
 const BUILTIN_SOURCE = 'plugin:builtin-tools';
-
-/**
- * The core command namespace, per TUI spec §7: the commands that manage the shell rather than the
- * conversation. A plugin may not take one — the core set is what the palette and the resident's
- * dispatcher answer to, and a plugin command shadowing `/pause` would make the same word mean two
- * things depending on which layer saw it first.
- *
- * `forget` is the spec's §7 addendum (2026-11-12) for F9 (#163) and now has a core entry
- * (`commands.ts`, #232). `export` and `correct` joined with the same round. `pin` and `unpin` belong
- * to F14 (#191), remain unimplemented, and stay reserved but absent from the palette
- * (`tui/commands.ts`), which must never present an unimplemented command as available.
- */
 export const RESERVED_CORE_COMMANDS: readonly string[] = [
   'soul',
-  'memory',
   'commitments',
   'candidates',
-  'snooze',
   'wake',
   'surfacing',
   'status',
@@ -34,7 +19,6 @@ export const RESERVED_CORE_COMMANDS: readonly string[] = [
   'pause',
   'continue',
   'resume',
-  'why',
   'upgrade',
   'plugins',
   'forget',
@@ -46,7 +30,6 @@ export const RESERVED_CORE_COMMANDS: readonly string[] = [
   'pin',
   'unpin',
 ];
-
 export const RESERVED_PLUGIN_SERVICES: readonly string[] = [
   'shell',
   'credentials',
@@ -60,7 +43,6 @@ export const RESERVED_PLUGIN_SERVICES: readonly string[] = [
   'trace',
   'channelRegistry',
 ];
-
 export class ToolNameConflictError extends Error {
   readonly code = 'tool_name_conflict';
   constructor(readonly toolName: string, readonly existingSource: string, readonly nextSource: string, readonly existingBuiltin = false) {
@@ -71,19 +53,12 @@ export class ToolNameConflictError extends Error {
     );
   }
 }
-
 export class ServiceConflictError extends Error {
   readonly code = 'service_conflict';
   constructor(readonly serviceName: string, readonly existingSource: string, readonly nextSource: string) {
     super(`service_conflict: "${serviceName}" is already provided by ${existingSource} (from ${nextSource})`);
   }
 }
-
-/**
- * A plugin command collided with the core namespace or with another plugin. `reservedCore` says which
- * rule fired, because the two mean different things to a reader: one is "the core owns this word",
- * the other is "someone already registered it".
- */
 export class CommandNameConflictError extends Error {
   readonly code = 'command_name_conflict';
   constructor(readonly commandName: string, readonly existingSource: string, readonly nextSource: string, readonly reservedCore = false) {
@@ -94,62 +69,42 @@ export class CommandNameConflictError extends Error {
     );
   }
 }
-
 export class PluginDependencyError extends Error {
   readonly code = 'plugin_dependency_missing';
 }
-
 export class PluginCycleError extends Error {
   readonly code = 'plugin_dependency_cycle';
 }
-
 export interface ToolExecuteInput {
   toolCallId: string;
   args: any;
   signal?: AbortSignal;
   ctx: any;
 }
-
-/**
- * What a tool hands back: text is a successful result, the object names the error flag too (a bash
- * command that exited non-zero is an error even though it produced output — Pi's `isError`,
- * `bash.js:295-302`). The host stamps the ids and normalizes a missing flag to `false`.
- */
 export interface ToolOutcome {
   output: string;
   isError?: boolean;
 }
-
 export interface ToolDefinition {
   name: string;
   description: string;
   parameters: unknown;
-  /**
-   * Recovery policy for a call whose durable intent exists but whose outcome is unknown (Pi's
-   * `AgentTool.replay`). The host defaults anything undeclared to `never`: a read is safe to repeat,
-   * an effect is not, and a tool that knows it is idempotent says so.
-   */
   replay?: 'never' | 'safe';
   execute(input: ToolExecuteInput): Promise<ToolResult | ToolOutcome | string> | ToolResult | ToolOutcome | string;
 }
-
 export interface RegisteredTool extends ToolDefinition {
   source: string;
   builtin: boolean;
   replay: 'never' | 'safe';
 }
-
 export interface CommandDefinition {
   name: string;
   description?: string;
-  /** What the argument looks like; the palette shows it beside the command (spec §7). */
   argumentHint?: string;
   handler(args: string, ctx: any): Promise<string | void> | string | void;
 }
-
 export class ToolRegistry {
   private readonly registry = new Map<string, RegisteredTool>();
-
   register(definition: ToolDefinition, options: { source: string; builtin?: boolean }): RegisteredTool {
     const existing = this.registry.get(definition.name);
     if (existing) throw new ToolNameConflictError(definition.name, existing.source, options.source, existing.builtin);
@@ -164,7 +119,6 @@ export class ToolRegistry {
     this.registry.set(definition.name, registered);
     return registered;
   }
-
   unregisterBySource(source: string): string[] {
     const removed: string[] = [];
     for (const [name, tool] of this.registry) {
@@ -175,19 +129,15 @@ export class ToolRegistry {
     }
     return removed;
   }
-
   has(name: string): boolean {
     return this.registry.has(name);
   }
-
   get(name: string): RegisteredTool | undefined {
     return this.registry.get(name);
   }
-
   list(): RegisteredTool[] {
     return [...this.registry.values()];
   }
-
   async invoke(name: string, call: { toolCallId: string; input: unknown }, ctx: { runId: string; signal?: AbortSignal }): Promise<ToolResult> {
     const tool = this.registry.get(name);
     if (!tool) {
@@ -207,14 +157,10 @@ export class ToolRegistry {
     }
   }
 }
-
 export class CommandRegistry {
   private readonly registry = new Map<string, CommandDefinition & { source: string }>();
-
   constructor(private readonly trace?: { append(kind: string, record?: Record<string, unknown>, now?: number): void }) {}
-
   register(definition: CommandDefinition, source: string): void {
-    // The core check comes first: a core name is never free, whether or not anything registered it.
     if (RESERVED_CORE_COMMANDS.includes(definition.name)) {
       throw new CommandNameConflictError(definition.name, 'core', source, true);
     }
@@ -223,19 +169,15 @@ export class CommandRegistry {
     }
     this.registry.set(definition.name, { ...definition, source });
   }
-
   unregisterBySource(source: string): void {
     for (const [name, command] of this.registry) if (command.source === source) this.registry.delete(name);
   }
-
   has(name: string): boolean {
     return this.registry.has(name);
   }
-
   list(): Array<CommandDefinition & { source: string }> {
     return [...this.registry.values()];
   }
-
   async run(name: string, args: string, ctx: any): Promise<string | undefined> {
     const command = this.registry.get(name);
     if (!command) return undefined;
@@ -243,15 +185,12 @@ export class CommandRegistry {
       const result = await command.handler(args, ctx);
       return result ?? undefined;
     } catch (error) {
-      // A handler that throws is attributed to its command name, in the receipt the caller prints
-      // and in the trace. A bare rethrow here left only a nameless error at the transport layer.
       const message = error instanceof Error ? error.message : String(error);
       this.trace?.append('command_failed', { command: name, source: command.source, message });
       return `命令 /${name} 失败：${message}`;
     }
   }
 }
-
 export interface PluginContext {
   readonly pluginName: string;
   readonly config: unknown;
@@ -265,14 +204,12 @@ export interface PluginContext {
   registerProvider(name: string, value: unknown): void;
   dispose(fn: () => void | Promise<void>): void;
 }
-
 export interface NativePlugin {
   name: string;
   inject?: string[];
   provide?: string[];
   apply(ctx: PluginContext, config: unknown): void | Promise<void> | (() => void);
 }
-
 interface PluginRecord {
   plugin: NativePlugin;
   config: unknown;
@@ -284,11 +221,9 @@ interface PluginRecord {
   fatal: boolean;
   error?: string;
 }
-
 export interface PluginHostOptions {
   trace?: { append(kind: string, record?: Record<string, unknown>, now?: number): void };
 }
-
 export class PluginHost {
   readonly bus: EventBus;
   readonly tools = new ToolRegistry();
@@ -298,31 +233,22 @@ export class PluginHost {
   private readonly services = new Map<string, { value: unknown; source: string }>();
   private readonly order: string[] = [];
   private started = false;
-
   constructor(private readonly options: PluginHostOptions = {}) {
-    // The bus records a throwing handler (`bus_handler_failed`) against the plugin that owns it.
     this.bus = new EventBus({ trace: this.options.trace });
-    // The trace is the command registry's too: a handler failure has to name its command in the
-    // ledger, not only in the receipt the caller happens to print.
     this.commands = new CommandRegistry(this.options.trace);
   }
-
-  /** Core services exist before any plugin starts; only the kernel connection and the shell are core. */
   seedService(name: string, value: unknown, source = 'core'): void {
     if (this.services.has(name)) throw new ServiceConflictError(name, this.services.get(name)!.source, source);
     this.services.set(name, { value, source });
   }
-
   hasService(name: string): boolean {
     return this.services.has(name);
   }
-
   getService<T = unknown>(name: string): T {
     const entry = this.services.get(name);
     if (!entry) throw new PluginDependencyError(`plugin_dependency_missing: service "${name}" is not provided`);
     return entry.value as T;
   }
-
   register(plugin: NativePlugin, config: unknown = {}, options: { fatal?: boolean; trusted?: boolean } = {}): void {
     if (this.started) throw new Error('plugin_host_started: register plugins before start()');
     if (this.plugins.has(plugin.name)) throw new Error(`plugin_name_conflict: "${plugin.name}" is registered twice`);
@@ -342,20 +268,12 @@ export class PluginHost {
     });
     this.order.push(plugin.name);
   }
-
-  /**
-   * The provider of a service name, ignoring plugins that were unloaded. A stopped plugin's declared
-   * services are retired with it: looking one up must fail rather than name a dead plugin, and the
-   * name has to be free for the next plugin that provides it.
-   */
   private findProvider(service: string): string | undefined {
     for (const [name, record] of this.plugins) {
       if (record.status !== 'stopped' && record.provided.includes(service)) return name;
     }
     return undefined;
   }
-
-  /** Dependency order, missing and cyclic dependencies refused by name. */
   private resolveOrder(): string[] {
     const ordered: string[] = [];
     const pending = new Set(this.order);
@@ -382,7 +300,6 @@ export class PluginHost {
     }
     return ordered;
   }
-
   async start(): Promise<void> {
     if (this.started) return;
     const ordered = this.resolveOrder();
@@ -409,7 +326,6 @@ export class PluginHost {
     }
     this.started = true;
   }
-
   async stop(): Promise<void> {
     for (const name of [...this.order].reverse()) {
       const record = this.plugins.get(name);
@@ -418,7 +334,6 @@ export class PluginHost {
     }
     this.started = false;
   }
-
   async unload(name: string): Promise<void> {
     const record = this.plugins.get(name);
     if (!record) return;
@@ -431,7 +346,6 @@ export class PluginHost {
     for (const disposer of record.disposers.splice(0).reverse()) await disposer();
     record.status = 'stopped';
   }
-
   private contextFor(name: string, record: PluginRecord): PluginContext {
     const host = this;
     const scoped = {
@@ -484,9 +398,6 @@ export class PluginHost {
         try {
           host.commands.register(definition, `plugin:${name}`);
         } catch (error) {
-          // Refusing the registration is the rule; the trace is so the refusal is not a silent drop.
-          // The throw still travels, so a native plugin that named a core command fails loudly
-          // instead of half-loading (the host's own conflict style, as with tool names).
           if (error instanceof CommandNameConflictError) {
             host.options.trace?.append('plugin_command_refused', {
               plugin: name,
@@ -514,4 +425,3 @@ export class PluginHost {
     return scoped as unknown as PluginContext;
   }
 }
-

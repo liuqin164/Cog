@@ -4,15 +4,12 @@ import type { ChannelContract, ChannelSession, SessionTurnRead, SessionTurnReadI
 import { isLocalAuthority, isLoopbackAddress, jsonResponse, readJsonBody, readObservatoryToken, refuseWrite } from 'cogmem';
 import type { NativePlugin } from '../plugins/host.ts';
 import type { ChannelRegistry } from './registry.ts';
-
 const SOURCE_LAYOUT = import.meta.url.endsWith('.ts');
-
 const PREFIX = '/channel/web';
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
   [`${PREFIX}/app.js`]: { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   [`${PREFIX}/view.css`]: { file: 'view.css', type: 'text/css; charset=utf-8' },
 };
-
 export interface WebChannelShell {
   submit(text: string, channel?: string): Promise<unknown>;
   runCommand(name: string, args?: string): Promise<{ text: string }>;
@@ -31,14 +28,12 @@ export interface WebChannelShell {
     surface?: string;
   }): { text: string };
 }
-
 export interface WebChannelBackend {
   recentRecallDecision(input: { projectId: string; agentId: string }): {
     decision?: { timestamp: number; payload: Record<string, unknown> };
   };
   sessionTurns(input: SessionTurnReadInput): SessionTurnRead;
 }
-
 interface WebChannelOptions {
   shell: WebChannelShell;
   backend: WebChannelBackend;
@@ -58,29 +53,23 @@ interface WebChannelOptions {
   };
   token?: string;
 }
-
 interface Stream {
   push(event: string, data: unknown): void;
   close(reason: string): void;
   signal: AbortSignal;
 }
-
-/** Every error is uncacheable: a cached 403 on a .js path poisoned a tunneled edge (#540). */
 function errorResponse(body: string, status: number, headers: Record<string, string> = {}): Response {
   return new Response(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
 }
-
 function defaultWebRoot(): string {
   return fileURLToPath(new URL(SOURCE_LAYOUT ? '../../web-channel/' : '../web-channel/', import.meta.url));
 }
-
 export class WebChannel {
   private readonly session: ChannelSession;
   private readonly streams = new Set<Stream>();
   private stopped = false;
   private runStartedAt = 0;
   private failedInbound = 0;
-
   constructor(private readonly options: WebChannelOptions) {
     this.session = options.contract.register({
       channelId: 'web',
@@ -90,7 +79,6 @@ export class WebChannel {
       interruptibility: 'normal',
     });
   }
-
   handle = async (request: Request, remoteAddress?: string): Promise<Response | null> => {
     const url = new URL(request.url);
     if (url.pathname !== PREFIX && !url.pathname.startsWith(`${PREFIX}/`)) return null;
@@ -104,7 +92,6 @@ export class WebChannel {
     if (url.pathname === PREFIX || url.pathname === `${PREFIX}/`) {
       return new Response(null, { status: 302, headers: { location: '/observatory/#chat' } });
     }
-
     const staticFile = STATIC_FILES[url.pathname];
     if (staticFile && (request.method === 'GET' || request.method === 'HEAD')) {
       const file = Bun.file(join(this.options.webRoot, staticFile.file));
@@ -113,45 +100,36 @@ export class WebChannel {
         headers: { 'content-type': staticFile.type, 'cache-control': 'no-store' },
       });
     }
-
     if (url.pathname === `${PREFIX}/events`) {
       if (request.method !== 'GET') return this.methodNotAllowed('GET');
       return this.openStream(request.signal);
     }
-
     if (url.pathname === `${PREFIX}/history`) {
       if (request.method !== 'GET' && request.method !== 'HEAD') return this.methodNotAllowed('GET, HEAD');
       return this.options.routes.jsonResponse(this.history(url));
     }
-
     if (url.pathname === `${PREFIX}/send`) {
       if (request.method !== 'POST') return this.methodNotAllowed('POST');
       return this.onSend(request);
     }
-
     if (url.pathname === `${PREFIX}/proposal`) {
       if (request.method !== 'POST') return this.methodNotAllowed('POST');
       return this.onProposal(request);
     }
-
     if (url.pathname === `${PREFIX}/commitment`) {
       if (request.method !== 'POST') return this.methodNotAllowed('POST');
       return this.onCommitment(request);
     }
-
     if (url.pathname === `${PREFIX}/receipt`) {
       if (request.method !== 'POST') return this.methodNotAllowed('POST');
       return this.onReceipt(request);
     }
-
     if (url.pathname === `${PREFIX}/resend`) {
       if (request.method !== 'POST') return this.methodNotAllowed('POST');
       return this.onResend(request);
     }
-
     return errorResponse('not_found', 404);
   };
-
   onBusEvent(name: string, payload: any): void {
     if (name === 'message_update') {
       if (typeof payload?.delta === 'string' && payload.delta !== '') this.broadcast('reply_delta', { delta: payload.delta });
@@ -195,7 +173,6 @@ export class WebChannel {
       this.broadcast('resend', { id: payload.id, error: payload.error });
     }
   }
-
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
@@ -205,15 +182,12 @@ export class WebChannel {
       this.options.contract.presence(this.session, { reachability: 'offline', ownerActivity: 'away' });
     } catch {}
   }
-
   uiContribution(): { id: string; label: string; script: string; style: string; group: 'chat' } {
     return { id: 'chat', label: '对话', script: `${PREFIX}/app.js`, style: `${PREFIX}/view.css`, group: 'chat' };
   }
-
   private methodNotAllowed(allow: string): Response {
     return errorResponse('method_not_allowed', 405, { allow });
   }
-
   private async onSend(request: Request): Promise<Response> {
     const refused = this.options.routes.refuseWrite(request, this.options.token, request.headers.get('accept-encoding'));
     if (refused) return refused;
@@ -241,7 +215,6 @@ export class WebChannel {
     });
     return this.options.routes.jsonResponse({ ok: true }, 202);
   }
-
   private async onProposal(request: Request): Promise<Response> {
     const refused = this.options.routes.refuseWrite(request, this.options.token, request.headers.get('accept-encoding'));
     if (refused) return refused;
@@ -259,7 +232,6 @@ export class WebChannel {
       text: result.ok ? (result.proposal?.resultText ?? '已执行。') : (result.reason ?? '未执行。'),
     });
   }
-
   private async onResend(request: Request): Promise<Response> {
     const refused = this.options.routes.refuseWrite(request, this.options.token, request.headers.get('accept-encoding'));
     if (refused) return refused;
@@ -269,7 +241,6 @@ export class WebChannel {
     const result = this.options.shell.resendFailedInbound?.(id) ?? { ok: false, text: '没有可重发的未送达消息。' };
     return this.options.routes.jsonResponse(result);
   }
-
   private async onCommitment(request: Request): Promise<Response> {
     const refused = this.options.routes.refuseWrite(request, this.options.token, request.headers.get('accept-encoding'));
     if (refused) return refused;
@@ -286,7 +257,6 @@ export class WebChannel {
     const result = this.options.shell.snooze(minutes, commitmentId);
     return this.options.routes.jsonResponse({ ok: true, text: result.text });
   }
-
   private async onReceipt(request: Request): Promise<Response> {
     const refused = this.options.routes.refuseWrite(request, this.options.token, request.headers.get('accept-encoding'));
     if (refused) return refused;
@@ -307,7 +277,6 @@ export class WebChannel {
     });
     return this.options.routes.jsonResponse({ ok: true, text: result.text });
   }
-
   private history(url: URL): { messages: Array<{ role: string; text: string; at: number }>; cursor: number; hasMore: boolean } {
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 200);
     const rawBefore = url.searchParams.get('before');
@@ -325,7 +294,6 @@ export class WebChannel {
       .filter((message) => message.text !== '');
     return { messages, cursor: read.turns[0]?.globalSeq ?? 0, hasMore: read.truncated };
   }
-
   private provenance(): Array<{ id: string; label: string }> {
     let selected: string[] = [];
     try {
@@ -349,11 +317,9 @@ export class WebChannel {
     }
     return nodes;
   }
-
   private broadcast(event: string, data: unknown): void {
     for (const stream of [...this.streams]) stream.push(event, data);
   }
-
   private openStream(signal: AbortSignal): Response {
     this.options.contract.presence(this.session, { reachability: 'online', ownerActivity: 'active', at: this.options.clock.now() });
     const encoder = new TextEncoder();
@@ -361,7 +327,6 @@ export class WebChannel {
     let wake: (() => void) | null = null;
     let finished = false;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
-
     const stream: Stream = {
       signal,
       push: (event, data) => {
@@ -381,11 +346,9 @@ export class WebChannel {
         if (this.streams.size === 0 && !this.stopped) this.options.contract.presence(this.session, { reachability: 'offline', ownerActivity: 'away' });
       },
     };
-
     const stop = (): void => stream.close('client_closed');
     signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) stop();
-
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(encoder.encode(': connected\n\n'));
@@ -425,7 +388,6 @@ export class WebChannel {
     });
   }
 }
-
 export interface WebChannelPluginOptions {
   contract: ChannelContract;
   projectId: string;
@@ -433,7 +395,6 @@ export interface WebChannelPluginOptions {
   sessionId: string;
   dataDir: string;
 }
-
 export function webChannelPlugin(options: WebChannelPluginOptions): NativePlugin {
   return {
     name: 'web-channel',

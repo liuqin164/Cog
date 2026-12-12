@@ -1,25 +1,14 @@
-/**
- * Composition: the four sections stacked, plus the overlays and the states the spec calls special.
- *
- * The transcript is virtualized through `TranscriptCache`: an entry's rows are built once and cached,
- * so five visible rows of a ten-thousand-line conversation cost five rows of work, not ten thousand.
- * That cache is what makes the scroll benchmark a number instead of a shrug.
- */
 import { boxGlyphs, cellWidth, compactNumber, fitRow, formatWakeAt, makeFrame, padTo, seg, truncate, type Frame, type RenderEnv, type Row } from './frame.ts';
 import { flattenEntry, formatDuration, LIFECYCLE_WORD, TuiView, type TranscriptEntry } from './view.ts';
 import type { LineEditor } from './editor.ts';
 import { overlayRows, paletteRows } from './commands.ts';
-
 export const MIN_WIDTH = 60;
 export const MIN_HEIGHT = 16;
 export const MAX_INPUT_LINES = 8;
-
 export interface TuiSize {
   width: number;
   height: number;
 }
-
-/** Cached row layout per entry: invalidated on width change, expansion, or entry mutation. */
 export class TranscriptCache {
   private rows = new Map<string, Row[]>();
   private heights = new Map<string, number>();
@@ -29,17 +18,14 @@ export class TranscriptCache {
   private prefix: number[] = [0];
   private cachedWidth = -1;
   private env: RenderEnv;
-
   constructor(env: RenderEnv) {
     this.env = env;
   }
-
   setEnv(env: RenderEnv): void {
     if (env.color === this.env.color && env.unicode === this.env.unicode) return;
     this.env = env;
     this.clear();
   }
-
   clear(): void {
     this.rows.clear();
     this.heights.clear();
@@ -49,18 +35,7 @@ export class TranscriptCache {
     this.prefix = [0];
     this.cachedWidth = -1;
   }
-
-  /**
-   * Bring the cache level with the entry list and the view's dirty set.
-   *
-   * Appends and in-place edits are the two things that happen while a conversation runs, so both are
-   * handled on their own: an appended entry is flattened once, and a `dirty` entry is rebuilt by id.
-   * No path scans the whole transcript unless the list itself changed underneath us, which is what
-   * keeps a scroll frame over ten thousand entries independent of how many there are.
-   */
   sync(entries: TranscriptEntry[], width: number, dirty?: Set<string>): void {
-    // ponytail: a width change re-wraps every entry (~25ms per 2k entries, so ~0.1s at the 10k
-    // ceiling). Resize is a human action, not a per-frame one; wrap lazily if that ever changes.
     if (width !== this.cachedWidth) {
       this.rows.clear();
       this.heights.clear();
@@ -103,7 +78,6 @@ export class TranscriptCache {
     if (changed) this.rebuildPrefix();
     dirty?.clear();
   }
-
   private build(entry: TranscriptEntry, width: number): void {
     const built = flattenEntry(entry, width, this.env);
     this.rows.set(entry.id, built);
@@ -111,7 +85,6 @@ export class TranscriptCache {
     this.signatures.set(entry.id, signatureOf(entry));
     this.entryById.set(entry.id, entry);
   }
-
   private rebuildPrefix(): void {
     this.prefix = [0];
     let total = 0;
@@ -120,15 +93,9 @@ export class TranscriptCache {
       this.prefix.push(total);
     }
   }
-
   totalRows(): number {
     return this.prefix[this.prefix.length - 1] ?? 0;
   }
-
-  /**
-   * The visible slice. The binary search over the prefix sums is the whole virtualization story:
-   * finding the first visible entry costs log(n), and only the visible rows are materialized.
-   */
   slice(entries: TranscriptEntry[], top: number, count: number): Row[] {
     if (count <= 0) return [];
     const start = Math.max(0, Math.min(top, Math.max(0, this.totalRows())));
@@ -149,8 +116,6 @@ export class TranscriptCache {
     while (out.length < count) out.push([]);
     return out;
   }
-
-  /** The last entry whose prefix offset is <= row: `prefix` is sorted, so bisect it. */
   private entryIndexAt(row: number): number {
     let low = 0;
     let high = this.prefix.length - 1;
@@ -162,29 +127,22 @@ export class TranscriptCache {
     return low;
   }
 }
-
-/** A cheap content fingerprint; only the streaming entry ever changes it during a run. */
 function signatureOf(entry: TranscriptEntry): number {
   if (entry.kind === 'tool') return 1_000_000_000 + entry.block.output.length * 4 + (entry.block.expanded ? 2 : 0) + (entry.block.status === 'error' ? 1 : 0);
-  // A proposal's rows change in place when its state settles; the status and the result are what move.
   if (entry.kind === 'proposal') return 2_000_000_000 + (entry.proposal.resultText?.length ?? 0) * 4 + entry.proposal.status.length;
   return entry.text.length;
 }
-
-/** A `/` at the start of an empty-ish draft is the palette; a space or a newline ends the command word. */
 export function paletteQueryOf(editor: LineEditor): string | undefined {
   if (!editor.text.startsWith('/')) return undefined;
   if (/[\s]/u.test(editor.text)) return undefined;
   return editor.text;
 }
-
 export function renderTui(view: TuiView, editor: LineEditor, size: TuiSize, env: RenderEnv, cache?: TranscriptCache): Frame {
   const { width, height } = size;
   if (width < MIN_WIDTH || height < MIN_HEIGHT) return renderSmall(view, editor, size, env);
   const activeCache = cache ?? new TranscriptCache(env);
   activeCache.setEnv(env);
   activeCache.sync(view.entries, width, view.dirty);
-
   const inputRows = editor.displayRows(Math.max(1, width - 4));
   const contentLines = Math.max(1, Math.min(MAX_INPUT_LINES, inputRows.length));
   const inputHeight = view.credential ? 3 : contentLines + 2;
@@ -194,10 +152,8 @@ export function renderTui(view: TuiView, editor: LineEditor, size: TuiSize, env:
   const workRows = view.work.active ? 1 : 0;
   const transcriptHeight = Math.max(1, height - 2 - extraRows - inputHeight);
   const contentHeight = Math.max(1, transcriptHeight - workRows);
-
   const rows: Row[] = [];
   rows.push(statusRow(view, width, env));
-
   const paletteQuery = paletteQueryOf(editor);
   if (view.credential) {
     const credential = credentialScreen(view, width, transcriptHeight, env);
@@ -221,14 +177,12 @@ export function renderTui(view: TuiView, editor: LineEditor, size: TuiSize, env:
     rows.push(...activeCache.slice(view.entries, top, contentHeight));
     for (let index = 0; index < workRows; index += 1) rows.push(workRow(view, width, env));
   }
-
   if (failedRows > 0) rows.push(failedRow(view, width));
   if (queueRows > 0) rows.push(queueRow(view, width));
   rows.push(...(view.credential ? credentialBox(view.credential, width, env) : inputBox(editor, width, contentLines, inputRows, env)));
   rows.push(footerRow(view, width, env));
   return makeFrame(width, height, rows);
 }
-
 function credentialScreen(view: TuiView, width: number, height: number, env: RenderEnv): Row[] {
   const credential = view.credential!;
   const lines = [
@@ -247,7 +201,6 @@ function credentialScreen(view: TuiView, width: number, height: number, env: Ren
   }
   return rows;
 }
-
 function credentialBox(credential: NonNullable<TuiView['credential']>, width: number, env: RenderEnv): Row[] {
   const g = boxGlyphs(env);
   const inner = Math.max(1, width - 2);
@@ -260,7 +213,6 @@ function credentialBox(credential: NonNullable<TuiView['credential']>, width: nu
     [seg(`${g.bl}${g.h.repeat(inner)}${g.br}`, 'border')],
   ];
 }
-
 function renderSmall(view: TuiView, editor: LineEditor, size: TuiSize, env: RenderEnv): Frame {
   const { width, height } = size;
   const rows: Row[] = [];
@@ -280,12 +232,9 @@ function renderSmall(view: TuiView, editor: LineEditor, size: TuiSize, env: Rend
   rows.push([seg(`${g.bl}${g.h.repeat(Math.max(0, width - 2))}${g.br}`, 'border')]);
   return makeFrame(width, height, rows);
 }
-
 function statusRow(view: TuiView, width: number, env: RenderEnv): Row {
   const state = view.status.lifecycle;
   const kernel = view.status.kernelConnected ? '记忆在线' : '记忆离线';
-  // `/pause` is always visible: a pause the user cannot see is indistinguishable from a broken shell.
-  // The glyph follows the same Unicode/ASCII fallback the rest of the frame does.
   const pause = view.status.capturePaused ? `${env.unicode ? '⏸' : '!'} 暂停捕获` : '';
   const suspended = view.status.suspended?.text ?? '';
   const left: Row = [
@@ -306,7 +255,6 @@ function statusRow(view: TuiView, width: number, env: RenderEnv): Row {
   const gap = Math.max(1, width - leftWidth - cellWidth(wake) - 1);
   return [seg(' ', 'plain'), ...left, seg(' '.repeat(gap)), seg(wake, 'dim'), seg(' ', 'plain')];
 }
-
 function workRow(view: TuiView, width: number, env: RenderEnv): Row {
   const work = view.work;
   const turns = `回合 ${bar(work.turns, work.maxTurns, env)} ${work.turns}/${work.maxTurns}`;
@@ -317,22 +265,18 @@ function workRow(view: TuiView, width: number, env: RenderEnv): Row {
   const status = Math.max(ratio(work.turns, work.maxTurns), ratio(work.tokens, work.maxTokens)) > 0.8 ? 'warn' : 'accent';
   return [seg(` ${truncate(text, Math.max(1, width - 2))}`, status)];
 }
-
 function queueRow(view: TuiView, width: number): Row {
   const text = `排队中 ${view.queued.length} 条 · 将在当前回合结束后注入 · Esc 撤回`;
   return [seg(` ${truncate(text, Math.max(1, width - 2))}`, 'warn')];
 }
-
 function failedRow(view: TuiView, width: number): Row {
   const text = `${view.status.failedInbound} 条未送达 · Enter 重发`;
   return [seg(` ${truncate(text, Math.max(1, width - 2))}`, 'error')];
 }
-
 function inputBox(editor: LineEditor, width: number, contentLines: number, inputRows: string[], env: RenderEnv): Row[] {
   const g = boxGlyphs(env);
   const inner = Math.max(1, width - 2);
   const rows: Row[] = [[seg(`${g.tl}${g.h.repeat(inner)}${g.tr}`, 'border')]];
-  // Inner scroll: the visible window follows the cursor once the draft passes the cap.
   const cursor = editor.cursorPosition(Math.max(1, width - 4));
   const start = Math.max(0, Math.min(cursor.row - contentLines + 1, Math.max(0, inputRows.length - contentLines)));
   const visible: string[] = [];
@@ -342,20 +286,16 @@ function inputBox(editor: LineEditor, width: number, contentLines: number, input
   rows.push([seg(`${g.bl}${g.h.repeat(inner)}${g.br}`, 'border')]);
   return rows;
 }
-
 function inputLineRow(text: string, width: number, first: boolean, env: RenderEnv): Row {
   const inner = Math.max(1, width - 2);
   const body = padTo(`${first ? '> ' : '  '}${text}`, inner);
   const v = boxGlyphs(env).v;
   return [seg(v, 'border'), seg(body, 'plain'), seg(v, 'border')];
 }
-
 function footerRow(view: TuiView, width: number, env: RenderEnv): Row {
   const status = view.status;
   const ratioValue = ratio(status.contextTokens, status.contextSweetSpot);
   const newMessage = view.newMessages ? '有新消息 ↓ ' : '';
-  // The cache segment exists only while a provider has reported one (#165 round 21). No report, no
-  // segment: a fabricated 0% would look like a measured all-miss.
   const cache = status.promptCache ? [seg(` 缓存 ${status.promptCache.percent}%`, 'dim')] : [];
   const left: Row = [
     seg(`${newMessage}上下文 `, 'dim'),
@@ -365,8 +305,6 @@ function footerRow(view: TuiView, width: number, env: RenderEnv): Row {
   const middle = `模型 ${status.model}`;
   const cost = `本日 ${compactNumber(status.costTokens)} tok`;
   const workspace = status.showWorkspace ? status.workspace : '';
-  // Degrade right-to-left: the workspace goes first, then the cost, and the model last; the bandwidth
-  // gauge never changes width because it is the instrument this footer exists for.
   const candidates = [[cost, workspace].filter(Boolean).join(' · '), cost, ''];
   const used = left.reduce((sum, item) => sum + cellWidth(item.text), 0);
   let right = '';
@@ -380,19 +318,15 @@ function footerRow(view: TuiView, width: number, env: RenderEnv): Row {
   if (remaining < 0) return [seg(truncate(`${newMessage}上下文 `, width), 'dim')];
   return fitRow([...left, seg('  ', 'dim'), seg(middle, 'dim'), seg(' '.repeat(Math.max(0, remaining))), seg(right, 'dim')], width);
 }
-
-/** A mini progress bar; the ASCII fallback keeps the shape without the glyphs. */
 function bar(value: number, max: number, env: RenderEnv = { color: true, unicode: true }): string {
   const cells = 5;
   const filled = max <= 0 ? 0 : Math.min(cells, Math.round((value / max) * cells));
   const [full, empty] = env.unicode ? ['▮', '▯'] : ['#', '-'];
   return `${full.repeat(filled)}${empty.repeat(cells - filled)}`;
 }
-
 function ratio(value: number, max: number): number {
   return max <= 0 ? 0 : value / max;
 }
-
 export function sleepScreen(view: TuiView, width: number, height: number, env: RenderEnv): { rows: Row[] } {
   const elapsed = Date.now() - view.sleepStartedAt();
   const phase = elapsed < 60_000 ? '整理今日' : elapsed < 5 * 60_000 ? '编译' : '浮现准备';
@@ -411,8 +345,6 @@ export function sleepScreen(view: TuiView, width: number, height: number, env: R
   }
   return { rows };
 }
-
-/** Where the real terminal cursor belongs after a frame, so typing lands inside the input box. */
 export function inputCursorPosition(view: TuiView, editor: LineEditor, size: TuiSize): { row: number; column: number } | undefined {
   const { width, height } = size;
   if (width < MIN_WIDTH || height < MIN_HEIGHT) return undefined;

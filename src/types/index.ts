@@ -1,18 +1,7 @@
-// ============================================
-// 核心类型定义 - cogmem
-// ============================================
-
-// -------------------- 神经元相关 --------------------
-
 export type NeuronType = 'code' | 'chat' | 'doc' | 'command' | 'file' | 'agent_finding' | 'agent_observation' | 'skill' | 'semantic_consolidation' | 'cross_domain_principle';
 export type NeuronStatus = 'active' | 'cold' | 'suspect' | 'archived';
 export type SourceType = 'user_input' | 'llm_inference' | 'rule_extraction' | 'verified_fact' | 'external_tool';
 export type MemoryImportanceLevel = 'low' | 'normal' | 'important' | 'permanent';
-/**
- * `other` is a third party in the conversation — a human who is neither the owner nor the agent
- * (#157). It exists so a third party's words are not the owner's: the silence signal, prospective
- * confirmation evidence and the social gate all read `user` as the owner.
- */
 export type MemoryEventRole = 'user' | 'assistant' | 'agent' | 'tool' | 'system' | 'narrator' | 'other';
 export type MemoryEventCausalityType =
   | 'replies_to'
@@ -32,7 +21,6 @@ export type MemoryRawEventType =
   | 'summary'
   | 'action_result'
   | 'task_event';
-
 export interface SkillNeuronMetadata {
   skillId: string;
   skillVersion: string;
@@ -47,7 +35,6 @@ export interface SkillNeuronMetadata {
   consecutiveFailureCount?: number;
   declarativeLinks?: string[];
 }
-
 export interface NeuronMetadata {
   projectId?: string;
   topicPath?: string;
@@ -81,20 +68,17 @@ export interface NeuronMetadata {
   lastReinforcedAt?: number;
   sourceRefs?: MemorySourceRef[];
 }
-
 export interface TopicNode {
   path: string;
   segments: string[];
   neuronCount: number;
   projectId?: string;
 }
-
 export interface NeuronCoordinates {
   T: number;
   S: [number, number, number];
   V: number[];
 }
-
 export interface Neuron {
   id: string;
   content: string;
@@ -104,21 +88,13 @@ export interface Neuron {
   synapses: Synapse[];
   metadata: NeuronMetadata;
 }
-
-// -------------------- 突触相关 --------------------
-
 export type SynapseType = 'Caused_by' | 'Sequence' | 'Similar' | 'Referenced' | 'Overrides';
-
 export interface Synapse {
   targetId: string;
   type: SynapseType;
   weight: number;
 }
-
-// -------------------- 操作符相关 --------------------
-
 export type TemporalOperatorType = 'range' | 'dynamic' | 'llm_guided';
-
 export interface TemporalOperator {
   type: TemporalOperatorType;
   start?: number;
@@ -127,9 +103,7 @@ export interface TemporalOperator {
   confidence?: number;
   center?: number;
 }
-
 export type SpatialOperatorType = 'semantic_geo' | 'gravity' | 'point';
-
 export interface SpatialOperator {
   type: SpatialOperatorType;
   center?: [number, number];
@@ -138,16 +112,12 @@ export interface SpatialOperator {
   primary?: [number, number, number];
   semanticConnections?: string[];
 }
-
-// -------------------- 查询相关 --------------------
-
 export interface QueryOptions {
   temporal?: TemporalOperator;
   spatial?: SpatialOperator;
   maxHops?: number;
   topK?: number;
 }
-
 export interface QueryResult {
   neurons: Neuron[];
   totalEnergy: number;
@@ -155,32 +125,24 @@ export interface QueryResult {
   queryTime: number;
   contextPack?: ContextPack;
 }
-
 export enum ContextFusionPath {
   COMPILED_ONLY = 'compiled_only',
   RAW_ONLY = 'raw_only',
   COMPILED_PLUS_RAW = 'compiled_plus_raw',
   CONFLICT_RESOLVED = 'conflict_resolved'
 }
-
 export enum FusionResolutionReason {
   COMPILED_WINS = 'compiled_wins',
   RAW_WINS = 'raw_wins',
   TRUST_SCORE_HIGHER = 'trust_score_higher',
   RECENCY_WINS = 'recency_wins'
 }
-
-// -------------------- 配置相关 --------------------
-
 export interface EmbeddingConfig {
   model: string;
   cacheDir: string;
   quantized: boolean;
   maxSequenceLength: number;
 }
-
-// -------------------- 记忆锚点 --------------------
-
 export interface MemoryAnchor {
   id: string;
   neuronCount: number;
@@ -192,27 +154,16 @@ export interface MemoryAnchor {
     version: string;
   };
 }
-
-// -------------------- 降级模式 --------------------
-
 export enum BrainMode {
   FULL = 'FULL',
   NO_SYNAPSE = 'NO_SYNAPSE',
   TEXT_ONLY = 'TEXT_ONLY'
 }
-
-// -------------------- 健康度指标 --------------------
-
-// -------------------- 能量传导 --------------------
-
 export interface EnergyPropagationResult {
   neuronId: string;
   energy: number;
   hops: number;
 }
-
-// -------------------- 摄入输入 --------------------
-
 export interface IngestInput {
   content: string;
   projectId?: string;
@@ -229,9 +180,6 @@ export interface IngestInput {
   importanceLevel?: MemoryImportanceLevel;
   isPinned?: boolean;
 }
-
-// -------------------- 事件源 / 信念层 --------------------
-
 export type StreamType = 'neuron' | 'belief' | 'file' | 'chain' | 'thread' | 'system';
 export type MemoryEventType =
   | 'RAW_EVENT_RECORDED'
@@ -250,15 +198,9 @@ export type MemoryEventType =
   | 'RUNTIME_TRANSITION_RECORDED'
   | 'SHELL_STATE_RECORDED'
   | 'POLICY_EXECUTION_UPDATED'
-  // The wake intention's lifecycle (F2 of #156). The ledger is the state and the audit: a SET row
-  // opens one, a CANCELLED row closes it, and the absence of a FIRED row is what "not yet fired"
-  // means, so once-only survives a restart without a second table or a marker column.
   | 'WAKE_INTENTION_SET'
   | 'WAKE_INTENTION_CANCELLED'
   | 'WAKE_INTENTION_FIRED'
-  // The profile's four ledgers (F5 of #159). A version of an entry is a row, a correction is another
-  // row on the same stream, and a ledger's recompile leaves a receipt — so the ledger is the state,
-  // the history and the audit, with no table and no migration.
   | 'PROFILE_ENTRY_COMPILED'
   | 'PROFILE_ENTRY_CORRECTED'
   | 'PROFILE_ENTRY_RETIRED'
@@ -266,13 +208,9 @@ export type MemoryEventType =
   | 'SURFACING_DELIVERED'
   | 'SURFACING_FEEDBACK_RECORDED'
   | 'SURFACING_TYPE_RESUMED'
-  // The procedure book (F15 of #192): one row per compiled entry version, a recompile receipt per
-  // project — the same ledger-is-the-state shape the profile uses, with no table.
   | 'PROCEDURE_ENTRY_COMPILED'
   | 'PROCEDURE_ENTRY_RETIRED'
   | 'PROCEDURE_BOOK_RECOMPILED'
-  // The commitment book (F16 of #193): an OPENED row is the promise, later rows are its state,
-  // its announce-once marks and its close.
   | 'COMMITMENT_OPENED'
   | 'COMMITMENT_UPDATED'
   | 'COMMITMENT_CLOSED'
@@ -282,8 +220,6 @@ export type MemoryEventType =
   | 'COMMITMENT_SNOOZED'
   | 'COMMITMENT_RESCHEDULED'
   | 'COMMITMENT_SKIPPED'
-  // The intention ledger (F22 of #216): an OPENED row is the agent's plan, an UPDATED row is a
-  // self-correction, a CLOSED row is its ending. Separate from the commitment book.
   | 'INTENTION_OPENED'
   | 'INTENTION_UPDATED'
   | 'INTENTION_CLOSED'
@@ -291,13 +227,9 @@ export type MemoryEventType =
   | 'GOAL_UPDATED'
   | 'GOAL_PROGRESS'
   | 'GOAL_CLOSED';
-
-// -------------------- Topology --------------------
-
 export type TimeBucketType = 'day' | 'week' | 'month';
 export type ProjectBranchKind = 'project_root' | 'interaction' | 'belief' | 'fact' | 'event' | 'task';
 export type EventClusterType = 'approval' | 'rejection' | 'issue' | 'project' | 'fact' | 'generic';
-
 export interface TopologyReference {
   projectId: string | undefined;
   neuronId?: string;
@@ -307,7 +239,6 @@ export interface TopologyReference {
   eventId?: string;
   createdAt: number;
 }
-
 export interface TimeBucketRecord {
   bucketId: string;
   projectId?: string;
@@ -317,7 +248,6 @@ export interface TimeBucketRecord {
   bucketEnd: number;
   label: string;
 }
-
 export interface ProjectBranchRecord {
   branchId: string;
   projectId: string;
@@ -327,7 +257,6 @@ export interface ProjectBranchRecord {
   createdAt: number;
   updatedAt: number;
 }
-
 export interface TaskBranchRecord {
   taskId: string;
   projectId?: string;
@@ -337,7 +266,6 @@ export interface TaskBranchRecord {
   createdAt: number;
   updatedAt: number;
 }
-
 export interface EventClusterRecord {
   clusterId: string;
   projectId?: string;
@@ -347,9 +275,6 @@ export interface EventClusterRecord {
   createdAt: number;
   updatedAt: number;
 }
-
-// -------------------- Unified Cognitive Graph --------------------
-
 export type CognitiveNodeType =
   | 'neuron'
   | 'unit'
@@ -361,7 +286,6 @@ export type CognitiveNodeType =
   | 'project_branch'
   | 'task_branch'
   | 'event_cluster';
-
 export type CognitiveEdgeType =
   | 'summarizes'
   | 'supports_belief'
@@ -373,7 +297,6 @@ export type CognitiveEdgeType =
   | 'references_fact'
   | 'references_event'
   | 'extends_branch';
-
 export interface CognitiveNodeRecord {
   nodeId: string;
   nodeType: CognitiveNodeType;
@@ -385,7 +308,6 @@ export interface CognitiveNodeRecord {
   createdAt: number;
   updatedAt: number;
 }
-
 export interface CognitiveEdgeRecord {
   edgeId: string;
   sourceNodeId: string;
@@ -396,7 +318,6 @@ export interface CognitiveEdgeRecord {
   metadata?: Record<string, unknown>;
   createdAt: number;
 }
-
 export interface MemoryEvent<TPayload = Record<string, unknown>> {
   eventId: string;
   globalSeq?: number;
@@ -438,7 +359,6 @@ export interface MemoryEvent<TPayload = Record<string, unknown>> {
   createdAt: number;
   ingestedAt?: number;
 }
-
 export interface MemorySourceRef {
   eventId?: string;
   eventType?: string;
@@ -466,7 +386,6 @@ export interface MemorySourceRef {
   orderingConfidence?: OrderingConfidence;
   metadata?: Record<string, unknown>;
 }
-
 export interface MemoryEventContext {
   event: MemoryEvent;
   before: MemoryEvent[];
@@ -474,18 +393,15 @@ export interface MemoryEventContext {
   parent?: MemoryEvent;
   children: MemoryEvent[];
 }
-
 export type ScopeType = 'global' | 'project' | 'session' | 'agent' | 'file';
 export type BeliefStatus = 'active' | 'superseded' | 'revoked' | 'suspect' | 'expired';
 export type BeliefValidityKind = 'open' | 'time_range' | 'conditional' | 'revoked';
-
 export interface BeliefValue {
   raw: string;
   normalized?: string;
   json?: unknown;
   type: 'string' | 'number' | 'boolean' | 'json' | 'enum';
 }
-
 export interface BeliefRecord {
   id: string;
   projectId?: string;
@@ -511,7 +427,6 @@ export interface BeliefRecord {
   createdAt: number;
   updatedAt: number;
 }
-
 export interface BeliefEvidenceRecord {
   beliefId: string;
   neuronId?: string;
@@ -520,7 +435,6 @@ export interface BeliefEvidenceRecord {
   weight: number;
   createdAt: number;
 }
-
 export interface BeliefCandidate {
   projectId?: string;
   scope: ScopeType;
@@ -537,12 +451,6 @@ export interface BeliefCandidate {
   validTo?: number;
   explanation?: string;
   metadata?: Record<string, unknown>;
-  /**
-   * Makes the claim multi-valued: the discriminator becomes part of the canonical key,
-   * so `张三 FRIEND_OF 李四` and `张三 FRIEND_OF 王五` are two claims instead of one
-   * value replacing the other. Omitted for single-valued claims such as a preference,
-   * which is exactly what lets a new value supersede the old row (#102).
-   */
   canonicalKeyDiscriminator?: string;
   extractionReason:
     | 'explicit_user_statement'
@@ -551,7 +459,6 @@ export interface BeliefCandidate {
     | 'preference_signal'
     | 'workflow_rule';
 }
-
 export interface BeliefConflictCandidate {
   existing: BeliefRecord;
   incoming: BeliefCandidate;
@@ -562,7 +469,6 @@ export interface BeliefConflictCandidate {
     | 'same_value'
     | 'scope_conflict';
 }
-
 export interface BeliefRevisionDecision {
   action: 'insert' | 'supersede_existing' | 'reject_incoming' | 'coexist_conditional' | 'revoke_existing';
   supersedeBeliefIds?: string[];
@@ -570,22 +476,17 @@ export interface BeliefRevisionDecision {
   contradictionGroup?: string;
   normalizedMetadata?: Record<string, unknown>;
 }
-
-// -------------------- Context Pack --------------------
-
 export interface RankedBelief {
   belief: BeliefRecord;
   score: number;
   reasons: string[];
   supportingNeuronIds: string[];
 }
-
 export interface RankedEpisode {
   neuron: Neuron;
   score: number;
   reasons: string[];
 }
-
 export interface ContextPack {
   fusionPath: ContextFusionPath;
   compiledEvidence: Array<{
@@ -824,7 +725,6 @@ export interface ContextPack {
     };
   };
 }
-
 export interface RuntimeDiagnosticsHistoryPage {
   runtimeId: string;
   page: number;
@@ -857,7 +757,6 @@ export interface RuntimeDiagnosticsHistoryPage {
     endTime?: number;
   };
 }
-
 export interface PolicyExecutionAuditPage {
   page: number;
   pageSize: number;
@@ -903,13 +802,11 @@ export interface PolicyExecutionAuditPage {
     endTime?: number;
   };
 }
-
 export interface ProjectionObservabilityStorageStats {
   rawSampleCount: number;
   rollupCount: number;
   rollupBuckets: number[];
 }
-
 export interface ProjectionObservabilityHistoryPage {
   page: number;
   pageSize: number;
@@ -933,7 +830,6 @@ export interface ProjectionObservabilityHistoryPage {
     includeRollups?: boolean;
   };
 }
-
 export interface EventAuditPage {
   page: number;
   pageSize: number;

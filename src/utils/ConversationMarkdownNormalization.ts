@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-
 export type NormalizationFamily =
   | 'jsonl_transcript_export'
   | 'json_array_transcript_export'
@@ -8,16 +7,13 @@ export type NormalizationFamily =
   | 'tsv_transcript_export'
   | 'app_private_mixed_event_export'
   | 'jsonl_mixed_event_log_export';
-
 export type NormalizedSourceFamily = 'normalized_conversation_markdown';
-
 export interface NormalizedMessage {
   role: 'user' | 'agent' | 'system' | 'narrator';
   text: string;
   timestamp: string;
   source?: NormalizedMessageSource;
 }
-
 export interface NormalizedMessageSource {
   sourceOffset: number;
   lineStart?: number;
@@ -26,19 +22,16 @@ export interface NormalizedMessageSource {
   charEnd?: number;
   orderingConfidence?: 'high' | 'medium' | 'low';
 }
-
 export interface ExportBridgeMarker {
   key: string;
   value: string;
 }
-
 export interface ExportBridgeContext<TRecord, TRoot = unknown> {
   index: number;
   record: TRecord;
   root: TRoot;
   inputFamily: NormalizationFamily;
 }
-
 export interface ExportBridgeRecipe<TRecord, TRoot = unknown> {
   inputFamily: NormalizationFamily;
   selectRecords?: (input: TRoot) => TRecord[];
@@ -48,7 +41,6 @@ export interface ExportBridgeRecipe<TRecord, TRoot = unknown> {
   resolveTimestamp: (record: TRecord, context: ExportBridgeContext<TRecord, TRoot>) => string;
   emitMarkers?: (record: TRecord, context: ExportBridgeContext<TRecord, TRoot>) => ExportBridgeMarker[] | undefined;
 }
-
 export interface ExportBridge<TRecord, TRoot = unknown> {
   readonly inputFamily: NormalizationFamily;
   normalizeRoot: (input: TRoot) => NormalizedMessage[];
@@ -56,19 +48,15 @@ export interface ExportBridge<TRecord, TRoot = unknown> {
   collectMarkers: (records: TRecord[], root?: TRoot) => ExportBridgeMarker[];
   collectRootMarkers: (input: TRoot) => ExportBridgeMarker[];
 }
-
 export interface BridgeNormalizationResult {
   family: NormalizationFamily;
   messages: NormalizedMessage[];
   markers: ExportBridgeMarker[];
 }
-
 type LooseRecord = Record<string, unknown>;
-
 const NORMALIZED_SOURCE_FAMILY: NormalizedSourceFamily = 'normalized_conversation_markdown';
 const NORMALIZATION_CONTRACT_VERSION = 'v1';
 const DEFAULT_ONBOARDING_PATH = 'export/preprocess -> normalize -> batch:preflight -> batch:consolidate --strict -> recall';
-
 export function normalizeRole(input: string | undefined): 'user' | 'agent' | 'system' | 'narrator' {
   const lowered = (input || '').trim().toLowerCase();
   if (['assistant', 'agent', 'ai', 'bot', 'model'].includes(lowered)) return 'agent';
@@ -76,12 +64,10 @@ export function normalizeRole(input: string | undefined): 'user' | 'agent' | 'sy
   if (['narrator', 'note', 'notes', 'memo'].includes(lowered)) return 'narrator';
   return 'user';
 }
-
 export function pickMessageText(item: LooseRecord): string {
   const direct = coerceText(item.content) || coerceText(item.text) || coerceText(item.message);
   return direct.trim();
 }
-
 export function pickTimestamp(item: LooseRecord, fallback: number): string {
   const raw = coerceText(item.occurredAt)
     || coerceText(item.occurred_at)
@@ -98,7 +84,6 @@ export function pickTimestamp(item: LooseRecord, fallback: number): string {
   const usable = Number.isNaN(date.getTime()) ? new Date(fallback) : date;
   return usable.toISOString();
 }
-
 export function writeNormalizedConversationMarkdown(
   outputPath: string,
   title: string,
@@ -125,11 +110,9 @@ export function writeNormalizedConversationMarkdown(
       `- [${message.timestamp}] ${message.role}: ${message.text}`,
     ].filter((line): line is string => Boolean(line)))
   ].join('\n');
-
   mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(outputPath, content);
 }
-
 export function normalizeJsonlRecords(inputPath: string): NormalizedMessage[] {
   const input = readFileSync(inputPath, 'utf8').replace(/\r\n/g, '\n');
   let sourceOffset = 0;
@@ -159,7 +142,6 @@ export function normalizeJsonlRecords(inputPath: string): NormalizedMessage[] {
     });
   });
 }
-
 export function normalizeJsonArrayRecords(inputPath: string): NormalizedMessage[] {
   const parsed = JSON.parse(readFileSync(inputPath, 'utf8')) as unknown;
   if (!Array.isArray(parsed)) {
@@ -170,7 +152,6 @@ export function normalizeJsonArrayRecords(inputPath: string): NormalizedMessage[
     orderingConfidence: 'high',
   }));
 }
-
 export function normalizeDelimitedRecords(inputPath: string, format?: 'csv' | 'tsv'): {
   family: NormalizationFamily;
   messages: NormalizedMessage[];
@@ -182,7 +163,6 @@ export function normalizeDelimitedRecords(inputPath: string, format?: 'csv' | 't
   if (rows.length === 0) {
     throw new Error('Expected a header row plus at least one transcript row.');
   }
-
   const headers = rows[0].cells.map((cell) => normalizeHeader(cell));
   const messages = rows.slice(1).flatMap((row, index) => {
     const record: LooseRecord = {};
@@ -197,10 +177,8 @@ export function normalizeDelimitedRecords(inputPath: string, format?: 'csv' | 't
       orderingConfidence: 'high',
     });
   });
-
   return { family, messages };
 }
-
 export function normalizeAppPrivateMixedEventExport(inputPath: string): BridgeNormalizationResult {
   const parsed = JSON.parse(readFileSync(inputPath, 'utf8')) as LooseRecord;
   return normalizeEventExportToConversationMarkdown<LooseRecord, LooseRecord>(parsed, createExportBridge<LooseRecord, LooseRecord>({
@@ -258,7 +236,6 @@ export function normalizeAppPrivateMixedEventExport(inputPath: string): BridgeNo
     }
   }));
 }
-
 export function normalizeJsonlMixedEventLogExport(inputPath: string): BridgeNormalizationResult {
   const input = readFileSync(inputPath, 'utf8').replace(/\r\n/g, '\n');
   const events = input
@@ -331,7 +308,6 @@ export function normalizeJsonlMixedEventLogExport(inputPath: string): BridgeNorm
     }
   }));
 }
-
 export function createExportBridge<TRecord, TRoot = TRecord[]>(
   recipe: ExportBridgeRecipe<TRecord, TRoot>
 ): ExportBridge<TRecord, TRoot> {
@@ -341,17 +317,14 @@ export function createExportBridge<TRecord, TRoot = TRecord[]>(
     root,
     inputFamily: recipe.inputFamily
   });
-
   const normalizeRecords = (records: TRecord[], root?: TRoot): NormalizedMessage[] => records.flatMap((record, index) => {
     const resolvedRoot = (root ?? records as unknown as TRoot);
     const context = createContext(record, index, resolvedRoot, records);
     if (recipe.isMessageCandidate && !recipe.isMessageCandidate(record, context)) {
       return [];
     }
-
     const text = (recipe.extractText(record, context) || '').trim();
     if (!text) return [];
-
     return [{
       role: normalizeRole(recipe.mapRole(record, context)),
       text,
@@ -362,12 +335,10 @@ export function createExportBridge<TRecord, TRoot = TRecord[]>(
       },
     }];
   });
-
   const normalizeRoot = (input: TRoot): NormalizedMessage[] => {
     const records = recipe.selectRecords ? recipe.selectRecords(input) : input as unknown as TRecord[];
     return normalizeRecords(records, input);
   };
-
   const collectMarkers = (records: TRecord[], root?: TRoot): ExportBridgeMarker[] => {
     if (!recipe.emitMarkers) return [];
     const resolvedRoot = (root ?? records as unknown as TRoot);
@@ -379,12 +350,10 @@ export function createExportBridge<TRecord, TRoot = TRecord[]>(
       return recipe.emitMarkers?.(record, context) || [];
     }));
   };
-
   const collectRootMarkers = (input: TRoot): ExportBridgeMarker[] => {
     const records = recipe.selectRecords ? recipe.selectRecords(input) : input as unknown as TRecord[];
     return collectMarkers(records, input);
   };
-
   return {
     inputFamily: recipe.inputFamily,
     normalizeRoot,
@@ -393,7 +362,6 @@ export function createExportBridge<TRecord, TRoot = TRecord[]>(
     collectRootMarkers
   };
 }
-
 export function normalizeEventExportToConversationMarkdown<TRecord, TRoot = TRecord[]>(
   input: TRoot,
   bridge: ExportBridge<TRecord, TRoot>
@@ -406,19 +374,16 @@ export function normalizeEventExportToConversationMarkdown<TRecord, TRoot = TRec
     markers: bridge.collectRootMarkers(input)
   };
 }
-
 function assertBridgeMessages(messages: NormalizedMessage[], family: NormalizationFamily): void {
   if (messages.length > 0) return;
   throw new Error(
     `Bridge normalization failed for ${family}: no message records were produced. Check selectRecords, isMessageCandidate, extractText, resolveTimestamp, and confirm the export exposes stable text/timestamp fields.`
   );
 }
-
 function assertNormalizedMessages(messages: NormalizedMessage[], family: NormalizationFamily): void {
   if (messages.length === 0) {
     throw new Error(`Normalization failed for ${family}: no conversation messages were produced.`);
   }
-
   for (const [index, message] of messages.entries()) {
     if (!message.text.trim()) {
       throw new Error(`Normalization failed for ${family}: message ${index} is missing text.`);
@@ -429,7 +394,6 @@ function assertNormalizedMessages(messages: NormalizedMessage[], family: Normali
     }
   }
 }
-
 function readAnyMarker(markdown: string, ...markers: string[]): string | undefined {
   for (const marker of markers) {
     const value = readMarker(markdown, marker);
@@ -437,17 +401,14 @@ function readAnyMarker(markdown: string, ...markers: string[]): string | undefin
   }
   return undefined;
 }
-
 function readMarker(markdown: string, marker: string): string | undefined {
   const pattern = new RegExp(`<!--\\s*${marker}:\\s*([^]+?)\\s*-->`, 'i');
   const match = markdown.match(pattern);
   return match?.[1]?.trim();
 }
-
 function escapeMarkerValue(value: string): string {
   return value.replace(/-->/g, '--&gt;').trim();
 }
-
 function dedupeMarkers(markers: ExportBridgeMarker[]): ExportBridgeMarker[] {
   const seen = new Set<string>();
   const output: ExportBridgeMarker[] = [];
@@ -462,7 +423,6 @@ function dedupeMarkers(markers: ExportBridgeMarker[]): ExportBridgeMarker[] {
   }
   return output;
 }
-
 function normalizeLooseRecord(item: LooseRecord, index: number, source?: NormalizedMessageSource): NormalizedMessage[] {
   const text = pickMessageText(item);
   if (!text) return [];
@@ -476,7 +436,6 @@ function normalizeLooseRecord(item: LooseRecord, index: number, source?: Normali
     },
   }];
 }
-
 function normalizeLooseRecordWithParent(
   item: LooseRecord,
   parent: LooseRecord,
@@ -496,7 +455,6 @@ function normalizeLooseRecordWithParent(
     source,
   }];
 }
-
 function coerceText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
@@ -517,7 +475,6 @@ function coerceText(value: unknown): string {
   }
   return '';
 }
-
 function parseTimestampDate(raw: string, fallback: number): Date {
   const trimmed = raw.trim();
   if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
@@ -529,21 +486,18 @@ function parseTimestampDate(raw: string, fallback: number): Date {
   const parsed = new Date(trimmed);
   return Number.isNaN(parsed.getTime()) ? new Date(fallback) : parsed;
 }
-
 function pickFirstMarkerValue(candidates: Array<[string, string]>): string | undefined {
   for (const [value, label] of candidates) {
     if (value.trim()) return label;
   }
   return undefined;
 }
-
 function asLooseRecord(value: unknown): LooseRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return {};
   }
   return value as LooseRecord;
 }
-
 function resolveDelimiter(inputPath: string, input: string, format?: 'csv' | 'tsv'): ',' | '\t' {
   if (format === 'csv') return ',';
   if (format === 'tsv') return '\t';
@@ -551,17 +505,14 @@ function resolveDelimiter(inputPath: string, input: string, format?: 'csv' | 'ts
   const firstLine = input.split('\n').find((line) => line.trim()) || '';
   return firstLine.includes('\t') ? '\t' : ',';
 }
-
 function normalizeHeader(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, '_');
 }
-
 interface DelimitedRow {
   cells: string[];
   lineStart: number;
   lineEnd: number;
 }
-
 function parseDelimited(input: string, delimiter: ',' | '\t'): DelimitedRow[] {
   const rows: DelimitedRow[] = [];
   let row: string[] = [];
@@ -569,11 +520,9 @@ function parseDelimited(input: string, delimiter: ',' | '\t'): DelimitedRow[] {
   let inQuotes = false;
   let lineNumber = 1;
   let rowStartLine = 1;
-
   for (let index = 0; index < input.length; index += 1) {
     const char = input[index];
     const next = input[index + 1];
-
     if (char === '"') {
       if (inQuotes && next === '"') {
         cell += '"';
@@ -583,13 +532,11 @@ function parseDelimited(input: string, delimiter: ',' | '\t'): DelimitedRow[] {
       }
       continue;
     }
-
     if (!inQuotes && char === delimiter) {
       row.push(cell);
       cell = '';
       continue;
     }
-
     if (!inQuotes && char === '\n') {
       row.push(cell);
       if (row.some((value) => value.trim())) {
@@ -601,15 +548,12 @@ function parseDelimited(input: string, delimiter: ',' | '\t'): DelimitedRow[] {
       rowStartLine = lineNumber;
       continue;
     }
-
     if (char === '\n') lineNumber += 1;
     cell += char;
   }
-
   row.push(cell);
   if (row.some((value) => value.trim())) {
     rows.push({ cells: row, lineStart: rowStartLine, lineEnd: lineNumber });
   }
-
   return rows;
 }

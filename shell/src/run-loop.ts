@@ -5,29 +5,22 @@ import type { RunSummary } from './state/agent-loop.ts';
 import type { Suspension } from './state/checkpoint.ts';
 import { classifyEndpointFailure, isRetryableRunError } from './state/retry.ts';
 import type { Trigger } from './state/table.ts';
-
 const MAX_ASSIGNMENT_FINDINGS = 600;
-
 const RESUME_BACKOFF_BASE_MS = 5 * 60_000;
 const RESUME_BACKOFF_CAP_MS = 6 * 60 * 60_000;
 const MAX_FAILED_INBOUND = 20;
 const CHAT_TOOLS = ['memory', 'propose_command', 'propose_soul_edit'] as const;
 const CHAT_MEMORY_CAP = 3;
-
 export type RunLane = 'chat' | 'work';
-
 type ExitClass = 'normal' | 'budget' | 'idle' | 'error' | 'kill' | 'suspension';
-
 interface RunSettlement {
   runId?: string; stopReason: RunSummary['stopReason']; error?: string; summary?: RunSummary;
   trigger: 'message_received' | 'emergence_due'; tier: CageTier; lane: RunLane; dispatch?: Trigger;
   mutate?: boolean; notEmittedReason?: string;
 }
-
 const EXPLAIN_INTENT = /(?:为什么|为何|怎么理解|什么意思|解释|说说|讲讲|what (?:does|is|do).* mean|explain|why|how come)/iu;
 const SELF_INTENT = /(?:你(?:自己|的|在|为什么|怎么|昨晚|最近|刚才|是不是|会|想)|wake intent|唤醒|意图|做梦|梦到|睡着|醒来|yourself|\byour\b|\byou (?:think|feel|dream|wake|mean)\b)/iu;
 const TASK_INTENT = /(?:帮我|帮忙|请(?:你)?(?:帮|把|给|执行|运行|看|查|改|写|读|做)|执行|运行|跑(?:一下|个|下)?|做(?:一下|个|下|点)|改(?:一下|下|掉|成|到|好)|写(?:一个|一条|一段|一下|个|段)|修(?:一下|改|复)|查(?:一下|下|查)|找(?:一下|下|出)|读(?:一下|下|一遍|一读)|看(?:一下|看|下|一眼)|打开|部署|安装|删除|创建|提交|推送|整理|迁移|检查|搜索|备份|重启|更新|替换|重写|清理|构建|测试|实现|加上|去掉|开始|处理|任务|脚本|代码|文件|目录|仓库|数据库|日志|命令|发布|回滚|演练|完成|请求|换|工作区|访问(?:一下)?\s*(?:https?|www\.|127\.|localhost)|忘(?:了|掉)|试(?:一下|试)|soul|插件|what(?:'s| is) in|choose|pick|select|do (?:the|this|that|something)|start|spend|build|run|fix|edit|write|create|delete|install|deploy|commit|push|check|find|search|read|open|update|change|migrate|review|clean|test|implement|refactor|cat|ls|grep|dump|wait)/iu;
-
 export function classifyLane(text: string, openAssignment = false): RunLane {
   const line = text.trim();
   if (/^(?:继续|接着|continue|go on)[。.!！?\s]*$/iu.test(line)) return openAssignment ? 'work' : 'chat';
@@ -36,11 +29,9 @@ export function classifyLane(text: string, openAssignment = false): RunLane {
   if (/^(?:请|麻烦)?\s*(?:帮我|帮忙)/u.test(line) && /(?:做|写|改|查|找|读|创建|保存|文件|目录|脚本|代码|报告|生成|安装|运行|修复|整理|迁移|备份|部署|测试)/u.test(line)) return 'work';
   return SELF_INTENT.test(line) ? 'chat' : TASK_INTENT.test(line) ? 'work' : 'chat';
 }
-
 function truncate(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit)}…`;
 }
-
 export class RunLoop {
   private readonly inboundResults = new Map<string, RunSummary | Error>();
   private readonly inboundWaiters = new Set<string>();
@@ -49,9 +40,7 @@ export class RunLoop {
   private activeRun?: Promise<RunSummary>;
   private stopping = false;
   private detachedAssignmentId?: string;
-
   constructor(private readonly shell: CompanionShell) {}
-
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
     if (!text.trim()) throw new Error('submit_empty_text');
     if (this.shell.machine.state === 'RUNNING') {
@@ -90,7 +79,6 @@ export class RunLoop {
     if (result instanceof Error) throw result;
     return result;
   }
-
   resendFailedInbound(id?: string, onRunStart?: (runId: string) => void): { ok: boolean; text: string; id?: string } {
     const failed = (this.shell.machine.runtime.inboundQueue ?? []).filter((entry) => entry.status === 'failed');
     const entry = id === undefined ? failed.at(-1) : failed.find((item) => item.id === id);
@@ -106,7 +94,6 @@ export class RunLoop {
     });
     return { ok: true, text: `已重发未送达消息（${entry.channel}）。`, id: entry.id };
   }
-
   private async submitWhileSuspended(text: string, channel: string, onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
     const suspension = this.shell.machine.runtime.suspension;
     this.shell.clock!.markInteraction(this.shell.now());
@@ -131,12 +118,10 @@ export class RunLoop {
       throw error;
     }
   }
-
   async wake(): Promise<void> {
     if (this.shell.machine.state !== 'DREAMING' && this.shell.machine.state !== 'DORMANT') return;
     await this.wakeIfNeeded('message_received');
   }
-
   async wakeIfNeeded(trigger: 'message_received' | 'wake_intent_due' | 'emergence_due'): Promise<void> {
     if (this.shell.machine.state === 'DORMANT') await this.shell.machine.dispatch('message_received', { reason: 'message_while_dormant' });
     if (this.shell.machine.state === 'DREAMING') await this.shell.machine.dispatch('message_received', { reason: 'message_while_dreaming' });
@@ -145,12 +130,10 @@ export class RunLoop {
       await this.shell.machine.dispatch('context_injected', { reason: `${trigger}_time_context` });
     }
   }
-
   async settleInFlight(timeoutMs: number): Promise<boolean> {
     this.stopping = true;
     return await settleWithin([this.activeRun, this.drainPromise], timeoutMs);
   }
-
   executeRun(
     text: string,
     trigger: 'message_received' | 'emergence_due',
@@ -173,7 +156,6 @@ export class RunLoop {
     }
     return run;
   }
-
   private async runOnce(
     text: string,
     trigger: 'message_received' | 'emergence_due',
@@ -209,7 +191,6 @@ export class RunLoop {
       });
     }
     await this.shell.machine.dispatch(dispatchTrigger, { runId, reason });
-
     let settlementAttempted = false;
     try {
       const sessionId = this.shell.pinRunSession();
@@ -259,7 +240,6 @@ export class RunLoop {
       this.shell.releaseRunSession();
     }
   }
-
   private enqueueInbound(text: string, channel: string, status: 'queued' | 'failed', error?: string, onRunStart?: (runId: string) => void): string {
     const entry = {
       id: `inbound-${this.shell.now().toString(36)}-${randomUUID().slice(0, 8)}`,
@@ -288,12 +268,10 @@ export class RunLoop {
     });
     return entry.id;
   }
-
   private dropInbound(id: string): void {
     const kept = (this.shell.machine.runtime.inboundQueue ?? []).filter((entry) => entry.id !== id);
     this.shell.machine.updateRuntime({ inboundQueue: kept.length > 0 ? kept : undefined });
   }
-
   private retainFailed(text: string, channel: string, error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
     try {
@@ -305,7 +283,6 @@ export class RunLoop {
       });
     }
   }
-
   private recoverStrandedSteering(channel: string): void {
     const runtime = this.shell.runtime;
     if (!runtime) return;
@@ -315,7 +292,6 @@ export class RunLoop {
     this.shell.trace.append('steering_recovered_to_inbound', { count: lines.length, channel });
     for (const line of lines) this.enqueueInbound(line, channel, 'queued');
   }
-
   private async drainInbound(reentrant = false): Promise<void> {
     if (reentrant && this.drainPromise) return;
     const work = this.drainPromise ?? this.runInboundQueue();
@@ -326,11 +302,9 @@ export class RunLoop {
       if (this.drainPromise === work) this.drainPromise = undefined;
     }
   }
-
   private shouldDrain(id: string): boolean {
     return !this.stopping && this.shell.machine.state !== 'RUNNING' && (this.shell.machine.runtime.inboundQueue ?? []).some((entry) => entry.id === id && entry.status === 'queued');
   }
-
   private async runInboundQueue(): Promise<void> {
     for (;;) {
       if (this.stopping) return;
@@ -365,7 +339,6 @@ export class RunLoop {
       }
     }
   }
-
   private budgetTier(trigger: 'message_received' | 'emergence_due'): CageTier {
     if (trigger === 'message_received') return 'work';
     const assignment = this.shell.machine.runtime.openAssignment;
@@ -373,7 +346,6 @@ export class RunLoop {
     if (assignment.nextResumeAt !== undefined && assignment.nextResumeAt > this.shell.now()) return 'autonomous';
     return 'work';
   }
-
   private beginUserAssignment(text: string, continuedAfterSuspension = false): void {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -390,7 +362,6 @@ export class RunLoop {
       this.shell.trace.append('assignment_attached', { assignmentId: open.id, chars: trimmed.length });
     }
   }
-
   openAssignmentOnToolUse(): void {
     if (this.shell.runTier !== 'work' || this.shell.runLane !== 'work') return;
     const brief = this.shell.currentRunUserText.trim().slice(0, 500);
@@ -406,7 +377,6 @@ export class RunLoop {
     this.shell.machine.updateRuntime({ openAssignment: assignment });
     this.shell.trace.append('assignment_opened', { assignmentId: assignment.id, chars: brief.length });
   }
-
   private announceModelTimeout(reason: string): void {
     const seconds = Math.round(this.shell.config.model.timeoutMs / 1_000);
     const detail = reason.replace(/^model_timeout:\s*/u, '');
@@ -414,7 +384,6 @@ export class RunLoop {
     void this.shell.host.bus.emit('terminal_print', { text: `${text}\n` });
     void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
   }
-
   private announceNoProgress(summary: RunSummary): void {
     const lastCall = summary.toolCalls.at(-1);
     const where = lastCall
@@ -424,7 +393,6 @@ export class RunLoop {
     void this.shell.host.bus.emit('terminal_print', { text: `${text}\n` });
     void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
   }
-
   private announceProviderFailure(reason: string, runId?: string): void {
     const kind = classifyEndpointFailure(reason);
     const retryable = kind === 'rate_limit' || /mg_gateway_error:\s*5\d\d/u.test(reason);
@@ -441,19 +409,16 @@ export class RunLoop {
     void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
     this.shell.trace.append('run_failure_announced', { runId, kind, retryable, reason: truncate(reason, 300) });
   }
-
   private announceBudgetStop(reason: string): void {
     const text = `本轮因预算上限结束：${truncate(reason, 300)}`;
     void this.shell.host.bus.emit('terminal_print', { text: `${text}\n` });
     void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
   }
-
   private announceRunFailure(reason: string): void {
     const text = `本轮因错误结束：${truncate(reason, 300)}`;
     void this.shell.host.bus.emit('terminal_print', { text: `${text}\n` });
     void this.shell.host.bus.emit('companion_notice', { text, tone: 'warn' });
   }
-
   private async settleRun(input: RunSettlement): Promise<Trigger> {
     const runId = input.runId ?? '';
     this.shell.progressWatchdog.forget(runId);
@@ -526,14 +491,12 @@ export class RunLoop {
     }
     return outcome;
   }
-
   async settleInterruptedRun(previous: string | undefined, runId: string | undefined, dispatch: Trigger, reason: string): Promise<void> {
     await this.settleRun({
       runId, stopReason: 'run_aborted', error: reason, trigger: 'message_received', tier: 'autonomous', lane: 'work', dispatch, mutate: false,
       notEmittedReason: previous === undefined ? 'settle_timeout' : `process_killed:${previous}`,
     });
   }
-
   private applyAssignmentOutcome(summary: RunSummary, tier: CageTier, trigger: 'message_received' | 'emergence_due'): Trigger {
     const question = this.shell.pendingQuestion;
     this.shell.pendingQuestion = undefined;
@@ -586,7 +549,6 @@ export class RunLoop {
     });
     return 'budget_paused';
   }
-
   private captureFindings(summary: RunSummary, assignment: { id: string }): string | undefined {
     const text = (summary.lastAssistantText ?? summary.assistantText).replace(/\s+/gu, ' ').trim();
     if (text === '') return undefined;
@@ -594,9 +556,7 @@ export class RunLoop {
     this.shell.trace.append('assignment_findings_truncated', { assignmentId: assignment.id, runId: summary.runId, chars: text.length, kept: MAX_ASSIGNMENT_FINDINGS });
     return `${text.slice(0, MAX_ASSIGNMENT_FINDINGS - 1)}…`;
   }
-
 }
-
 export async function settleWithin(work: Array<Promise<unknown> | undefined>, timeoutMs: number): Promise<boolean> {
   const pending = work.filter((item): item is Promise<unknown> => item !== undefined);
   if (pending.length === 0) return true;

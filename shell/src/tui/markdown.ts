@@ -1,12 +1,4 @@
-/**
- * The transcript's Markdown subset, rendered straight to frame rows.
- *
- * A full Markdown engine is what settled TUIs bring and what the spec forbids ("界面代码全部自研");
- * the subset here is exactly the spec's list — headings, lists, fenced code, bold/italic — and an
- * unknown construct degrades to its literal text rather than disappearing.
- */
 import { cellWidth, padTo, seg, truncate, type RenderEnv, type Row, type Segment, type StyleName } from './frame.ts';
-
 export function renderMarkdown(text: string, width: number, env: RenderEnv, base: StyleName = 'assistant'): Row[] {
   const rows: Row[] = [];
   const lines = text.split('\n');
@@ -53,8 +45,6 @@ export function renderMarkdown(text: string, width: number, env: RenderEnv, base
   }
   return rows;
 }
-
-/** Inline emphasis: `code`, **bold**, *italic*. Unmatched markers stay literal. */
 function inline(text: string, width: number, env: RenderEnv, base: StyleName): Row[] {
   const segments: Segment[] = [];
   let index = 0;
@@ -96,8 +86,6 @@ function inline(text: string, width: number, env: RenderEnv, base: StyleName): R
   }
   return wrapSegments(segments, width);
 }
-
-/** Wrap styled segments to `width` cells without dropping any style run. */
 export function wrapSegments(segments: Segment[], width: number): Row[] {
   const rows: Row[] = [];
   let current: Row = [];
@@ -130,17 +118,13 @@ export function wrapSegments(segments: Segment[], width: number): Row[] {
   rows.push(current);
   return rows;
 }
-
 function prefixRows(rows: Row[], prefix: string, style: StyleName): Row[] {
   return rows.map((row) => [{ text: prefix, style }, ...row]);
 }
-
 function listItem(marker: string, text: string, width: number, env: RenderEnv, base: StyleName): Row[] {
   const body = inline(text, Math.max(1, width - 2), env, base);
   return body.map((row, index) => [{ text: index === 0 ? `${marker} ` : '  ', style: 'dim' }, ...row]);
 }
-
-/** Deep-cut library-style boxed code, drawn with box-drawing or ASCII depending on the terminal. */
 function codeBlock(body: string[], language: string, width: number, env: RenderEnv): Row[] {
   const glyphs = env.unicode
     ? { topLeft: '┌', topRight: '┐', bottomLeft: '└', bottomRight: '┘', horizontal: '─', vertical: '│' }
@@ -159,7 +143,6 @@ function codeBlock(body: string[], language: string, width: number, env: RenderE
   rows.push([seg(bottom, 'border')]);
   return rows;
 }
-
 function wrapPlain(text: string, width: number): string[] {
   if (text === '') return [''];
   const out: string[] = [];

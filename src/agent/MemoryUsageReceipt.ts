@@ -1,15 +1,12 @@
 import { createHash } from 'node:crypto';
-
 import type { AgentRecallItem, AgentRecallSourceAnchor } from './AgentMemoryBackend.js';
 import { serializeUntrustedMemory } from './UntrustedMemorySerializer.js';
-
 export interface MemoryUsageReceiptSourceAnchor {
   memoryId?: string;
   eventId?: string;
   sessionId?: string;
   role?: string;
 }
-
 export interface MemoryUsageReceipt {
   sessionId: string;
   turnId: string;
@@ -23,7 +20,6 @@ export interface MemoryUsageReceipt {
   ttlTurns: number;
   compileAllowed: false;
 }
-
 export interface CreateMemoryUsageReceiptInput {
   sessionId: string;
   turnId?: string;
@@ -35,7 +31,6 @@ export interface CreateMemoryUsageReceiptInput {
   }>;
   ttlTurns?: number;
 }
-
 export function createMemoryUsageReceipt(input: CreateMemoryUsageReceiptInput): MemoryUsageReceipt {
   const createdAt = input.createdAt ?? Date.now();
   const turnId = input.turnId || `${input.sessionId}:${createdAt}`;
@@ -50,7 +45,6 @@ export function createMemoryUsageReceipt(input: CreateMemoryUsageReceiptInput): 
       role: item.sourceAnchor?.role,
     }))
     .filter((anchor) => anchor.memoryId || anchor.eventId || anchor.sessionId || anchor.role);
-
   return {
     sessionId: input.sessionId,
     turnId,
@@ -65,7 +59,6 @@ export function createMemoryUsageReceipt(input: CreateMemoryUsageReceiptInput): 
     compileAllowed: false,
   };
 }
-
 export function formatMemoryUsageBridge(receipt: MemoryUsageReceipt, maxChars = 1200): string {
   const lines = [
     `<COGMEM_TURN_BRIDGE turn_id="${serializeUntrustedMemory(receipt.turnId, 180)}" source="cogmem" compact="true" ttl_turns="${receipt.ttlTurns}" compile_allowed="false">`,
@@ -89,7 +82,6 @@ export function formatMemoryUsageBridge(receipt: MemoryUsageReceipt, maxChars = 
   ];
   return clampBlock(lines.join('\n'), '</COGMEM_TURN_BRIDGE>', maxChars);
 }
-
 export function shouldInjectMemoryUsageBridge(query: string, receipt: MemoryUsageReceipt): boolean {
   const normalized = String(query || '').toLowerCase();
   if (!normalized.trim()) return false;
@@ -111,11 +103,9 @@ export function shouldInjectMemoryUsageBridge(query: string, receipt: MemoryUsag
   }
   return overlap >= 2;
 }
-
 function digestText(text: string): string {
   return createHash('sha256').update(String(text || '')).digest('hex').slice(0, 16);
 }
-
 function extractThemes(items: Array<Pick<AgentRecallItem, 'text' | 'tags'>>): string[] {
   const themes: string[] = [];
   for (const item of items) {
@@ -126,18 +116,15 @@ function extractThemes(items: Array<Pick<AgentRecallItem, 'text' | 'tags'>>): st
   }
   return uniqueNonEmpty(themes);
 }
-
 function firstSentence(text: string, limit: number): string | undefined {
   const normalized = String(text || '').replace(/\s+/g, ' ').trim();
   if (!normalized) return undefined;
   const sentence = normalized.split(/(?<=[.!?。！？])\s+/)[0] || normalized;
   return sentence.length > limit ? `${sentence.slice(0, limit)}...` : sentence;
 }
-
 function listLines(values: string[]): string[] {
   return values.length > 0 ? values.map((value) => `- ${serializeUntrustedMemory(value, 260)}`) : ['- none'];
 }
-
 function formatSourceAnchor(anchor: MemoryUsageReceiptSourceAnchor): string {
   return [
     anchor.memoryId ? `memory:${serializeUntrustedMemory(anchor.memoryId, 160)}` : '',
@@ -146,16 +133,12 @@ function formatSourceAnchor(anchor: MemoryUsageReceiptSourceAnchor): string {
     anchor.role ? `role:${serializeUntrustedMemory(anchor.role, 80)}` : '',
   ].filter(Boolean).join('; ');
 }
-
 function clampBlock(text: string, closingTag: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   const budget = Math.max(120, maxChars - closingTag.length - 36);
   const kept = text.slice(0, budget).trimEnd();
-  // The count is the point: "... [truncated]" says something is missing, and a reader
-  // who does not know how much cannot judge whether the answer is here (#115).
   return `${kept}\n... [truncated: ${text.length - kept.length} chars omitted]\n${closingTag}`;
 }
-
 function tokenSet(text: string): Set<string> {
   return new Set(String(text || '')
     .toLowerCase()
@@ -163,7 +146,6 @@ function tokenSet(text: string): Set<string> {
     .map((token) => token.trim())
     .filter((token) => token.length >= 2 && !/^(the|and|this|that|with|openclaw|cogmem)$/i.test(token)));
 }
-
 function uniqueNonEmpty(values: Array<string | undefined>): string[] {
   return [...new Set(values.map((value) => String(value ?? '').trim()).filter(Boolean))];
 }

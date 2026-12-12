@@ -1,30 +1,14 @@
-/**
- * The emergence decision point: a consumer of F6's surfacing query, not a second policy.
- *
- * The kernel answers with candidates, their sensitivity grade, occasion binding and the F7
- * modulation step; the shell only decides whether to speak. There is no word list here — a
- * sensitive turn is graded by F10's mark and withheld by F6's channel policy, so a benign
- * "孩子" or "药店" is not caught by a substring and a life-marked turn cannot slip through.
- *
- * Only due sources are first-class: an arrived commitment, a due intention (through its F2 wake
- * intention) and a wake intention. The associative ledger echo this service used in 5.0 is gone:
- * it surfaced whatever the owner had just said, had no due instant, and was the path #229 burned.
- */
 import type { KernelAgentMemoryBackend, SensitivityTier, SurfacingDecisionTrace, SurfacingFreshness, SurfacingSource } from 'cogmem';
 import type { TraceLog } from '../trace.ts';
 import type { NativePlugin } from './host.ts';
-
 export interface EmergenceConfig {
   limit: number;
 }
-
-/** Sources with a due instant. Everything else is a helper lane, not a reason to speak first. */
 export const FIRST_CLASS_PROACTIVE_SOURCES: readonly SurfacingSource[] = [
   'commitment',
   'prospective-memory',
   'wake-intention',
 ];
-
 export interface EmergenceCandidate {
   id: string;
   text: string;
@@ -33,12 +17,10 @@ export interface EmergenceCandidate {
   sensitivity: SensitivityTier;
   confidence: number;
   freshness: SurfacingFreshness;
-  /** The source's own due/observed instant: a snoozed commitment resumes as a new occurrence. */
   observedAt: number;
   sourceRefs: Array<{ eventId?: string; sourceId?: string; contentHash?: string }>;
   decisionTrace: SurfacingDecisionTrace;
 }
-
 export interface EmergenceWithheld {
   id: string;
   source: SurfacingSource;
@@ -46,7 +28,6 @@ export interface EmergenceWithheld {
   reason: string;
   decisionTrace: SurfacingDecisionTrace;
 }
-
 export interface EmergenceDecision {
   mode: 'surfacing';
   channel: 'proactive';
@@ -54,25 +35,17 @@ export interface EmergenceDecision {
   candidates: EmergenceCandidate[];
   suppressed: Array<{ id: string; reason: string }>;
   withheld: EmergenceWithheld[];
-  /** First-class sources that were not due, or a non-first-class lane the shell deliberately ignores. */
   excluded: Array<{ id: string; source: SurfacingSource; reason: string }>;
   decidedAt: number;
 }
-
 export class EmergenceService {
   constructor(
     private readonly backend: KernelAgentMemoryBackend,
     private readonly options: { agentId: string; projectId: string; trace?: TraceLog; config?: Partial<EmergenceConfig> },
   ) {}
-
   private get limit(): number {
     return this.options.config?.limit ?? 10;
   }
-
-  /**
-   * A cheap "is anything due" probe before the full candidate query. The query scans the recent
-   * ledger and classifies every candidate; an idle tick with nothing due should not pay for it.
-   */
   hasDue(now = Date.now()): boolean {
     try {
       if (this.backend.nextWakeAt({ projectId: this.options.projectId, agentId: this.options.agentId, now }) === now) return true;
@@ -82,15 +55,9 @@ export class EmergenceService {
         statuses: ['due_soon', 'overdue'],
       }).length > 0;
     } catch {
-      // A failed probe must not drop a due promise; let the full query decide.
       return true;
     }
   }
-
-  /**
-   * One deterministic query. `now` is the caller's clock; there is no user text to match, because
-   * a due promise or intention is a reason to speak whether or not the owner just said anything.
-   */
   decide(now = Date.now()): EmergenceDecision {
     const result = this.backend.surfacingCandidates({
       projectId: this.options.projectId,
@@ -98,7 +65,6 @@ export class EmergenceService {
       now,
       limit: this.limit,
     });
-
     const candidates: EmergenceCandidate[] = [];
     const withheld: EmergenceWithheld[] = [];
     const excluded: EmergenceDecision['excluded'] = [];
@@ -133,7 +99,6 @@ export class EmergenceService {
         decisionTrace: item.decisionTrace,
       });
     }
-
     const decision: EmergenceDecision = {
       mode: 'surfacing',
       channel: 'proactive',
@@ -168,8 +133,6 @@ export class EmergenceService {
     return decision;
   }
 }
-
-/** The decision point as a plugin: it can be swapped for a stricter policy without touching the shell. */
 export function emergencePlugin(options: { agentId: string; projectId: string; config?: Partial<EmergenceConfig> }): NativePlugin {
   return {
     name: 'emergence',

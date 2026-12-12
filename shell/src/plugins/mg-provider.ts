@@ -1,54 +1,30 @@
-/**
- * Model access through the mg gateway (magpie): one OpenAI-compatible endpoint, model
- * `auto/deepseek-v4.1-flash`.
- *
- * The provider is a plugin like any other; the core loop only knows `ModelProvider`. A failed call
- * throws, and the loop's failure ladder classifies it (`src/state/retry.ts`): overflow first, then
- * account limits, then a bounded exponential-backoff retry. There is still no fallback model.
- */
 import type { AgentMessage, ModelCompletionInput, ModelProvider, ModelTurn, ToolCall, TurnUsage } from '../state/agent-loop.ts';
 import type { NativePlugin } from './host.ts';
 import { contentToText } from '../content.ts';
 import { redactSecrets } from '../model/routes.ts';
-
 export interface MgProviderConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
   timeoutMs: number;
   cacheKey?: string;
-  /** Bounded provider-side backoff (#282); tests shrink it, production uses the default. */
   retry?: Partial<ProviderRetryPolicy>;
   clock?: { now(): number; sleep(ms: number, signal: AbortSignal): Promise<void> };
-  /** The account of each retry; the shell writes it to the trace so a recovered 429 is visible. */
   onRetry?: (event: { attempt: number; status: number; delayMs: number }) => void;
 }
-
-/**
- * The provider's own retry budget (#282): at most 3 calls (1 + 2 retries), exponential from 1 s to
- * 8 s, and no more than 30 s in requests and waits for one turn. The whole-turn timeout (#240) still
- * caps the call; this budget only spends part of it, and a 429 that outlasts it fails loudly instead
- * of looping. Non-retryable 4xx never enters this loop.
- */
 export interface ProviderRetryPolicy {
-  /** Total attempts, including the first call. */
   maxAttempts: number;
   baseDelayMs: number;
   maxDelayMs: number;
-  /** Wall-clock ceiling for retry waits; a request already in flight is bounded by `timeoutMs`. */
   maxTotalMs: number;
 }
-
 export const DEFAULT_PROVIDER_RETRY_POLICY: ProviderRetryPolicy = {
   maxAttempts: 3,
   baseDelayMs: 1_000,
   maxDelayMs: 8_000,
   maxTotalMs: 30_000,
 };
-
-/** 429 and the transient server answers; 501/505 are configuration or protocol failures. */
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-
 function retryAfterMs(header: string | null, now: number): number | undefined {
   if (!header) return undefined;
   const seconds = Number(header);
@@ -56,7 +32,6 @@ function retryAfterMs(header: string | null, now: number): number | undefined {
   const at = Date.parse(header);
   return Number.isFinite(at) ? Math.max(0, at - now) : undefined;
 }
-
 function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -70,7 +45,6 @@ function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
     }, { once: true });
   });
 }
-
 function toOpenAiMessages(messages: AgentMessage[]): unknown[] {
   return messages.map((message) => {
     if (message.role === 'tool') {
@@ -90,7 +64,6 @@ function toOpenAiMessages(messages: AgentMessage[]): unknown[] {
     return { role: message.role, content: message.content };
   });
 }
-
 function parseToolCalls(raw: unknown): ToolCall[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((item, index) => {
@@ -106,13 +79,11 @@ function parseToolCalls(raw: unknown): ToolCall[] {
     return { toolCallId: entry.id ?? `call-${index}`, toolName: entry.function?.name ?? 'unknown', input };
   });
 }
-
 interface StreamToolCall {
   id?: string;
   name?: string;
   arguments: string;
 }
-
 async function readStreamTurn(
   response: Response,
   startedAt: number,
@@ -127,7 +98,6 @@ async function readStreamTurn(
   let firstDeltaAt: number | undefined;
   let finishReason: string | undefined;
   let usage: RawUsage | undefined;
-
   const handleLine = async (line: string): Promise<void> => {
     if (line !== '') {
       if (line.startsWith('data:')) data += (data === '' ? '' : '\n') + line.slice(5).replace(/^ /u, '');
@@ -170,7 +140,6 @@ async function readStreamTurn(
     if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason;
     if (chunk.usage) usage = chunk.usage;
   };
-
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -184,7 +153,6 @@ async function readStreamTurn(
   buffer += decoder.decode();
   if (buffer.length > 0) await handleLine(buffer.replace(/\r$/u, ''));
   await handleLine('');
-
   const durationMs = Date.now() - startedAt;
   return {
     text,
@@ -200,8 +168,6 @@ async function readStreamTurn(
     durationMs,
   };
 }
-
-/** The usage block as endpoints actually spell it; every field is unknown until checked. */
 export interface RawUsage {
   prompt_tokens?: unknown;
   completion_tokens?: unknown;
@@ -210,14 +176,6 @@ export interface RawUsage {
   cached_tokens?: unknown;
   prompt_tokens_details?: { cached_tokens?: unknown } | null;
 }
-
-/**
- * The one normalization of a provider's usage (#165 round 21). The cache field has three spellings
- * in the wild — DeepSeek `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`, OpenAI/OpenRouter
- * `prompt_tokens_details.cached_tokens`, Kimi top-level `cached_tokens` — and `parseChunkUsage`
- * recognizes the same set (`pi-ai/dist/api/openai-completions.js:1153-1162`). Whichever the endpoint
- * sends is the one recorded; a field it did not send is left out rather than defaulted to zero.
- */
 export function parseUsage(raw: RawUsage | undefined): TurnUsage | undefined {
   if (!raw) return undefined;
   const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
@@ -233,16 +191,13 @@ export function parseUsage(raw: RawUsage | undefined): TurnUsage | undefined {
     ...(cacheMiss !== undefined ? { cacheMiss } : {}),
   };
 }
-
 export class MgModelProvider implements ModelProvider {
   readonly name: string;
   readonly model: string;
-
   constructor(private readonly config: MgProviderConfig, name = 'mg', private readonly clock = config.clock ?? { now: Date.now, sleep: sleepAbortable }) {
     this.name = name;
     this.model = config.model;
   }
-
   async complete(input: ModelCompletionInput): Promise<ModelTurn> {
     const url = `${this.config.baseUrl.replace(/\/+$/u, '')}/chat/completions`;
     const retry = { ...DEFAULT_PROVIDER_RETRY_POLICY, ...this.config.retry };
@@ -277,8 +232,6 @@ export class MgModelProvider implements ModelProvider {
       const budgetLeft = retry.maxTotalMs - elapsed;
       const retryable = RETRYABLE_STATUS.has(response.status);
       if (!retryable || attempt >= retry.maxAttempts || budgetLeft <= 0) {
-        // Some endpoints echo the request (and its Authorization header) back in an error body. The
-        // key is a known secret here, so it is stripped before the message reaches a trace.
         const account = attempt > 1 ? ` (provider_retry: attempts=${attempt}, elapsedMs=${elapsed})` : '';
         throw new Error(redactSecrets(`mg_gateway_error: ${response.status} ${text.slice(0, 400)}${account}`, [this.config.apiKey]));
       }
@@ -289,8 +242,6 @@ export class MgModelProvider implements ModelProvider {
       try {
         await this.clock.sleep(delayMs, signal);
       } catch {
-        // The timeout signal and the user's abort are different outcomes: the first is #240's
-        // whole-turn cap and must keep its name, the second is a stop.
         throw timeout.aborted ? new Error('TimeoutError: The operation timed out.') : new Error('aborted');
       }
     }
@@ -307,8 +258,6 @@ export class MgModelProvider implements ModelProvider {
     }
     const message = parsed.choices?.[0]?.message;
     if (!message) throw new Error('mg_gateway_empty_choices');
-    // The OpenAI-compatible `finish_reason: "length"` is Pi's `stopReason: "length"`: the loop voids
-    // the whole tool batch rather than execute arguments the token limit may have cut in half.
     const finishReason = parsed.choices?.[0]?.finish_reason;
     const durationMs = Date.now() - callStartedAt;
     return {
@@ -322,12 +271,6 @@ export class MgModelProvider implements ModelProvider {
     };
   }
 }
-
-/**
- * A test or embedding host can supply its own provider; the plugin surface is identical. The resident
- * itself registers `modelRouterPlugin` (`src/model/router.ts`) instead: it provides the same `model`
- * service while keeping the route table switchable.
- */
 export function providedModelPlugin(provider: ModelProvider): NativePlugin {
   return {
     name: 'provided-model',

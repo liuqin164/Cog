@@ -1,4 +1,3 @@
-/** The terminal channel: a line in, a turn out, `/<name>` reaching `CompanionShell.runCommand`. */
 import { createInterface, type Interface } from 'node:readline';
 import type {
   ChannelContract,
@@ -9,7 +8,6 @@ import type {
 import type { NativePlugin } from '../plugins/host.ts';
 import type { TraceLog } from '../trace.ts';
 import type { CommandReply } from '../commands.ts';
-
 export interface ShellControl {
   submit(text: string, channel?: string): Promise<unknown>;
   readonly state: string;
@@ -19,35 +17,27 @@ export interface ShellControl {
     action: 'confirm' | 'intention' | 'forget';
   }): { text: string };
 }
-
 const RECEIPT_ACTION_LABELS: Record<string, string> = {
   confirm: '对',
   intention: '只是打算，不用提醒',
   forget: '别记',
 };
-
 export interface TerminalChannelOptions {
   shell: ShellControl;
   input?: NodeJS.ReadableStream;
   output?: NodeJS.WritableStream;
   trace?: TraceLog;
   captureTerminalRecord?: (text: string) => Promise<void>;
-  /** F12's contract face; when present every line enters through `ingest` and every surfacing
-   * leaves through `deliver`, so `silence` never prints. */
   contract?: ChannelContract;
   session?: ChannelSession;
   accountId?: string;
 }
-
 export class TerminalChannel {
   private reader?: Interface;
   private streamedText = '';
   private streamedNewline = false;
-  /** The last receipt's actions, consumed by exactly the next input line. */
   private pendingReceipt?: { sourceEventId: string; actions: readonly string[] };
-
   constructor(private readonly options: TerminalChannelOptions) {}
-
   start(): void {
     const input = this.options.input ?? process.stdin;
     const output = this.options.output ?? process.stdout;
@@ -68,14 +58,11 @@ export class TerminalChannel {
       });
     });
   }
-
-  /** Called by the shell when a receipt is printed; the next exact label line acts on it. */
   rememberReceipt(receipt: { sourceEventId?: string; actions?: readonly string[] }): void {
     this.pendingReceipt = typeof receipt.sourceEventId === 'string' && Array.isArray(receipt.actions)
       ? { sourceEventId: receipt.sourceEventId, actions: receipt.actions.filter((action) => typeof action === 'string') }
       : undefined;
   }
-
   private takeReceiptAction(line: string): { sourceEventId: string; action: 'confirm' | 'intention' | 'forget' } | undefined {
     const pending = this.pendingReceipt;
     this.pendingReceipt = undefined; // only the line immediately after the receipt counts
@@ -87,7 +74,6 @@ export class TerminalChannel {
     }
     return undefined;
   }
-
   async handleLine(line: string): Promise<void> {
     if (line.length === 0) return;
     const receiptAction = this.takeReceiptAction(line);
@@ -107,8 +93,6 @@ export class TerminalChannel {
     if (line.startsWith('/')) {
       const [rawName, ...rest] = line.slice(1).split(/\s+/u);
       const args = rest.join(' ');
-      // One dispatch for every face: core table first, plugin registry second, and an unknown name
-      // comes back as the shared receipt instead of a silent fall-through to the model.
       const result = await this.options.shell.runCommand(rawName, args);
       this.print(`${result.text}\n`);
       await this.options.captureTerminalRecord?.(`/${rawName} ${args}`);
@@ -116,11 +100,6 @@ export class TerminalChannel {
     }
     await this.options.shell.submit(line, this.options.session?.channelId ?? 'terminal');
   }
-
-  /**
-   * F12's surfacing face: `silence` and an offline channel are silenced by the contract, so the
-   * channel prints only what was actually delivered.
-   */
   deliverSurfacing(input: ChannelSurfacingInput): ChannelDelivery | undefined {
     const { contract, session } = this.options;
     if (!contract || !session) return undefined;
@@ -131,36 +110,30 @@ export class TerminalChannel {
     }
     return delivery;
   }
-
   print(text: string): void {
     (this.options.output ?? process.stdout).write(text);
   }
-
   startReply(role: string | undefined): void {
     if (role !== 'assistant') return;
     this.streamedText = '';
     this.streamedNewline = false;
   }
-
   printDelta(payload: { message?: { role?: string }; delta?: unknown } | undefined): void {
     if (payload?.message?.role !== 'assistant' || typeof payload.delta !== 'string' || payload.delta === '') return;
     this.streamedText += payload.delta;
     this.streamedNewline = true;
     this.print(payload.delta);
   }
-
   endReply(payload: { message?: { role?: string } } | undefined): void {
     if (payload?.message?.role !== 'assistant' || !this.streamedNewline) return;
     this.print('\n');
     this.streamedNewline = false;
   }
-
   claimStreamedReply(text: string): boolean {
     if (this.streamedText === '' || text !== `${this.streamedText}\n`) return false;
     this.streamedText = '';
     return true;
   }
-
   stop(): void {
     if (this.options.contract && this.options.session) {
       this.options.contract.presence(this.options.session, { reachability: 'offline', ownerActivity: 'away' });
@@ -169,7 +142,6 @@ export class TerminalChannel {
     this.reader = undefined;
   }
 }
-
 export function terminalPlugin(options: TerminalChannelOptions): NativePlugin {
   return {
     name: 'terminal-channel',

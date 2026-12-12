@@ -1,18 +1,4 @@
-/**
- * The read-only memory observatory's data side.
- *
- * Every query here is a SELECT against the materialized read models — `memory_atlas_documents`,
- * `memory_atlas_activation`, `memory_edges`, `memory_events`, `trace_events` — on a connection this
- * class does not write to. The page it feeds is for looking at a corpus, so nothing in it may
- * refresh a projection, record an access, or create the table it is reading: `trace_events` is
- * checked for presence rather than initialized, because initializing it is a write.
- *
- * One aggregation per (project, watermark) is cached in process memory, which is the only place the
- * observatory is allowed to keep anything.
- */
-
 import type Database from 'bun:sqlite';
-
 import { candidateAgentsForEvent, eventsVisibleToAgent, isAgentRawEvent, type ScopedEvent } from '../agent/AgentScopeRules.js';
 import { encodeAtlasNodeId } from '../atlas/AtlasNodeIdCodec.js';
 import type { MemoryAtlasEdge, MemoryAtlasEvidence, MemoryAtlasNodeDetail } from '../atlas/MemoryAtlasTypes.js';
@@ -24,29 +10,22 @@ import { readSurfacingObservability, type SurfacingObservability } from '../obse
 import { parseJsonObject } from '../utils/Values.js';
 import { armKeyFor, forceLayout, galaxyLayout } from './GalaxyLayout.js';
 import { readRecall, readRecalls, type ObservatoryRecallDetail, type ObservatoryRecalls } from './RecallTraces.js';
-
-/** Nodes above this many are cut, most activate first — the ~20k point budget the star map is built for. */
 const SNAPSHOT_NODE_LIMIT = 20_000;
 const FORCE_NODE_LIMIT = 2_500;
-
 const HIDDEN_STATUS = `('rejected','archived','needs_confirmation')`;
 const L0_TYPES = new Set(['project', 'topic', 'cluster']);
 const L2_TYPES = new Set(['raw_event', 'event']);
-
 type ObservatoryLod = 0 | 1 | 2;
-
 function lodFor(nodeType: string): ObservatoryLod {
   if (L0_TYPES.has(nodeType)) return 0;
   if (L2_TYPES.has(nodeType)) return 2;
   return 1;
 }
-
 const RULE_KINDS = new Set(['rule', 'constraint', 'prohibition', 'policy', 'boundary', 'workflow_rule']);
 const SOUL_KINDS = new Set(['identity', 'persona', 'belief']);
 const PROMISE_KINDS = new Set(['commitment', 'promise', 'commitments', 'promises']);
 const INTENT_KINDS = new Set(['intention', 'intent', 'plan', 'planning', 'goal', 'goals', 'task']);
 const EXPERIENCE_TYPES = new Set(['episode', 'action', 'raw_event', 'event', 'cluster', 'correction']);
-
 export function starRoleFor(nodeType: string, memoryKind?: string | null, label?: string | null): ObservatoryStarRole {
   const kind = (memoryKind || (nodeType === 'memoryKind' ? label : '') || '').trim().toLowerCase();
   if (RULE_KINDS.has(kind)) return 'rule';
@@ -58,26 +37,21 @@ export function starRoleFor(nodeType: string, memoryKind?: string | null, label?
   if (EXPERIENCE_TYPES.has(nodeType)) return 'experience';
   return 'ordinary';
 }
-
 export interface ObservatoryEvent extends ScopedEvent {
   localDate?: string;
   eventType: string;
 }
-
 export interface ObservatoryProject {
   projectId: string;
   nodes: number;
   events: number;
 }
-
 export interface ObservatoryAgent {
   id: string;
-  /** `host` is a host that was wired to this install; `agent` is an identity the corpus names. */
   kind: 'agent' | 'host';
   events: number;
   nodes: number;
 }
-
 export interface ObservatoryNode {
   id: string;
   type: string;
@@ -95,7 +69,6 @@ export interface ObservatoryNode {
   y: number;
   z: number;
 }
-
 export interface ObservatoryLayerSource {
   id: string;
   type: string;
@@ -109,7 +82,6 @@ export interface ObservatoryLayerSource {
   agentId?: string;
   locator?: NonNullable<MemoryAtlasEvidence['sourceLocator']>;
 }
-
 export interface ObservatoryLayerDetail {
   id: string;
   projectId: string;
@@ -130,29 +102,24 @@ export interface ObservatoryLayerDetail {
   evidence: MemoryAtlasEvidence[];
   neighbors: MemoryAtlasEdge[];
 }
-
 export type ObservatoryStarRole = 'rule' | 'soul' | 'promise' | 'intent' | 'experience' | 'ordinary';
-
 export interface ObservatoryEdge {
   source: string;
   target: string;
   relation: string;
   confidence: number;
 }
-
 export interface ObservatoryTruncation {
   limit: number;
   returned: number;
   omitted: number;
   byType: Record<string, { total: number; returned: number }>;
 }
-
 export interface ObservatoryHistogram {
   days: string[];
   series: Array<{ eventType: string; counts: number[] }>;
   totals: Record<string, number>;
 }
-
 export interface ObservatorySnapshot {
   source: 'live';
   generatedAt: number;
@@ -175,7 +142,6 @@ export interface ObservatorySnapshot {
   nodes: ObservatoryNode[];
   edges: ObservatoryEdge[];
 }
-
 export interface ObservatoryTimeline {
   source: 'live';
   generatedAt: number;
@@ -186,7 +152,6 @@ export interface ObservatoryTimeline {
   to: string | null;
   histogram: ObservatoryHistogram;
 }
-
 export interface ObservatoryHealthDream {
   runId: string;
   projectId: string | null;
@@ -199,11 +164,9 @@ export interface ObservatoryHealthDream {
   candidateCount: number;
   failedEpisodeCount: number;
 }
-
 export interface ObservatoryHealth {
   source: 'live';
   generatedAt: number;
-  /** False when no `health.check` has ever persisted a report. */
   checked: boolean;
   report: unknown | null;
   lastDream: ObservatoryHealthDream | null;
@@ -211,20 +174,12 @@ export interface ObservatoryHealth {
   budget: { intent: string; budgetTokens: number; usedTokens: number; createdAt: number } | null;
   anomalies: { windowMs: number; degradedTransitions: number; failedDreamRuns: number };
   snapshot: { file: string; createdAt: string; ok: boolean; checks: Record<string, boolean>; checkedAt: string } | null;
-  /** The feedback gate's windowed counts and the priors it is applying (#239). */
   surfacing: SurfacingObservability;
 }
-
-/**
- * Which database and which identity a page is looking at. All three views take the same pair, because
- * they are one scope: switching projects or agents switches it for the map, the timeline and the
- * recall list together.
- */
 export interface ObservatoryView {
   projectId?: string;
   agent?: string;
 }
-
 export interface MemoryObservatoryOptions {
   db: Database;
   nodeDetail?: (nodeId: string, projectId: string) => MemoryAtlasNodeDetail | null;
@@ -233,7 +188,6 @@ export interface MemoryObservatoryOptions {
   nodeLimit?: number;
   books?: (projectId: string) => { commitments: CommitmentEntry[]; intentions: IntentionEntry[] };
 }
-
 interface AtlasRow {
   node_id: string;
   node_type: string;
@@ -246,7 +200,6 @@ interface AtlasRow {
   activation: number | null;
   evidence_event_ids_json: string;
 }
-
 interface EventRow {
   event_id: string;
   source_id: string | null;
@@ -254,7 +207,6 @@ interface EventRow {
   event_type: string;
   payload_json: string;
 }
-
 interface ProjectAggregate {
   stamp: string;
   generatedAt: number;
@@ -272,12 +224,10 @@ interface ProjectAggregate {
   events: ObservatoryEvent[];
   eventIndex: Map<string, ScopedEvent>;
   nodeEventIds: Map<string, string[]>;
-  /** Per node, the arm it was placed on, so a scoped view can re-count the arms it actually shows. */
   armOf: Map<string, string>;
   nodeAgents: Map<string, string[]>;
   layerSources: Map<string, ObservatoryLayerSource>;
 }
-
 interface AgentAggregate {
   stamp: string;
   nodes: ObservatoryNode[];
@@ -287,14 +237,12 @@ interface AgentAggregate {
   nodesByRole: Record<ObservatoryStarRole, number>;
   layout: ObservatorySnapshot['layout'];
 }
-
 interface FullVisibility {
   stamp: string;
   rows: AtlasRow[];
   agentsByNode: Map<string, string[]>;
   counts: Map<string, number>;
 }
-
 function countBy<T>(items: T[], key: (item: T) => string): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const item of items) {
@@ -303,33 +251,22 @@ function countBy<T>(items: T[], key: (item: T) => string): Record<string, number
   }
   return counts;
 }
-
 function countByTypeRows(rows: AtlasRow[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const row of rows) counts[row.node_type] = (counts[row.node_type] ?? 0) + 1;
   return counts;
 }
-
 function countRoles(nodes: ObservatoryNode[]): Record<ObservatoryStarRole, number> {
   const counts: Record<ObservatoryStarRole, number> = { rule: 0, soul: 0, promise: 0, intent: 0, experience: 0, ordinary: 0 };
   for (const node of nodes) counts[node.role] += 1;
   return counts;
 }
-
-/**
- * The arms a view actually shows, re-counted from the nodes that survived the scope.
- *
- * The key is the node's arm, which is derived at aggregation time and not carried per node in the
- * response, so it is re-derived here from the same rule: a topic path's first segment, else the
- * project. It matches `armKeyFor`, which is the function that placed the node in the first place.
- */
 function armCounts(nodes: ObservatoryNode[], arms: Map<string, string>): ObservatorySnapshot['layout']['arms'] {
   const counts = countBy(nodes, (node) => arms.get(node.id) ?? '');
   return Object.entries(counts)
     .map(([id, count]) => ({ id, nodes: count }))
     .sort((left, right) => right.nodes - left.nodes || left.id.localeCompare(right.id));
 }
-
 function parseJsonArray(value: string | null): string[] {
   if (!value) return [];
   try {
@@ -339,7 +276,6 @@ function parseJsonArray(value: string | null): string[] {
     return [];
   }
 }
-
 export class MemoryObservatory {
   private readonly db: Database;
   private readonly nodeDetail?: MemoryObservatoryOptions['nodeDetail'];
@@ -350,7 +286,6 @@ export class MemoryObservatory {
   private readonly cache = new Map<string, ProjectAggregate>();
   private readonly agentCache = new Map<string, AgentAggregate>();
   private readonly fullCache = new Map<string, FullVisibility>();
-
   constructor(options: MemoryObservatoryOptions) {
     this.db = options.db;
     this.nodeDetail = options.nodeDetail;
@@ -359,7 +294,6 @@ export class MemoryObservatory {
     this.nodeLimit = Math.max(1, Math.floor(options.nodeLimit ?? SNAPSHOT_NODE_LIMIT));
     this.tracePath = options.tracePath;
   }
-
   private projects(): ObservatoryProject[] {
     const nodes = this.db
       .query(`SELECT project_id AS id, COUNT(*) AS c FROM memory_atlas_documents GROUP BY project_id`)
@@ -376,7 +310,6 @@ export class MemoryObservatory {
     }
     return Array.from(merged.values()).sort((left, right) => right.events - left.events || right.nodes - left.nodes || left.projectId.localeCompare(right.projectId));
   }
-
   private stamp(projectId: string): string {
     const watermark = this.watermark();
     const atlas = this.db
@@ -394,18 +327,14 @@ export class MemoryObservatory {
       .get(projectId, projectId, projectId) as { atlas: number; events: number; beliefs: number } | null;
     return `${watermark}:${atlas?.stamp ?? 0}:${soul?.stamp ?? 0}:${belief?.stamp ?? 0}:${rows?.atlas ?? 0}:${rows?.events ?? 0}:${rows?.beliefs ?? 0}`;
   }
-
   private watermark(): number {
     const row = this.db.query(`SELECT COALESCE(MAX(global_seq), 0) AS watermark FROM memory_events`).get() as { watermark: number } | null;
     return Number(row?.watermark ?? 0);
   }
-
-  /** One aggregation per (project, stamp). Everything the three pages read comes from here. */
   private aggregate(projectId: string): ProjectAggregate {
     const stamp = this.stamp(projectId);
     const cached = this.cache.get(projectId);
     if (cached && cached.stamp === stamp) return cached;
-
     const projects = this.projects();
     const layerSources = this.layerSources(projectId);
     const layerRows: AtlasRow[] = [...layerSources.values()].map((source) => ({
@@ -423,7 +352,6 @@ export class MemoryObservatory {
     const nodesTotalRow = this.db
       .query(`SELECT COUNT(*) AS c FROM memory_atlas_documents WHERE project_id = ? AND status NOT IN ${HIDDEN_STATUS}`)
       .get(projectId) as { c: number } | null;
-
     const typeRows = this.db
       .query(`SELECT node_type AS type, COUNT(*) AS c FROM memory_atlas_documents WHERE project_id = ? AND status NOT IN ${HIDDEN_STATUS} GROUP BY node_type ORDER BY c DESC`)
       .all(projectId) as Array<{ type: string; c: number }>;
@@ -432,14 +360,12 @@ export class MemoryObservatory {
     const nodesTotal = Number(nodesTotalRow?.c ?? 0) - (nodesByType.belief ?? 0) + layerRows.length;
     delete nodesByType.belief;
     for (const source of layerSources.values()) nodesByType[source.type] = (nodesByType[source.type] ?? 0) + 1;
-
     const relationRows = this.db
       .query(`SELECT relation_type AS relation, COUNT(*) AS c FROM memory_edges WHERE project_id = ? AND status IN ('active','weak') GROUP BY relation_type ORDER BY c DESC`)
       .all(projectId) as Array<{ relation: string; c: number }>;
     const edgesByRelation: Record<string, number> = {};
     for (const row of relationRows) edgesByRelation[row.relation] = row.c;
     const edgesTotal = Object.values(edgesByRelation).reduce((sum, value) => sum + value, 0);
-
     const rows = this.db
       .query(`
         SELECT d.node_id, d.node_type, d.memory_kind, d.label, d.topic_path, d.support_count, d.status, d.occurred_at,
@@ -457,17 +383,13 @@ export class MemoryObservatory {
     const kept = overflow
       ? [...rows.slice(0, Math.max(0, this.nodeLimit - layerRows.length)), ...layerRows]
       : [...rows, ...layerRows];
-
     const built = this.buildNodes(kept, projectId);
     const { nodes, edges, nodeEventIds, armOf, armRule } = built;
-
     const truncated = overflow ? this.truncation(nodesTotal, kept, nodesByType) : null;
-
     const { events, eventIndex } = this.readEvents(projectId);
     const candidates = new Set<string>(this.connectedAgents());
     for (const event of events) for (const name of candidateAgentsForEvent(event)) candidates.add(name);
     for (const source of layerSources.values()) if (source.agentId) candidates.add(source.agentId);
-
     const nodeAgents = new Map<string, string[]>();
     const agentNodeCounts = new Map<string, number>();
     const agentEventCounts = new Map<string, number>();
@@ -504,7 +426,6 @@ export class MemoryObservatory {
       }))
       .filter((agent) => agent.events > 0 || agent.nodes > 0 || connected.has(agent.id))
       .sort((left, right) => right.events - left.events || left.id.localeCompare(right.id));
-
     const aggregate: ProjectAggregate = {
       stamp,
       generatedAt: Date.now(),
@@ -536,7 +457,6 @@ export class MemoryObservatory {
     this.cache.set(projectId, aggregate);
     return aggregate;
   }
-
   private layerSources(projectId: string): Map<string, ObservatoryLayerSource> {
     const out = new Map<string, ObservatoryLayerSource>();
     const hidden = new Set(['rejected', 'archived', 'needs_confirmation']);
@@ -595,7 +515,6 @@ export class MemoryObservatory {
     }
     return out;
   }
-
   private buildNodes(rows: AtlasRow[], projectId: string): {
     nodes: ObservatoryNode[];
     edges: ObservatoryEdge[];
@@ -670,7 +589,6 @@ export class MemoryObservatory {
     });
     return { nodes, edges, nodeEventIds, armOf, armRule: armsFromTopic ? 'topic_path' : 'project' };
   }
-
   private fullVisibility(projectId: string, aggregate: ProjectAggregate): FullVisibility {
     const cached = this.fullCache.get(projectId);
     if (cached && cached.stamp === aggregate.stamp) return cached;
@@ -718,13 +636,10 @@ export class MemoryObservatory {
     this.fullCache.set(projectId, full);
     return full;
   }
-
-  /** One agent's map: its visible rows first, then the display budget. */
   private agentView(projectId: string, agent: string, aggregate: ProjectAggregate): AgentAggregate {
     const key = `${projectId}\u0000${agent}`;
     const cached = this.agentCache.get(key);
     if (cached && cached.stamp === aggregate.stamp) return cached;
-
     let view: AgentAggregate;
     if (aggregate.nodesTotal <= this.nodeLimit) {
       const nodes = aggregate.nodes.filter((node) => (aggregate.nodeAgents.get(node.id) ?? []).includes(agent));
@@ -758,12 +673,10 @@ export class MemoryObservatory {
     this.agentCache.set(key, view);
     return view;
   }
-
   private nodeVisibleToAgent(projectId: string, nodeId: string, agent: string, aggregate: ProjectAggregate): boolean {
     if (aggregate.nodesTotal <= this.nodeLimit) return (aggregate.nodeAgents.get(nodeId) ?? []).includes(agent);
     return (this.fullVisibility(projectId, aggregate).agentsByNode.get(nodeId) ?? []).includes(agent);
   }
-
   private truncation(nodesTotal: number, kept: AtlasRow[], nodesByType: Record<string, number>): ObservatoryTruncation {
     const returnedByType: Record<string, number> = {};
     for (const row of kept) returnedByType[row.node_type] = (returnedByType[row.node_type] ?? 0) + 1;
@@ -774,7 +687,6 @@ export class MemoryObservatory {
     }
     return { limit: this.nodeLimit, returned: kept.length, omitted: Math.max(0, nodesTotal - kept.length), byType };
   }
-
   private readEvents(projectId: string): { events: ObservatoryEvent[]; eventIndex: Map<string, ScopedEvent> } {
     const rows = this.db
       .query(`SELECT event_id, source_id, local_date, event_type, payload_json
@@ -796,12 +708,6 @@ export class MemoryObservatory {
     }
     return { events, eventIndex };
   }
-
-  /**
-   * The one-hop topic a node hangs off, by the same id encoding the edge endpoints are read with.
-   * Empty for a corpus with no topic nodes, which is the common shape: the arms then fall back to
-   * the project and the page says so.
-   */
   private topicArms(projectId: string): Map<string, string> {
     const rows = this.db
       .query(`
@@ -826,16 +732,6 @@ export class MemoryObservatory {
     }
     return arms;
   }
-
-  /**
-   * The events a node's ownership is read from: its own evidence anchors, then the raw events a
-   * compile-layer anchor was built from — the same chain the read side walks (#142, #143, #144).
-   *
-   * Bounded the way the atlas service bounds its evidence (8 anchors, then 16 source refs each), and an
-   * anchor whose event the database no longer has contributes nothing. Both bounds can only hide an
-   * owner, never invent one, and a node left with an empty chain is readable by everyone — the same
-   * answer the read side gives an item whose chain reached nothing.
-   */
   private chainFor(nodeId: string, nodeEventIds: Map<string, string[]>, eventIndex: Map<string, ScopedEvent>): ScopedEvent[] {
     const chain: ScopedEvent[] = [];
     for (const eventId of (nodeEventIds.get(nodeId) ?? []).slice(0, 8)) {
@@ -852,7 +748,6 @@ export class MemoryObservatory {
     }
     return chain;
   }
-
   private histogramFor(events: ObservatoryEvent[], agent: string | null): ObservatoryHistogram {
     const days = new Set<string>();
     const perType = new Map<string, Map<string, number>>();
@@ -875,12 +770,10 @@ export class MemoryObservatory {
       .sort((left, right) => totals[right.eventType]! - totals[left.eventType]! || left.eventType.localeCompare(right.eventType));
     return { days: orderedDays, series, totals };
   }
-
   private resolveProject(requested?: string): string | undefined {
     if (requested && requested.trim()) return requested.trim();
     return this.projects()[0]?.projectId;
   }
-
   snapshot(view: ObservatoryView = {}): ObservatorySnapshot {
     const projectId = this.resolveProject(view.projectId);
     const agent = view.agent?.trim() || null;
@@ -909,13 +802,8 @@ export class MemoryObservatory {
       };
     }
     const aggregate = this.aggregate(projectId);
-    // The agent's scope is applied to the whole project, then the display budget — not the other way
-    // round (#204). `nodesTotal` stays the project's own count, the number the merged chip shows.
     const scopedView = agent === null ? null : this.agentView(projectId, agent, aggregate);
     const nodes = scopedView ? scopedView.nodes : aggregate.nodes;
-    // `nodesTotal` stays the project's own count — the same number the merged chip shows — while
-    // everything that describes the map (the type counts and the arms) follows the view, so a single
-    // agent's legend is not a report on the neighbours' corpus.
     const scoped = scopedView === null
       ? { nodesByType: aggregate.counts.nodesByType, nodesByRole: aggregate.counts.nodesByRole, layout: aggregate.layout }
       : { nodesByType: scopedView.nodesByType, nodesByRole: scopedView.nodesByRole, layout: scopedView.layout };
@@ -936,7 +824,6 @@ export class MemoryObservatory {
       edges: scopedView ? scopedView.edges : aggregate.edges,
     };
   }
-
   timeline(view: ObservatoryView & { from?: string; to?: string } = {}): ObservatoryTimeline {
     const projectId = this.resolveProject(view.projectId);
     const agent = view.agent?.trim() || null;
@@ -950,7 +837,6 @@ export class MemoryObservatory {
     const aggregate = this.aggregate(projectId);
     const from = view.from?.trim() || null;
     const to = view.to?.trim() || null;
-    // A range that is echoed but never applied would be a parameter that lies about itself.
     const events = from || to
       ? aggregate.events.filter((event) => Boolean(event.localDate) && (!from || event.localDate! >= from) && (!to || event.localDate! <= to))
       : aggregate.events;
@@ -965,7 +851,6 @@ export class MemoryObservatory {
       histogram: this.histogramFor(events, agent),
     };
   }
-
   node(nodeId: string, view: ObservatoryView = {}): (MemoryAtlasNodeDetail | ObservatoryLayerDetail) & { visibleToAgent: boolean } | null {
     const projectId = this.resolveProject(view.projectId);
     if (!projectId) return null;
@@ -977,7 +862,6 @@ export class MemoryObservatory {
     if (!detailed) return null;
     return { ...detailed, visibleToAgent };
   }
-
   private layerDetail(nodeId: string, projectId: string, aggregate: ProjectAggregate): ObservatoryLayerDetail | null {
     const source = aggregate.layerSources.get(nodeId);
     if (!source) return null;
@@ -998,7 +882,6 @@ export class MemoryObservatory {
       evidenceReturned: evidence.length, evidence, neighbors: [],
     };
   }
-
   private eventEvidence(eventId: string, projectId: string): MemoryAtlasEvidence | null {
     const row = this.db.query(`
       SELECT event_id, global_seq, thread_id, session_id, local_date, payload_json
@@ -1019,11 +902,6 @@ export class MemoryObservatory {
       excerpt: eventTextForMemory({ payload: parseJsonObject(row.payload_json) }).slice(0, 500),
     };
   }
-
-  /**
-   * Stored recall decisions, written by the default recall lane (#187) and read here. The read side
-   * lives in `RecallTraces` so the producer and this file never have to change together.
-   */
   recalls(view: ObservatoryView & { limit?: number } = {}): ObservatoryRecalls {
     const projectId = this.resolveProject(view.projectId) ?? '';
     return readRecalls(this.db, {
@@ -1034,22 +912,12 @@ export class MemoryObservatory {
       generatedAt: Date.now(),
     });
   }
-
   recall(recallId: string, view: ObservatoryView = {}): ObservatoryRecallDetail | null {
     return readRecall(this.db, recallId, {
       projectId: this.resolveProject(view.projectId) ?? '',
       agent: view.agent?.trim() || null,
     });
   }
-
-  /**
-   * The observatory's own health page (#196, F19): the last persisted self-check, the recent Dream
-   * runs, the latest frame and atlas compile instants, the latest context-budget receipt, the
-   * anomaly counts and the latest snapshot's verification.
-   *
-   * This is a read. It deliberately does not run `health.check`, because a check can record a
-   * transition; the report it shows is the one the shell or `doctor` persisted.
-   */
   health(input: { now?: number; projectId?: string } = {}): ObservatoryHealth {
     const now = input.now ?? Date.now();
     const report = this.metaJson('health_state');
@@ -1085,7 +953,6 @@ export class MemoryObservatory {
       }),
     };
   }
-
   private metaJson(key: string): unknown | null {
     try {
       const row = this.db.query('SELECT value FROM _meta WHERE key = ?').get(key) as { value?: string } | null;
@@ -1095,7 +962,6 @@ export class MemoryObservatory {
       return null;
     }
   }
-
   private lastDream(): ObservatoryHealthDream | null {
     try {
       const row = this.db.query(`
@@ -1122,7 +988,6 @@ export class MemoryObservatory {
       return null;
     }
   }
-
   private maxTimestamp(table: string): number | null {
     try {
       const row = this.db.query(`SELECT MAX(updated_at) AS t FROM ${table}`).get() as { t?: number | null } | null;
@@ -1131,7 +996,6 @@ export class MemoryObservatory {
       return null;
     }
   }
-
   private lastBudget(): ObservatoryHealth['budget'] {
     try {
       const row = this.db.query(`
@@ -1151,7 +1015,6 @@ export class MemoryObservatory {
       return null;
     }
   }
-
   private countSince(sql: string, since: number): number {
     try {
       const row = this.db.query(sql).get(since) as { c?: number } | null;
@@ -1160,7 +1023,6 @@ export class MemoryObservatory {
       return 0;
     }
   }
-
   private lastSnapshot(): ObservatoryHealth['snapshot'] {
     const value = this.metaJson('brain_snapshot_last');
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -1177,7 +1039,6 @@ export class MemoryObservatory {
     };
   }
 }
-
 function jsonArrayLength(value: unknown): number {
   if (typeof value !== 'string') return 0;
   try {

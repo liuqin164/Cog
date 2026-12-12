@@ -6,33 +6,27 @@ function hash32(text: string, salt: number): number {
   }
   return hash >>> 0;
 }
-
 function uniform(text: string, salt: number): number {
   return hash32(text, salt) / 0x100000000;
 }
-
 export interface GalaxyInput {
   id: string;
   arm: string;
 }
-
 export interface GalaxyPoint {
   x: number;
   y: number;
   z: number;
 }
-
 export interface GalaxyLayoutOptions {
   radius?: number;
   thickness?: number;
   jitter?: number;
 }
-
 const DEFAULTS = { radius: 112, thickness: 15, jitter: 1.15 };
 const RADIAL_FALLOFF = 0.78;
 const TIGHTNESS = 2.4;
 const INNER_RADIUS = 6;
-
 export function galaxyLayout(nodes: GalaxyInput[], options: GalaxyLayoutOptions = {}): Map<string, GalaxyPoint> {
   const { radius, thickness, jitter } = { ...DEFAULTS, ...options };
   const populations = new Map<string, number>();
@@ -42,7 +36,6 @@ export function galaxyLayout(nodes: GalaxyInput[], options: GalaxyLayoutOptions 
     return bySize !== 0 ? bySize : left.localeCompare(right);
   });
   const armIndex = new Map(arms.map((arm, index) => [arm, index]));
-
   const points = new Map<string, GalaxyPoint>();
   for (const node of nodes) {
     const arm = armIndex.get(node.arm) ?? 0;
@@ -55,20 +48,17 @@ export function galaxyLayout(nodes: GalaxyInput[], options: GalaxyLayoutOptions 
   }
   return points;
 }
-
 export function armKeyFor(node: { topicPath?: string; topicArm?: string; projectId: string }): string {
   const top = node.topicPath?.split('/')[0]?.trim();
   if (top) return top;
   if (node.topicArm) return node.topicArm;
   return node.projectId;
 }
-
 export interface ForceEdge {
   source: string;
   target: string;
   confidence?: number;
 }
-
 export interface ForceLayoutOptions {
   iterations?: number;
   springLength?: number;
@@ -78,7 +68,6 @@ export interface ForceLayoutOptions {
   gravity?: number;
   damping?: number;
 }
-
 const FORCE_DEFAULTS = {
   iterations: 36,
   springLength: 7,
@@ -88,7 +77,6 @@ const FORCE_DEFAULTS = {
   gravity: 0.0015,
   damping: 0.82,
 };
-
 export function forceLayout(
   nodes: GalaxyInput[],
   edges: ForceEdge[],
@@ -100,7 +88,6 @@ export function forceLayout(
   const index = new Map(ordered.map((node, position) => [node.id, position]));
   const count = ordered.length;
   if (count < 2 || edges.length === 0) return new Map(seeds);
-
   const position = new Float64Array(count * 3);
   for (let node = 0; node < count; node += 1) {
     const seed = seeds.get(ordered[node]!.id) ?? { x: 0, y: 0, z: 0 };
@@ -120,7 +107,6 @@ export function forceLayout(
   }
   if (!links.length) return new Map(seeds);
   links.sort((left, right) => left[0] - right[0] || left[1] - right[1] || left[2] - right[2]);
-
   const cell = Math.max(4, settings.cutoff);
   const cutoffSquared = settings.cutoff * settings.cutoff;
   for (let step = 0; step < settings.iterations; step += 1) {
@@ -203,7 +189,6 @@ export function forceLayout(
       position[node * 3 + 2] -= meanZ;
     }
   }
-
   const points = new Map<string, GalaxyPoint>();
   for (let node = 0; node < count; node += 1) {
     points.set(ordered[node]!.id, {

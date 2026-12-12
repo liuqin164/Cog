@@ -6,26 +6,21 @@ import type {
   ObservatoryCandidateFace,
   ObservatoryCandidateReviewInput,
 } from './routes.js';
-
 const LIST_LIMIT = 500;
 const REVIEW_LIMIT = 5_000;
-
 export interface ObservatoryCandidateFaceOptions {
   readOnly?: boolean;
 }
-
 export function createObservatoryCandidateFace(
   kernel: MemoryKernel,
   options: ObservatoryCandidateFaceOptions = {},
 ): ObservatoryCandidateFace {
   const db = kernel.factStore.getDatabase();
-
   const pending = (projectId?: string, limit = REVIEW_LIMIT) => kernel.listDreamCandidates({
     projectId,
     statuses: ['needs_confirmation'],
     limit,
   });
-
   const reviewOne = (input: ObservatoryCandidateReviewInput) => {
     const candidate = pending(input.projectId).find((entry) => entry.candidateId === input.candidateId);
     if (!candidate) throw new Error('candidate_not_found');
@@ -53,11 +48,9 @@ export function createObservatoryCandidateFace(
       expectedContentHash: input.contentHash,
     });
   };
-
   const refuseReadOnly = (): void => {
     if (options.readOnly) throw new Error('candidates_read_only_resident_running');
   };
-
   return {
     readOnly: options.readOnly,
     list: ({ projectId, limit = 100 }) => pending(projectId, Math.max(1, Math.min(limit, LIST_LIMIT)))

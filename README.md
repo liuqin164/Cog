@@ -136,7 +136,7 @@ recallDecision=lane=raw_ledger; reason=raw_ledger_only; selected=1
 </COGMEM_RECALL_CONTEXT>
 ```
 
-The value is quotable exactly because the block carries the raw turn. "Why do you remember that?" has an answer you can run: `sourceLocator` is a command. `recallDecision` names the lane and why it matched; `/why` shows the last one read-only.
+The value is quotable exactly because the block carries the raw turn. "Why do you remember that?" has an answer you can run: `sourceLocator` is a command. `recallDecision` names the lane and why it matched; `/surfacing why` shows the last one read-only.
 
 **Corrections stick.** A fact stated, corrected, then asked about by name is the scenario similarity search fails: the old and the new value look alike. Cog compares same-speaker statements that share a subject phrase inside one project, drops the older one when the newest reads as a correction, and resolves supersession before the candidate list is truncated. The rule is conservative: if the subject phrase does not match, both stay.
 
@@ -161,7 +161,7 @@ The conversation has a small command surface; the management CLI has the rest.
 | `/export [path]` | Writes a human-readable Markdown archive: conversations, profile, procedures, commitments and graph. The default path is under the data directory. |
 | `/pause` / `/resume` | Stops the shell from writing new conversation turns into the kernel; the state is checkpointed and survives a restart. `/resume` ends it. |
 | `/candidates` | Read-only view of the kernel's candidate queue and counts. Promotion and review stay on `cogmem memory govern` and `cogmem memory review`. |
-| `/why` | The last recall decision trace, read-only. |
+| `/surfacing why` | The last recall decision trace, read-only. |
 | `/commitments`, `/dream`, `/soul`, `/status`, `/context` | The promise book overview, the last Dream product, the current soul version, the lifecycle and budget page, and the lane breakdown. |
 | `/pin`, `/unpin` | Reserved in the command namespace for pinning a memory, but not in the palette yet; they are not available. |
 

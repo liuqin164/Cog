@@ -1,48 +1,20 @@
-/**
- * The named model routes a user can add, switch between, and keep a key in.
- *
- * The shell has exactly one provider shape — OpenAI-compatible chat completions — so a route is four
- * fields and nothing else: a name, a base URL, a key, a model name. The mg gateway stays the built-in
- * route and is never written to this file: it is synthesized from the resident's existing env config
- * (`ShellConfig.model`), so an install that picked mg keeps working byte-for-byte as before, and
- * adding a custom route never rewrites the default one.
- *
- * The file is 0600 and the only place a custom key lives. No accessor here returns a key: a summary
- * carries `name`/`baseUrl`/`model`, and anything that prints a URL or an error goes through
- * `redactSecrets`/`redactUrl` first.
- */
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { writeAtomicFile } from '../upgrade/records.ts';
-
 export interface ModelRoute {
   name: string;
-  /** An OpenAI-compatible base URL; `/chat/completions` is appended by the provider. */
   baseUrl: string;
   apiKey: string;
   model: string;
-  /**
-   * The context sweet spot for this model, in the same character-class unit the session assembler
-   * budgets against (ASCII 0.25 token/char, non-ASCII 0.64; #318). C3 (#258) fills the per-model
-   * value; until then the built-in route falls back to the shell's `contextSweetSpot`, whose 10_800
-   * is the new-unit equivalent of the old 6_000 `ceil(chars / 4)` budget (~13,400 provider tokens).
-   */
   targetTokens?: number;
 }
-
-/** The built-in route's fixed name; a stored route may not shadow it. */
 export const BUILTIN_ROUTE_NAME = 'mg';
-
-/** What the store accepts: user-defined routes only. The built-in one is passed in separately. */
 export const ROUTES_SCHEMA = 1;
-
 interface RoutesFile {
   schema: number;
   active?: string;
   routes: ModelRoute[];
 }
-
-/** A route's public summary: everything but the key. */
 export interface RouteSummary {
   name: string;
   baseUrl: string;
@@ -51,7 +23,6 @@ export interface RouteSummary {
   builtin: boolean;
   targetTokens?: number;
 }
-
 export function summarizeRoute(route: ModelRoute, builtin = false): RouteSummary {
   return {
     name: route.name,
@@ -62,7 +33,6 @@ export function summarizeRoute(route: ModelRoute, builtin = false): RouteSummary
     ...(route.targetTokens === undefined ? {} : { targetTokens: route.targetTokens }),
   };
 }
-
 function asRoute(value: unknown): ModelRoute | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const record = value as Record<string, unknown>;
@@ -80,8 +50,6 @@ function asRoute(value: unknown): ModelRoute | undefined {
     ...(Number.isInteger(targetTokens) && targetTokens > 0 ? { targetTokens } : {}),
   };
 }
-
-/** Replace every occurrence of a known secret with `***`; short values are left alone (not keys). */
 export function redactSecrets(text: string | undefined, secrets: Array<string | undefined>): string {
   let out = text ?? '';
   for (const secret of secrets) {
@@ -89,11 +57,6 @@ export function redactSecrets(text: string | undefined, secrets: Array<string | 
   }
   return out;
 }
-
-/**
- * A URL safe to print: userinfo and any query value equal to a known secret are masked, then the
- * whole string gets the plain `redactSecrets` pass (a caller may have the key inside the path).
- */
 export function redactUrl(url: string | undefined, secrets: Array<string | undefined> = []): string {
   if (!url) return '';
   let masked = url;
@@ -108,23 +71,13 @@ export function redactUrl(url: string | undefined, secrets: Array<string | undef
     }
     masked = parsed.toString();
   } catch {
-    // Not a URL: the plain redaction below is the whole guard.
   }
   return redactSecrets(masked, secrets);
 }
-
 export class RouteStore {
   private data: RoutesFile = { schema: ROUTES_SCHEMA, routes: [] };
   private loadError?: string;
-
   constructor(readonly path: string) {}
-
-  /**
-   * A missing file is an empty store, not a failure: mg still answers. A file that exists but cannot
-   * be read or is not this schema is remembered as `error` rather than silently discarded (Pi's
-   * models.json behaves the same way: keep serving, surface the parse error), and `save` moves the
-   * unreadable bytes aside before overwriting them, so a hand-edited mistake cannot lose routes.
-   */
   load(): this {
     this.loadError = undefined;
     let raw: RoutesFile;
@@ -148,27 +101,19 @@ export class RouteStore {
     this.data = { schema: ROUTES_SCHEMA, active: typeof raw.active === 'string' ? raw.active : undefined, routes };
     return this;
   }
-
-  /** The load problem, if any; the routes that did parse stay usable and mg is always available. */
   get error(): string | undefined {
     return this.loadError;
   }
-
   list(): ModelRoute[] {
     return this.data.routes.map((route) => ({ ...route }));
   }
-
-  /** Stored routes carry keys; callers that only display should use `summaries`. */
   get active(): string | undefined {
     return this.data.active;
   }
-
   find(name: string): ModelRoute | undefined {
     const route = this.data.routes.find((entry) => entry.name === name);
     return route ? { ...route } : undefined;
   }
-
-  /** Upsert by name. The mg name is reserved: the built-in route is not replaceable this way. */
   add(route: ModelRoute): ModelRoute {
     const clean = asRoute(route);
     if (!clean) throw new Error('route_invalid: name, baseUrl and model are required');
@@ -179,7 +124,6 @@ export class RouteStore {
     this.save();
     return clean;
   }
-
   remove(name: string): boolean {
     const before = this.data.routes.length;
     this.data.routes = this.data.routes.filter((entry) => entry.name !== name);
@@ -188,13 +132,10 @@ export class RouteStore {
     if (removed) this.save();
     return removed;
   }
-
-  /** `undefined` means "the built-in route": nothing about mg is user configuration, so it is not stored. */
   setActive(name: string | undefined): void {
     this.data.active = name;
     this.save();
   }
-
   private save(): void {
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
     if (this.loadError && existsSync(this.path)) {
@@ -202,18 +143,11 @@ export class RouteStore {
         renameSync(this.path, `${this.path}.broken`);
         this.loadError = undefined;
       } catch {
-        // Best effort: an un-renamable file is still overwritten below, and `error` keeps naming it.
       }
     }
     writeAtomicFile(this.path, `${JSON.stringify(this.data, null, 2)}\n`);
   }
 }
-
-/**
- * The name an install's custom route gets: the user's text, or `custom` when it is empty or reserved.
- * A collision with an existing stored route is the caller's to see (`add` upserts), but the built-in
- * name can never be picked by accident.
- */
 export function safeRouteName(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed === '' || trimmed === BUILTIN_ROUTE_NAME) return 'custom';

@@ -1,17 +1,9 @@
-/**
- * The shell's view of one lane assembly: what `/context` and the TUI show.
- *
- * The kernel owns the lanes and the decision trace; this module only projects them into plain
- * numbers and strings so both faces report the same composition instead of inventing a second
- * accounting. `browseIds` is the pointer a downgraded lane leaves behind.
- */
 import type {
   SessionContextAssembly,
   SessionContextDecision,
   SessionContextLaneName,
   SessionContextLaneStatus,
 } from 'cogmem';
-
 export interface LaneView {
   lane: SessionContextLaneName;
   status: SessionContextLaneStatus;
@@ -19,7 +11,6 @@ export interface LaneView {
   items: number;
   browseIds: string[];
 }
-
 export interface LaneDecisionView {
   lane: SessionContextLaneName;
   action: SessionContextDecision['action'];
@@ -28,28 +19,18 @@ export interface LaneDecisionView {
   omittedItems: number;
   browseIds: string[];
 }
-
 export interface LaneAssemblyView {
   targetTokens: number;
   usedTokens: number;
   lanes: LaneView[];
   decisionTrace: LaneDecisionView[];
-  /** The stub ids this assembly expanded into `working_set` (#253); `[]` when none matched. */
   autoExpanded: string[];
 }
-
-/**
- * The three projection actions the context trace counts (#268). They are per assembly: a fold is a
- * downgrade/trim decision in this assembly, a drill is a `mem:` read since the previous one, and an
- * auto-expand is a deterministic expansion into the working set (#253). A zero is a measurement,
- * not a missing field.
- */
 export interface ContextMetrics {
   folds: number;
   drills: number;
   autoExpands: number;
 }
-
 export const LANE_LABELS: Record<SessionContextLaneName, string> = {
   pinned: '钉死',
   profile: '画像',
@@ -58,13 +39,11 @@ export const LANE_LABELS: Record<SessionContextLaneName, string> = {
   recall: '召回',
   tail: '尾巴',
 };
-
 const STATUS_WORDS: Record<SessionContextLaneStatus, string> = {
   included: '在场',
   downgraded: '已降级为指针',
   empty: '空',
 };
-
 export function laneAssemblyView(assembly: SessionContextAssembly): LaneAssemblyView {
   return {
     targetTokens: assembly.targetTokens,
@@ -87,7 +66,6 @@ export function laneAssemblyView(assembly: SessionContextAssembly): LaneAssembly
     autoExpanded: [...assembly.autoExpanded],
   };
 }
-
 export function laneReportLines(view: LaneAssemblyView, requestTokens?: number): string[] {
   const lines = [`目标带宽 ${view.targetTokens} token，车道估算 ${view.usedTokens} token`];
   if (requestTokens !== undefined && requestTokens > 0) {
@@ -114,8 +92,6 @@ export function laneReportLines(view: LaneAssemblyView, requestTokens?: number):
   }
   return lines;
 }
-
-/** The `/context` metrics line; both faces read it so the numbers are never restated. */
 export function contextMetricsLine(metrics: ContextMetrics): string {
   return `本轮折叠 ${metrics.folds} 次 · 下钻 ${metrics.drills} 次 · 自动展开 ${metrics.autoExpands} 次`;
 }

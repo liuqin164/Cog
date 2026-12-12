@@ -91,7 +91,7 @@ describe('the surfacing loop closes in the shell (#330)', () => {
     }
   }, 30_000);
 
-  test('/snooze moves a surfaced commitment to its resume instant', async () => {
+  test('/commitments snooze moves a surfaced commitment to its resume instant', async () => {
     const dir = makeTempDir();
     const provider = new ScriptedProvider([
       { text: '提醒你。', toolCalls: [] },
@@ -121,7 +121,7 @@ describe('the surfacing loop closes in the shell (#330)', () => {
       expect(provider.calls).toHaveLength(1);
       expect(events[0]?.reason).toBe('承诺到期');
 
-      const snoozed = await shell.runCommand('snooze', '30');
+      const snoozed = await shell.runCommand('commitments', 'snooze 30');
       expect(snoozed.receipt).toBe(true);
       const commitment = shell.backend.surfacingFeedbackState({ projectId: shell.config.projectId, now })
         .types.find((entry) => entry.type === 'commitment')!;

@@ -12,13 +12,11 @@ import type { RecallDecisionTrace, RecallTraceSuppression } from '../observabili
 export const TOOL_OBSERVATION_TRUST = 'tool_observation' as const;
 export const TOOL_OBSERVATION_WHY_MATCHED = 'tool observation (untrusted)';
 export const TOOL_OBSERVATION_PROMOTED_KEY = 'toolObservationPromoted';
-
 export type AgentTurnIngestMode =
   | 'immediate_compile'
   | 'selective_compile'
   | 'raw_archive_only'
   | 'raw_then_dream';
-
 export type AgentTurnCompileReason =
   | 'immediate_compile'
   | 'durable_signal_detected'
@@ -26,10 +24,8 @@ export type AgentTurnCompileReason =
   | 'raw_archive_only'
   | 'raw_then_dream'
   | 'duplicate_turn';
-
 export type AgentTurnReceiptKind = 'commitment' | 'intention';
 export type AgentTurnReceiptAction = 'confirm' | 'intention' | 'forget';
-
 export interface AgentTurnReceipt {
   receiptId: string;
   kind: AgentTurnReceiptKind;
@@ -44,7 +40,6 @@ export interface AgentTurnReceipt {
   text: string;
   actions: readonly AgentTurnReceiptAction[];
 }
-
 export interface AgentTurnMemory {
   agentId: string;
   projectId: string;
@@ -64,7 +59,6 @@ export interface AgentTurnMemory {
   metadata?: Record<string, unknown>;
   prewritten?: { userEventId: string; assistantEventIds?: string[] };
 }
-
 export interface AgentTurnMemoryResult {
   mode: AgentTurnIngestMode;
   reason: AgentTurnCompileReason;
@@ -75,7 +69,6 @@ export interface AgentTurnMemoryResult {
   turnId?: string;
   receipt?: AgentTurnReceipt;
 }
-
 export interface AgentRecallQuery {
   agentId: string;
   projectId: string;
@@ -101,7 +94,6 @@ export interface AgentRecallQuery {
   includeProfileLane?: boolean;
   recordBackReferenceAnchor?: boolean;
 }
-
 export interface AgentRecallSourceAnchor {
   eventId?: string;
   threadId?: string;
@@ -118,7 +110,6 @@ export interface AgentRecallSourceAnchor {
   causalityType?: MemoryEvent['causalityType'];
   orderingConfidence?: MemoryEvent['orderingConfidence'];
 }
-
 export interface AgentRecallSourceContextEvent {
   eventId: string;
   globalSeq?: number;
@@ -141,7 +132,6 @@ export interface AgentRecallSourceContextEvent {
   textLength: number;
   text: string;
 }
-
 export interface AgentRecallSourceContext {
   event: AgentRecallSourceContextEvent;
   before: AgentRecallSourceContextEvent[];
@@ -160,7 +150,6 @@ export interface AgentRecallSourceContext {
     localDate?: string;
   };
 }
-
 export interface AgentToolCallMemory {
   agentId: string;
   projectId: string;
@@ -177,7 +166,6 @@ export interface AgentToolCallMemory {
   timestamp?: number;
   metadata?: Record<string, unknown>;
 }
-
 export interface AgentToolObservationMemory {
   agentId: string;
   projectId: string;
@@ -194,7 +182,6 @@ export interface AgentToolObservationMemory {
   timestamp?: number;
   metadata?: Record<string, unknown>;
 }
-
 export interface AgentTaskEventMemory {
   agentId: string;
   projectId: string;
@@ -211,7 +198,6 @@ export interface AgentTaskEventMemory {
   timestamp?: number;
   metadata?: Record<string, unknown>;
 }
-
 export interface AgentRecallItem {
   id: string;
   text: string;
@@ -234,13 +220,10 @@ export interface AgentRecallItem {
   redaction?: { count: number; chars: number };
   shared?: { sourceHost: string; collection: string };
 }
-
 export const ATLAS_RECALL_NODE_TYPES: readonly string[] = [
   'episode', 'entity', 'topic', 'issue', 'actor', 'event', 'task', 'object', 'location', 'state', 'project', 'time',
 ];
-
 export type RecallCoreResult = Omit<AgentRecallResult, 'semanticIndex'>;
-
 export interface AgentRecallResult {
   recallMode: 'raw_ledger_fallback' | 'atlas_facet_recall' | 'atlas_raw_grounded_recall' | 'social_turn_suppressed';
   semanticIndex: boolean;
@@ -252,7 +235,6 @@ export interface AgentRecallResult {
   relaxationTrace?: MemoryAtlasRelaxationStep[];
   decisionTrace?: AgentRecallDecisionTrace;
 }
-
 export interface AgentRecallDecisionTrace {
   version: 'agent_recall_decision.v1';
   selectedLane: 'facet_graph_raw_ledger' | 'graph' | 'brain_fallback' | 'raw_ledger' | 'mixed' | 'none';
@@ -284,12 +266,10 @@ export interface AgentRecallDecisionTrace {
   sharedDropped?: number;
   zeroExplanation?: ZeroExplanation;
 }
-
 export type ZeroExplanation =
   | { kind: 'scope_filtered'; thisScope: 0; otherScopes: number; agentId?: string }
   | { kind: 'occasion_filtered'; count: number }
   | { kind: 'no_match'; thisScope: 0; otherScopes: 0 };
-
 export type RecallSuppressionReason =
   | 'residue_empty'
   | 'entry_social'
@@ -303,7 +283,6 @@ export type RecallSuppressionReason =
   | 'profile_superseded'
   | 'phase_dormant'
   | 'phase_gist';
-
 export interface AgentRecallEntityCard {
   entityId: string;
   canonicalName: string;
@@ -321,7 +300,6 @@ export interface AgentRecallEntityCard {
     createdAt: number;
   }>;
 }
-
 export interface AgentRecallBeliefTouch {
   beliefId: string;
   subject: string;
@@ -334,12 +312,10 @@ export interface AgentRecallBeliefTouch {
   conflictCount: number;
   explanation?: string;
 }
-
 export interface KernelAgentMemoryBackendOptions {
   binding?: ChannelBinding;
   agentId?: string;
 }
-
 export interface RecallDecisionTraceRead {
   state: 'untraced' | 'empty' | 'found';
   decision?: {
@@ -350,6 +326,4 @@ export interface RecallDecisionTraceRead {
   };
   chain: string[];
 }
-
-
 export type { RecallTraceSuppression } from '../observability/RecallDecisionTrace.js';

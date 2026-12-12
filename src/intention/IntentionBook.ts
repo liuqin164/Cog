@@ -1,22 +1,4 @@
-/**
- * The intention book (F22 of #216): the agent's own plans, tracked until they end.
- *
- * Its state is the ledger: an `OPENED` row is the plan, an `UPDATED` row is a self-correction, and
- * a `CLOSED` row is its ending. No table, no column, no migration.
- *
- * Recognition is deterministic (`IntentionRecognition.ts`); nothing on the hot path calls a model.
- * `compile` is incremental: it re-derives from the raw turns and appends only the rows that are
- * new, so running it at a turn boundary and again at the DREAMING boundary is safe.
- *
- * The two books stay isolated. A clause F16 recognizes as a promise is a commitment and is refused
- * here; this book writes only `INTENTION_*` rows, so an intention never enters F16. Conversion
- * links to a commitment that already exists and writes nothing on F16's side.
- *
- * The written contract is `docs/intentions.md`, held by
- * `__tests__/intention-book.contract.test.ts`.
- */
 import { createHash } from 'node:crypto';
-
 import type { CommitmentAuditEntry } from '../commitment/index.js';
 import {
   completionEvidence,
@@ -31,26 +13,17 @@ import {
   recognizeIntentions,
   type IntentionOrigin,
 } from './IntentionRecognition.js';
-
 export const INTENTION_CONTRACT_VERSION = 1;
-
-/** The life cycle the book exposes. Frozen; `active` is the absence of a closing row. */
 export const INTENTION_STATUSES = ['active', 'done', 'abandoned', 'converted', 'stale'] as const;
 export type IntentionStatus = (typeof INTENTION_STATUSES)[number];
-
-/** Why a row closed. Frozen; `vetoed` and `abandoned` share the `abandoned` status. */
 export const INTENTION_CLOSE_REASONS = ['done', 'abandoned', 'vetoed', 'converted'] as const;
 export type IntentionCloseReason = (typeof INTENTION_CLOSE_REASONS)[number];
-
-/** The ledger event types this face writes. Frozen. */
 export const INTENTION_EVENT_TYPES = [
   'INTENTION_OPENED',
   'INTENTION_UPDATED',
   'INTENTION_CLOSED',
 ] as const;
 export type IntentionEventType = (typeof INTENTION_EVENT_TYPES)[number];
-
-/** The face's methods. Frozen; adding one is additive, removing or renaming one is not. */
 export const INTENTION_API_METHODS = [
   'compile',
   'propose',
@@ -63,8 +36,6 @@ export const INTENTION_API_METHODS = [
   'schedule',
   'audit',
 ] as const;
-
-/** `IntentionEntry`'s field set, frozen by the contract document. */
 export const INTENTION_ENTRY_FIELDS = [
   'intentionId',
   'agentId',
@@ -82,8 +53,6 @@ export const INTENTION_ENTRY_FIELDS = [
   'vetoEventId',
   'version',
 ] as const;
-
-/** The refusals this face names, frozen. */
 export const INTENTION_ERROR_CODES = [
   'project_id_required',
   'agent_id_required',
@@ -99,13 +68,10 @@ export const INTENTION_ERROR_CODES = [
   'invalid_limit',
 ] as const;
 export type IntentionErrorCode = (typeof INTENTION_ERROR_CODES)[number];
-
 export const INTENTION_DEFAULT_LIMIT = 20;
 export const INTENTION_MAX_LIMIT = 100;
-
 export interface IntentionEntry {
   intentionId: string;
-  /** The agent whose plan this is; absent when the ledger named none (the single-agent case). */
   agentId?: string;
   content: string;
   origin: IntentionOrigin;
@@ -121,21 +87,17 @@ export interface IntentionEntry {
   vetoEventId?: string;
   version: number;
 }
-
 export interface IntentionCompileInput {
   projectId: string;
   now?: number;
 }
-
 export interface IntentionCompileResult {
   projectId: string;
-  /** Rows appended this pass: an intention opened, an intention closed. */
   opened: number;
   closed: number;
   entries: number;
   compiledAt: number;
 }
-
 export interface ProposeIntentionInput {
   projectId: string;
   agentId: string;
@@ -144,7 +106,6 @@ export interface ProposeIntentionInput {
   dueAt?: number;
   now?: number;
 }
-
 export interface IntentionListInput {
   projectId: string;
   agentId?: string;
@@ -152,16 +113,13 @@ export interface IntentionListInput {
   limit?: number;
   now?: number;
 }
-
 export interface IntentionUpdateInput {
   projectId: string;
   intentionId: string;
   content?: string;
-  /** `null` clears the target instant. */
   dueAt?: number | null;
   now?: number;
 }
-
 export interface IntentionCloseInput {
   projectId: string;
   intentionId: string;
@@ -169,44 +127,35 @@ export interface IntentionCloseInput {
   evidenceEventId: string;
   now?: number;
 }
-
 export interface IntentionVetoInput {
   projectId: string;
   intentionId: string;
   evidenceEventId: string;
   now?: number;
 }
-
 export interface IntentionConvertInput {
   projectId: string;
   intentionId: string;
   commitmentId: string;
   now?: number;
 }
-
 export interface IntentionScheduleInput {
   projectId: string;
   intentionId: string;
-  /** Supplied only when the intention's own row named no agent. */
   agentId?: string;
   now?: number;
 }
-
 export interface IntentionAuditEntry {
   intentionId: string;
   eventType: IntentionEventType;
   payload: Record<string, unknown>;
   occurredAt: number;
 }
-
 export interface IntentionBookPorts {
   events: EventStore;
-  /** F16's read face; conversion requires the named commitment to be real. */
   commitments: { audit(input: { projectId: string; commitmentId?: string }): CommitmentAuditEntry[] };
-  /** F2's existing register; scheduling a plan is one wake intention. */
   wakeIntentions: { register(input: RegisterWakeIntentionInput): WakeIntention };
 }
-
 interface BaseIntention {
   intentionId: string;
   agentId?: string;
@@ -217,7 +166,6 @@ interface BaseIntention {
   sourceRefs: MemorySourceRef[];
   openedAt: number;
 }
-
 interface ClosedIntention {
   status: 'done' | 'abandoned' | 'converted';
   reason: IntentionCloseReason;
@@ -226,43 +174,35 @@ interface ClosedIntention {
   convertedTo?: string;
   vetoEventId?: string;
 }
-
 interface StoredIntention {
   base?: BaseIntention;
   updatedAt?: number;
   closed?: ClosedIntention;
   version: number;
 }
-
 interface DerivedIntention extends BaseIntention {
   closed?: ClosedIntention;
 }
-
 const MAX_TIME = 8_640_000_000_000_000;
 const LEDGER_PAGE_SIZE = 500;
 const RAW_EVENT_WINDOW = 4000;
-
 function intentionError(code: IntentionErrorCode, detail?: string): Error {
   return new Error(detail ? `${code}: ${detail}` : code);
 }
-
 function requiredText(value: string | undefined, code: IntentionErrorCode): string {
   const trimmed = value?.trim() ?? '';
   if (!trimmed) throw intentionError(code);
   return trimmed;
 }
-
 function intentionIdOfConversation(projectId: string, eventId: string, index: number): string {
   const digest = createHash('sha256').update(`${projectId}\u0000${eventId}\u0000${index}`).digest('hex').slice(0, 20);
   return `intention-${digest}`;
 }
-
 function intentionIdOfDream(projectId: string, agentId: string, content: string, refs: MemorySourceRef[]): string {
   const evidence = refs.map((ref) => ref.eventId ?? '').filter(Boolean).sort().join('\u0001');
   const digest = createHash('sha256').update(`${projectId}\u0000${agentId}\u0000${content}\u0000${evidence}`).digest('hex').slice(0, 20);
   return `intention-${digest}`;
 }
-
 function refOf(event: MemoryEvent): MemorySourceRef {
   return {
     eventId: event.eventId,
@@ -277,7 +217,6 @@ function refOf(event: MemoryEvent): MemorySourceRef {
     eventOrdinal: event.eventOrdinal,
   };
 }
-
 function uniqRefs(refs: MemorySourceRef[]): MemorySourceRef[] {
   const seen = new Set<string>();
   const out: MemorySourceRef[] = [];
@@ -289,18 +228,14 @@ function uniqRefs(refs: MemorySourceRef[]): MemorySourceRef[] {
   }
   return out;
 }
-
 function textOf(event: MemoryEvent): string {
   const text = (event.payload as { text?: unknown } | undefined)?.text;
   return typeof text === 'string' ? text : '';
 }
-
 function metadataOf(event: MemoryEvent): Record<string, unknown> {
   const metadata = (event.payload as { metadata?: unknown } | undefined)?.metadata;
   return metadata && typeof metadata === 'object' ? metadata as Record<string, unknown> : {};
 }
-
-/** The agent a turn belongs to, when the ledger named one. */
 function agentIdOf(event: MemoryEvent): string | undefined {
   const named = metadataOf(event).sourceAgent;
   if (typeof named === 'string' && named.trim()) return named.trim();
@@ -308,19 +243,15 @@ function agentIdOf(event: MemoryEvent): string | undefined {
   const match = /^([A-Za-z][\w-]*):/.exec(sourceId);
   return match?.[1];
 }
-
 function isOrigin(value: unknown): value is IntentionOrigin {
   return (INTENTION_ORIGINS as readonly string[]).includes(String(value));
 }
-
 function isCloseReason(value: unknown): value is IntentionCloseReason {
   return (INTENTION_CLOSE_REASONS as readonly string[]).includes(String(value));
 }
-
 function isAgentTurn(event: MemoryEvent): boolean {
   return event.role === 'assistant' || event.role === 'agent';
 }
-
 function toEntry(state: StoredIntention): IntentionEntry | null {
   const base = state.base;
   if (!base) return null;
@@ -333,7 +264,6 @@ function toEntry(state: StoredIntention): IntentionEntry | null {
     dueAt: base.dueAt,
     wakeIntentionId: base.wakeIntentionId,
     convertedTo: state.closed?.convertedTo,
-    // A closed entry carries the evidence that closed it, not only the turn that opened it.
     sourceRefs: [...(state.closed?.sourceRefs ?? base.sourceRefs)],
     openedAt: base.openedAt,
     updatedAt: state.updatedAt,
@@ -343,23 +273,15 @@ function toEntry(state: StoredIntention): IntentionEntry | null {
     version: state.version,
   };
 }
-
 export class IntentionBook {
   private readonly events: EventStore;
   private readonly commitments: IntentionBookPorts['commitments'];
   private readonly wakeIntentions: IntentionBookPorts['wakeIntentions'];
-
   constructor(ports: IntentionBookPorts) {
     this.events = ports.events;
     this.commitments = ports.commitments;
     this.wakeIntentions = ports.wakeIntentions;
   }
-
-  /**
-   * Incremental maintenance: re-derive conversation intentions from the raw turns, open the new
-   * ones and close the ones with completion evidence. Called at a turn boundary and at the
-   * DREAMING boundary alike; the second call with no new evidence is a no-op.
-   */
   compile(input: IntentionCompileInput): IntentionCompileResult {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const now = input.now ?? Date.now();
@@ -378,8 +300,6 @@ export class IntentionBook {
         closed += 1;
       }
     }
-    // A dream candidate is not derived from the raw turns, so its completion evidence is read
-    // here. Conversation intentions were already handled by the derivation pass.
     const derivedIds = new Set(derived.map((intention) => intention.intentionId));
     for (const state of stored.values()) {
       if (!state.base || state.closed || derivedIds.has(state.base.intentionId)) continue;
@@ -392,12 +312,6 @@ export class IntentionBook {
     }
     return { projectId, opened, closed, entries: this.states(projectId).size, compiledAt: now };
   }
-
-  /**
-   * Record a dream candidate. The caller may have used a model offline; this face requires the
-   * experience events it came from, so a candidate cannot enter without evidence. The same
-   * candidate proposed twice is one row.
-   */
   propose(input: ProposeIntentionInput): IntentionEntry {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const agentId = requiredText(input.agentId, 'agent_id_required');
@@ -419,8 +333,6 @@ export class IntentionBook {
     }, now);
     return toEntry(this.states(projectId).get(intentionId)!)!;
   }
-
-  /** The book, filtered by agent and derived status. */
   list(input: IntentionListInput): IntentionEntry[] {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const limit = this.limitOf(input.limit);
@@ -430,24 +342,15 @@ export class IntentionBook {
       .filter((entry) => wanted === null || wanted.has(entry.status))
       .slice(0, limit);
   }
-
-  /**
-   * The agent's active intentions, for its wake assembly. A pure read: the session face consumes
-   * it through F14's open-loop port, and reading the wake context changes no row.
-   */
   activeForAgent(input: { projectId: string; agentId?: string; now?: number; limit?: number }): IntentionEntry[] {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const limit = this.limitOf(input.limit);
     return this.entries(projectId)
       .filter((entry) => entry.status === 'active')
-      // A plan whose ledger names no agent is the single-agent case and stays visible; a named one
-      // wakes only the agent that made it.
       .filter((entry) => !input.agentId || !entry.agentId || entry.agentId === input.agentId)
       .sort((a, b) => (a.dueAt ?? MAX_TIME) - (b.dueAt ?? MAX_TIME) || b.openedAt - a.openedAt)
       .slice(0, limit);
   }
-
-  /** The agent corrects its own content or target time. A closed plan cannot be edited. */
   update(input: IntentionUpdateInput): IntentionEntry {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const intentionId = requiredText(input.intentionId, 'intention_id_required');
@@ -472,8 +375,6 @@ export class IntentionBook {
     state.version = version;
     return toEntry(state)!;
   }
-
-  /** The agent ends its own plan as done or abandoned, with a real event as evidence. */
   close(input: IntentionCloseInput): IntentionEntry {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const intentionId = requiredText(input.intentionId, 'intention_id_required');
@@ -496,11 +397,6 @@ export class IntentionBook {
     state.version += 1;
     return toEntry(state)!;
   }
-
-  /**
-   * The owner vetoes a plan. It closes as `abandoned` with `closeReason: vetoed` and the owner's
-   * turn in `sourceRefs`; every read in the project sees it closed.
-   */
   veto(input: IntentionVetoInput): IntentionEntry {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const intentionId = requiredText(input.intentionId, 'intention_id_required');
@@ -521,11 +417,6 @@ export class IntentionBook {
     state.version += 1;
     return toEntry(state)!;
   }
-
-  /**
-   * Link the plan to a commitment that F16 already holds. The intention side closes as
-   * `converted`; no `COMMITMENT_*` row is written and the commitment stays a single entry.
-   */
   convert(input: IntentionConvertInput): IntentionEntry {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const intentionId = requiredText(input.intentionId, 'intention_id_required');
@@ -538,7 +429,6 @@ export class IntentionBook {
       if (state.closed.reason === 'converted' && state.closed.convertedTo === commitmentId) return toEntry(state)!;
       throw intentionError('invalid_intention_status', 'closed');
     }
-    // The debt is one commitment: a second intention cannot point at the same one.
     for (const other of states.values()) {
       if (other.base?.intentionId !== intentionId && other.closed?.convertedTo === commitmentId) {
         throw intentionError('invalid_intention_status', 'commitment already converted');
@@ -562,11 +452,6 @@ export class IntentionBook {
     state.version += 1;
     return toEntry(state)!;
   }
-
-  /**
-   * Register the plan's target time as an F2 wake intention. The ledger row records the wake id,
-   * so scheduling twice is one wake intention.
-   */
   schedule(input: IntentionScheduleInput): IntentionEntry {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const intentionId = requiredText(input.intentionId, 'intention_id_required');
@@ -593,8 +478,6 @@ export class IntentionBook {
     state.version = version;
     return toEntry(state)!;
   }
-
-  /** Every intention row for the project, oldest first. */
   audit(input: { projectId: string; intentionId?: string }): IntentionAuditEntry[] {
     const projectId = requiredText(input.projectId, 'project_id_required');
     return this.loadProjectRows(projectId)
@@ -606,7 +489,6 @@ export class IntentionBook {
         occurredAt: row.event.occurredAt,
       }));
   }
-
   private entries(projectId: string): IntentionEntry[] {
     const out: IntentionEntry[] = [];
     const signals = profileCorrectionSignals(this.events, projectId);
@@ -622,11 +504,6 @@ export class IntentionBook {
     }
     return out.sort((a, b) => b.openedAt - a.openedAt || b.version - a.version);
   }
-
-  /**
-   * Re-derive conversation intentions from the raw turns, in order. Closing is evaluated before
-   * opening, so a turn that reports a finished plan cannot also be read as its opening.
-   */
   private derive(projectId: string, stored: Map<string, StoredIntention> = new Map()): DerivedIntention[] {
     const derived: DerivedIntention[] = [];
     const byId = new Map<string, DerivedIntention>();
@@ -680,8 +557,6 @@ export class IntentionBook {
     }
     return derived;
   }
-
-  /** Completion evidence for a proposed intention, which the raw-turn derivation cannot see. */
   private evidenceFor(projectId: string, base: BaseIntention): ClosedIntention | undefined {
     for (const event of this.messageEvents(projectId)) {
       if (event.occurredAt < base.openedAt) continue;
@@ -706,7 +581,6 @@ export class IntentionBook {
     }
     return undefined;
   }
-
   private messageEvents(projectId: string): MemoryEvent[] {
     const out: MemoryEvent[] = [];
     const filters = { projectId: [projectId], eventType: ['RAW_EVENT_RECORDED' as const], order: 'desc' as const };
@@ -719,10 +593,8 @@ export class IntentionBook {
     return out.reverse().filter((event) => event.rawEventType === undefined
         || event.rawEventType === 'message'
         || event.rawEventType === 'task_event'
-        // An artifact row may close a plan by naming it, and that rule must see the row.
         || typeof metadataOf(event).completesIntention === 'string');
   }
-
   private states(projectId: string): Map<string, StoredIntention> {
     const states = new Map<string, StoredIntention>();
     for (const row of this.loadProjectRows(projectId)) {
@@ -744,7 +616,6 @@ export class IntentionBook {
     }
     return states;
   }
-
   private validatedRefs(projectId: string, refs: MemorySourceRef[] | undefined): MemorySourceRef[] {
     const unique = uniqRefs(Array.isArray(refs) ? refs : []);
     if (unique.length === 0) throw intentionError('invalid_source_refs');
@@ -754,14 +625,12 @@ export class IntentionBook {
     }
     return unique;
   }
-
   private evidenceEvent(projectId: string, eventId: string): MemoryEvent {
     const id = requiredText(eventId, 'invalid_intention_evidence');
     const event = this.events.getEvent(id);
     if (!event || (event.projectId ?? '') !== projectId) throw intentionError('invalid_intention_evidence', id);
     return event;
   }
-
   private appendOpened(projectId: string, intention: BaseIntention, now: number): void {
     this.events.append({
       streamId: `intention:${intention.intentionId}`,
@@ -773,7 +642,6 @@ export class IntentionBook {
       payload: { ...intention, projectId, version: 1 },
     });
   }
-
   private appendUpdated(
     projectId: string,
     intentionId: string,
@@ -791,7 +659,6 @@ export class IntentionBook {
       payload: { intentionId, projectId, ...patch, version },
     });
   }
-
   private appendClosed(projectId: string, intention: BaseIntention, close: ClosedIntention, now: number): void {
     this.events.append({
       streamId: `intention:${intention.intentionId}`,
@@ -813,13 +680,11 @@ export class IntentionBook {
       },
     });
   }
-
   private limitOf(value: number | undefined): number {
     const limit = value ?? INTENTION_DEFAULT_LIMIT;
     if (!Number.isInteger(limit) || limit <= 0) throw intentionError('invalid_limit', String(value));
     return Math.min(limit, INTENTION_MAX_LIMIT);
   }
-
   private loadProjectRows(projectId: string): Array<{ event: MemoryEvent; payload: Record<string, unknown> }> {
     const rows: Array<{ event: MemoryEvent; payload: Record<string, unknown> }> = [];
     const filters = { projectId: [projectId], eventType: [...INTENTION_EVENT_TYPES], order: 'asc' as const };
@@ -832,7 +697,6 @@ export class IntentionBook {
     return rows;
   }
 }
-
 function baseFromPayload(payload: Record<string, unknown>): BaseIntention | undefined {
   const intentionId = typeof payload.intentionId === 'string' ? payload.intentionId : '';
   const content = typeof payload.content === 'string' ? payload.content : '';
@@ -848,7 +712,6 @@ function baseFromPayload(payload: Record<string, unknown>): BaseIntention | unde
     openedAt: Number(payload.openedAt ?? 0),
   };
 }
-
 function applyUpdate(state: StoredIntention, payload: Record<string, unknown>): void {
   if (!state.base) return;
   if (typeof payload.content === 'string' && payload.content.trim()) state.base.content = payload.content;
@@ -857,7 +720,6 @@ function applyUpdate(state: StoredIntention, payload: Record<string, unknown>): 
   if (typeof payload.wakeIntentionId === 'string') state.base.wakeIntentionId = payload.wakeIntentionId;
   state.updatedAt = Number(payload.updatedAt ?? state.updatedAt ?? 0) || undefined;
 }
-
 function closedFromPayload(payload: Record<string, unknown>): ClosedIntention | undefined {
   const status = payload.status;
   const reason = payload.closeReason;

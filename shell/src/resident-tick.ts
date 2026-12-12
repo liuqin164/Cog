@@ -5,7 +5,6 @@ import { rotateLogFile, SERVICE_LOG_MAX_BYTES } from './log-rotation.ts';
 import { formatBytes, memoryPressureAction, readMemoryUsage } from './memory.ts';
 import { emergenceLabel, enqueueAway } from './presence.ts';
 import { settleWithin } from './run-loop.ts';
-
 const DREAM_RETRY_BASE_MS = 5 * 60_000;
 const DREAM_RETRY_CAP_MS = 30 * 60_000;
 const DREAM_MAX_ATTEMPTS_PER_NIGHT = 5;
@@ -16,15 +15,12 @@ const DREAM_DAY_BACKLOG = 2;
 const SNAPSHOT_INTERVAL_MS = 24 * 60 * 60_000;
 const SNAPSHOT_RETRY_BASE_MS = 5 * 60_000;
 const SNAPSHOT_RETRY_CAP_MS = 30 * 60_000;
-
 const EMERGENCE_DAILY_LIMIT = 8;
 const MAX_EMERGENCE_CONSUMED = 500;
-
 const SURFACING_REPLY_STOP_UNITS = new Set([
   '今天', '明天', '现在', '时候', '可以', '一下', '这个', '那个', '我们', '你们', '他们',
   '什么', '怎么', '记得', '提醒', '告诉', '已经', '还是', '就是', '因为', '所以', '但是', '然后',
 ]);
-
 function surfacingReplyUnits(text: string): Set<string> {
   const normalized = text.toLowerCase();
   const units = new Set<string>(normalized.match(/[a-z0-9]{3,}/gu) ?? []);
@@ -37,7 +33,6 @@ function surfacingReplyUnits(text: string): Set<string> {
   }
   return units;
 }
-
 function targetsSurfacing(reply: string, content: string): boolean {
   const replyUnits = surfacingReplyUnits(reply);
   for (const unit of surfacingReplyUnits(content)) {
@@ -45,7 +40,6 @@ function targetsSurfacing(reply: string, content: string): boolean {
   }
   return false;
 }
-
 interface DreamTriggerDecision {
   start: boolean;
   reason: 'already_dreamed' | 'gave_up' | 'retry_wait' | 'idle_short' | 'backlog_low' | 'idle_and_backlog';
@@ -56,14 +50,12 @@ interface DreamTriggerDecision {
   backlogEvents: number;
   backlogEpisodes: number;
 }
-
 interface FreshnessReadings {
   measuredAt: number;
   unembeddedEvents: number;
   oldestUnembeddedAgeMs: number;
   unboundEvents: number;
 }
-
 export class ResidentTick {
   freshness?: FreshnessReadings;
   private backfillInFlight = false;
@@ -75,9 +67,7 @@ export class ResidentTick {
   private lastFreshnessPassAt?: number;
   private embeddingRowCursor = 0;
   private bindingSeqCursor?: number;
-
   constructor(private readonly shell: CompanionShell) {}
-
   async duringDreamHold<T>(work: () => Promise<T>): Promise<T> {
     this.dreamHold += 1;
     try {
@@ -87,7 +77,6 @@ export class ResidentTick {
       this.dreamHold -= 1;
     }
   }
-
   async tick(at = this.shell.now()): Promise<void> {
     if (this.tickInFlight) {
       this.shell.trace.append('tick_skipped', { reason: 'in_flight', at });
@@ -103,11 +92,9 @@ export class ResidentTick {
       if (this.tickPromise === work) this.tickPromise = undefined;
     }
   }
-
   async settle(timeoutMs: number): Promise<boolean> {
     return await settleWithin([this.tickPromise], timeoutMs);
   }
-
   private async tickOnce(at: number): Promise<void> {
     this.rotateServiceLog();
     this.sweepSurfacing(at);
@@ -245,7 +232,6 @@ export class ResidentTick {
       }
     }
   }
-
   private traceDreamDecision(dream: DreamTriggerDecision, at: number): void {
     this.shell.trace.append('dream_trigger', {
       projectId: this.shell.config.projectId,
@@ -259,7 +245,6 @@ export class ResidentTick {
       backlogEpisodes: dream.backlogEpisodes,
     }, at);
   }
-
   private compileProactiveBooks(at: number): void {
     const projectId = this.shell.config.projectId;
     try {
@@ -279,7 +264,6 @@ export class ResidentTick {
       this.shell.trace.append('proactive_compile_failed', { at, message: error instanceof Error ? error.message : String(error) });
     }
   }
-
   private async backfillFreshness(at: number): Promise<void> {
     if (this.backfillInFlight) return;
     if (this.lastFreshnessPassAt !== undefined && at - this.lastFreshnessPassAt < this.shell.config.freshness.intervalMs) return;
@@ -324,11 +308,9 @@ export class ResidentTick {
       this.backfillInFlight = false;
     }
   }
-
   private latestEventId(projectId: string): string {
     return this.shell.backend.latestEventId(projectId);
   }
-
   private runKernelWakeTick(at: number): void {
     try {
       const result = this.shell.backend.runWakeTick({ projectId: this.shell.config.projectId, agentId: this.shell.config.agentId, now: at });
@@ -343,7 +325,6 @@ export class ResidentTick {
       this.shell.trace.append('wake_tick_failed', { at, message: error instanceof Error ? error.message : String(error) });
     }
   }
-
   private emergenceKey(candidate: { id: string; source?: string; observedAt?: number; sourceRefs?: Array<{ eventId?: string }> }): string {
     if (candidate.source === 'commitment') {
       const commitmentId = candidate.id.slice('surfacing:commitment:'.length);
@@ -354,18 +335,15 @@ export class ResidentTick {
     }
     return `${candidate.sourceRefs?.[0]?.eventId ?? candidate.id}@${candidate.observedAt ?? ''}`;
   }
-
   private emergenceConsumed(candidate: { id: string; source?: string; observedAt?: number; sourceRefs?: Array<{ eventId?: string }> }): boolean {
     return (this.shell.machine.runtime.emergence?.consumed ?? []).includes(this.emergenceKey(candidate));
   }
-
   private emergenceAllowed(at: number): boolean {
     if (this.shell.statusFace.dailyBudgetExceeded(at)) return false;
     const state = this.shell.machine.runtime.emergence;
     if (!state) return true;
     return state.day !== this.shell.statusFace.localDay(at) || state.count < EMERGENCE_DAILY_LIMIT;
   }
-
   private consumeEmergence(candidate: { id: string; source?: string; observedAt?: number; sourceRefs?: Array<{ eventId?: string }> }, at: number): void {
     const key = this.emergenceKey(candidate);
     const day = this.shell.statusFace.localDay(at);
@@ -375,7 +353,6 @@ export class ResidentTick {
     this.shell.machine.updateRuntime({ emergence: { day, count, consumed } });
     this.shell.trace.append('emergence_consumed', { projectId: this.shell.config.projectId, id: candidate.id, key, day, count });
   }
-
   private deliveryInput(candidate: { id: string; source?: SurfacingSource; sensitivity?: 'daily' | 'private' | 'high'; confidence?: number; freshness?: { observedAt: number; ageMs: number; expiresAt: number | null; expired: boolean }; observedAt?: number }, at: number): DeliveryCandidateInput {
     return {
       candidateId: candidate.id,
@@ -385,7 +362,6 @@ export class ResidentTick {
       freshness: candidate.freshness ?? { observedAt: candidate.observedAt ?? at, ageMs: 0, expiresAt: null, expired: false },
     };
   }
-
   private async speakEmergence(candidate: { id: string; text: string; reason: string; source?: SurfacingSource; sourceRefs?: Array<{ eventId?: string; sourceId?: string; contentHash?: string }> }, at: number, strength: 'proactive' | 'incidental', channelId: string): Promise<void> {
     try {
       this.shell.backend.deliverSurfacing({
@@ -415,7 +391,6 @@ export class ResidentTick {
       this.shell.trace.append('emergence_run', { projectId: this.shell.config.projectId, id: candidate.id, ok });
     }
   }
-
   writeSurfacingFeedback(prior: { candidateId: string; sourceRefs: Array<{ eventId?: string; sourceId?: string; contentHash?: string }> }, outcome: SurfacingFeedbackOutcome): void {
     try {
       this.shell.backend.recordSurfacingFeedback({
@@ -430,7 +405,6 @@ export class ResidentTick {
       this.shell.trace.append('surfacing_feedback_failed', { candidateId: prior.candidateId, outcome, message: error instanceof Error ? error.message : String(error) });
     }
   }
-
   observeSurfacingReply(text: string): void {
     const projectId = this.shell.config.projectId;
     for (const entry of this.shell.backend.surfacingPending({ projectId })) {
@@ -438,7 +412,6 @@ export class ResidentTick {
     }
     this.sweepSurfacing(this.shell.now());
   }
-
   sweepSurfacing(at = this.shell.now()): void {
     const lastActiveAt = this.shell.machine.runtime.lastInteractionAt;
     if (lastActiveAt === undefined) return;
@@ -455,7 +428,6 @@ export class ResidentTick {
       this.writeSurfacingFeedback(entry, 'ignored');
     }
   }
-
   private reportHealth(at: number): void {
     try {
       this.shell.kernel.health.check({ now: at });
@@ -484,7 +456,6 @@ export class ResidentTick {
       this.shell.trace.append('health_check_failed', { message: error instanceof Error ? error.message : String(error) });
     }
   }
-
   private reportMemoryPressure(at: number): void {
     const memory = readMemoryUsage();
     const action = memoryPressureAction(memory, this.shell.memoryWarned);
@@ -505,7 +476,6 @@ export class ResidentTick {
     }, at);
     void this.shell.host.bus.emit('companion_emergence', { id: 'health:memory-pressure', reason: emergenceLabel('memory_notice'), text, strength: 'proactive', channelId: this.shell.currentChannelId() });
   }
-
   rotateServiceLog(): void {
     const path = join(this.shell.config.dataDir, 'service.log');
     try {
@@ -515,7 +485,6 @@ export class ResidentTick {
       this.shell.trace.append('service_log_rotate_failed', { path, message: error instanceof Error ? error.message : String(error) });
     }
   }
-
   injectTimeContext(reason: string, at = this.shell.now()): void {
     let kernelLine: string[] = [];
     try {
@@ -527,7 +496,6 @@ export class ResidentTick {
     const block = this.shell.clock!.timeContextBlock(at, kernelLine);
     this.shell.trace.append('time_context_injected', { block, reason });
   }
-
   private async applyDueWakeIntent(at: number): Promise<void> {
     const due = this.shell.clock!.dueWakeIntent(at);
     if (!due) return;
@@ -536,7 +504,6 @@ export class ResidentTick {
     this.injectTimeContext(`wake_intent:${due.id}`, at);
     await this.shell.machine.dispatch('context_injected', { reason: 'wake_intent' });
   }
-
   private deferDueWakeIntent(at: number): void {
     const due = this.shell.clock!.dueWakeIntent(at);
     if (!due) return;
@@ -552,7 +519,6 @@ export class ResidentTick {
     });
     this.shell.trace.append('wake_intent_deferred', { id: due.id, reason: due.reason, at });
   }
-
   private async maybeSnapshot(at: number): Promise<void> {
     const last = this.shell.machine.runtime.lastSnapshotAt;
     if (last !== undefined && at - last < SNAPSHOT_INTERVAL_MS) return;
@@ -582,7 +548,6 @@ export class ResidentTick {
       });
     }
   }
-
   private dreamDecision(at: number): DreamTriggerDecision {
     const clock = this.shell.clock!;
     const night = clock.dreamWindowOpen(at);
@@ -608,7 +573,6 @@ export class ResidentTick {
     if (backlog.events + backlog.episodes < backlogMin) return { ...metrics, start: false, reason: 'backlog_low' };
     return { ...metrics, start: true, reason: 'idle_and_backlog' };
   }
-
   private dreamBacklog(at: number): { events: number; episodes: number } {
     const date = this.shell.clock!.dreamTargetDate(at);
     const projectId = this.shell.config.projectId;
@@ -623,12 +587,10 @@ export class ResidentTick {
     const status = this.shell.kernel.getEpisodeDreamStatus(projectId);
     return { events, episodes: status.pending + status.retryScheduled + status.failedRetryable };
   }
-
   private dreamSkippedDays(localDate: string): number {
     const last = this.shell.machine.runtime.lastDreamDate;
     return last ? Math.max(0, this.shell.clock!.daysBetween(last, localDate) - 1) : 0;
   }
-
   private scheduleDreamRetry(night: string, at: number): { attempts: number; nextAt?: number; gaveUp: boolean } {
     const prior = this.shell.machine.runtime.dreamRetry;
     const attempts = prior?.night === night ? prior.attempts + 1 : 1;
@@ -642,7 +604,6 @@ export class ResidentTick {
     this.shell.trace.append('dream_retry_scheduled', { night, attempts, nextAt, delayMs: nextAt - at, gaveUp: false, clockAt: at });
     return { attempts, nextAt, gaveUp: false };
   }
-
   async runDream(at = this.shell.now()): Promise<void> {
     const suspended = this.shell.machine.state === 'SUSPENDED';
     const localDate = this.shell.clock!.dreamTargetDate(at);
@@ -709,7 +670,6 @@ export class ResidentTick {
       await this.failDream(night, at, localDate, message);
     }
   }
-
   private async failDream(night: string, at: number, localDate: string, message: string): Promise<void> {
     const retry = this.scheduleDreamRetry(night, at);
     this.shell.trace.append('dream_failed', {
@@ -726,5 +686,4 @@ export class ResidentTick {
     }
     await this.shell.machine.dispatch('dream_failed', { reason: `dream_failed:${message}` });
   }
-
 }

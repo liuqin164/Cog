@@ -12,21 +12,18 @@ import type { BeliefCandidate } from '../types/index.js';
 import { projectScope } from '../topology/ProjectScope.js';
 import { asRecord } from '../utils/Values.js';
 import { upsertFrameRelationBelief } from '../belief/FrameRelationBeliefs.js';
-
 export type DeepWritePromotionOutcome =
   | 'promote_provisional'
   | 'promote_verified'
   | 'needs_confirmation'
   | 'keep_candidate'
   | 'reject';
-
 export interface DeepWritePromotionDecision {
   outcome: DeepWritePromotionOutcome;
   reason: string;
   targetType?: string;
   targetId?: string;
 }
-
 export interface DeepWritePromotionPolicyDeps {
   candidateStore: DeepWriteCandidateStore;
   factStore?: FactStore;
@@ -37,15 +34,12 @@ export interface DeepWritePromotionPolicyDeps {
   minPromoteConfidence: number;
   promoteCausalLinks?: boolean;
 }
-
 export interface DeepWritePromotionOptions {
   projectId?: string;
 }
-
 export interface DeepWriteEvaluationOptions {
   reviewConfirmed?: boolean;
 }
-
 function stringField(record: Record<string, unknown>, keys: string[]): string | undefined {
   for (const key of keys) {
     const value = record[key];
@@ -54,7 +48,6 @@ function stringField(record: Record<string, unknown>, keys: string[]): string | 
   }
   return undefined;
 }
-
 function numberField(record: Record<string, unknown>, keys: string[]): number | undefined {
   for (const key of keys) {
     const value = record[key];
@@ -63,23 +56,18 @@ function numberField(record: Record<string, unknown>, keys: string[]): number | 
   }
   return undefined;
 }
-
 function sourceOf(record: Record<string, unknown>): string {
   return String(record.source || record.sourceType || record.attribution || '').toLowerCase();
 }
-
 function durabilityOf(record: Record<string, unknown>): string {
   return String(record.durability || record.memoryDurability || '').toLowerCase();
 }
-
 function riskOf(record: Record<string, unknown>): string {
   return String(record.risk || record.claimRisk || '').toLowerCase();
 }
-
 function evidenceArray(candidate: DeepWriteCandidateRecord): unknown[] {
   return Array.isArray(candidate.evidence) ? candidate.evidence : [];
 }
-
 function hasExplicitUserSource(record: Record<string, unknown>): boolean {
   const source = sourceOf(record);
   return source.includes('explicit_user')
@@ -87,11 +75,9 @@ function hasExplicitUserSource(record: Record<string, unknown>): boolean {
     || source === 'user'
     || source === 'user_input';
 }
-
 function hasMixedSource(record: Record<string, unknown>): boolean {
   return sourceOf(record).includes('mixed');
 }
-
 function isInferenceOnly(record: Record<string, unknown>): boolean {
   const source = sourceOf(record);
   const risk = riskOf(record);
@@ -104,14 +90,12 @@ function isInferenceOnly(record: Record<string, unknown>): boolean {
     || risk.includes('metaphor')
     || risk.includes('emotion');
 }
-
 function hasUserTurnEvidence(candidate: DeepWriteCandidateRecord): boolean {
   return evidenceArray(candidate).some((item) => {
     const record = asRecord(item);
     return String(record.role || record.turnRole || '').toLowerCase() === 'user';
   });
 }
-
 function isOrganizationCandidate(type: string): boolean {
   return type === 'correction'
     || type === 'semantic_tags'
@@ -119,7 +103,6 @@ function isOrganizationCandidate(type: string): boolean {
     || type === 'semantic_relation'
     || type === 'edge_adjustment';
 }
-
 function isSummaryLikeCandidate(type: string): boolean {
   return type === 'summary'
     || type === 'session_summary'
@@ -128,14 +111,12 @@ function isSummaryLikeCandidate(type: string): boolean {
     || type === 'failure_lesson'
     || type === 'diagnostic_conclusion';
 }
-
 function isPreferenceLikeCandidate(type: string): boolean {
   return type === 'preferences'
     || type === 'user_preference'
     || type === 'boundary'
     || type === 'long_term_goal';
 }
-
 function promotedSummaryContent(type: string, content: Record<string, unknown>): Record<string, unknown> {
   const text = stringField(content, ['summary', 'statement', 'text', 'content', 'recommendation', 'rootCause', 'newStatement']);
   const topic = stringField(content, ['topic', 'category', 'candidateBucket']);
@@ -147,7 +128,6 @@ function promotedSummaryContent(type: string, content: Record<string, unknown>):
     topic,
   };
 }
-
 function promotedPreferenceContent(type: string, content: Record<string, unknown>): Record<string, unknown> {
   const value = stringField(content, ['object', 'objectValue', 'value', 'preferenceValue', 'statement', 'summary', 'text']);
   return {
@@ -158,26 +138,21 @@ function promotedPreferenceContent(type: string, content: Record<string, unknown
     source: stringField(content, ['source']) || 'deep_write_preference_candidate',
   };
 }
-
 export class DeepWritePromotionPolicy {
   constructor(private readonly deps: DeepWritePromotionPolicyDeps) {}
-
   setRelationStore(store: GraphEdgeStoreLike): void {
     this.deps.relationStore = store;
   }
-
   promoteRun(runId: string): DeepWritePromotionDecision[] {
     const candidates = this.deps.candidateStore.listCandidatesByRun(runId);
     return candidates.map((candidate) => this.atomicEvaluate(candidate));
   }
-
   promotePending(limit: number = 100, options: DeepWritePromotionOptions = {}): DeepWritePromotionDecision[] {
     const candidates = options.projectId !== undefined
       ? this.deps.candidateStore.listCandidates({ statuses: ['candidate'], projectId: options.projectId, limit, priority: true })
       : this.deps.candidateStore.listCandidatesByStatus(['candidate'], { limit, priority: true });
     return candidates.map((candidate) => this.atomicEvaluate(candidate));
   }
-
   private atomicEvaluate(candidate: DeepWriteCandidateRecord): DeepWritePromotionDecision {
     return this.deps.candidateStore.getDatabase().transaction(() => {
       if (!this.deps.candidateStore.claimCandidate(candidate.candidateId)) {
@@ -195,12 +170,10 @@ export class DeepWritePromotionPolicy {
       return decision;
     })();
   }
-
   evaluateAndApply(candidate: DeepWriteCandidateRecord, options: DeepWriteEvaluationOptions = {}): DeepWritePromotionDecision {
     if (candidate.status !== 'candidate' && candidate.status !== 'promoting') {
       return this.keep(candidate, `status_${candidate.status}_not_promotable`);
     }
-
     const content = asRecord(candidate.content);
     const run = this.deps.candidateStore.getRun(candidate.runId);
     if (!run) return this.mark(candidate, 'rejected', { outcome: 'reject', reason: 'promotion_run_missing' });
@@ -221,11 +194,9 @@ export class DeepWritePromotionPolicy {
     if (evidenceArray(candidate).length === 0) {
       return this.mark(candidate, 'rejected', { outcome: 'reject', reason: 'missing_evidence' });
     }
-
     if (isOrganizationCandidate(candidate.candidateType)) {
       return this.promoteOrganizationCandidate(candidate, content, options);
     }
-
     if (isSummaryLikeCandidate(candidate.candidateType)) {
       if (candidate.confidence < 0.72 && !options.reviewConfirmed) {
         return this.mark(candidate, 'needs_confirmation', {
@@ -235,7 +206,6 @@ export class DeepWritePromotionPolicy {
       }
       return this.promoteSummary(candidate, promotedSummaryContent(candidate.candidateType, content));
     }
-
     if (isPreferenceLikeCandidate(candidate.candidateType)) {
       if (candidate.confidence < 0.74 && !options.reviewConfirmed) {
         return this.mark(candidate, 'needs_confirmation', {
@@ -251,42 +221,35 @@ export class DeepWritePromotionPolicy {
       }
       return this.promotePreference(candidate, promotedPreferenceContent(candidate.candidateType, content));
     }
-
     if (candidate.confidence < this.deps.minPromoteConfidence && !options.reviewConfirmed) {
       return this.mark(candidate, 'needs_confirmation', {
         outcome: 'needs_confirmation',
         reason: 'below_min_promote_confidence'
       });
     }
-
     if (isInferenceOnly(content) && !options.reviewConfirmed) {
       return this.mark(candidate, 'needs_confirmation', {
         outcome: 'needs_confirmation',
         reason: 'inference_or_assistant_claim_not_auto_promoted'
       });
     }
-
     if (candidate.candidateType === 'summary') return this.promoteSummary(candidate, content);
     if (candidate.candidateType === 'relations') return this.promoteRelation(candidate, content, options);
     if (candidate.candidateType === 'causalLinks') return this.promoteCausalLink(candidate, content);
-
     if (!hasExplicitUserSource(content) && !options.reviewConfirmed) {
       return this.mark(candidate, 'needs_confirmation', {
         outcome: 'needs_confirmation',
         reason: 'not_explicit_user_source'
       });
     }
-
     if (candidate.candidateType === 'facts') return this.promoteFact(candidate, content);
     if (candidate.candidateType === 'preferences') return this.promotePreference(candidate, content);
     if (candidate.candidateType === 'entities') return this.promoteEntity(candidate, content);
-
     return this.mark(candidate, 'needs_confirmation', {
       outcome: 'needs_confirmation',
       reason: `${candidate.candidateType}_requires_review`
     });
   }
-
   private promoteOrganizationCandidate(candidate: DeepWriteCandidateRecord, content: Record<string, unknown>, options: DeepWriteEvaluationOptions = {}): DeepWritePromotionDecision {
     if (candidate.confidence < 0.6 && !options.reviewConfirmed) {
       return this.mark(candidate, 'needs_confirmation', {
@@ -316,7 +279,6 @@ export class DeepWritePromotionPolicy {
       targetId: candidate.promotionTargetId || stringField(content, ['sourceEventId', 'targetEventId', 'topicPath'])
     });
   }
-
   private promoteFact(candidate: DeepWriteCandidateRecord, content: Record<string, unknown>): DeepWritePromotionDecision {
     if (!this.deps.factStore) return this.keep(candidate, 'fact_store_unavailable');
     const provenance = this.resolveProvenance(candidate);
@@ -325,14 +287,12 @@ export class DeepWritePromotionPolicy {
     const predicateFamily = stringField(content, ['predicateFamily', 'predicate', 'relation', 'kind']) || 'deep_write_fact';
     const object = stringField(content, ['object', 'objectValue', 'value', 'predicateValue', 'statement']);
     const sourceText = stringField(content, ['sourceText', 'statement', 'text', 'summary']) || object;
-
     if (!neuronId || !subject || !object || !sourceText) {
       return this.mark(candidate, 'needs_confirmation', {
         outcome: 'needs_confirmation',
         reason: 'fact_missing_required_fields'
       });
     }
-
     const status: FactRecord['status'] = candidate.confidence >= 0.95 && evidenceArray(candidate).length > 1
       ? 'verified'
       : 'provisional';
@@ -358,7 +318,6 @@ export class DeepWritePromotionPolicy {
         deep_write_status: status
       }
     }], runProjectId);
-
     return this.mark(candidate, 'promoted', {
       outcome: status === 'verified' ? 'promote_verified' : 'promote_provisional',
       reason: 'explicit_user_fact_promoted',
@@ -366,7 +325,6 @@ export class DeepWritePromotionPolicy {
       targetId: fact.factId
     });
   }
-
   private promoteSummary(candidate: DeepWriteCandidateRecord, content: Record<string, unknown>): DeepWritePromotionDecision {
     if (!this.deps.summaryStore) return this.keep(candidate, 'summary_store_unavailable');
     if (!hasUserTurnEvidence(candidate)) {
@@ -383,7 +341,6 @@ export class DeepWritePromotionPolicy {
         reason: 'summary_missing_required_fields'
       });
     }
-
     const scope = stringField(content, ['scope']) as 'turn_window' | 'session' | 'day' | 'project' | undefined;
     const record = this.deps.summaryStore.insertSummary({
       projectId: provenance.projectId,
@@ -400,7 +357,6 @@ export class DeepWritePromotionPolicy {
       createdAt: candidate.createdAt,
       updatedAt: candidate.createdAt
     });
-
     return this.mark(candidate, 'promoted', {
       outcome: 'promote_provisional',
       reason: 'evidence_backed_summary_promoted',
@@ -408,12 +364,10 @@ export class DeepWritePromotionPolicy {
       targetId: record.summaryId
     });
   }
-
   private promoteRelation(candidate: DeepWriteCandidateRecord, content: Record<string, unknown>, options: DeepWriteEvaluationOptions = {}): DeepWritePromotionDecision {
     if (candidate.promotionTargetType === 'belief') return this.promoteRelationBelief(candidate, content, options);
     return this.promoteGraphEdge(candidate, content, 'deep_write_relation', false);
   }
-
   private promoteRelationBelief(candidate: DeepWriteCandidateRecord, content: Record<string, unknown>, options: DeepWriteEvaluationOptions): DeepWritePromotionDecision {
     if (!this.deps.beliefStore) return this.keep(candidate, 'belief_store_unavailable');
     if (!options.reviewConfirmed) return this.mark(candidate, 'needs_confirmation', { outcome: 'needs_confirmation', reason: 'frame_relation_requires_review' });
@@ -422,7 +376,6 @@ export class DeepWritePromotionPolicy {
       ? this.mark(candidate, 'promoted', { outcome: 'promote_provisional', reason: 'frame_relation_confirmed_by_review', targetType: 'belief', targetId: outcome.beliefId })
       : this.mark(candidate, 'needs_confirmation', { outcome: 'needs_confirmation', reason: outcome.reason! });
   }
-
   private promoteCausalLink(candidate: DeepWriteCandidateRecord, content: Record<string, unknown>): DeepWritePromotionDecision {
     if (!this.deps.promoteCausalLinks) {
       return this.mark(candidate, 'needs_confirmation', {
@@ -438,7 +391,6 @@ export class DeepWritePromotionPolicy {
     }
     return this.promoteGraphEdge(candidate, content, 'deep_write_causal', true);
   }
-
   private promoteGraphEdge(
     candidate: DeepWriteCandidateRecord,
     content: Record<string, unknown>,
@@ -453,7 +405,6 @@ export class DeepWritePromotionPolicy {
         reason: 'relation_requires_explicit_user_or_mixed_user_evidence'
       });
     }
-
     const fromName = stringField(content, ['from', 'source', 'subject', 'cause', 'entityA', 'left']);
     const toName = stringField(content, ['to', 'target', 'object', 'effect', 'entityB', 'right']);
     const projectId = this.deps.candidateStore.getRun(candidate.runId)?.projectId;
@@ -465,7 +416,6 @@ export class DeepWritePromotionPolicy {
         reason: 'endpoints_not_promoted'
       });
     }
-
     if (!this.deps.relationStore.appendEdge) return this.keep(candidate, 'relation_store_append_unavailable');
     const edge = this.deps.relationStore.appendEdge({
       fromNodeId: fromEntity.entityId,
@@ -488,7 +438,6 @@ export class DeepWritePromotionPolicy {
         deep_write_candidate_type: candidate.candidateType
       }
     });
-
     return this.mark(candidate, 'promoted', {
       outcome: 'promote_provisional',
       reason: `${edgeType}_promoted`,
@@ -496,7 +445,6 @@ export class DeepWritePromotionPolicy {
       targetId: edge.edgeRecordId
     });
   }
-
   private resolveEntity(name: string | undefined, type?: string, projectId?: string): { entityId: string } | undefined {
     if (!name || !this.deps.entityStore) return undefined;
     return this.deps.entityStore.findByCanonicalName(name, type, projectId)
@@ -505,7 +453,6 @@ export class DeepWritePromotionPolicy {
       || this.deps.entityStore.findByAlias(name, undefined, projectId)
       || undefined;
   }
-
   private promotePreference(candidate: DeepWriteCandidateRecord, content: Record<string, unknown>): DeepWritePromotionDecision {
     if (!this.deps.beliefStore) return this.keep(candidate, 'belief_store_unavailable');
     const provenance = this.resolveProvenance(candidate);
@@ -520,7 +467,6 @@ export class DeepWritePromotionPolicy {
         reason: 'preference_missing_required_fields'
       });
     }
-
     const beliefCandidate: BeliefCandidate = {
       projectId: provenance.projectId,
       scope: 'project',
@@ -555,7 +501,6 @@ export class DeepWritePromotionPolicy {
         reason: result.decision.rejectReason || 'belief_rejected_by_conflict_policy'
       });
     }
-
     return this.mark(candidate, 'promoted', {
       outcome: 'promote_provisional',
       reason: 'explicit_user_preference_promoted',
@@ -563,7 +508,6 @@ export class DeepWritePromotionPolicy {
       targetId: result.belief.id
     });
   }
-
   private promoteEntity(candidate: DeepWriteCandidateRecord, content: Record<string, unknown>): DeepWritePromotionDecision {
     if (!this.deps.entityStore) return this.keep(candidate, 'entity_store_unavailable');
     const name = stringField(content, ['canonicalName', 'name', 'entity', 'displayName']);
@@ -574,7 +518,6 @@ export class DeepWritePromotionPolicy {
         reason: 'entity_missing_name'
       });
     }
-
     const aliases = Array.isArray(content.aliases)
       ? content.aliases.filter((value): value is string => typeof value === 'string')
       : [];
@@ -596,7 +539,6 @@ export class DeepWritePromotionPolicy {
         deep_write_candidate_type: candidate.candidateType
       }
     });
-
     return this.mark(candidate, 'promoted', {
       outcome: 'promote_provisional',
       reason: 'explicit_user_entity_promoted',
@@ -604,7 +546,6 @@ export class DeepWritePromotionPolicy {
       targetId: entity.entityId
     });
   }
-
   private keep(candidate: DeepWriteCandidateRecord, reason: string): DeepWritePromotionDecision {
     return {
       outcome: 'keep_candidate',
@@ -613,7 +554,6 @@ export class DeepWritePromotionPolicy {
       targetId: candidate.promotionTargetId
     };
   }
-
   private resolveProvenance(candidate: DeepWriteCandidateRecord): {
     projectId: string;
     neuronIds: string[];
@@ -658,7 +598,6 @@ export class DeepWritePromotionPolicy {
     }
     return { projectId, neuronIds: [...neuronIds], eventIds: [...eventIds] };
   }
-
   private mark(
     candidate: DeepWriteCandidateRecord,
     status: DeepWriteCandidateStatus,

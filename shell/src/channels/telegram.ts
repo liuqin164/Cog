@@ -7,7 +7,6 @@ import type { CredentialService } from '../credentials.ts';
 import type { NativePlugin } from '../plugins/host.ts';
 import type { TraceLog } from '../trace.ts';
 import type { ChannelRegistry } from './registry.ts';
-
 export interface TelegramShell {
   submit(text: string, channel?: string, onRunStart?: (runId: string) => void): Promise<unknown>;
   runCommand(name: string, args?: string): Promise<{ text: string }>;
@@ -19,12 +18,10 @@ export interface TelegramShell {
     action: 'confirm' | 'intention' | 'forget';
   }): { text: string };
 }
-
 interface TelegramClock {
   now(): number;
   quietWindowOpen(at?: number): boolean;
 }
-
 export interface TelegramChannelOptions {
   shell: TelegramShell;
   contract: ChannelContract;
@@ -33,55 +30,45 @@ export interface TelegramChannelOptions {
   trace: TraceLog;
   dataDir: string;
 }
-
 export interface TelegramChannelPluginOptions {
   contract: ChannelContract;
   dataDir: string;
 }
-
 export type TelegramChannelState = 'disconnected' | 'pairing' | 'connected' | 'error';
-
 export interface TelegramChannelStatus {
   state: TelegramChannelState;
   detail?: string;
   pairingCode?: string;
 }
-
 interface TelegramConfig {
   credential?: string;
   ownerId?: string;
   apiBase: string;
 }
-
 interface TelegramMessage {
   text?: string;
   chat?: { id?: number | string; type?: string };
   from?: { id?: number | string };
 }
-
 interface TelegramCallbackQuery {
   id: string;
   data?: string;
   from?: { id?: number | string };
 }
-
 interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
   callback_query?: TelegramCallbackQuery;
 }
-
 const DEFAULT_API_BASE = 'https://api.telegram.org';
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const POLL_FAILURE_LIMIT = 3;
 const DRAFT_THROTTLE_MS = 1_000;
 const MESSAGE_EFFECT_COMPLETE = '5104841245755180586';
-
 function field(value: unknown): string | undefined {
   const result = typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
   return result === '' ? undefined : result;
 }
-
 function readTelegramConfig(dataDir: string): TelegramConfig | undefined {
   const path = join(dataDir, 'telegram-channel.json');
   if (!existsSync(path)) return undefined;
@@ -95,13 +82,11 @@ function readTelegramConfig(dataDir: string): TelegramConfig | undefined {
     apiBase: (field(parsed.apiBase) ?? DEFAULT_API_BASE).replace(/\/+$/u, ''),
   };
 }
-
 class TelegramApi {
   constructor(
     private readonly config: TelegramConfig,
     private readonly token: () => string,
   ) {}
-
   private async call(method: string, payload: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
     let response: Response;
     try {
@@ -118,32 +103,25 @@ class TelegramApi {
     if (!response.ok || body.ok !== true) throw new Error(`telegram_${method}_failed: ${body.description ?? response.status}`);
     return body.result;
   }
-
   async getUpdates(offset: number, signal: AbortSignal): Promise<TelegramUpdate[]> {
     return await this.call('getUpdates', { offset, timeout: 30, allowed_updates: ['message', 'callback_query'] }, signal) as TelegramUpdate[];
   }
-
   async sendMessage(chatId: string, text: string, replyMarkup?: unknown, effectId?: string): Promise<void> {
     await this.call('sendMessage', { chat_id: chatId, text, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }), ...(effectId === undefined ? {} : { message_effect_id: effectId }) });
   }
-
   async sendRichMessage(chatId: string, markdown: string, replyMarkup?: unknown, effectId?: string): Promise<void> {
     await this.call('sendRichMessage', { chat_id: chatId, rich_message: { markdown }, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }), ...(effectId === undefined ? {} : { message_effect_id: effectId }) });
   }
-
   async sendRichMessageDraft(chatId: string, draftId: number, markdown: string): Promise<void> {
     await this.call('sendRichMessageDraft', { chat_id: chatId, draft_id: draftId, rich_message: { markdown } });
   }
-
   async sendMessageDraft(chatId: string, draftId: number, text: string): Promise<void> {
     await this.call('sendMessageDraft', { chat_id: chatId, draft_id: draftId, text });
   }
-
   async answerCallbackQuery(id: string, text: string): Promise<void> {
     await this.call('answerCallbackQuery', { callback_query_id: id, text });
   }
 }
-
 export class TelegramChannel {
   private readonly configPath: string;
   private readonly api: TelegramApi;
@@ -161,7 +139,6 @@ export class TelegramChannel {
   private draftId = 0; private draftSend: Promise<void> = Promise.resolve();
   private failures = 0;
   private lastError?: string;
-
   constructor(
     private readonly options: TelegramChannelOptions,
     config?: TelegramConfig,
@@ -183,11 +160,9 @@ export class TelegramChannel {
       this.newPairingCode();
     }
   }
-
   start(): void {
     if (this.state === 'connected' || this.state === 'pairing') this.startPolling();
   }
-
   stop(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -195,7 +170,6 @@ export class TelegramChannel {
     this.stopPolling();
     this.setOffline();
   }
-
   card(): TelegramChannelStatus {
     const detail = this.state === 'connected'
       ? `owner ${this.config.ownerId}`
@@ -210,7 +184,6 @@ export class TelegramChannel {
       ...(this.state === 'pairing' && this.pairingCode ? { pairingCode: this.pairingCode } : {}),
     };
   }
-
   beginConnect(credential: string): TelegramChannelStatus {
     this.stopPolling();
     this.setOffline();
@@ -230,7 +203,6 @@ export class TelegramChannel {
     this.options.trace.append('telegram_connect_started', { credential });
     return this.card();
   }
-
   disconnect(): TelegramChannelStatus {
     this.stopPolling();
     this.setOffline();
@@ -285,7 +257,6 @@ export class TelegramChannel {
     if (name === 'companion_notice' && typeof payload?.text === 'string' && payload.text !== '') return void this.send(payload.text);
     if (name === 'companion_emergence') void this.onEmergence(payload);
   }
-
   private startDraft(runId: string, chatId: string): void {
     this.discardDraft();
     if (this.disposed || this.state !== 'connected') return;
@@ -293,7 +264,6 @@ export class TelegramChannel {
     this.draft = draft;
     this.flushDraft(draft);
   }
-
   private updateDraft(runId: string, text: string): void {
     const draft = this.draft;
     if (!draft || draft.runId !== runId) return;
@@ -302,7 +272,6 @@ export class TelegramChannel {
     draft.timer = setTimeout(() => this.flushDraft(draft), DRAFT_THROTTLE_MS);
     draft.timer.unref?.();
   }
-
   private flushDraft(draft: NonNullable<TelegramChannel['draft']>): void {
     if (draft.timer) clearTimeout(draft.timer);
     draft.timer = undefined;
@@ -326,26 +295,22 @@ export class TelegramChannel {
       }
     });
   }
-
   private discardDraft(runId?: string): void {
     const draft = this.draft;
     if (!draft || (runId !== undefined && draft.runId !== runId)) return;
     if (draft.timer) clearTimeout(draft.timer);
     this.draft = undefined;
   }
-
   private token(): string {
     if (!this.config.credential) throw new Error('telegram_credential_missing');
     const token = this.options.credentials.use(this.config.credential, 'telegram-channel').token;
     if (!token) throw new Error(`credential_field_missing: ${this.config.credential} has no token`);
     return token;
   }
-
   private newPairingCode(): void {
     this.pairingCode = randomBytes(3).toString('hex').toUpperCase();
     this.pairingExpiresAt = this.options.clock.now() + PAIRING_TTL_MS;
   }
-
   private persist(): void {
     mkdirSync(dirname(this.configPath), { recursive: true, mode: 0o700 });
     const data: Record<string, string> = { apiBase: this.config.apiBase };
@@ -354,7 +319,6 @@ export class TelegramChannel {
     writeFileSync(this.configPath, `${JSON.stringify(data)}\n`, { mode: 0o600 });
     chmodSync(this.configPath, 0o600);
   }
-
   private registerSession(): void {
     const ownerId = this.config.ownerId;
     if (!ownerId) return;
@@ -367,29 +331,24 @@ export class TelegramChannel {
     });
     this.options.contract.presence(this.session, { reachability: 'online', ownerActivity: 'idle' });
   }
-
   private setOnline(): void {
     if (this.session) this.options.contract.presence(this.session, { reachability: 'online', ownerActivity: 'idle' });
   }
-
   private setOffline(): void {
     if (!this.session) return;
     try {
       this.options.contract.presence(this.session, { reachability: 'offline', ownerActivity: 'away' });
     } catch {}
   }
-
   private startPolling(): void {
     if (this.disposed || this.poll || !this.config.credential) return;
     this.poll = new AbortController();
     void this.pollLoop(this.poll.signal);
   }
-
   private stopPolling(): void {
     this.poll?.abort();
     this.poll = undefined;
   }
-
   private async pollLoop(signal: AbortSignal): Promise<void> {
     while (!this.disposed && !signal.aborted) {
       try {
@@ -423,7 +382,6 @@ export class TelegramChannel {
       }
     }
   }
-
   private async handleUpdate(update: TelegramUpdate): Promise<void> {
     if (update.callback_query) {
       if (this.state === 'connected') await this.onCallback(update.callback_query);
@@ -471,7 +429,6 @@ export class TelegramChannel {
       this.options.trace.append('telegram_submit_failed', { message: error instanceof Error ? error.message : String(error) });
     });
   }
-
   private tryPair(message: TelegramMessage): void {
     const text = message.text?.trim().toUpperCase() ?? '';
     const ownerId = String(message.from?.id ?? '');
@@ -499,7 +456,6 @@ export class TelegramChannel {
     this.options.trace.append('telegram_paired', { ownerId, chatId });
     void this.send('已绑定。现在可以直接和同伴对话。');
   }
-
   private onProposal(proposal: any): void {
     if (this.state !== 'connected' || !proposal || proposal.status !== 'pending' || typeof proposal.id !== 'string') return;
     if (proposal.kind === 'credential') {
@@ -519,7 +475,6 @@ export class TelegramChannel {
       ]] },
     );
   }
-
   private async onCallback(query: TelegramCallbackQuery): Promise<void> {
     const accountId = String(query.from?.id ?? '');
     const receipt = (query.data ?? '').split('|');
@@ -564,7 +519,6 @@ export class TelegramChannel {
     await this.answer(query.id, text);
     await this.send(text);
   }
-
   private async onEmergence(payload: any): Promise<void> {
     if (this.state !== 'connected' || typeof payload?.id !== 'string' || typeof payload?.text !== 'string' || payload.text === '') return;
     if (payload.channelId !== undefined && payload.channelId !== this.session?.channelId) return;
@@ -586,7 +540,6 @@ export class TelegramChannel {
     this.options.trace.append('telegram_surfacing', { candidateId: payload.id, outcome: delivery.outcome });
     if (delivery.outcome === 'delivered') await this.send(payload.text);
   }
-
   onReceipt(receipt: AgentTurnReceipt): void {
     if (this.state !== 'connected' || !receipt?.sourceEventId) return;
     void this.send(receipt.text, {
@@ -597,7 +550,6 @@ export class TelegramChannel {
       ]],
     });
   }
-
   private async answer(callbackId: string, text: string): Promise<void> {
     try {
       await this.api.answerCallbackQuery(callbackId, text);
@@ -605,7 +557,6 @@ export class TelegramChannel {
       this.options.trace.append('telegram_callback_failed', { message: error instanceof Error ? error.message : String(error) });
     }
   }
-
   private async send(text: string, replyMarkup?: unknown, effectId?: string): Promise<void> {
     if (this.disposed || this.state !== 'connected' || !this.config.ownerId) return;
     if (text.length <= 32768) {
@@ -623,7 +574,6 @@ export class TelegramChannel {
     }
   }
 }
-
 export function telegramChannelPlugin(options: TelegramChannelPluginOptions): NativePlugin {
   return {
     name: 'telegram-channel',

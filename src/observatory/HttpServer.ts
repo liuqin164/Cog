@@ -1,7 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-
 import { createMemoryKernel, createMemoryKernelFromConfig, type MemoryKernel } from '../factory.js';
 import { ensureUsableTempSpace } from '../utils/SqliteTempDirectory.js';
 import { createObservatoryCandidateFace } from './candidates.js';
@@ -9,7 +8,6 @@ import { MemoryObservatory } from './MemoryObservatory.js';
 import { createObservatoryRoutes, OBSERVATORY_PREFIX, type ObservatoryChannelFace, type ObservatoryCredentialFace } from './routes.js';
 import { GoalBook } from '../goal/GoalBook.js';
 import { readObservatoryToken } from './token.js';
-
 export interface ObservatoryRuntime {
   kernel?: MemoryKernel;
   dbPath?: string;
@@ -18,26 +16,22 @@ export interface ObservatoryRuntime {
   connectedAgents?: () => string[];
   tracePath?: string;
 }
-
 export interface ObservatoryServerOptions extends ObservatoryRuntime {
   port: number;
   hostname?: string;
   credentials?: ObservatoryCredentialFace;
   channels?: ObservatoryChannelFace;
 }
-
 export interface ObservatoryServerHandle {
   url: string;
   port: number;
   stop(): void;
 }
-
 function resolveKernel(runtime: ObservatoryRuntime): MemoryKernel {
   if (runtime.kernel) return runtime.kernel;
   if (runtime.dbPath) return createMemoryKernel({ dbPath: runtime.dbPath });
   return createMemoryKernelFromConfig({ configPath: runtime.configPath, cwd: runtime.cwd });
 }
-
 export async function startObservatoryServer(options: ObservatoryServerOptions): Promise<ObservatoryServerHandle> {
   const hostname = options.hostname ?? '127.0.0.1';
   const kernel = resolveKernel(options);
@@ -45,13 +39,11 @@ export async function startObservatoryServer(options: ObservatoryServerOptions):
   const dataDir = kernel.databasePath && kernel.databasePath !== ':memory:' && !kernel.databasePath.startsWith('file:')
     ? dirname(kernel.databasePath)
     : undefined;
-
   const observatoryDb = openObservatoryDatabase(kernel);
   if (observatoryDb === null) {
     if (ownsKernel) kernel.close();
     throw new Error('observatory_requires_a_file_database');
   }
-
   const handleObservatory = createObservatoryRoutes(new MemoryObservatory({
     db: observatoryDb.db,
     nodeDetail: (nodeId, projectId) => kernel.memoryAtlasService.node(nodeId, {
@@ -81,7 +73,6 @@ export async function startObservatoryServer(options: ObservatoryServerOptions):
       done: (input) => new GoalBook(kernel.eventStore).confirmDone(input),
     },
   });
-
   const httpServer = Bun.serve({
     port: options.port,
     hostname,
@@ -90,7 +81,6 @@ export async function startObservatoryServer(options: ObservatoryServerOptions):
       return response ?? new Response('not_found', { status: 404 });
     },
   });
-
   const actualPort = httpServer.port ?? options.port;
   return {
     url: `http://127.0.0.1:${actualPort}${OBSERVATORY_PREFIX}/`,
@@ -102,7 +92,6 @@ export async function startObservatoryServer(options: ObservatoryServerOptions):
     },
   };
 }
-
 function openObservatoryDatabase(kernel: MemoryKernel): { db: Database; close: () => void } | null {
   const path = kernel.databasePath;
   if (!path || path === ':memory:' || path.startsWith('file:')) return null;
@@ -110,7 +99,6 @@ function openObservatoryDatabase(kernel: MemoryKernel): { db: Database; close: (
   ensureUsableTempSpace(db);
   return { db, close: () => db.close() };
 }
-
 function residentRunning(dataDir: string | undefined): boolean {
   if (!dataDir) return false;
   try {

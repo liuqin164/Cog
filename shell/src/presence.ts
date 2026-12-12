@@ -1,28 +1,17 @@
-/**
- * "你不在时发生了什么": the attach-time broadcast, built from durable ledgers only.
- *
- * Every line here is read back from something that already existed while the user was gone — the
- * trace's completed dreams, the runtime's accumulated emergence queue, the kernel's completed
- * commitments. Nothing is reconstructed from the TUI's memory, because the TUI was not running.
- */
 import type { MemoryKernel } from 'cogmem';
 import type { ShellRuntimeState } from './state/checkpoint.ts';
 import type { TraceRecord } from './trace.ts';
 import type { PresenceReport } from './tui/view.ts';
 import { describeUpgradeOutcome, type UpgradeOutcome } from './upgrade/records.ts';
-
 export interface AwayReportInput {
   projectId: string;
   runtime: ShellRuntimeState;
   trace: TraceRecord[];
   kernel: MemoryKernel;
   now: number;
-  /** How many emergence items to report; the queue itself is bounded at enqueue time. */
   limit?: number;
-  /** An upgrade outcome this process has already settled and not yet spoken. */
   upgrade?: UpgradeOutcome;
 }
-
 export function buildAwayReport(input: AwayReportInput): PresenceReport {
   const since = input.runtime.lastDetachAt;
   const limit = input.limit ?? 20;
@@ -35,8 +24,6 @@ export function buildAwayReport(input: AwayReportInput): PresenceReport {
     ...(input.upgrade ? { upgrade: { line: describeUpgradeOutcome(input.upgrade), status: input.upgrade.status } } : {}),
   };
 }
-
-/** A dream is durable in the trace (`dream_complete`); its summary is read back from the kernel. */
 function completedDreams(input: AwayReportInput): PresenceReport['dreams'] {
   const since = input.runtime.lastDetachAt;
   const dreams: PresenceReport['dreams'] = [];
@@ -55,7 +42,6 @@ function completedDreams(input: AwayReportInput): PresenceReport['dreams'] {
   }
   return dreams;
 }
-
 function dreamSummary(kernel: MemoryKernel, projectId: string, localDate: string): string | undefined {
   try {
     const events = kernel.getThreadEvents(`companion-dream:${localDate}`, { projectId, limit: 50 });
@@ -69,11 +55,6 @@ function dreamSummary(kernel: MemoryKernel, projectId: string, localDate: string
     return undefined;
   }
 }
-
-/**
- * A fulfilled commitment is a kernel row whose status became `completed` while the user was away.
- * The away window is what makes this "while you were gone" rather than "ever".
- */
 function completedCommitments(input: AwayReportInput): PresenceReport['commitments'] {
   const since = input.runtime.lastDetachAt ?? 0;
   try {
@@ -82,14 +63,10 @@ function completedCommitments(input: AwayReportInput): PresenceReport['commitmen
       .filter((record) => record.updatedAt >= since)
       .map((record) => ({ candidateId: record.candidateId, title: record.title, status: record.status, updatedAt: record.updatedAt }));
   } catch {
-    // An older kernel without the prospective service degrades to "nothing to report", not a crash.
     return [];
   }
 }
-
 export const AWAY_QUEUE_LIMIT = 50;
-
-/** The owner-facing category for a surfacing candidate; the kernel's reason code stays in trace. */
 export function emergenceLabel(source?: string): string {
   switch (source) {
     case 'commitment': return '承诺到期';
@@ -101,7 +78,6 @@ export function emergenceLabel(source?: string): string {
     default: return '浮现';
   }
 }
-
 export function enqueueAway(runtime: ShellRuntimeState, entry: NonNullable<ShellRuntimeState['awayQueue']>[number]): NonNullable<ShellRuntimeState['awayQueue']> {
   const queue = [...(runtime.awayQueue ?? []), entry];
   return queue.slice(-AWAY_QUEUE_LIMIT);

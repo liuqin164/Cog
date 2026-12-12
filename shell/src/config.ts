@@ -1,9 +1,3 @@
-/**
- * Shell configuration. Every value here is deterministic runtime policy; no model decides it.
- *
- * The model endpoint is the mg gateway (magpie) that the box already runs: one OpenAI-compatible
- * base URL, model id `auto/deepseek-v4.1-flash`.
- */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -18,13 +12,10 @@ import {
   REMOTE_EMBEDDING_DEFAULTS,
   type EmbeddingConfig,
 } from './embedding/model.ts';
-
 export { DEFAULT_MAX_IDLE_TURNS };
-
 export function sessionLaneId(baseSessionId: string, now: number, timeZone: string): string {
   return `${baseSessionId}:${localDateFor(now, timeZone)}`;
 }
-
 export function previousSessionLaneId(sessionId: string): string | undefined {
   const index = sessionId.lastIndexOf(':');
   if (index <= 0) return undefined;
@@ -33,106 +24,53 @@ export function previousSessionLaneId(sessionId: string): string | undefined {
   const previous = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) - 1));
   return `${sessionId.slice(0, index)}:${previous.toISOString().slice(0, 10)}`;
 }
-
 export interface RunBudget {
   maxTurnsPerRun: number;
   maxTokensPerRun: number;
 }
-
-/** The day's aggregate ceiling. One counter for every tier, so autonomy cannot add up past it. */
 export interface DailyBudget {
   maxTokensPerDay: number;
 }
-
-/** The night's model-call ceiling. It is charged to the same day counter, not a second ledger. */
 export interface NightBudget {
   maxTokensPerNight: number;
 }
-
 export interface ShellConfig {
-  /** Working directory the read/write/edit/bash tools are caged to. */
   workspaceRoot: string;
-  /** Cogmem project id every write is stamped with. */
   projectId: string;
-  /** The companion's own agent identity, used as `metadata.sourceAgent` on every write. */
   agentId: string;
-  /** The name the owner gave the companion at install time; the UI reads it for labels and avatars. */
   companionName: string;
-  /** Session id for this install; stable across restarts so the session lane survives a kill. */
   sessionId: string;
-  /** Cogmem database file. `:memory:` is supported for tests. */
   dbPath: string;
-  /** Shell runtime state (checkpoint, lock, event log, probes). */
   dataDir: string;
-  /** IANA time zone for the time context and the dream window. */
   timeZone: string;
   model: { baseUrl: string; apiKey: string; model: string; timeoutMs: number };
-  /**
-   * The built-in route's context sweet spot (spec §6's "甜点带宽"). C3 (#258) fills the per-model
-   * value into a route; until then this is the fallback every route without a `targetTokens` uses.
-   * The curve is flat through 48k for `auto/deepseek-v4.1-flash`; a second model and a coverage arm
-   * are still open.
-   *
-   * The unit changed in #318 from `ceil(chars / 4)` to the assembler's character-class estimate
-   * (ASCII 0.25 token/char, non-ASCII 0.64). The old 6_000 fit ~24,000 characters of the sweet-spot
-   * corpus and the provider charged ~13,355 prompt tokens for them; 6_000 in the new unit fits only
-   * ~12,400 characters (~6,700 provider tokens), roughly half. 10_800 is the new-unit value that
-   * keeps the measured ~13,400-provider-token budget on that corpus, so the number moved with the
-   * ruler instead of the budget shrinking.
-   */
   contextSweetSpot: number;
-  /** Recent turns kept verbatim in every request's tail lane (#245). */
   tailTurns: number;
-  /** The tight cage: pure autonomous runs (emergence, idle checks, dreams) and the fallback. */
   budgets: RunBudget & { toolWhitelist: string[] | null };
   workBudget: RunBudget;
   runBudgetEnabled: boolean;
   dailyBudget: DailyBudget;
   nightBudget: NightBudget;
-  /**
-   * Consecutive turns without user-visible text or a new tool result before the run stops (#241).
-   * Top-level because it is a progress floor, not a per-tier allowance.
-   */
   maxIdleTurns: number;
   dream: { windowStartHour: number; windowEndHour: number; runKernelNight: boolean; maxEpisodes: number };
-  /** The owner's do-not-disturb window; proactive speech waits for it to close. */
   quiet?: { startHour: number; endHour: number };
   idleWakeIntervalMs: number;
-  /** Tick interval for due intents/dream/emergence. Deterministic; tests drive ticks directly. */
   tickIntervalMs: number;
   freshness: { intervalMs: number; embeddingBatch: number; bindingBatch: number };
-  /**
-   * The resident's loopback HTTP face: status and the read-only observatory, and nothing else. It
-   * carried an MCP endpoint until #200 R2 removed the shell's outward MCP face.
-   */
   http: { enabled: boolean; port: number; hostname: string };
-  /** Native plugin specs read from `<dataDir>/plugins.json` at startup. */
   plugins: string[];
   terminalEnabled: boolean;
   receipts: boolean;
-  /**
-   * The vector provider (#313). The default is the local bge model and its bge-zh query prefix;
-   * remote providers default to an empty prefix because that instruction is model-specific.
-   */
   embedding: EmbeddingConfig;
-  /**
-   * The control socket the `cog` TUI attaches to. Off by default (a plain `start` is still the
-   * line-mode resident); `cog` starts the resident with `--attach`, and tests opt in explicitly.
-   */
   attach: { enabled: boolean; socketPath?: string };
 }
-
 function env(name: string): string | undefined {
   const value = process.env[name];
   return value === undefined || value === '' ? undefined : value;
 }
-
-/** The query prefix is the one value where an explicit empty string means "none". */
 function envAllowEmpty(name: string): string | undefined {
   return process.env[name];
 }
-
-/** `COG_TAIL_TURNS` is operator policy; a non-integer is a startup error, not a silent 8. */
 function tailTurnsFromEnv(): number {
   const raw = env('COG_TAIL_TURNS');
   if (raw === undefined) return 8;
@@ -140,11 +78,6 @@ function tailTurnsFromEnv(): number {
   if (!Number.isInteger(value) || value < 0) throw new Error(`invalid_tail_turns: COG_TAIL_TURNS=${raw}`);
   return value;
 }
-
-/**
- * The installer writes these to the 0600 env file; the service's EnvironmentFile supplies them.
- * An unknown provider or a missing remote model is a startup error, not a silent local fallback.
- */
 function embeddingFromEnv(): EmbeddingConfig {
   const raw = env('COGMEM_EMBEDDING_PROVIDER');
   if (raw === undefined || raw === 'local') {
@@ -171,7 +104,6 @@ function embeddingFromEnv(): EmbeddingConfig {
     queryPrefix: envAllowEmpty('COGMEM_EMBEDDING_QUERY_PREFIX') ?? '',
   };
 }
-
 function embeddingDimensionsFromEnv(): number | undefined {
   const raw = env('COGMEM_EMBEDDING_DIMENSIONS');
   if (raw === undefined) return undefined;
@@ -181,7 +113,6 @@ function embeddingDimensionsFromEnv(): number | undefined {
   }
   return value;
 }
-
 function quietFromEnv(): ShellConfig['quiet'] {
   const start = env('COG_QUIET_START');
   const end = env('COG_QUIET_END');
@@ -198,7 +129,6 @@ function quietFromEnv(): ShellConfig['quiet'] {
   }
   return { startHour, endHour };
 }
-
 function readBudgetConfig(dataDir: string): { work?: Partial<RunBudget>; autonomous?: Partial<RunBudget>; daily?: Partial<DailyBudget>; night?: Partial<NightBudget>; maxIdleTurns?: number; runBudgetEnabled?: boolean } {
   const path = join(dataDir, 'budgets.json');
   if (!existsSync(path)) return {};
@@ -219,12 +149,10 @@ function readBudgetConfig(dataDir: string): { work?: Partial<RunBudget>; autonom
     ...(record.runBudgetEnabled === undefined ? {} : { runBudgetEnabled: booleanValue(record.runBudgetEnabled, path, 'runBudgetEnabled') }),
   };
 }
-
 function booleanValue(value: unknown, path: string, name: string): boolean {
   if (typeof value !== 'boolean') throw new Error(`invalid_budgets_config: ${path}: ${name} must be a boolean`);
   return value;
 }
-
 export function persistRunBudgetEnabled(dataDir: string, enabled: boolean): void {
   const path = join(dataDir, 'budgets.json');
   const raw = existsSync(path) ? readFileSync(path, 'utf8') : '{}';
@@ -236,22 +164,18 @@ export function persistRunBudgetEnabled(dataDir: string, enabled: boolean): void
   }
   writeFileSync(path, `${JSON.stringify({ ...parsed, runBudgetEnabled: enabled }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 }
-
 function positiveInteger(value: unknown, path: string, name: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
     throw new Error(`invalid_budgets_config: ${path}: ${name} must be a positive integer`);
   }
   return value;
 }
-
 function dailyBudget(value: unknown, path: string): Partial<DailyBudget> {
   return { maxTokensPerDay: positiveInteger(value, path, 'maxTokensPerDay') };
 }
-
 function nightBudget(value: unknown, path: string): Partial<NightBudget> {
   return { maxTokensPerNight: positiveInteger(value, path, 'maxTokensPerNight') };
 }
-
 function budgetTier(value: unknown, path: string, name: string): Partial<RunBudget> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`invalid_budgets_config: ${path}: ${name} must be an object`);
   const record = value as Record<string, unknown>;
@@ -266,13 +190,10 @@ function budgetTier(value: unknown, path: string, name: string): Partial<RunBudg
   }
   return out;
 }
-
 export const DEFAULT_AUTONOMOUS_BUDGET: RunBudget = { maxTurnsPerRun: 6, maxTokensPerRun: 20_000 };
 export const DEFAULT_WORK_BUDGET: RunBudget = { maxTurnsPerRun: 32, maxTokensPerRun: 400_000 };
 export const DEFAULT_DAILY_BUDGET: DailyBudget = { maxTokensPerDay: 2_000_000 };
 export const DEFAULT_NIGHT_BUDGET: NightBudget = { maxTokensPerNight: 200_000 };
-
-/** The installer's default home. Its `install.json` is the fact that a companion is installed. */
 function installedCompanion(): { dataDir: string; choices: Record<string, unknown> } | undefined {
   const dataDir = join(homedir(), '.cogmem', 'companion');
   try {
@@ -282,7 +203,6 @@ function installedCompanion(): { dataDir: string; choices: Record<string, unknow
     return undefined;
   }
 }
-
 export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellConfig {
   const explicitData = overrides.dataDir ?? env('COG_DATA');
   const installed = explicitData ? undefined : installedCompanion();
@@ -304,16 +224,12 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
   if (dream.windowStartHour === dream.windowEndHour) {
     throw new Error(`invalid_dream_window: start ${dream.windowStartHour} equals end ${dream.windowEndHour}; a zero-length window never runs Dream`);
   }
-  // The registry is read here, once, so a plugin registered by `/plugins add` reaches the next
-  // process and nothing re-reads the file mid-run. A corrupt file is a startup error (see registry).
   const registryPlugins = readPluginRegistry(dataDir);
   return {
     workspaceRoot,
     projectId: overrides.projectId ?? env('COG_PROJECT') ?? (typeof choices.projectId === 'string' ? choices.projectId : undefined) ?? 'companion',
     agentId: overrides.agentId ?? env('COG_AGENT') ?? (typeof choices.agentId === 'string' ? choices.agentId : undefined) ?? 'cogmem-companion',
     companionName: overrides.companionName ?? normalizeCompanionName(choices.companionName),
-    // The installer writes this once per install and never overwrites it. A hand-run shell that was
-    // never installed keeps one fixed id instead of minting a new lane each process start.
     sessionId: overrides.sessionId ?? env('COG_SESSION') ?? 'session-default',
     dbPath: overrides.dbPath ?? env('COG_DB') ?? `${dataDir}/memory.sqlite`,
     dataDir,
@@ -326,7 +242,6 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
     },
     budgets: overrides.budgets ?? {
       ...autonomous,
-      // The web plugin is opt-in; it adds its three names when its spec is registered (#338).
       toolWhitelist: ['read', 'write', 'edit', 'bash', 'http_request', 'browser_fetch', 'browser_screenshot', 'propose_command', 'request_credential', 'propose_soul_edit', 'propose_plugin', 'plugin_proposal_status', 'installed_plugins', 'ask_user', 'declare_task', 'memory'],
     },
     workBudget: overrides.workBudget ?? work,

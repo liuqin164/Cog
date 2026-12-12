@@ -1,19 +1,3 @@
-/**
- * Web access phase 1 (#225): `web_search`, `web_fetch`, `web_recall`.
- *
- * The same three-tool split as pi-web-access: search returns sources, fetch returns the readable
- * body of one HTML page, and recall pages through whatever was too long to return inline. What is
- * deliberately absent is the browser: no JavaScript runs here, so a client-rendered page comes back
- * as a named extraction failure rather than as its loading shell. PDFs, GitHub special cases and
- * video stay out of this phase and say so.
- *
- * The fetch path is a trust boundary. Only HTTP(S), no embedded credentials, every resolved address
- * checked against loopback/private/link-local/reserved ranges, and every redirect hop re-validated.
- * The connection then uses the exact address that was checked, with the original hostname kept for
- * the `Host` header and TLS SNI, so a second DNS answer cannot move it (#289).
- * The cache is plugin-private under `<dataDir>/web-cache` (0700/0600), expires after one hour, and
- * is pruned on write and read.
- */
 import { randomUUID } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -26,7 +10,6 @@ import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import TurndownService from 'turndown';
 import type { NativePlugin, ToolDefinition, ToolOutcome } from './host.ts';
-
 const CONFIG_FILE = 'web.json';
 const CACHE_DIR = 'web-cache';
 const CACHE_VERSION = 1;
@@ -44,40 +27,30 @@ const DUCKDUCKGO_URL = 'https://html.duckduckgo.com/html/';
 const USER_AGENT = 'Mozilla/5.0 (compatible; cogmem-web/1.0)';
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const CACHE_ID = /^[0-9a-f]{32}$/;
-
 export interface LookupAddress {
   address: string;
   family: number;
 }
-
 type FetchLike = (input: string | URL, init?: RequestInit, pin?: LookupAddress) => Promise<Response>;
-
 export interface WebPluginOptions {
   dataDir: string;
   now?: () => number;
-  /** Test seam; production pins the validated address through `fetchPinned`. The third argument is that pin. */
   fetch?: FetchLike;
-  /** Test seam for asserting the resolved-address check. */
   lookup?: (hostname: string) => Promise<LookupAddress[]>;
-  /** Test fixtures run on loopback. Production never passes this. */
   allowLoopback?: boolean;
 }
-
 const WEB_TOOL_NAMES = ['web_search', 'web_fetch', 'web_recall'] as const;
-
 export interface WebConfig {
   search: {
     exa: { enabled: boolean };
     duckduckgo: { enabled: boolean };
   };
 }
-
 export class WebToolError extends Error {
   constructor(readonly code: string, message: string) {
     super(`${code}: ${message}`);
   }
 }
-
 function backendEnabled(value: unknown, path: string, field: string, defaultEnabled: boolean): boolean {
   if (value === undefined) return defaultEnabled;
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -90,12 +63,6 @@ function backendEnabled(value: unknown, path: string, field: string, defaultEnab
   }
   return enabled;
 }
-
-/**
- * `<dataDir>/web.json`. A missing file leaves both free backends off, so a fresh install sends no
- * search query anywhere until the owner enables one; a file that exists but cannot be understood
- * names itself and the offending field, like `budgets.json`.
- */
 export function readWebConfig(dataDir: string): WebConfig {
   const path = join(dataDir, CONFIG_FILE);
   if (!existsSync(path)) {
@@ -125,7 +92,6 @@ export function readWebConfig(dataDir: string): WebConfig {
     },
   };
 }
-
 function asString(args: unknown, key: string, required = true): string {
   const value = (args as Record<string, unknown> | undefined)?.[key];
   if (typeof value !== 'string' || (required && value.trim() === '')) {
@@ -133,12 +99,10 @@ function asString(args: unknown, key: string, required = true): string {
   }
   return value;
 }
-
 function requestSignal(timeoutMs: number, external?: AbortSignal): AbortSignal {
   const timeout = AbortSignal.timeout(timeoutMs);
   return external ? AbortSignal.any([timeout, external]) : timeout;
 }
-
 function isBlockedIPv4(address: string): boolean {
   const parts = address.split('.').map(Number);
   if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return true;
@@ -159,7 +123,6 @@ function isBlockedIPv4(address: string): boolean {
     a >= 224
   );
 }
-
 function parseIPv6(address: string): number[] | null {
   if (address.includes('.')) {
     const lastColon = address.lastIndexOf(':');
@@ -181,7 +144,6 @@ function parseIPv6(address: string): number[] | null {
   });
   return groups.length === 8 && groups.every((group) => group >= 0 && group <= 0xffff) ? groups : null;
 }
-
 function isBlockedIPv6(address: string): boolean {
   const groups = parseIPv6(address);
   if (!groups) return true;
@@ -200,32 +162,25 @@ function isBlockedIPv6(address: string): boolean {
   }
   return false;
 }
-
 function isBlockedAddress(address: string): boolean {
   const version = isIP(address);
   if (version === 4) return isBlockedIPv4(address);
   if (version === 6) return isBlockedIPv6(address);
   return true;
 }
-
 function isLoopbackAddress(address: string): boolean {
   if (isIP(address) === 4) return address.startsWith('127.');
   const groups = parseIPv6(address);
   return groups !== null && groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1;
 }
-
 export interface ValidateOptions {
   lookup: (hostname: string) => Promise<LookupAddress[]>;
   allowLoopback: boolean;
 }
-
 export interface ValidatedTarget {
   url: URL;
-  /** The address the connection must use, so the runtime cannot resolve the hostname again. */
   pin?: LookupAddress;
 }
-
-/** Only `http(s)`, no credentials, and no address that could reach the machine's own network. */
 export async function validateRemoteUrl(raw: string, options: ValidateOptions): Promise<ValidatedTarget> {
   let url: URL;
   try {
@@ -262,10 +217,8 @@ export async function validateRemoteUrl(raw: string, options: ValidateOptions): 
       throw new WebToolError('ssrf_blocked', `${hostname} resolves to the loopback, private, link-local or reserved address ${address}`);
     }
   }
-  // Every address was checked; the first one is pinned so a second DNS answer is never used.
   return { url, pin: addresses[0] };
 }
-
 interface Runtime {
   fetch: FetchLike;
   lookup: (hostname: string) => Promise<LookupAddress[]>;
@@ -273,12 +226,6 @@ interface Runtime {
   now: () => number;
   dataDir: string;
 }
-
-/**
- * Connect to the address validation approved, while keeping the hostname for the `Host` header and
- * TLS SNI/verification. Passing the pinned address through `lookup` is what closes the DNS-rebinding
- * TOCTOU (#289): the socket cannot land on a second answer, and there is no hostname fallback.
- */
 export function fetchPinned(input: string | URL, init: RequestInit | undefined, pin: LookupAddress): Promise<Response> {
   const url = input instanceof URL ? input : new URL(input);
   const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
@@ -293,7 +240,6 @@ export function fetchPinned(input: string | URL, init: RequestInit | undefined, 
       method: init?.method ?? 'GET',
       headers,
       signal: init?.signal ?? undefined,
-      // Bun asks for all addresses; Node may ask for the classic (address, family) pair.
       lookup: ((_host: string, lookupOptions: { all?: boolean }, callback: (...args: unknown[]) => void) => {
         if (lookupOptions.all) callback(null, [{ address: pin.address, family: pin.family }]);
         else callback(null, pin.address, pin.family);
@@ -322,7 +268,6 @@ export function fetchPinned(input: string | URL, init: RequestInit | undefined, 
     request.end(init?.body as string | Uint8Array | undefined);
   });
 }
-
 async function fetchFollowingRedirects(target: string, runtime: Runtime, signal: AbortSignal): Promise<{ response: Response; finalUrl: string }> {
   let current = await validateRemoteUrl(target, runtime);
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
@@ -352,16 +297,13 @@ async function fetchFollowingRedirects(target: string, runtime: Runtime, signal:
   }
   throw new WebToolError('too_many_redirects', `more than ${MAX_REDIRECTS} redirects fetching ${target}`);
 }
-
 function isHtml(contentType: string): boolean {
   const type = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
   return type === 'text/html' || type === 'application/xhtml+xml';
 }
-
 function isJsShell(html: string): boolean {
   return /<script\b/i.test(html) && !/<p\b|<article\b|<main\b/i.test(html);
 }
-
 function extractArticle(html: string, url: string): { title: string; markdown: string } {
   const { document } = parseHTML(html);
   const documentTitle = document.title?.trim() ?? '';
@@ -384,7 +326,6 @@ function extractArticle(html: string, url: string): { title: string; markdown: s
   }
   return { title: article.title?.trim() || documentTitle || url, markdown };
 }
-
 interface CacheEntry {
   version: number;
   id: string;
@@ -394,16 +335,13 @@ interface CacheEntry {
   url?: string;
   content: string;
 }
-
 function cacheDir(dataDir: string): string {
   return join(dataDir, CACHE_DIR);
 }
-
 function cachePath(dir: string, id: string): string {
   if (!CACHE_ID.test(id)) throw new WebToolError('invalid_response_id', `"${id}" is not a response id returned by web_search or web_fetch`);
   return join(dir, `${id}.json`);
 }
-
 function pruneCache(dir: string, now: number, keepId?: string): void {
   if (!existsSync(dir)) return;
   const live: Array<{ path: string; size: number; mtimeMs: number }> = [];
@@ -422,7 +360,6 @@ function pruneCache(dir: string, now: number, keepId?: string): void {
       }
       live.push({ path, size: stat.size, mtimeMs: stat.mtimeMs });
     } catch {
-      // A racing prune already removed it.
     }
   }
   live.sort((a, b) => a.mtimeMs - b.mtimeMs);
@@ -438,11 +375,9 @@ function pruneCache(dir: string, now: number, keepId?: string): void {
       rmSync(oldest.path, { force: true });
       bytes -= oldest.size;
     } catch {
-      // Already gone.
     }
   }
 }
-
 function writeCache(runtime: Runtime, entry: CacheEntry): void {
   const dir = cacheDir(runtime.dataDir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -454,7 +389,6 @@ function writeCache(runtime: Runtime, entry: CacheEntry): void {
   renameSync(temp, path);
   pruneCache(dir, runtime.now(), entry.id);
 }
-
 function readCache(runtime: Runtime, id: string): CacheEntry {
   const dir = cacheDir(runtime.dataDir);
   pruneCache(dir, runtime.now(), id);
@@ -488,12 +422,9 @@ function readCache(runtime: Runtime, id: string): CacheEntry {
   }
   return entry as CacheEntry;
 }
-
 function newId(): string {
   return randomUUID().replace(/-/g, '');
 }
-
-/** A page never ends inside a UTF-16 surrogate pair, so an emoji is not split into two halves. */
 function safeEnd(content: string, end: number): number {
   if (end < content.length) {
     const code = content.charCodeAt(end - 1);
@@ -501,7 +432,6 @@ function safeEnd(content: string, end: number): number {
   }
   return end;
 }
-
 function pageText(id: string, content: string, offset: number, limit: number): string {
   if (!Number.isInteger(offset) || offset < 0) {
     throw new WebToolError('invalid_arguments', '"offset" must be a non-negative integer');
@@ -517,7 +447,6 @@ function pageText(id: string, content: string, offset: number, limit: number): s
   if (end >= content.length) return slice;
   return `${slice}\n\n---\nShowing characters ${offset}-${end} of ${content.length}. Use web_recall({ responseId: "${id}", offset: ${end}, limit: ${Math.min(limit, MAX_OUTPUT_CHARS)} }) for the next page.`;
 }
-
 function findInContent(id: string, content: string, query: string): string {
   const needle = query.toLowerCase();
   const haystack = content.toLowerCase();
@@ -536,13 +465,11 @@ function findInContent(id: string, content: string, query: string): string {
   if (matches.length === 0) throw new WebToolError('find_text_no_match', `"${query}" does not occur in responseId "${id}"`);
   return matches.map((match, index) => `[${index + 1}] ${match}`).join('\n\n');
 }
-
 interface SearchResult {
   title: string;
   url: string;
   snippet: string;
 }
-
 function parseExaText(text: string): SearchResult[] {
   const jsonStart = text.indexOf('{');
   if (jsonStart >= 0) {
@@ -558,7 +485,6 @@ function parseExaText(text: string): SearchResult[] {
           }));
       }
     } catch {
-      // Fall through to the text-block format.
     }
   }
   return text
@@ -572,7 +498,6 @@ function parseExaText(text: string): SearchResult[] {
     })
     .filter((result) => result.url !== '');
 }
-
 async function searchExa(query: string, numResults: number, runtime: Runtime, signal: AbortSignal): Promise<SearchResult[]> {
   const response = await runtime.fetch(`${EXA_MCP_URL}?tools=web_search_exa`, {
     method: 'POST',
@@ -598,7 +523,6 @@ async function searchExa(query: string, numResults: number, runtime: Runtime, si
         break;
       }
     } catch {
-      // Not the JSON-RPC frame.
     }
   }
   if (!rpc) {
@@ -620,7 +544,6 @@ async function searchExa(query: string, numResults: number, runtime: Runtime, si
   if (results.length === 0) throw new WebToolError('exa_invalid_response', 'Exa MCP returned no parseable results');
   return results.slice(0, numResults);
 }
-
 function decodeDuckDuckGoUrl(href: string): string | null {
   try {
     const link = new URL(href, DUCKDUCKGO_URL);
@@ -631,7 +554,6 @@ function decodeDuckDuckGoUrl(href: string): string | null {
     return null;
   }
 }
-
 async function searchDuckDuckGo(query: string, numResults: number, runtime: Runtime, signal: AbortSignal): Promise<SearchResult[]> {
   const url = new URL(DUCKDUCKGO_URL);
   url.searchParams.set('q', query);
@@ -663,11 +585,9 @@ async function searchDuckDuckGo(query: string, numResults: number, runtime: Runt
   }
   return results;
 }
-
 function formatSearch(results: SearchResult[]): string {
   return results.map((result, index) => `${index + 1}. ${result.title}\n${result.url}${result.snippet ? `\n${result.snippet}` : ''}`).join('\n\n');
 }
-
 function numberArg(args: unknown, key: string, fallback: number, min: number, max: number): number {
   const value = (args as Record<string, unknown> | undefined)?.[key];
   if (value === undefined) return fallback;
@@ -676,7 +596,6 @@ function numberArg(args: unknown, key: string, fallback: number, min: number, ma
   }
   return value;
 }
-
 function definitions(runtime: Runtime, config: WebConfig): ToolDefinition[] {
   return [
     {
@@ -822,7 +741,6 @@ function definitions(runtime: Runtime, config: WebConfig): ToolDefinition[] {
     },
   ];
 }
-
 export function webPlugin(options: WebPluginOptions): NativePlugin {
   return {
     name: 'web',
@@ -839,20 +757,12 @@ export function webPlugin(options: WebPluginOptions): NativePlugin {
     },
   };
 }
-
 interface ShellService {
   readonly config: { readonly dataDir: string };
 }
-
 interface CageService {
   allowTools(names: readonly string[]): void;
 }
-
-/**
- * The opt-in plugin a user registers with `/plugins add cogmem/web`. It is not registered by the
- * resident itself: without this spec the three tools do not exist, and its allowance is not in the
- * cage whitelist. Registering it adds both at once.
- */
 const defaultWebPlugin: NativePlugin = {
   name: 'web',
   inject: ['shell', 'cage'],
@@ -862,5 +772,4 @@ const defaultWebPlugin: NativePlugin = {
     return webPlugin({ dataDir }).apply(ctx, {});
   },
 };
-
 export default defaultWebPlugin;

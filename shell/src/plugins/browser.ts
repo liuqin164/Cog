@@ -6,17 +6,14 @@ import TurndownService from 'turndown';
 import { fetchPinned, validateRemoteUrl } from './web.ts';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import type { NativePlugin, ToolDefinition } from './host.ts';
-
 export const BROWSER_BACKENDS = ['none', 'obscura', 'chromium', 'system'] as const;
 export type BrowserBackend = (typeof BROWSER_BACKENDS)[number];
 export interface BrowserConfig { backend: BrowserBackend; stealth: false }
-
 const CONFIG_FILE = 'browser.json';
 const TOOLS = ['browser_fetch', 'browser_screenshot'] as const;
 const MAX_CHARS = 30_000;
 const MAX_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 20_000;
-
 export function readBrowserConfig(dataDir: string): BrowserConfig {
   const path = join(dataDir, CONFIG_FILE);
   const env = process.env.COG_BROWSER_BACKEND;
@@ -28,21 +25,18 @@ export function readBrowserConfig(dataDir: string): BrowserConfig {
   const backend = BROWSER_BACKENDS.includes(parsed.backend as BrowserBackend) ? parsed.backend as BrowserBackend : 'none';
   return { backend, stealth: false };
 }
-
 export function writeBrowserConfig(dataDir: string, backend: BrowserBackend): BrowserConfig {
   mkdirSync(dataDir, { recursive: true });
   const config: BrowserConfig = { backend, stealth: false };
   writeFileSync(join(dataDir, CONFIG_FILE), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
   return config;
 }
-
 function binaryFor(backend: BrowserBackend): string | undefined {
   if (backend === 'obscura') return Bun.which('obscura') ?? process.env.OBSCURA_BIN ?? undefined;
   if (backend === 'chromium') return Bun.which('chromium') ?? Bun.which('chromium-browser') ?? undefined;
   if (backend === 'system') return Bun.which('google-chrome') ?? Bun.which('google-chrome-stable') ?? Bun.which('chromium') ?? undefined;
   return undefined;
 }
-
 function extract(html: string): string {
   try {
     const { document } = parseHTML(html);
@@ -56,7 +50,6 @@ function extract(html: string): string {
     return html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ').trim();
   }
 }
-
 async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }> {
   let current = await validateRemoteUrl(raw, { lookup: (hostname) => dnsLookup(hostname, { all: true, verbatim: true }), allowLoopback: false });
   for (let redirects = 0; redirects <= 5; redirects += 1) {
@@ -83,7 +76,6 @@ async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }
   }
   throw new Error('browser_too_many_redirects');
 }
-
 function definitions(dataDir: string): ToolDefinition[] {
   const fetchTool: ToolDefinition = {
     name: 'browser_fetch',
@@ -151,7 +143,6 @@ function definitions(dataDir: string): ToolDefinition[] {
   };
   return [fetchTool, screenshot];
 }
-
 export function browserPlugin(options: { dataDir: string }): NativePlugin {
   return {
     name: 'browser',

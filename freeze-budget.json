@@ -79,7 +79,8 @@
     "src/types": 1220,
     "src/utils": 1633,
     "install.sh": 200,
-    "shell/bin": 9
+    "shell/bin": 9,
+    "src/goal": 146
   },
   "tools": 14,
   "commands": 24,

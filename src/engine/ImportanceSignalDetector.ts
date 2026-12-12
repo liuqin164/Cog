@@ -1,6 +1,5 @@
 import type { MemoryImportanceLevel } from '../types/index.js';
 import { IMPORTANCE_STABILITY_MAP } from '../core/ImportanceLevels.js';
-
 export const PERMANENT_SIGNALS: readonly RegExp[] = [
   /永远(记住|不能忘|不要忘|不能违反)/,
   /永久(记住|保留)/,
@@ -10,7 +9,6 @@ export const PERMANENT_SIGNALS: readonly RegExp[] = [
   /remember permanently/i,
   /core constraint/i
 ];
-
 export const IMPORTANT_SIGNALS: readonly RegExp[] = [
   /这(件事|条|个)?.*(很|非常|相当)?重要/,
   /请记住/,
@@ -23,12 +21,10 @@ export const IMPORTANT_SIGNALS: readonly RegExp[] = [
   /don't forget/i,
   /key requirement/i
 ];
-
 const NON_MEMORY_CONTEXT_SIGNALS: readonly RegExp[] = [
   /^(日志|代码注释|工具输出|引用文本|报错|错误日志)/,
   /^(log|code comment|tool output|quoted text|error log)/i
 ];
-
 export class ImportanceSignalDetector {
   constructor(
     private readonly permanentSignals: readonly RegExp[] = PERMANENT_SIGNALS,
@@ -38,7 +34,6 @@ export class ImportanceSignalDetector {
       throw new Error('Importance signal rules must not be empty.');
     }
   }
-
   detect(content: string): MemoryImportanceLevel {
     const text = content.trim();
     if (!text) return 'normal';
@@ -47,7 +42,6 @@ export class ImportanceSignalDetector {
     if (this.importantSignals.some((pattern) => pattern.test(text))) return 'important';
     return 'normal';
   }
-
   static detect(content: string): MemoryImportanceLevel {
     return new ImportanceSignalDetector().detect(content);
   }

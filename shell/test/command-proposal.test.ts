@@ -213,7 +213,7 @@ describe('the availability table is shared with the panel (spec §7)', () => {
       expect(availableCoreCommand(name, 'resident')).toBeDefined();
       expect(paletteCommands(new TuiView()).some((command) => command.name === name)).toBe(true);
     }
-    for (const name of ['pause', 'resume', 'sleep', 'status', 'why', 'help']) {
+    for (const name of ['pause', 'resume', 'sleep', 'status', 'help']) {
       expect(availableCoreCommand(name, 'resident')).toBeDefined();
       expect(availableCoreCommand(name, 'palette')).toBeDefined();
     }

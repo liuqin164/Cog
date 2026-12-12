@@ -7,9 +7,7 @@ import type { CommandProposal } from '../proposals.ts';
 import { checkPluginSpec } from './load.ts';
 import { readPluginRegistry } from './registry.ts';
 import { RESERVED_BUILTIN_TOOLS, RESERVED_CORE_COMMANDS, RESERVED_PLUGIN_SERVICES, type NativePlugin, type ToolOutcome } from './host.ts';
-
 export const PLUGIN_WORKSPACE_DIR = 'plugin-workspace';
-
 export const RESERVED_PLUGIN_NAMES: readonly string[] = [
   'clock',
   'model-router',
@@ -31,13 +29,11 @@ export const RESERVED_PLUGIN_NAMES: readonly string[] = [
   'telegram-channel',
   'plugin-self-install',
 ];
-
 export interface PluginPermissions {
   provide: string[];
   inject: string[];
   data: string[];
 }
-
 export interface PluginProposal extends CommandProposal {
   kind: 'plugin';
   name: string;
@@ -50,7 +46,6 @@ export interface PluginProposal extends CommandProposal {
   removal: string;
   approvedAt?: number;
 }
-
 export interface ProposePluginInput {
   name: string;
   purpose: string;
@@ -59,13 +54,11 @@ export interface ProposePluginInput {
   permissions?: Partial<PluginPermissions>;
   limitations?: string[];
 }
-
 export interface PluginProposeResult {
   accepted: boolean;
   proposal?: PluginProposal;
   reason?: string;
 }
-
 export interface PluginProposalsOptions {
   dataDir: string;
   workspaceRoot: string;
@@ -74,20 +67,16 @@ export interface PluginProposalsOptions {
   serviceExists: (name: string) => boolean;
   onChange?: (proposal: PluginProposal) => void;
 }
-
 export function pluginWorkspaceDir(dataDir: string): string {
   return join(dataDir, PLUGIN_WORKSPACE_DIR);
 }
-
 function stringList(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string' || entry.trim() === '')) return undefined;
   return value.map((entry) => entry.trim());
 }
-
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
-
 function reservedNameInSource(source: string): string | undefined {
   for (const name of RESERVED_BUILTIN_TOOLS) {
     if (new RegExp(`registerTool\\s*\\(\\s*\\{[\\s\\S]*?\\bname\\s*:\\s*['"]${name}['"]`, 'u').test(source)) return name;
@@ -97,7 +86,6 @@ function reservedNameInSource(source: string): string | undefined {
   }
   return undefined;
 }
-
 const SENSITIVE_APIS: ReadonlyArray<{ name: string; pattern: RegExp; highRisk?: true }> = [
   { name: 'node:fs', pattern: /(?:from\s*|require\s*\(\s*)['"](?:node:)?fs(?:\/promises)?['"]/u },
   { name: 'process.env', pattern: /\bprocess\.env\b/u },
@@ -114,25 +102,19 @@ const SENSITIVE_APIS: ReadonlyArray<{ name: string; pattern: RegExp; highRisk?: 
   { name: 'eval', pattern: /\beval\s*\(/u, highRisk: true },
   { name: 'Function', pattern: /\b(?:new\s+)?Function\s*\(/u, highRisk: true },
 ];
-
 function sensitiveApisInSource(source: string): ReadonlyArray<{ name: string; highRisk?: true }> {
   return SENSITIVE_APIS.filter((entry) => entry.pattern.test(source));
 }
-
 export class PluginProposals {
   private readonly byId = new Map<string, PluginProposal>();
   private seq = 0;
-
   constructor(private readonly options: PluginProposalsOptions) {}
-
   get(id: string): PluginProposal | undefined {
     return this.byId.get(id);
   }
-
   pending(): PluginProposal[] {
     return [...this.byId.values()].filter((proposal) => proposal.status === 'pending');
   }
-
   private removeStagedSource(sourcePath: string): void {
     const source = resolve(sourcePath);
     const workspace = resolve(pluginWorkspaceDir(this.options.dataDir));
@@ -144,7 +126,6 @@ export class PluginProposals {
     }
     rmSync(dirname(source), { recursive: true, force: true });
   }
-
   propose(input: ProposePluginInput): PluginProposeResult {
     const name = input.name.trim();
     const purpose = input.purpose.trim();
@@ -221,7 +202,6 @@ export class PluginProposals {
     if (!result.accepted) rmSync(dirname(entry), { recursive: true, force: true });
     return result;
   }
-
   private record(
     id: string,
     at: number,
@@ -294,7 +274,6 @@ export class PluginProposals {
     this.options.onChange?.(proposal);
     return { accepted: true, proposal };
   }
-
   markApproved(id: string): PluginProposal | undefined {
     const proposal = this.byId.get(id);
     if (!proposal || proposal.status !== 'pending') return undefined;
@@ -309,7 +288,6 @@ export class PluginProposals {
     this.options.onChange?.(proposal);
     return proposal;
   }
-
   discard(id: string): PluginProposal | undefined {
     const proposal = this.byId.get(id);
     if (!proposal || proposal.status !== 'pending') return undefined;
@@ -319,7 +297,6 @@ export class PluginProposals {
     this.options.onChange?.(proposal);
     return proposal;
   }
-
   settle(id: string, text: string, ok: boolean): PluginProposal | undefined {
     const proposal = this.byId.get(id);
     if (!proposal) return undefined;
@@ -333,7 +310,6 @@ export class PluginProposals {
     return proposal;
   }
 }
-
 export type PluginAuditStatus =
   | 'pending'
   | 'approved'
@@ -343,7 +319,6 @@ export type PluginAuditStatus =
   | 'rejected'
   | 'discarded'
   | 'removed';
-
 export interface PluginAuditEntry {
   id: string;
   name: string;
@@ -356,7 +331,6 @@ export interface PluginAuditEntry {
   statusReason?: string;
   at: number;
 }
-
 function statusOf(record: TraceRecord): PluginAuditStatus | undefined {
   switch (record.kind) {
     case 'plugin_proposed': return 'pending';
@@ -372,7 +346,6 @@ function statusOf(record: TraceRecord): PluginAuditStatus | undefined {
     default: return undefined;
   }
 }
-
 export function pluginAuditEntries(trace: TraceLog): PluginAuditEntry[] {
   const entries = new Map<string, PluginAuditEntry>();
   for (const record of trace.read()) {
@@ -409,11 +382,9 @@ export function pluginAuditEntries(trace: TraceLog): PluginAuditEntry[] {
   }
   return [...entries.values()];
 }
-
 export function latestAuditForSpec(trace: TraceLog, spec: string): PluginAuditEntry | undefined {
   return pluginAuditEntries(trace).filter((entry) => entry.spec === spec).pop();
 }
-
 export interface PluginDossier {
   id: string;
   proposalId: string;
@@ -430,16 +401,13 @@ export interface PluginDossier {
   version: number;
   supersedes: string | null;
 }
-
 function stringsOf(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 }
-
 function permissionsOf(value: unknown): PluginPermissions {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   return { provide: stringsOf(raw.provide), inject: stringsOf(raw.inject), data: stringsOf(raw.data) };
 }
-
 function dossierFrom(record: TraceRecord): PluginDossier | undefined {
   if (typeof record.name !== 'string' || typeof record.sourcePath !== 'string') return undefined;
   const decision = record.decision as { text?: unknown } | undefined;
@@ -460,14 +428,12 @@ function dossierFrom(record: TraceRecord): PluginDossier | undefined {
     supersedes: typeof record.supersedes === 'string' ? record.supersedes : null,
   };
 }
-
 function pluginDossierHistory(trace: TraceLog): PluginDossier[] {
   return trace.read()
     .filter((record) => record.kind === 'plugin_dossier')
     .map(dossierFrom)
     .filter((dossier): dossier is PluginDossier => dossier !== undefined);
 }
-
 export function currentPluginDossiers(trace: TraceLog): PluginDossier[] {
   const latest = new Map<string, PluginAuditEntry>();
   for (const entry of pluginAuditEntries(trace)) latest.set(entry.spec, entry);
@@ -475,7 +441,6 @@ export function currentPluginDossiers(trace: TraceLog): PluginDossier[] {
   for (const dossier of pluginDossierHistory(trace)) byName.set(dossier.name, dossier);
   return [...byName.values()].filter((dossier) => latest.get(dossier.sourcePath)?.status === 'installed');
 }
-
 export function compilePluginDossier(options: {
   trace: TraceLog;
   id: string;
@@ -511,17 +476,14 @@ export function compilePluginDossier(options: {
   options.trace.append('plugin_dossier', { ...dossier }, options.now);
   return dossier;
 }
-
 function field(args: unknown, key: string): string {
   const value = (args as Record<string, unknown> | undefined)?.[key];
   return typeof value === 'string' ? value : '';
 }
-
 function statusLine(entry: PluginAuditEntry): string {
   const reason = entry.statusReason ? `：${entry.statusReason}` : '';
   return `${entry.id} · ${entry.name || entry.spec} · ${entry.status}${reason}`;
 }
-
 export function selfInstallPlugin(options: { proposals: PluginProposals; admin: PluginsAdmin; trace: TraceLog }): NativePlugin {
   return {
     name: 'plugin-self-install',

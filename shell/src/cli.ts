@@ -6,13 +6,11 @@ import { defaultShellConfig, type ShellConfig } from './config.ts';
 import { runGapProbes, renderGapsMarkdown } from './probes/gaps.ts';
 import { runUpgradeGate } from './upgrade/gate.ts';
 import { BROWSER_BACKENDS, writeBrowserConfig } from './plugins/browser.ts';
-
 interface ParsedArgs {
   command: string;
   positionals: string[];
   flags: Map<string, string | boolean | string[]>;
 }
-
 function parseArgs(argv: string[]): ParsedArgs {
   const [command = 'start', ...rest] = argv;
   const positionals: string[] = [];
@@ -31,7 +29,6 @@ function parseArgs(argv: string[]): ParsedArgs {
   }
   return { command, positionals, flags };
 }
-
 function overridesFrom(parsed: ParsedArgs): Partial<ShellConfig> {
   const flags = parsed.flags;
   const stringFlag = (name: string): string | undefined => (typeof flags.get(name) === 'string' ? (flags.get(name) as string) : undefined);
@@ -52,14 +49,10 @@ function overridesFrom(parsed: ParsedArgs): Partial<ShellConfig> {
   if (stringFlag('tokens')) overrides.budgets = { ...(overrides.budgets ?? base.budgets), maxTokensPerRun: Number(stringFlag('tokens')) };
   return overrides;
 }
-
 async function main(): Promise<number> {
   const parsed = parseArgs(process.argv.slice(2));
   const overrides = overridesFrom(parsed);
   if (parsed.command === 'probe') {
-    // The probe drives the public API with real writes (an event, a prospective memory) to show what
-    // fires and what does not. That belongs in a throwaway kernel: without an explicit --db the
-    // command writes nothing durable, so running it twice has nothing to do the second time.
     const config = defaultShellConfig({ ...overrides, dbPath: overrides.dbPath ?? ':memory:' });
     const kernel = createMemoryKernel({ dbPath: config.dbPath, projectTimeZone: config.timeZone });
     const backend = new KernelAgentMemoryBackend(kernel, {
@@ -78,7 +71,6 @@ async function main(): Promise<number> {
     }
   }
   if (parsed.command === 'gate') {
-    // One JSON line on stdout and an exit code, because the caller is the supervisor, not a person.
     const config = defaultShellConfig(overrides);
     const result = await runUpgradeGate({
       dataDir: config.dataDir,
@@ -121,7 +113,6 @@ async function main(): Promise<number> {
   await new Promise(() => {});
   return 0;
 }
-
 main()
   .then((code) => process.exit(code))
   .catch((error) => {

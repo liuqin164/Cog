@@ -9,34 +9,22 @@ import type { TraceLog } from '../trace.ts';
 import { ensureWorkspaceDirectory } from '../workspace.ts';
 import type { NativePlugin, ToolDefinition, ToolOutcome } from './host.ts';
 import { fetchPinned, validateRemoteUrl, type LookupAddress } from './web.ts';
-
 const MAX_READ_BYTES = 256 * 1024;
 const MAX_HTTP_BYTES = 1024 * 1024;
-/** Pi's bash output cap: 2000 lines or 50 KiB, whichever is hit first (`truncate.js:13-14`). */
 const MAX_OUTPUT_BYTES = 50 * 1024;
 const MAX_OUTPUT_LINES = 2000;
-/** The shell keeps a default timeout where Pi has none, so a hung command cannot wedge a run. */
 const BASH_TIMEOUT_MS = 30_000;
 const MAX_BASH_TIMEOUT_MS = 2_147_483_647;
 const BASH_OUTPUT_DIR = '.cogmem-shell/bash-output';
 const HTTP_TIMEOUT_MS = 30_000;
 const CREDENTIAL_PLACEHOLDER = /\{\{([a-z][a-z0-9_]*)\}\}/gu;
-
 export interface BuiltinToolsConfig {
   workspaceRoot: string;
-  /**
-   * The shell's own state directory (#233). `bash` runs with it read-only; `write`/`edit` refuse it
-   * too, because the default data dir lives under the workspace and a path check alone would let the
-   * model rewrite the budgets it is caged by.
-   */
   dataDir?: string;
-  /** The companion's own `cogmem` config; exported as `COGMEM_CONFIG` to every bash child (#277). */
   cliConfigPath?: string;
   trace?: TraceLog;
-  /** The kernel's read face: `mem:<eventId>` resolves through it, never through the SQLite file. */
   kernel?: MemoryKernel;
   projectId?: string; occasion?: () => Occasion;
-  /** One successful `mem:` read; the shell counts it for the context trace's drill metric (#268). */
   onMemoryRead?: (eventId: string) => void;
   credentials?: {
     use(ref: string, caller: string, options?: { toolCallId?: string; url?: string }): Record<string, string>;
@@ -49,12 +37,6 @@ export interface BuiltinToolsConfig {
     allowLoopback?: boolean;
   };
 }
-
-/**
- * The real location a path names, with symlinks resolved (#302). A path that does not exist yet is
- * appended to the real location of its nearest existing ancestor, so `write` can still create it.
- * A broken or looping symlink resolves to nothing: `undefined`, which callers treat as outside.
- */
 function realPath(path: string): string | undefined {
   let current = path;
   const tail: string[] = [];
@@ -73,14 +55,10 @@ function realPath(path: string): string | undefined {
   try {
     real = realpathSync(current);
   } catch {
-    // shortcut: a dangling symlink is refused even if it points back inside the workspace; follow
-    // readlink by hand if writing through an as-yet-uncreated target ever needs to work.
     return undefined;
   }
   return resolve(real, ...tail);
 }
-
-/** Resolve against the workspace and refuse the path when its real location is outside (#302). */
 function inside(root: string, candidate: string): string {
   const real = realPath(resolve(root, candidate));
   const realRoot = realPath(resolve(root));
@@ -89,12 +67,6 @@ function inside(root: string, candidate: string): string {
   }
   return real;
 }
-
-/**
- * `inside`, plus the data-dir exclusion both faces share (#302): a path that resolves into the
- * shell's own state directory is refused even when it got there through a symlink. `read` uses it
- * too, because the default data dir lives under the workspace and its env file holds the model key.
- */
 export function insideWorkspace(root: string, candidate: string, dataDir?: string): string {
   const real = inside(root, candidate);
   if (dataDir) {
@@ -105,18 +77,13 @@ export function insideWorkspace(root: string, candidate: string, dataDir?: strin
   }
   return real;
 }
-
-/** `mem:<eventId>` is the ledger's read key; it is a separate namespace from workspace paths. */
 const MEMORY_PATH_PREFIX = 'mem:';
-
 function memoryEventId(path: string): string | undefined {
   if (!path.startsWith(MEMORY_PATH_PREFIX)) return undefined;
   const eventId = path.slice(MEMORY_PATH_PREFIX.length);
   if (eventId === '') throw new Error('invalid_memory_path: expected mem:<eventId>');
   return eventId;
 }
-
-/** The same rule the CLI's drill-down uses for "the event's own text". */
 function memoryEventText(event: MemoryEvent): string {
   const payload = event.payload as { text?: unknown; output?: unknown; title?: unknown };
   if (typeof payload.text === 'string') return payload.text;
@@ -124,20 +91,12 @@ function memoryEventText(event: MemoryEvent): string {
   if (typeof payload.title === 'string') return payload.title;
   return JSON.stringify(event.payload);
 }
-
-/** A refusal is evidence: the model should learn the path is read-only, not retry it. */
 function refuseMemoryWrite(path: string, tool: 'write' | 'edit', trace?: TraceLog): void {
   if (!path.startsWith(MEMORY_PATH_PREFIX)) return;
   trace?.append('memory_path_write_refused', { tool, path });
   throw new Error(`read_only_memory_path: ${path} is a ledger event; read it with read mem:<eventId>`);
 }
-
-/**
- * bwrap is probed once per process with a real mount, not `--version`: a binary can exist while
- * unprivileged user namespaces are refused, and that is the case the probe has to catch.
- */
 let bwrapProbe: boolean | undefined;
-
 export function bwrapUsable(): boolean {
   if (bwrapProbe !== undefined) return bwrapProbe;
   const probe = spawnSync('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-net', '--', '/bin/true'], {
@@ -147,10 +106,7 @@ export function bwrapUsable(): boolean {
   bwrapProbe = probe.status === 0;
   return bwrapProbe;
 }
-
-/** System directories a command needs; everything else is invisible (#288). */
 const SANDBOX_SYSTEM_DIRS = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc'];
-/** Only these variables reach a bash child; API keys, tokens and the rest are absent by construction. */
 const BASH_ENV_ALLOWLIST = [
   'LANG',
   'LANGUAGE',
@@ -168,23 +124,15 @@ const BASH_ENV_ALLOWLIST = [
   'FORCE_COLOR',
 ];
 const SANDBOX_PATH = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
-
 function isWithin(root: string, candidate: string): boolean {
   const resolved = resolve(root);
   const child = resolve(candidate);
   return child === resolved || child.startsWith(resolved + sep);
 }
-
-/**
- * The bin directory of the runtime running this shell, when it is not already on the sandbox's
- * fixed PATH (setup-bun's `/home/runner/.bun/bin`, a per-user `~/.bun/bin`). Binding the directory
- * into the sandbox is not enough: `bun tamper.ts` looks it up by name, so PATH must name it too.
- */
 function runtimeBin(): string | undefined {
   const dir = dirname(realpathSync(process.execPath));
   return SANDBOX_SYSTEM_DIRS.some((system) => isWithin(system, dir)) ? undefined : dir;
 }
-
 function bashEnv(sandboxed: boolean, cliConfigPath?: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const key of BASH_ENV_ALLOWLIST) {
@@ -199,15 +147,6 @@ function bashEnv(sandboxed: boolean, cliConfigPath?: string): NodeJS.ProcessEnv 
   if (cliConfigPath) env.COGMEM_CONFIG = cliConfigPath;
   return env;
 }
-
-/**
- * A minimal read-only system root plus the workspace. The data dir is masked by an empty read-only
- * mount, so memory, budgets and the CLI config are not readable from bash (#288) whether it sits
- * under the workspace (the default `<workspace>/.cogmem-shell`) or elsewhere. Network is unshared:
- * a fetched page cannot ask bash to send a secret out. The runtime's own bin directory is bound
- * and named on PATH when bun/node lives outside `/usr` (a per-user install); only that directory,
- * never `$HOME`.
- */
 function sandboxArgs(workspaceRoot: string, dataDir: string, command: string): string[] {
   const workspace = realpathSync(workspaceRoot);
   const data = realpathSync(dataDir);
@@ -216,37 +155,24 @@ function sandboxArgs(workspaceRoot: string, dataDir: string, command: string): s
     if (existsSync(dir)) args.push('--ro-bind', dir, dir);
   }
   args.push('--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/var/tmp');
-  // An empty read-only mount at the data path: the real memory, budgets and CLI config stay
-  // invisible, while a write still fails as `read-only file system` and leaves the denial trace.
-  // Order matters when one path contains the other: the workspace mount must win where it should.
-  // `data === workspace` is a configuration where the two cannot be separated; leave it visible.
   if (data !== workspace && isWithin(workspace, data)) {
     args.push('--bind', workspace, workspace, '--tmpfs', data, '--remount-ro', data);
   } else if (data !== workspace) {
-    // The workspace may itself be under the data dir; mount it while the tmpfs is still writable,
-    // then remount the parent read-only. Submounts keep their own flags.
     args.push('--tmpfs', data, '--bind', workspace, workspace, '--remount-ro', data);
   } else {
     args.push('--bind', workspace, workspace);
   }
-  // Bound after the data mask: a per-user bun/node install inside a masked home stays runnable.
   const ownBin = runtimeBin();
   if (ownBin) args.push('--ro-bind', ownBin, ownBin);
   args.push('--chdir', workspace, '--', '/bin/bash', '-lc', command);
   return args;
 }
-
-/** A denied write is evidence, not just a non-zero exit the model might retry. */
 const SANDBOX_DENIAL = /read-only file system|attempt to write a readonly database|sqlite_readonly|unable to open database file/i;
-
 function asString(args: unknown, key: string, required = true): string {
   const value = (args as Record<string, unknown> | undefined)?.[key];
   if (typeof value !== 'string' || (required && value.length === 0)) throw new Error(`invalid_arguments: "${key}" must be a non-empty string`);
   return value;
 }
-
-/** Pi's bash `timeout` is optional seconds with no default (`resolveTimeoutMs`, bash.js:16-27); the
- * shell keeps its own 30s default so an unasked-for hang cannot wedge a resident run. */
 function resolveBashTimeoutMs(args: unknown): number {
   const raw = (args as Record<string, unknown> | undefined)?.['timeout'];
   if (raw === undefined) return BASH_TIMEOUT_MS;
@@ -255,7 +181,6 @@ function resolveBashTimeoutMs(args: unknown): number {
   if (timeoutMs > MAX_BASH_TIMEOUT_MS) throw new Error(`invalid_arguments: "timeout" maximum is ${MAX_BASH_TIMEOUT_MS / 1000} seconds`);
   return timeoutMs;
 }
-
 function injectCredentialFields(value: string, fields: Record<string, string>): string {
   return value.replace(CREDENTIAL_PLACEHOLDER, (_match, name: string) => {
     const field = fields[name];
@@ -263,7 +188,6 @@ function injectCredentialFields(value: string, fields: Record<string, string>): 
     return field;
   });
 }
-
 function credentialHeaders(args: unknown): Record<string, string> {
   const raw = (args as Record<string, unknown> | undefined)?.['headers'];
   if (raw === undefined) return {};
@@ -275,27 +199,23 @@ function credentialHeaders(args: unknown): Record<string, string> {
   }
   return headers;
 }
-
 function httpMethod(args: unknown): string {
   const raw = (args as Record<string, unknown> | undefined)?.['method'];
   if (raw === undefined) return 'GET';
   if (typeof raw !== 'string' || !/^[A-Za-z]+$/u.test(raw)) throw new Error('invalid_arguments: "method" must be an HTTP method name');
   return raw.toUpperCase();
 }
-
 function httpBody(args: unknown): string | undefined {
   const raw = (args as Record<string, unknown> | undefined)?.['body'];
   if (raw === undefined) return undefined;
   if (typeof raw !== 'string') throw new Error('invalid_arguments: "body" must be a string');
   return raw;
 }
-
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
 }
-
 function headBytes(text: string, maxBytes: number): string {
   const buffer = Buffer.from(text, 'utf8');
   if (buffer.length <= maxBytes) return text;
@@ -303,14 +223,12 @@ function headBytes(text: string, maxBytes: number): string {
   while (end > 0 && (buffer[end] & 0xc0) === 0x80) end -= 1;
   return buffer.subarray(0, end).toString('utf8');
 }
-
 function tailBytes(text: string, maxBytes: number): string {
   const buffer = Buffer.from(text, 'utf8');
   let start = buffer.length - maxBytes;
   while (start < buffer.length && (buffer[start] & 0xc0) === 0x80) start += 1;
   return buffer.subarray(start).toString('utf8');
 }
-
 async function readCappedBody(response: Response, limit: number): Promise<{ text: string; truncated: boolean }> {
   const reader = response.body?.getReader();
   if (!reader) return { text: '', truncated: false };
@@ -332,7 +250,6 @@ async function readCappedBody(response: Response, limit: number): Promise<{ text
   while (end > 0 && (buffer[end] & 0xc0) === 0x80) end -= 1;
   return { text: buffer.subarray(0, end).toString('utf8'), truncated };
 }
-
 export function readMemoryEvent(
   eventId: string,
   kernel: MemoryKernel | undefined,
@@ -360,20 +277,10 @@ export function readMemoryEvent(
   trace?.append('memory_read_truncated', { eventId, bytes, cap: MAX_READ_BYTES });
   return `${headBytes(text, MAX_READ_BYTES)}\n\n[memory event truncated: showing ${formatSize(MAX_READ_BYTES)} of ${formatSize(bytes)}]`;
 }
-
-/**
- * Keep the tail of a command's output for the model: Pi's `truncateTail`, 2000 lines or 50 KiB
- * whichever is hit first (`truncate.js:118-181`). Bash keeps the tail because that is where errors
- * and final results are. The complete text goes to a workspace file and the pointer says which
- * lines are showing, so nothing is lost silently. The cut never lands inside a line or a multi-byte
- * character, except the one documented case Pi also allows: a single line longer than the byte cap,
- * where the last bytes of that line are shown.
- */
 function capBashOutput(fullText: string, workspaceRoot: string): string {
   const lines = (fullText.endsWith('\n') ? fullText.slice(0, -1) : fullText).split('\n');
   const totalLines = lines.length;
   if (totalLines <= MAX_OUTPUT_LINES && Buffer.byteLength(fullText, 'utf8') <= MAX_OUTPUT_BYTES) return fullText;
-
   const visible: string[] = [];
   let bytes = 0;
   let partial = false;
@@ -408,7 +315,6 @@ function capBashOutput(fullText: string, workspaceRoot: string): string {
   const startLine = totalLines - visible.length + 1;
   return `${shown}\n\n[showing lines ${startLine}-${totalLines} of ${totalLines}${limit}; full output: ${pointer}]`;
 }
-
 function definitions(
   workspaceRoot: string,
   dataDir: string | undefined,
@@ -420,8 +326,6 @@ function definitions(
   http: BuiltinToolsConfig['http'] = {},
 ): ToolDefinition[] {
   const sandbox = sandboxed && dataDir !== undefined ? { dataDir, trace: ledger.trace } : undefined;
-  // The shell always has a data dir, so a bare test host without one is not a degradation to
-  // announce; a shell with one and no bwrap is, on every result (#281).
   const offNote = dataDir !== undefined && !sandboxed
     ? '[sandbox: off] bwrap is unavailable: this command ran without isolation (filesystem and network are shared)'
     : undefined;
@@ -481,7 +385,6 @@ function definitions(
         const original = readFileSync(path, 'utf8');
         const matches = original.split(oldString).length - 1;
         if (matches !== 1) throw new Error(`edit_not_unique: old_string occurs ${matches} times in ${path}`);
-        // A replacer function keeps `$&`, `$'`, `` $` `` and `$n` in `new_string` literal (#301).
         writeFileSync(path, original.replace(oldString, () => newString), 'utf8');
         return `edited ${path}`;
       },
@@ -499,8 +402,6 @@ function definitions(
         required: ['command'],
       },
       execute({ args, signal }) {
-        // The workspace is derived: if it was removed while the shell runs, the next bash call
-        // recreates it instead of failing every command with ENOENT until restart.
         ensureWorkspaceDirectory(workspaceRoot);
         if (args !== undefined && args !== null && typeof args === 'object' && 'credential' in args) {
           throw new Error('credential_not_supported: bash no longer takes a credential; use http_request with credentialRef');
@@ -515,9 +416,6 @@ function definitions(
           let output = '';
           let settled = false;
           let timer: ReturnType<typeof setTimeout>;
-          // Pi appends the status after truncating (`formatOutput`, bash.js:233-253) so the tail that
-          // matters is not itself pushed out of the cap, and the command's output is kept even when it
-          // timed out — the process ran, and losing what it printed is not a reason to lose the result.
           const settle = (note: string | undefined, isError: boolean) => {
             if (settled) return;
             settled = true;
@@ -538,10 +436,6 @@ function definitions(
             child.kill('SIGKILL');
             settle(`Command timed out after ${timeoutMs / 1000} seconds`, true);
           }, timeoutMs);
-          // A pipe hands over arbitrary byte boundaries, so a multi-byte character can be cut in two
-          // between `data` events; decoding each chunk alone leaves U+FFFD on both halves. One decoder
-          // per stream carries the unfinished bytes over to the next chunk, and `end()` flushes a
-          // genuinely truncated tail as the replacement character rather than dropping it silently.
           const stdoutDecoder = new StringDecoder('utf8');
           const stderrDecoder = new StringDecoder('utf8');
           child.stdout.on('data', (chunk: Buffer) => {
@@ -557,8 +451,6 @@ function definitions(
             output += stderrDecoder.end();
           });
           child.on('error', (error) => {
-            // An abort (`signal`) arrives here: the run is unwinding, so reject and let the pipeline
-            // record `tool_call_failed` rather than dressing the kill up as the command's verdict.
             if (settled) return;
             settled = true;
             clearTimeout(timer);
@@ -643,8 +535,6 @@ function definitions(
     },
   ];
 }
-
-/** Registers all four; the host refuses any later plugin that tries to reuse a name. */
 export function builtinToolsPlugin(): NativePlugin {
   return {
     name: 'builtin-tools',

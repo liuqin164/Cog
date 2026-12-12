@@ -4,7 +4,6 @@ export interface ActionKindRule {
   verb: string;
   pattern: RegExp;
 }
-
 export const ACTION_KIND_RULES: ActionKindRule[] = [
   { kind: 'started', label: '启动', verb: '启动', pattern: /启动|start|started|launch|launched|boot/i },
   { kind: 'installed', label: '安装', verb: '安装', pattern: /安装|install|installed|setup/i },

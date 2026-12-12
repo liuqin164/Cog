@@ -15,18 +15,15 @@ import {
   isOwnershipSignal,
   normalizeLexiconText
 } from '../lexicon/coreMemoryLexicon.js';
-
 export interface SemanticEntityCandidate {
   text: string;
   type?: string;
   confidence: number;
 }
-
 export interface SemanticTopicLink {
   topic: string;
   confidence: number;
 }
-
 export interface SemanticCompilation {
   runId: string;
   sourceType: 'memory' | 'query';
@@ -41,7 +38,6 @@ export interface SemanticCompilation {
   tags: string[];
   confidence: number;
 }
-
 export class LocalSemanticCompiler {
   compileMemory(input: {
     text: string;
@@ -51,14 +47,12 @@ export class LocalSemanticCompiler {
   }): SemanticCompilation {
     return this.compile('memory', input.text);
   }
-
   compileQuery(input: {
     text: string;
     projectId?: string;
   }): SemanticCompilation {
     return this.compile('query', input.text);
   }
-
   mergeIntoSemantics(base: QuerySemanticHints, compilation: SemanticCompilation): QuerySemanticHints {
     return {
       ...base,
@@ -67,7 +61,6 @@ export class LocalSemanticCompiler {
       valueHints: Array.from(new Set([...base.valueHints, ...compilation.topics.map((topic) => topic.topic)]))
     };
   }
-
   private compile(sourceType: 'memory' | 'query', text: string): SemanticCompilation {
     const normalized = normalizeLexiconText(text);
     const lowered = normalized.toLowerCase();
@@ -80,7 +73,6 @@ export class LocalSemanticCompiler {
     const relativeReferences: string[] = [];
     const projectLinks: string[] = [];
     const tags = new Set<string>();
-
     const pushEntity = (value: string | undefined, type: string | undefined, confidence: number): void => {
       if (!value) return;
       const textValue = value.trim();
@@ -88,25 +80,21 @@ export class LocalSemanticCompiler {
       if (entities.some((entity) => entity.text === textValue && entity.type === type)) return;
       entities.push({ text: textValue, type, confidence });
     };
-
     const primaryEntityCandidate = extractDeviceCandidate(normalized) || extractProjectCandidate(normalized);
     const primaryEntityType = primaryEntityCandidate ? inferEntityTypeFromText(primaryEntityCandidate) : undefined;
     if (primaryEntityCandidate && primaryEntityType) {
       pushEntity(primaryEntityCandidate, primaryEntityType, 0.94);
       tags.add(primaryEntityType);
     }
-
     for (const pattern of extractOwnershipSignals(normalized)) {
       ownershipSignals.push(pattern.trim());
       tags.add('ownership');
     }
-
     for (const match of extractProjectLinks(normalized)) {
       pushEntity(match, 'project', 0.9);
       tags.add('project');
       projectLinks.push(match.trim());
     }
-
     const ownershipProjectIssuePattern = isOwnershipSignal(lowered)
       && classifyIssueFamilies(lowered).length > 0
       && Boolean(extractProjectCandidate(normalized) || primaryEntityType === 'device');
@@ -114,13 +102,11 @@ export class LocalSemanticCompiler {
       tags.add('compound_memory');
       topics.push({ topic: 'compound_memory', confidence: 0.82 });
     }
-
     const apiMatch = normalized.match(/https?:\/\/[^\s,，。]+/i)?.[0];
     if (apiMatch) {
       topics.push({ topic: 'api', confidence: 0.82 });
       tags.add('endpoint');
     }
-
     const issueFamilies = classifyIssueFamilies(normalized);
     if (issueFamilies.length > 0) {
       topics.push({ topic: 'issue', confidence: 0.84 });
@@ -131,20 +117,16 @@ export class LocalSemanticCompiler {
         topics.push({ topic: family, confidence: 0.78 });
       }
     }
-
     temporalHints.push(...extractTemporalHints(normalized));
-
     for (const match of extractConditionHints(normalized)) {
       conditionHints.push(match.trim());
       tags.add('conditional');
     }
-
     const relativeRefs = extractRelativeReferences(normalized);
     if (relativeRefs.length > 0) {
       tags.add('relative_reference');
       for (const ref of relativeRefs) relativeReferences.push(ref.trim());
     }
-
     const confidence = Math.min(
       0.98,
       0.45
@@ -155,7 +137,6 @@ export class LocalSemanticCompiler {
         + Math.min(issueHints.length, 2) * 0.05
         + Math.min(ownershipSignals.length, 1) * 0.05
     );
-
     return {
       runId: `sem-${randomUUID()}`,
       sourceType,

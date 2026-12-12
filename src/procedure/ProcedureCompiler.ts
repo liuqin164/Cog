@@ -1,36 +1,4 @@
-/**
- * The procedure book (F15 of #192): "how the thing got done", compiled from this project's own
- * attempts and from imported guides.
- *
- * The third compiled book has the same shape as the other two: the ledger is the state. Every
- * version of an entry is a `memory_events` row on `procedure-entry:<entryId>`, a recompile leaves a
- * `PROCEDURE_BOOK_RECOMPILED` receipt, and nothing here adds a table, a column or a migration.
- *
- * The compiler is deterministic and reads structured evidence, never free text:
- *
- * - **Own experiences** are `task_event` rows whose `metadata.procedure` names the domain, the key,
- *   the steps, the tools chosen, the outcome and whether the procedure is a checklist (#192's
- *   "真实经历" — success, failure, duration and tool choice are the evidence).
- * - **User corrections** are `user` turns whose `metadata.procedureCorrection` names a domain and a
- *   key. A correction is the highest-weighted evidence and replaces the practice it corrects.
- * - **Imported guides** are rows the #143 import channel already marks `metadata.imported` and that
- *   carry the same `metadata.procedure` descriptor. They are recallable and compiled, and an own
- *   experience outranks them in recall; the imported book is not deleted, it loses the ranking.
- *
- * Confidence is support count: one experience is `tentative`, repeated success is `established`,
- * and a failed attempt is recorded and keeps the entry tentative until a success follows. A practice
- * that is disproved is not deleted — it is a retired row the next compile can revise.
- *
- * Consumption is by task description, never by a skill name: `recall({ task })` matches the task
- * text against domain, key, title, steps and tools. `assembleTask` renders the lane, and a
- * `checklist` entry whose domain the task hits is included whole — no truncation, no excerpt —
- * whichever budget the caller passes.
- *
- * The written contract is held by
- * `__tests__/procedure-compilation.contract.test.ts`.
- */
 import { createHash } from 'node:crypto';
-
 import { profileCues } from '../profile/ProfileCompiler.js';
 import { correctionAffects, profileCorrectionSignals } from '../profile/CorrectionSignal.js';
 import { sessionTokens } from '../session/SessionContextAssembler.js';
@@ -38,43 +6,24 @@ import type { EmbeddingProvider } from '../embedding/EmbeddingProvider.js';
 import type { SyncEmbeddingProvider } from '../embedding/vectorRecall.js';
 import type { EventStore } from '../store/EventStore.js';
 import type { MemoryEvent, MemorySourceRef } from '../types/index.js';
-
 export const PROCEDURE_CONTRACT_VERSION = 2;
-
-/** The two confidence grades. Frozen; support count decides. */
 export const PROCEDURE_GRADES = ['tentative', 'established'] as const;
 export type ProcedureGrade = (typeof PROCEDURE_GRADES)[number];
-
-/** Where an entry's practice came from, lowest weight first. Frozen. */
 export const PROCEDURE_ORIGINS = ['imported', 'experience', 'correction'] as const;
 export type ProcedureOrigin = (typeof PROCEDURE_ORIGINS)[number];
-
-/** How an entry may be delivered. Frozen. */
 export const PROCEDURE_DELIVERY_TIERS = ['recall', 'checklist'] as const;
 export type ProcedureDeliveryTier = (typeof PROCEDURE_DELIVERY_TIERS)[number];
-
-/**
- * The delivery policy, shaped like the surfacing channel table: a tier names whether the assembly
- * may leave the entry out under budget pressure. `checklist` is the mandatory tier — a release or
- * safety checklist hit by the task is delivered whole.
- */
 export const PROCEDURE_DELIVERY_POLICY: Readonly<Record<ProcedureDeliveryTier, { downgradable: boolean }>> = {
   recall: { downgradable: true },
   checklist: { downgradable: false },
 };
-
-/** The ledger event types this face writes. Frozen. */
 export const PROCEDURE_EVENT_TYPES = [
   'PROCEDURE_ENTRY_COMPILED',
   'PROCEDURE_ENTRY_RETIRED',
   'PROCEDURE_BOOK_RECOMPILED',
 ] as const;
 export type ProcedureEventType = (typeof PROCEDURE_EVENT_TYPES)[number];
-
-/** The face's methods. Frozen; adding one is additive, removing or renaming one is not. */
 export const PROCEDURE_API_METHODS = ['compile', 'entries', 'recall', 'assembleTask', 'audit'] as const;
-
-/** `ProcedureEntry`'s field set, frozen by the contract document. */
 export const PROCEDURE_ENTRY_FIELDS = [
   'entryId',
   'domain',
@@ -92,8 +41,6 @@ export const PROCEDURE_ENTRY_FIELDS = [
   'version',
   'status',
 ] as const;
-
-/** The refusals this face names, frozen. */
 export const PROCEDURE_ERROR_CODES = [
   'project_id_required',
   'procedure_task_required',
@@ -101,44 +48,28 @@ export const PROCEDURE_ERROR_CODES = [
   'invalid_target_tokens',
 ] as const;
 export type ProcedureErrorCode = (typeof PROCEDURE_ERROR_CODES)[number];
-
-/** Successful attempts needed before a practice is `established`. Frozen. */
 export const PROCEDURE_ESTABLISHED_SUCCESSES = 2;
 export const PROCEDURE_RECALL_LIMIT = 3;
 export const PROCEDURE_RECALL_MAX = 10;
-/**
- * The synchronous query hook embeds one entry per call, so the semantic pool is
- * bounded. Every cue-matched entry is still a candidate; only the vector-only
- * side is capped, newest evidence first.
- */
 export const PROCEDURE_SEMANTIC_POOL = 100;
-/** How old evidence may get before half its recall weight is gone. Frozen. */
 export const PROCEDURE_DECAY_HALF_LIFE_MS = 90 * 24 * 60 * 60 * 1000;
-/** Origin weights in the recall score, derived from the frozen origin order. */
 export const PROCEDURE_ORIGIN_WEIGHT: Readonly<Record<ProcedureOrigin, number>> = {
   correction: PROCEDURE_ORIGINS.length,
   experience: PROCEDURE_ORIGINS.length - 1,
   imported: PROCEDURE_ORIGINS.length - 2,
 };
-
 export type ProcedureEntryStatus = 'current' | 'superseded' | 'retired' | 'stale';
-
 export interface ProcedureSupport {
   successes: number;
   failures: number;
-  /** The latest attempt's outcome; `undefined` for imported material, which is not an attempt. */
   lastOutcome?: 'succeeded' | 'failed';
 }
-
 export interface ProcedureEntry {
   entryId: string;
-  /** The task domain the practice belongs to. Recall is by task text, but the domain is the identity. */
   domain: string;
   key: string;
   title: string;
-  /** The ordered steps, quoted from the evidence. Never rewritten by the compiler. */
   steps: string[];
-  /** The tools the successful attempts chose, in first-use order. */
   tools: string[];
   grade: ProcedureGrade;
   origin: ProcedureOrigin;
@@ -150,40 +81,30 @@ export interface ProcedureEntry {
   version: number;
   status: ProcedureEntryStatus;
 }
-
 export interface ProcedureRecallEntry extends ProcedureEntry {
   score: number;
-  /** True when a checklist entry's domain is hit by the task; the assembly must include it whole. */
   mandatory: boolean;
 }
-
 export interface ProcedureCompileInput {
   projectId: string;
   now?: number;
 }
-
 export interface ProcedureCompileResult {
   projectId: string;
   written: number;
   entries: number;
   compiledAt: number;
 }
-
 export interface ProcedureRecallInput {
   projectId: string;
-  /** The task description. Matched against domain, key, title, steps and tools — never a skill name. */
   task: string;
   now?: number;
   limit?: number;
 }
-
 export interface ProcedureAssemblyInput extends ProcedureRecallInput {
-  /** The caller's bandwidth. A checklist entry is included whole regardless. */
   targetTokens?: number;
 }
-
 export type ProcedureAssemblyKind = 'procedure' | 'preference';
-
 export interface ProcedureAssemblyItem {
   entryId: string;
   kind: ProcedureAssemblyKind;
@@ -191,13 +112,11 @@ export interface ProcedureAssemblyItem {
   sourceRefs: MemorySourceRef[];
   mandatory: boolean;
 }
-
 export interface ProcedureDecision {
   entryId: string;
   action: 'included' | 'dropped';
   reason: 'matched' | 'checklist_domain_match' | 'budget_exceeded';
 }
-
 export interface ProcedureAssembly {
   projectId: string;
   task: string;
@@ -207,15 +126,12 @@ export interface ProcedureAssembly {
   decisionTrace: ProcedureDecision[];
   text: string;
 }
-
 export interface ProcedureAuditEntry {
   entryId: string;
   eventType: ProcedureEventType;
   payload: Record<string, unknown>;
   occurredAt: number;
 }
-
-/** The owner's preference ledger, read by the same task description (F5's API, not a copy). */
 export interface PreferenceForTask {
   entryId: string;
   key: string;
@@ -223,17 +139,11 @@ export interface PreferenceForTask {
   sourceRefs: MemorySourceRef[];
   recordedAt: number;
 }
-
 export interface ProcedureCompilerPorts {
   events: EventStore;
   preferences: (input: { projectId: string; query: string; now: number; limit: number }) => PreferenceForTask[];
-  /**
-   * The same query embedding lane memory recall uses. Optional: without it the
-   * book is the deterministic, cue-matched recall it always was.
-   */
   embedding?: () => EmbeddingProvider | undefined;
 }
-
 interface Descriptor {
   domain: string;
   key: string;
@@ -244,59 +154,46 @@ interface Descriptor {
   outcome?: 'succeeded' | 'failed';
   sourceEventId?: string;
 }
-
 interface Experience {
   descriptor: Descriptor;
   event: MemoryEvent;
   imported: boolean;
 }
-
 interface Correction {
   domain: string;
   key: string;
   text: string;
   event: MemoryEvent;
 }
-
 interface Candidate {
   domain: string;
   key: string;
   own: boolean;
-  /** The owner corrected the claim this entry was derived from; it must not be presented as current. */
   stale?: boolean;
   entry: Omit<ProcedureEntry, 'entryId' | 'compiledAt' | 'version' | 'status'>;
 }
-
-/** One entry's versions, oldest first, plus how the newest row left it. */
 interface EntryGroup {
   versions: ProcedureEntry[];
   retired: boolean;
 }
-
 const MAX_TIME = 8_640_000_000_000_000;
 const LEDGER_PAGE_SIZE = 500;
-// ponytail: a project with more than 4000 procedure rows reads the newest 4000; page the rest or add
-// an event_type index when a project has years of books.
 const RAW_EVENT_WINDOW = 4000;
 const MAX_STEPS = 16;
 const MAX_TOOLS = 8;
-
 function procedureError(code: ProcedureErrorCode, detail?: string): Error {
   return new Error(detail ? `${code}: ${detail}` : code);
 }
-
 function requiredText(value: string | undefined, code: ProcedureErrorCode): string {
   const trimmed = value?.trim() ?? '';
   if (!trimmed) throw procedureError(code);
   return trimmed;
 }
-
 function entryIdOf(projectId: string, domain: string, key: string, own: boolean): string {
   const digest = createHash('sha256').update(`${projectId}\u0000${domain}\u0000${key}\u0000${own ? 'own' : 'imported'}`)
     .digest('hex').slice(0, 20);
   return `procedure-${digest}`;
 }
-
 function uniqRefs(refs: MemorySourceRef[]): MemorySourceRef[] {
   const seen = new Set<string>();
   const out: MemorySourceRef[] = [];
@@ -309,7 +206,6 @@ function uniqRefs(refs: MemorySourceRef[]): MemorySourceRef[] {
   }
   return out;
 }
-
 function strings(value: unknown, cap: number): string[] {
   const raw = Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
   const out: string[] = [];
@@ -320,22 +216,15 @@ function strings(value: unknown, cap: number): string[] {
   }
   return out;
 }
-
 function metadataOf(event: MemoryEvent): Record<string, unknown> {
   const payload = event.payload as { metadata?: unknown } | undefined;
   return payload?.metadata && typeof payload.metadata === 'object'
     ? payload.metadata as Record<string, unknown>
     : {};
 }
-
 function isImported(event: MemoryEvent): boolean {
   return metadataOf(event).imported === true;
 }
-
-/**
- * The structured descriptor every experience and imported guide carries. Anything missing a domain
- * or a key is not procedural evidence; anything unreadable is ignored rather than guessed at.
- */
 export function procedureDescriptorOf(metadata: Record<string, unknown>): Descriptor | null {
   const raw = metadata.procedure;
   if (!raw || typeof raw !== 'object') return null;
@@ -355,7 +244,6 @@ export function procedureDescriptorOf(metadata: Record<string, unknown>): Descri
     ...(typeof input.sourceEventId === 'string' && input.sourceEventId.trim() ? { sourceEventId: input.sourceEventId.trim() } : {}),
   };
 }
-
 function correctionOf(event: MemoryEvent): Correction | null {
   if (event.role !== 'user') return null;
   const raw = metadataOf(event).procedureCorrection;
@@ -369,7 +257,6 @@ function correctionOf(event: MemoryEvent): Correction | null {
   if (!domain || !key || !text) return null;
   return { domain, key, text, event };
 }
-
 function refOf(event: MemoryEvent): MemorySourceRef {
   return {
     eventId: event.eventId,
@@ -384,15 +271,12 @@ function refOf(event: MemoryEvent): MemorySourceRef {
     eventOrdinal: event.eventOrdinal,
   };
 }
-
 function groupKey(domain: string, key: string): string {
   return `${domain.toLowerCase()}\u0000${key.toLowerCase()}`;
 }
-
 function candidateText(entry: Candidate['entry']): string {
   return `${entry.domain} ${entry.key} ${entry.title} ${entry.steps.join(' ')} ${entry.tools.join(' ')}`;
 }
-
 function sameValue(left: ProcedureEntry, right: Candidate['entry'], stale: boolean): boolean {
   return left.title === right.title
     && left.status === (stale ? 'stale' : 'current')
@@ -403,23 +287,16 @@ function sameValue(left: ProcedureEntry, right: Candidate['entry'], stale: boole
     && JSON.stringify(left.tools) === JSON.stringify(right.tools)
     && JSON.stringify(left.support) === JSON.stringify(right.support);
 }
-
 export class ProcedureCompiler {
   private readonly events: EventStore;
   private readonly preferences: ProcedureCompilerPorts['preferences'];
   private readonly embedding?: ProcedureCompilerPorts['embedding'];
   private readonly entryVectors = new Map<string, Float32Array>();
-
   constructor(ports: ProcedureCompilerPorts) {
     this.events = ports.events;
     this.preferences = ports.preferences;
     this.embedding = ports.embedding;
   }
-
-  /**
-   * Derive every entry from its evidence and append a version for each one that changed.
-   * Idempotent: compiling twice with unchanged evidence writes no second version.
-   */
   compile(input: ProcedureCompileInput): ProcedureCompileResult {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const now = input.now ?? Date.now();
@@ -438,19 +315,11 @@ export class ProcedureCompiler {
     this.appendReceipt(projectId, now, candidates.length, written);
     return { projectId, written, entries: candidates.length, compiledAt: now };
   }
-
-  /** Current entries, one per (domain, key, origin class). */
   entries(input: { projectId: string }): ProcedureEntry[] {
     const projectId = requiredText(input.projectId, 'project_id_required');
     return this.currentEntries(projectId)
       .sort((a, b) => a.domain.localeCompare(b.domain) || a.key.localeCompare(b.key) || a.origin.localeCompare(b.origin));
   }
-
-  /**
-   * The procedure lane's read. Cue-matched against the task description and ranked by origin,
-   * grade, support and evidence age. A checklist entry whose domain the task hits is always
-   * returned, even when the limit would cut it — the assembly must carry it whole.
-   */
   recall(input: ProcedureRecallInput): ProcedureRecallEntry[] {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const task = requiredText(input.task, 'procedure_task_required');
@@ -466,8 +335,6 @@ export class ProcedureCompiler {
     const cueMatched = cues.length === 0
       ? current
       : current.filter((entry) => cues.some((cue) => this.searchText(entry).includes(cue)));
-    // Offline recall stays cue-matched. With vectors a paraphrase shares no cue,
-    // so the newest entries are added as semantic candidates too.
     const semanticPool = [...current]
       .sort((a, b) => b.recordedAt - a.recordedAt)
       .slice(0, PROCEDURE_SEMANTIC_POOL);
@@ -490,12 +357,6 @@ export class ProcedureCompiler {
     }
     return picked;
   }
-
-  /**
-   * The start-of-work projection: procedures recalled by the task (checklist entries whole) plus
-   * the owner's preference entries on the same task. Over budget, a `recall` entry may be dropped;
-   * a `checklist` entry is never dropped and its text is never truncated.
-   */
   assembleTask(input: ProcedureAssemblyInput): ProcedureAssembly {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const task = requiredText(input.task, 'procedure_task_required');
@@ -529,7 +390,6 @@ export class ProcedureCompiler {
       });
       decisionTrace.push({ entryId: preference.entryId, action: 'included', reason: 'matched' });
     }
-
     const kept: ProcedureAssemblyItem[] = [];
     const dropped: string[] = [];
     let usedTokens = 0;
@@ -562,8 +422,6 @@ export class ProcedureCompiler {
       text,
     };
   }
-
-  /** Every procedure row for the project, oldest first. The audit is the ledger itself. */
   audit(input: { projectId: string }): ProcedureAuditEntry[] {
     const projectId = requiredText(input.projectId, 'project_id_required');
     return this.loadProjectRows(projectId).map((row) => ({
@@ -573,12 +431,9 @@ export class ProcedureCompiler {
       occurredAt: row.event.occurredAt,
     }));
   }
-
   private searchText(entry: ProcedureEntry): string {
     return `${entry.domain} ${entry.key} ${entry.title} ${entry.steps.join(' ')} ${entry.tools.join(' ')}`.toLowerCase();
   }
-
-  /** Entry vectors are a pure function of the entry version; cache by (model, id, version). */
   private entryVector(provider: EmbeddingProvider, entry: ProcedureEntry): Float32Array {
     const sync = provider as SyncEmbeddingProvider;
     const embedDocument = sync.embedSyncDocument ?? sync.embedSync;
@@ -590,8 +445,6 @@ export class ProcedureCompiler {
     if (vector.length > 0) this.entryVectors.set(key, vector);
     return vector;
   }
-
-  /** Every descriptor and correction in the project, folded into one candidate per (domain, key, class). */
   private derive(projectId: string): Candidate[] {
     const experiences = new Map<string, Experience[]>();
     const imported = new Map<string, Experience[]>();
@@ -613,15 +466,12 @@ export class ProcedureCompiler {
       list.push(item);
       bucket.set(id, list);
     }
-
     const candidates: Candidate[] = [];
     for (const [id, list] of experiences) {
       const candidate = this.ownCandidate(list, corrections.get(id));
       if (candidate) candidates.push(candidate);
     }
     for (const [id, list] of imported) {
-      // An imported guide is the book it was read from; a correction to that key is the owner's
-      // word and becomes its own entry, so the imported text stays recallable as what was read.
       const candidate = this.importedCandidate(list);
       if (candidate) candidates.push(candidate);
     }
@@ -642,7 +492,6 @@ export class ProcedureCompiler {
     }
     return candidates;
   }
-
   private ownCandidate(list: Experience[], correction: Correction | undefined): Candidate | null {
     const ordered = [...list].sort((a, b) => a.event.occurredAt - b.event.occurredAt);
     const successes = ordered.filter((item) => item.descriptor.outcome !== 'failed');
@@ -661,7 +510,6 @@ export class ProcedureCompiler {
       title,
       steps,
       tools,
-      // Repeated success establishes a practice; a correction establishes the owner's word at once.
       grade: correction || successes.length >= PROCEDURE_ESTABLISHED_SUCCESSES ? 'established' : 'tentative',
       origin: correction ? 'correction' : 'experience',
       delivery: list.some((item) => item.descriptor.checklist) ? 'checklist' : 'recall',
@@ -675,7 +523,6 @@ export class ProcedureCompiler {
     };
     return { domain: entry.domain, key: entry.key, own: true, entry };
   }
-
   private correctionCandidate(correction: Correction, title: string | undefined): Candidate {
     const entry: Candidate['entry'] = {
       domain: correction.domain,
@@ -692,7 +539,6 @@ export class ProcedureCompiler {
     };
     return { domain: entry.domain, key: entry.key, own: true, entry };
   }
-
   private importedCandidate(list: Experience[]): Candidate | null {
     const ordered = [...list].sort((a, b) => a.event.occurredAt - b.event.occurredAt);
     const latest = ordered[ordered.length - 1];
@@ -703,7 +549,6 @@ export class ProcedureCompiler {
       title: latest.descriptor.title,
       steps: dedupe(ordered.flatMap((item) => item.descriptor.steps), MAX_STEPS),
       tools: dedupe(ordered.flatMap((item) => item.descriptor.tools), MAX_TOOLS),
-      // Imported material is read, not attempted: it never reaches `established` on its own.
       grade: 'tentative',
       origin: 'imported',
       delivery: ordered.some((item) => item.descriptor.checklist) ? 'checklist' : 'recall',
@@ -713,7 +558,6 @@ export class ProcedureCompiler {
     };
     return { domain: entry.domain, key: entry.key, own: false, entry };
   }
-
   private projectEvidence(projectId: string): MemoryEvent[] {
     const out: MemoryEvent[] = [];
     const filters = { projectId: [projectId], eventType: ['RAW_EVENT_RECORDED' as const], order: 'desc' as const };
@@ -725,7 +569,6 @@ export class ProcedureCompiler {
     }
     return out.reverse();
   }
-
   private writeIfChanged(index: Map<string, EntryGroup>, projectId: string, candidate: Candidate, now: number): boolean {
     const entryId = entryIdOf(projectId, candidate.entry.domain, candidate.entry.key, candidate.own);
     const group = index.get(entryId);
@@ -747,7 +590,6 @@ export class ProcedureCompiler {
     index.set(entryId, next);
     return true;
   }
-
   private retireAbsent(index: Map<string, EntryGroup>, projectId: string, derived: Set<string>, now: number): number {
     let retired = 0;
     for (const [entryId, group] of index) {
@@ -762,7 +604,6 @@ export class ProcedureCompiler {
     }
     return retired;
   }
-
   private appendVersion(projectId: string, entry: ProcedureEntry, eventType: ProcedureEventType): void {
     this.events.append({
       streamId: `procedure-entry:${entry.entryId}`,
@@ -774,7 +615,6 @@ export class ProcedureCompiler {
       payload: { ...entry, projectId },
     });
   }
-
   private appendReceipt(projectId: string, now: number, entries: number, written: number): void {
     this.events.append({
       streamId: `procedure-book:${projectId}`,
@@ -786,7 +626,6 @@ export class ProcedureCompiler {
       payload: { projectId, entries, written, compiledAt: now },
     });
   }
-
   private currentEntries(projectId: string): ProcedureEntry[] {
     const out: ProcedureEntry[] = [];
     for (const group of this.entryGroups(projectId).values()) {
@@ -795,7 +634,6 @@ export class ProcedureCompiler {
     }
     return out;
   }
-
   private entryGroups(projectId: string): Map<string, EntryGroup> {
     const byEntry = new Map<string, EntryGroup>();
     for (const row of this.loadProjectRows(projectId)) {
@@ -809,7 +647,6 @@ export class ProcedureCompiler {
     }
     return byEntry;
   }
-
   private loadProjectRows(projectId: string): Array<{ event: MemoryEvent; payload: Record<string, unknown> }> {
     const rows: Array<{ event: MemoryEvent; payload: Record<string, unknown> }> = [];
     const filters = { projectId: [projectId], eventType: [...PROCEDURE_EVENT_TYPES], order: 'asc' as const };
@@ -822,7 +659,6 @@ export class ProcedureCompiler {
     return rows;
   }
 }
-
 function dedupe(values: string[], cap: number): string[] {
   const out: string[] = [];
   for (const value of values) {
@@ -831,20 +667,17 @@ function dedupe(values: string[], cap: number): string[] {
   }
   return out;
 }
-
 function domainHit(task: string, domain: string, cues: string[]): boolean {
   const lowered = task.toLowerCase();
   const target = domain.toLowerCase();
   return lowered.includes(target) || cues.includes(target);
 }
-
 function compareRecall(a: ProcedureRecallEntry, b: ProcedureRecallEntry): number {
   return Number(b.mandatory) - Number(a.mandatory)
     || b.score - a.score
     || a.domain.localeCompare(b.domain)
     || a.entryId.localeCompare(b.entryId);
 }
-
 function cosine(a: Float32Array, b: Float32Array): number {
   if (a.length === 0 || a.length !== b.length) return 0;
   let dot = 0;
@@ -858,21 +691,16 @@ function cosine(a: Float32Array, b: Float32Array): number {
   if (magA === 0 || magB === 0) return 0;
   return Math.max(0, Math.min(1, dot / (Math.sqrt(magA) * Math.sqrt(magB))));
 }
-
-/** The frozen procedure score: origin × grade × support, halved every half-life of evidence age. */
 export function procedureScore(entry: ProcedureEntry, now: number): number {
   const age = Math.max(0, now - entry.recordedAt);
   const support = 1 + Math.min(entry.support.successes, 3) * 0.1;
   const grade = entry.grade === 'established' ? 1 : 0.6;
   return PROCEDURE_ORIGIN_WEIGHT[entry.origin] * grade * support * Math.pow(0.5, age / PROCEDURE_DECAY_HALF_LIFE_MS);
 }
-
-/** The one rendering the model sees: title, steps and tools — no skill name, no wrapper vocabulary. */
 export function renderProcedure(entry: ProcedureEntry): string {
   const head = entry.steps.length > 0 ? `${entry.title}: ${entry.steps.join(' → ')}` : entry.title;
   return entry.tools.length > 0 ? `${head} (tools: ${entry.tools.join(', ')})` : head;
 }
-
 function entryFromPayload(payload: Record<string, unknown>, event: MemoryEvent): ProcedureEntry | null {
   const entryId = typeof payload.entryId === 'string' ? payload.entryId : '';
   const domain = typeof payload.domain === 'string' ? payload.domain : '';

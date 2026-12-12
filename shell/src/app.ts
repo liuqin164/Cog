@@ -59,9 +59,7 @@ import { SovereigntyCommands } from './sovereignty.ts';
 import { StatusFace } from './status-face.ts';
 import { ResidentTick } from './resident-tick.ts';
 import { SelfCare } from './self-care.ts';
-
 const SHUTDOWN_RUN_TIMEOUT_MS = 10_000;
-
 export interface CompanionShellOptions {
   config?: Partial<ShellConfig>;
   modelProvider?: ModelProvider;
@@ -77,18 +75,15 @@ export interface CompanionShellOptions {
   stageUpgrade?: (input: StageUpgradeInput) => StagedTree;
   restartResident?: () => void | Promise<void>;
 }
-
 export interface DefaultPluginConfig {
   builtin: BuiltinToolsConfig;
   memory: MemoryToolConfig;
   selfInstall: Parameters<typeof selfInstallPlugin>[0];
 }
-
 export interface DefaultPluginEntry {
   plugin: NativePlugin;
   hostConfig?: unknown;
 }
-
 export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[] {
   return [
     { plugin: builtinToolsPlugin(), hostConfig: config.builtin },
@@ -102,11 +97,9 @@ export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[
     ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
   ];
 }
-
 class ShellModelRegistry extends ModelRegistry {
   embeddingReady = false;
   routeTarget?: () => ModelRoute | undefined;
-
   override getRoleConfig(role: ModelRoleName): ModelRoleConfig {
     const config = super.getRoleConfig(role);
     if (role === 'embedding') {
@@ -118,7 +111,6 @@ class ShellModelRegistry extends ModelRegistry {
       : config;
   }
 }
-
 export class CompanionShell implements ShellControl, AttachShell {
   readonly config: ShellConfig;
   readonly trace: TraceLog;
@@ -218,20 +210,16 @@ export class CompanionShell implements ShellControl, AttachShell {
   readonly modelRegistry: ModelRegistry;
   readonly stateLedger: ShellStateLedger;
   memoryModelFailed = false;
-
   get sessionId(): string {
     return this.runSessionId ?? sessionLaneId(this.baseSessionId, this.now(), this.config.timeZone);
   }
-
   pinRunSession(): string {
     this.runSessionId = sessionLaneId(this.baseSessionId, this.now(), this.config.timeZone);
     return this.runSessionId;
   }
-
   releaseRunSession(): void {
     this.runSessionId = undefined;
   }
-
   noteMemoryModel(state: 'reachable' | 'unreachable' | 'degraded', reason?: string, at = this.now()): void {
     const previous = this.machine.runtime.memoryModel;
     this.memoryModelFailed = state !== 'reachable';
@@ -242,12 +230,10 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.machine.updateRuntime({ memoryModel: { state, ...(reason ? { reason } : {}), since, pendingBackfill } });
     this.trace.append('memory_model_state', { state, reason, previous: previous?.state, pendingBackfill });
   }
-
   private dreamBacklogEpisodes(): number {
     const status = this.kernel.getEpisodeDreamStatus(this.config.projectId);
     return status.pending + status.retryScheduled + status.failedRetryable;
   }
-
   clearBackfilledMemoryModel(at = this.now()): void {
     const previous = this.machine.runtime.memoryModel;
     if (previous?.pendingBackfill !== true || this.dreamBacklogEpisodes() > 0) return;
@@ -255,7 +241,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.trace.append('memory_model_state', { state: previous.state, reason: previous.reason, previous: previous.state, pendingBackfill: false });
   }
   private embeddingReadyAllowed = false;
-
   constructor(readonly options: CompanionShellOptions = {}) {
     this.config = defaultShellConfig(options.config);
     this.now = options.now ?? Date.now;
@@ -370,43 +355,33 @@ export class CompanionShell implements ShellControl, AttachShell {
       this.statusFace.emitStatus();
     });
   }
-
   get state(): string {
     return this.machine.state;
   }
-
   get attachedClients(): number {
     return this.attach?.clientCount ?? 0;
   }
-
   currentChannelId(): string {
     return this.channelContract.currentChannel() ?? 'web';
   }
-
   private currentOccasion(): Occasion {
     return this.currentChannel === 'terminal' || this.currentChannel === 'web' || this.currentChannel.startsWith('telegram:') ? 'private' : 'public';
   }
-
   isRunning(): boolean {
     return this.machine.state === 'RUNNING';
   }
-
   get capturePaused(): boolean {
     return this.machine.runtime.capturePaused === true;
   }
-
   get runtimeInstance(): AgentRuntime | undefined {
     return this.runtime;
   }
-
   get httpUrl(): string | undefined {
     return this.http?.baseUrl;
   }
-
   get nightModelBudget(): { spent: number; cap: number } {
     return { spent: this.nightSpent, cap: this.nightCap };
   }
-
   private buildModelRegistry(): ShellModelRegistry {
     const model = this.config.model;
     const registry = new ShellModelRegistry({
@@ -440,7 +415,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     registry.routeTarget = () => this.modelRouter?.activeRoute;
     return registry;
   }
-
   private beginDreamModelBudget(at: number): void {
     const day = this.statusFace.localDay(at);
     const spent = this.statusFace.dailySpent(at);
@@ -465,7 +439,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       dailyRemaining,
     });
   }
-
   private endDreamModelBudget(): void {
     if (!this.dreamModelActive) return;
     this.dreamModelActive = false;
@@ -473,7 +446,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.episodeId = undefined;
     this.trace.append('dream_model_spent', { day: this.nightDay, spent: this.nightSpent, cap: this.nightCap });
   }
-
   private beginDreamEpisode(episodeId: string, attempt: number, index: number, total: number): void {
     if (!this.dreamModelActive) return;
     const remainingCap = Math.max(0, this.nightCap - this.nightSpent);
@@ -490,7 +462,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       remainingJobs,
     });
   }
-
   private beforeDreamModelCall(): void {
     if (!this.dreamModelActive) return;
     if (this.statusFace.dailyBudgetExceeded()) {
@@ -513,7 +484,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       throw new Error(`dream_model_budget_exceeded: episode ${this.episodeId} ${episodeSpent} >= ${this.episodeCap}`);
     }
   }
-
   private chargeDreamModelUsage(usage: ModelTextUsage): void {
     if (!this.dreamModelActive) return;
     const tokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
@@ -529,7 +499,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       cap: this.nightCap,
     });
   }
-
   async start(): Promise<void> {
     if (this.started) return;
     ensureWorkspaceDirectory(this.config.workspaceRoot);
@@ -667,7 +636,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
     this.pluginsAdmin.resumeAfterRequestedRestart();
   }
-
   private embeddingStatus(): EmbeddingStatus | { state: 'absent'; modelId: string; dimensions: number; detail: string } {
     return this.embedding?.status() ?? {
       state: 'absent',
@@ -676,21 +644,17 @@ export class CompanionShell implements ShellControl, AttachShell {
       detail: 'embedding host not enabled for this process',
     };
   }
-
   private setEmbeddingReady(ready: boolean): void {
     if (this.shellRegistry) this.shellRegistry.embeddingReady = ready;
   }
-
   private onEmbeddingState(status: EmbeddingStatus): void {
     if (status.state === 'degraded') this.setEmbeddingReady(false);
     else if (status.state === 'active' && this.embeddingReadyAllowed) this.setEmbeddingReady(true);
   }
-
   private markEmbeddingReady(): void {
     this.embeddingReadyAllowed = true;
     this.setEmbeddingReady(true);
   }
-
   private async warmEmbedding(): Promise<void> {
     if (!this.embedding) return;
     try {
@@ -719,7 +683,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       console.error(`[companion-shell] embedding degraded: ${message}`);
     }
   }
-
   private writeCliConfig(): void {
     try {
       mkdirSync(this.config.dataDir, { recursive: true, mode: 0o700 });
@@ -731,7 +694,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       });
     }
   }
-
   private async startPlugins(): Promise<void> {
     const live = this;
     let provider = this.options.modelProvider ? providedModelPlugin(this.options.modelProvider) : undefined;
@@ -954,21 +916,17 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (receipt?.text) void this.host.bus.emit('terminal_print', { text: `${receipt.text}\n` });
       this.terminal?.rememberReceipt(receipt);
       if (this.terminal && receipt?.actions?.length) {
-        // The labels are the terminal's buttons; print them so the exact text is discoverable.
         void this.host.bus.emit('terminal_print', { text: '回复「对」确认；「只是打算，不用提醒」转为打算；「别记」不记这条。\n' });
       }
     });
     this.terminal = this.host.hasService('terminal') ? this.host.getService<TerminalChannel>('terminal') : undefined;
   }
-
   private get captureService() {
     return this.host.hasService('capture') ? this.host.getService<CaptureService>('capture') : undefined;
   }
-
   private executableToolNames(): string[] {
     return this.host.tools.list().map((tool) => tool.name).sort();
   }
-
   private refuseRecoveryReplay(previous: string | undefined): void {
     const inFlight = this.machine.runtime.inFlightToolCalls ?? [];
     if (previous !== 'RUNNING' || inFlight.length === 0) return;
@@ -976,7 +934,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.trace.append('recovery_no_replay', { previous, inFlight: judged, refused: judged.filter((call) => call.replay === 'never').map((call) => call.toolName) });
     this.machine.updateRuntime({ inFlightToolCalls: [] });
   }
-
   private declaredToolMismatch(restored: string[] | undefined): { declared: string[]; executable: string[] } | undefined {
     if (!restored) return undefined;
     const executable = this.executableToolNames();
@@ -985,19 +942,15 @@ export class CompanionShell implements ShellControl, AttachShell {
     if (missing.length === 0) return undefined;
     return { declared: [...restored].sort(), executable };
   }
-
   systemPromptSections(): { pinned: string; tail: string } {
     return this.contextLanes.systemPromptSections();
   }
-
   systemPrompt(): string {
     return this.contextLanes.systemPrompt();
   }
-
   targetTokens(): number {
     return this.contextLanes.targetTokens();
   }
-
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
     const summary = await this.runLoop.submit(text, channel, onRunStart);
     if (!summary || !/(?:改成|改为|改到)/u.test(text) && !/^\s*第\s*[一二三1-3]\s*(?:条|个)\s*[。.!！]?\s*$/u.test(text)) return summary;
@@ -1015,62 +968,48 @@ export class CompanionShell implements ShellControl, AttachShell {
     } catch {}
     return summary;
   }
-
   resendFailedInbound(id?: string, onRunStart?: (runId: string) => void): CommandReply & { ok: boolean } {
     const result = this.runLoop.resendFailedInbound(id, onRunStart);
     return { text: result.text, receipt: true, ok: result.ok };
   }
-
   async wakeFromSleep(): Promise<void> {
     return this.runLoop.wake();
   }
-
   async tick(at = this.now()): Promise<void> {
     return this.residentTick.tick(at);
   }
-
   async runDream(at = this.now()): Promise<void> {
     return this.residentTick.runDream(at);
   }
-
   currentStatus(): StatusState {
     return this.statusFace.currentStatus();
   }
-
   currentWork(): WorkState {
     return this.statusFace.currentWork();
   }
-
   currentQueued(): string[] {
     return this.statusFace.currentQueued();
   }
-
   acknowledgeSurfacing(candidateId: string): void {
     for (const entry of this.backend.surfacingPending({ projectId: this.config.projectId })) {
       if (entry.candidateId === candidateId) this.residentTick.writeSurfacingFeedback(entry, 'engaged');
     }
   }
-
   withdrawSteering(): string | undefined {
     return this.statusFace.withdrawSteering();
   }
-
   interruptedRun(): { runId: string; text: string; chars: number } | undefined {
     return this.statusFace.interruptedRun();
   }
-
   async sleep(): Promise<void> {
     return this.statusFace.sleep();
   }
-
   awayReport(): PresenceReport {
     return this.statusFace.awayReport();
   }
-
   attachChanged(count: number): void {
     this.statusFace.attachChanged(count);
   }
-
   async probeRemember(text: string, turnId?: string): Promise<{ ok: boolean; text: string }> {
     try {
       const result = await this.backend.rememberTurnWithResult({
@@ -1085,7 +1024,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { ok: false, text: error instanceof Error ? error.message : String(error) };
     }
   }
-
   async probeRecall(query: string): Promise<{ ok: boolean; text: string }> {
     try {
       const result = this.backend.recall({ agentId: this.config.agentId, projectId: this.config.projectId, query, limit: 5 });
@@ -1094,7 +1032,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { ok: false, text: error instanceof Error ? error.message : String(error) };
     }
   }
-
   async probeEmbed(text: string): Promise<{ ok: boolean; text: string; dimensions?: number }> {
     if (!this.embeddingProvider) return { ok: false, text: 'embedding host not enabled for this process' };
     try {
@@ -1104,7 +1041,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { ok: false, text: error instanceof Error ? error.message : String(error) };
     }
   }
-
   commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number }> {
     try {
       return this.kernel.prospectiveMemoryService
@@ -1115,7 +1051,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return [];
     }
   }
-
   candidateQueue(): ReturnType<CommandHost['candidateQueue']> {
     const projectId = this.config.projectId;
     return {
@@ -1134,7 +1069,6 @@ export class CompanionShell implements ShellControl, AttachShell {
         })),
     };
   }
-
   stopSurfacing(type?: string): CommandReply {
     const pending = this.backend.surfacingPending({ projectId: this.config.projectId });
     const entry = type === undefined ? pending.at(-1) : pending.filter((item) => item.type === type).at(-1);
@@ -1142,7 +1076,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.residentTick.writeSurfacingFeedback(entry, 'stopped');
     return { text: `已停下 ${entry.type} 的主动浮现；/surfacing resume <来源> 恢复。`, receipt: true };
   }
-
   resumeSurfacing(type: string): CommandReply {
     try {
       this.backend.resumeSurfacingType({ projectId: this.config.projectId, type: type as SurfacingSource, now: this.now() });
@@ -1151,7 +1084,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `恢复失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
     }
   }
-
   snooze(minutes: number, commitmentId?: string): CommandReply {
     const projectId = this.config.projectId;
     const now = this.now();
@@ -1177,7 +1109,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `顺延失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
     }
   }
-
   rescheduleCommitment(dueAt: number, target: string): CommandReply {
     const projectId = this.config.projectId;
     const now = this.now();
@@ -1207,7 +1138,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `改期失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
     }
   }
-
   reviewCommitmentReceipt(input: {
     projectId?: string;
     sourceEventId: string;
@@ -1232,7 +1162,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `回执处理失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
     }
   }
-
   wake(minutes: number, reason: string): CommandReply {
     const now = this.now();
     try {
@@ -1254,12 +1183,9 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `登记失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
     }
   }
-
-
   modelRoutes(): string[] {
     return this.modelRouter ? this.modelRouter.labels() : [this.modelLabel];
   }
-
   switchModelRoute(name: string): { ok: true; name: string; model: string } | { ok: false; message: string } {
     if (!this.modelRouter) return { ok: false, message: '本进程用的是注入的模型提供者，没有路线表可切。' };
     try {
@@ -1274,11 +1200,9 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
   }
-
   snapshotNote(): string | undefined {
     return `checkpoint seq ${this.machine.seq}`;
   }
-
   async runCommand(name: string, args = ''): Promise<CommandReply> {
     const core = coreCommandFor(name, 'resident');
     if (core) return this.runCommandGuarded(name, () => core.run(this.commandHost, args));
@@ -1287,7 +1211,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
     return unknownCommandReply(name);
   }
-
   private async runCommandGuarded(name: string, invoke: () => CommandReply | Promise<CommandReply>): Promise<CommandReply> {
     try {
       return await invoke();
@@ -1297,37 +1220,29 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `命令 /${name} 失败：${message}`, receipt: true };
     }
   }
-
   async confirmProposal(id: string): Promise<{ ok: boolean; proposal?: CommandProposal; reason?: string; reply?: CommandReply }> {
     const result = await this.proposalsHandlers.confirmProposal(id);
     if (result.ok && result.reply?.text && result.proposal && result.proposal.kind !== 'plugin' && result.proposal.kind !== 'credential') this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${id}:0`, role: 'assistant', content: result.reply.text, eventOrdinal: 0 });
     return result;
   }
-
   discardProposal(id: string): CommandProposal | undefined {
     return this.proposalsHandlers.discardProposal(id);
   }
-
   currentProposals(): CommandProposal[] {
     return this.proposalsHandlers.currentProposals();
   }
-
   submitCredential(id: string, values: Record<string, string>, surface = 'terminal', allowedOrigins?: string[]): CredentialSubmission {
     return this.credentials.submit(id, values, surface, allowedOrigins);
   }
-
   cancelCredential(id: string, surface = 'terminal'): boolean {
     return this.credentials.cancel(id, surface);
   }
-
   askUser(input: { question: string; context?: string }): { ok: boolean; text: string } {
     return this.proposalsHandlers.askUser(input);
   }
-
   declareTask(input: { action?: string; runId?: string; domain?: string; key?: string; checklist?: boolean }): { ok: boolean; text: string } {
     return this.proposalsHandlers.declareTask(input);
   }
-
   goalContext(): string {
     try {
       const all = this.goals().list(this.config.projectId);
@@ -1340,11 +1255,9 @@ export class CompanionShell implements ShellControl, AttachShell {
       return '';
     }
   }
-
   private goals(): GoalBook {
     return this.goalBookStore ??= new GoalBook(this.kernel.eventStore);
   }
-
   private goalLine(): CommandReply {
     const all = this.goals().list(this.config.projectId);
     const active = this.selectedGoal();
@@ -1356,7 +1269,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       data: { goal: active },
     };
   }
-
   private procedureSourceEventIds(query?: string): string[] {
     const assignment = this.machine.runtime.openAssignment;
     const task = assignment?.text ?? (this.runLane === 'work' ? (query ?? this.currentRunUserText) : '');
@@ -1368,13 +1280,11 @@ export class CompanionShell implements ShellControl, AttachShell {
       return [];
     }
   }
-
   private selectedGoal(): ReturnType<GoalBook['active']> {
     const all = this.goals().list(this.config.projectId);
     const chosen = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId && goal.status !== 'done') : undefined;
     return chosen ?? all.find((goal) => goal.status !== 'done');
   }
-
   private readonly commandHost: CommandHost = {
     config: () => this.config,
     lifecycle: () => ({ state: this.machine.state, seq: this.machine.seq, costDayTokens: this.machine.runtime.costDayTokens ?? 0, sandbox: this.statusFace.sandboxState(), failedInbound: this.statusFace.failedInbound(), selfCare: this.statusFace.selfCareStatus().line }),
@@ -1526,7 +1436,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     installPlugin: (spec: string) => this.installPlugin(spec),
     removePlugin: (spec: string) => this.pluginsAdmin.removePlugin(spec),
   };
-
   setRunBudgetEnabled(enabled: boolean): CommandReply {
     persistRunBudgetEnabled(this.config.dataDir, enabled);
     this.config.runBudgetEnabled = enabled;
@@ -1540,23 +1449,18 @@ export class CompanionShell implements ShellControl, AttachShell {
       receipt: true,
     };
   }
-
   pluginCommands(): Array<{ name: string; description?: string; argumentHint?: string }> {
     return this.host.commands.list().map(({ name, description, argumentHint }) => ({ name, description, argumentHint }));
   }
-
   installPlugin(spec: string): Promise<CommandReply> {
     return this.pluginsAdmin.installPlugin(spec);
   }
-
   whyReport(): string {
     return this.pluginsAdmin.whyReport();
   }
-
   upgrade(source: string): Promise<CommandReply> {
     return this.upgradeAdmin.upgrade(source);
   }
-
   async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
@@ -1588,4 +1492,3 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
   }
 }
-

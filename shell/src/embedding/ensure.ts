@@ -1,27 +1,16 @@
-/**
- * Supply step for the embedding model (#250): make `<dataDir>/models/` complete, or say why not.
- *
- * The installer and the resident's first start share this. A failure is never fatal: the companion
- * answers with lexical recall and the caller reports the degradation. The download is the official
- * Hugging Face Xenova repository, resolved by `@huggingface/transformers` itself.
- */
 import { mkdirSync } from 'node:fs';
 import { EMBEDDING_MODEL, embeddingModelPresent, embeddingModelsRoot } from './model.ts';
-
 const transformers = import('@huggingface/transformers').catch(() => undefined);
-
 export interface EmbeddingProgress {
   status?: string;
   file?: string;
   progress?: number;
 }
-
 export interface EmbeddingEnsureResult {
   ok: boolean;
   downloaded: boolean;
   detail: string;
 }
-
 export async function ensureEmbeddingModel(
   dataDir: string,
   onProgress?: (progress: EmbeddingProgress) => void,

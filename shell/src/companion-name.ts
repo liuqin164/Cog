@@ -1,20 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeAtomicFile } from './upgrade/records.ts';
-
 export const DEFAULT_COMPANION_NAME = 'Cog';
-
 export function normalizeCompanionName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : '';
   return name === '' ? DEFAULT_COMPANION_NAME : name;
 }
-
 export function companionAvatar(name: string): string {
   const trimmed = normalizeCompanionName(name);
   if (/^[\x00-\x7F]+$/u.test(trimmed)) return trimmed.slice(0, 1).toUpperCase();
   return [...trimmed].slice(0, 2).join('');
 }
-
 export function readCompanionName(dataDir: string): string | undefined {
   try {
     const state = JSON.parse(readFileSync(join(dataDir, 'install.json'), 'utf8')) as { choices?: { companionName?: unknown } };
@@ -23,7 +19,6 @@ export function readCompanionName(dataDir: string): string | undefined {
     return undefined;
   }
 }
-
 export function writeCompanionName(dataDir: string, value: unknown): string | undefined {
   try {
     const path = join(dataDir, 'install.json');

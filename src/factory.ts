@@ -5,7 +5,6 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import Database from 'bun:sqlite';
 import type { GraphEdgeStoreLike } from './types/ExtensionPoints.js';
-
 import { BeliefStore } from './belief/BeliefStore.js';
 import { BeliefGovernanceService } from './belief/BeliefGovernanceService.js';
 import {
@@ -47,7 +46,6 @@ import {
   type CandidateReviewInput,
   type CandidateReviewResult,
 } from './governance/index.js';
-
 import { installRuntimeProvenanceGuards } from './migrations/v3_7_4/FinalRuntimeGuards.js';
 import {
   LATEST_SCHEMA_VERSION,
@@ -205,7 +203,6 @@ import type {
 export type { DreamCuratorRunOptions, DreamCuratorRunResult } from './engine/DreamCuratorWorker.js';
 export type { DreamTickOptions, DreamTickResult } from './dream/index.js';
 export type { EpisodeClosureReceipt, EpisodeDreamStatus, EpisodeListOptions, MemoryEpisode } from './episode/index.js';
-
 const ATLAS_RECALL_REFRESH_MS = 24 * 60 * 60 * 1000;
 export const CONFIRMATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CONFIRMATION_WARNING_MS = 7 * 24 * 60 * 60 * 1000;
@@ -213,27 +210,21 @@ const CONFIRMATION_SOON_MS = 72 * 60 * 60 * 1000;
 const CANDIDATE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const HIGH_PRIVILEGE_CANDIDATE_TYPES = ['preferences', 'user_preference', 'long_term_goal', 'boundary', 'failure_lesson'];
 export type * from './factory/KernelOptions.js';
-
 export class MemoryKernel extends KernelServices {
   private readonly embeddingJobs = new Set<Promise<void>>();
-
   async flushEventEmbeddings(): Promise<void> {
     await Promise.all(this.embeddingJobs);
   }
-
   async initialize(skipWarmup = true): Promise<void> {
     if (this.initialized) return;
     void skipWarmup;
     this.initialized = true;
   }
-
   async start(): Promise<void> {
     await this.initialize();
   }
-
   stop(): void {
   }
-
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -245,12 +236,8 @@ export class MemoryKernel extends KernelServices {
     this.interactionUnitStore.close();
     this.compilerConfidenceStore.close();
     this.factStore.close();
-    // bun:sqlite close(false) waits for temporary prepared statements to be
-    // finalized. An explicit Kernel close must release the file before a CLI
-    // process can reopen it, even while the Kernel object remains reachable.
     Bun.gc(true);
   }
-
   compileMemory(input: IngestInput, sourceEventId?: string): Neuron {
     const createdAt = input.createdAt ?? Date.now();
     const eventId = sourceEventId ?? input.sourceEventId ?? `compiled-${randomUUID()}`;
@@ -282,7 +269,6 @@ export class MemoryKernel extends KernelServices {
     this.queueEventEmbedding(eventId, input.content, input.projectId);
     return neuron;
   }
-
   private queueEventEmbedding(eventId: string, content: string, projectId?: string): void {
     if (!this.embeddingProvider) return;
     const embedDocument = this.embeddingProvider.embedBatch
@@ -310,7 +296,6 @@ export class MemoryKernel extends KernelServices {
     this.embeddingJobs.add(job);
     void job.finally(() => this.embeddingJobs.delete(job));
   }
-
   nearestRawEventIds(
     query: string,
     projectId: string | undefined,
@@ -332,7 +317,6 @@ export class MemoryKernel extends KernelServices {
       return [];
     }
   }
-
   async backfillEventEmbeddingBatch(options: {
     projectId?: string;
     limit?: number;
@@ -408,7 +392,6 @@ export class MemoryKernel extends KernelServices {
       hasMore: rows.length === batchSize,
     };
   }
-
   async backfillEventEmbeddings(options: { projectId?: string; limit?: number; yieldMs?: number } = {}): Promise<{ completed: number; failed: number }> {
     const provider = this.embeddingProvider;
     if (!provider) return { completed: 0, failed: 0 };
@@ -428,7 +411,6 @@ export class MemoryKernel extends KernelServices {
     db.prepare(`DELETE FROM memory_event_embeddings WHERE model_id<>?`).run(provider.modelId);
     return { completed, failed };
   }
-
   getEmbeddingBacklog(projectId?: string): { count: number; oldestAt?: number } {
     const provider = this.embeddingProvider;
     if (!provider) return { count: 0 };
@@ -447,7 +429,6 @@ export class MemoryKernel extends KernelServices {
       ...(oldest === null || oldest === undefined ? {} : { oldestAt: Number(oldest) }),
     };
   }
-
   async ingest(input: IngestInput | { content: string; projectId?: string; tags?: string[] }): Promise<Neuron> {
     await this.initialize();
     const normalizedInput: IngestInput = {
@@ -488,7 +469,6 @@ export class MemoryKernel extends KernelServices {
     ];
     return this.compileMemory({ ...normalizedInput, sourceRefs }, event.eventId);
   }
-
   searchAtlas(query: string, options: {
     projectId?: string;
     limit?: number;
@@ -522,7 +502,6 @@ export class MemoryKernel extends KernelServices {
       return { atlasStatus: 'unavailable' as const, atlasErrorCode: 'atlas_recall_failed' as const };
     }
   }
-
   private refreshAtlasForRecall(projectId: string): void {
     const state = this.memoryAtlasStore.getProjectionState(projectId);
     if (!state || state.status === 'clean') return;
@@ -537,7 +516,6 @@ export class MemoryKernel extends KernelServices {
       });
     }
   }
-
   claimAgentTurn(input: AgentTurnIdentityInput): AgentTurnClaim {
     const userEventId = agentTurnEventId(input, 1);
     const assistantEventId = input.assistantText ? agentTurnEventId(input, 2) : undefined;
@@ -546,13 +524,11 @@ export class MemoryKernel extends KernelServices {
     this.assertAgentTurnIdentity(recordedUser, input, 1);
     const recordedAssistant = assistantEventId ? this.eventStore.getEvent(assistantEventId) : null;
     if (assistantEventId && !recordedAssistant) {
-      // The retry carries a reply the first write did not: same turn id, different turn.
       throw new Error(`agent_turn_identity_conflict:${input.turnId}`);
     }
     if (recordedAssistant) this.assertAgentTurnIdentity(recordedAssistant, input, 2);
     return { userEventId, assistantEventId, replay: true };
   }
-
   private assertAgentTurnIdentity(event: MemoryEvent, input: AgentTurnIdentityInput, ordinal: 1 | 2): void {
     const raw = ordinal === 1 ? input.userText : input.assistantText ?? '';
     const expectedText = this.piiRedactor ? this.piiRedactor.redact(raw).text : raw;
@@ -565,10 +541,7 @@ export class MemoryKernel extends KernelServices {
       throw new Error(`agent_turn_identity_conflict:${input.turnId}`);
     }
   }
-
   recordRawEvent(input: RawMemoryEventInput): MemoryEvent<{ text: string; metadata?: Record<string, unknown> }> {
-    // Pause is a write-path gate, not a read-time filter: a paused project appends no row to the
-    // ledger, so there is nothing to filter or delete later (#163).
     if (this.sovereignty && this.sovereignty.recordingPaused(input.projectId)) {
       throw new Error('recording_paused');
     }
@@ -608,8 +581,6 @@ export class MemoryKernel extends KernelServices {
         ?? (input.turnSeq !== undefined || input.eventOrdinal !== undefined || input.sourceOffset !== undefined || input.lineStart !== undefined ? 'high' : 'low'),
       payload: {
         text,
-        // The secret mark is written where the ledger is appended (#142), so the host bridge, the MCP tool
-        // and any direct kernel call all get it; the role decides which side's key it belongs to.
         metadata: {
           ...(input.metadata || {}),
           ...secretFindingsMetadata(text, input.role === 'assistant' ? 'secretFindingsAssistant' : 'secretFindings'),
@@ -618,7 +589,6 @@ export class MemoryKernel extends KernelServices {
       },
     });
   }
-
   recordToolCall(input: ToolCallMemoryEventInput): MemoryEvent<{
     text: string;
     toolCallId?: string;
@@ -664,7 +634,6 @@ export class MemoryKernel extends KernelServices {
       },
     };
   }
-
   recordToolResult(input: ToolResultMemoryEventInput): MemoryEvent<{
     text: string;
     toolCallId?: string;
@@ -706,7 +675,6 @@ export class MemoryKernel extends KernelServices {
       },
     };
   }
-
   recordTaskEvent(input: TaskMemoryEventInput): MemoryEvent<{ text: string; taskId?: string; title?: string; metadata?: Record<string, unknown> }> {
     const event = this.recordRawEvent({
       projectId: input.projectId,
@@ -740,63 +708,34 @@ export class MemoryKernel extends KernelServices {
       },
     };
   }
-
   getThreadEvents(
     threadId: string,
     options: { projectId?: string; sessionId?: string; localDate?: string; limit?: number } = {},
   ): MemoryEvent[] {
     return this.eventStore.getThreadEvents(threadId, options);
   }
-
   getEventContext(eventId: string, options: { before?: number; after?: number } = {}): MemoryEventContext | null {
     return this.eventStore.getEventContext(eventId, options);
   }
-
   searchRawEvents(query: string, options: RawEventSearchOptions = {}): MemoryEvent[] {
     return this.eventStore.searchRawEvents(query, options);
   }
-
-  /** Capped per-term document count, for recall's discriminator check. */
   countRawEventMatches(token: string, options: { projectId?: string; workspaceId?: string; threadId?: string; cap?: number } = {}): number {
     return this.eventStore.countRawEventMatches(token, options);
   }
-
-  /**
-   * Whether recall can use a semantic index at all.
-   *
-   * `memory` defaults to `rule_only`, and in that mode the curator marks every event
-   * `shouldEmbed: false` and stores it `raw_ledger_only` — nothing is vectorised, so recall
-   * is lexical. Callers say so in the result rather than leaving a reader to infer it from
-   * answer quality (measured: 8 of 12 paraphrased questions at rank 1 with `rule_only`,
-   * and the misses are the ones whose words are not in the fact).
-   */
   semanticIndexEnabled(): boolean {
     return this.embeddingProvider !== undefined
       && typeof (this.embeddingProvider as { embedSync?: unknown }).embedSync === 'function';
   }
-
   getDreamBacklogStatus(projectId?: string): DreamBacklogStatus {
     return this.dreamLedgerStore.getStatus(projectId);
   }
-
   markDreamed(projectId: string | undefined, globalSeq: number, dreamedAt?: number): DreamBacklogStatus {
     return this.dreamLedgerStore.markDreamed(projectId, globalSeq, dreamedAt);
   }
-
   async runDreamCurator(options: DreamCuratorRunOptions = {}): Promise<DreamCuratorRunResult> {
     return this.dreamCuratorWorker.run(options);
   }
-
-  /**
-   * One Night: seal what has gone quiet, Dream a bounded number of the sealed
-   * episodes, and project exactly those into the atlas.
-   *
-   * The order matters. Sealing is what makes an episode Dreamable; Dream writes
-   * frames and beliefs and marks the projection dirty; projecting the episodes it
-   * actually processed is what puts yesterday's conversation in front of today's
-   * recall without a corpus-wide rebuild. Running it again with nothing new
-   * seals nothing, dreams nothing and projects nothing.
-   */
   async runNight(options: {
     projectId?: string;
     maxEpisodes?: number;
@@ -809,14 +748,7 @@ export class MemoryKernel extends KernelServices {
     reconciled: { refreshed: boolean; documents: number };
     snapshot?: BrainManifest;
   }> {
-    // No atlas pass inside the tick: this run reconciles once, at the end, over the
-    // frames Dream is about to write. See MaintenanceTickOptions.atlasRefresh.
     const tick = this.runMaintenanceTick({ projectId: options.projectId, now: options.now, atlasRefresh: false });
-    // The tick seals what has gone quiet as a *soft* seal, which the scheduler
-    // only promotes after a grace period meant to let a conversation resume.
-    // A batch that runs once a night has already waited the idle gap the seal
-    // was based on, so the grace is redundant here and the night's conversations
-    // are dreamable in the same run.
     this.episodeStore.finalizeMatureSoftSeals({
       projectId: options.projectId,
       sealedBefore: options.now ?? Date.now(),
@@ -833,19 +765,9 @@ export class MemoryKernel extends KernelServices {
       ? this.memoryAtlasIndexer.projectEpisodes(options.projectId!, episodeIds)
       : { episodeCount: 0, facetNodeCount: 0, facetEdgeCount: 0, reviewNeeded: 0 };
     if (projected.episodeCount > 0) this.memoryAtlasStore.aggregateFacetNodeSupport(options.projectId!);
-    // The incremental pass covers the canonical layer only; the frame and action
-    // layers Dream just wrote are still owed. Finishing the run with the
-    // reconciliation pass is what clears the dirty flag, so the next night's tick
-    // does not pay a corpus rebuild for work this run already knew about.
-    // The frame half is bounded: only the frames the double-stamp scan calls stale
-    // (plus the ones Dream just wrote and the projection lacks) are re-projected,
-    // not the project's whole frame layer (#110).
     const reconciled = options.projectId !== undefined
       ? this.memoryAtlasIndexer.ensureFresh({ projectId: options.projectId, frameMode: 'repair' })
       : this.memoryAtlasIndexer.ensureAllFresh({ frameMode: 'repair' });
-    // The nightly copy is taken after the Dream and the atlas reconcile, so the snapshot is the
-    // brain the night produced rather than the one it started with. A failure fails the Night: the
-    // Dream rows are already committed and a re-run is idempotent.
     const snapshot = await this.backup.snapshot();
     return {
       tick,
@@ -855,7 +777,6 @@ export class MemoryKernel extends KernelServices {
       ...(snapshot ? { snapshot } : {}),
     };
   }
-
   async runDreamTick(options: DreamTickOptions = {}): Promise<DreamTickResult> {
     const result = await this.dreamScheduler.tick(options);
     let deepCards: { created: number; error?: string };
@@ -871,9 +792,6 @@ export class MemoryKernel extends KernelServices {
     } catch (error) {
       deepCards = { created: 0, error: error instanceof Error ? error.message : String(error) };
     }
-    // The compile-done producer for the Dream pass. A skipped tick still emitted one: "the pass
-    // finished and had nothing to do" is exactly what a waiter must be able to distinguish from
-    // "the pass never ran".
     this.events.emit({
       type: 'compile-done',
       at: Date.now(),
@@ -889,14 +807,6 @@ export class MemoryKernel extends KernelServices {
     });
     return { ...result, deepCards };
   }
-
-  /**
-   * The time context block a shell hands the agent at wake or turn start (F2 of #156).
-   *
-   * Computed from the ledger at an injected instant — the agent never queries it, and nothing here
-   * reads `Date.now()` when `now` is given. Field meanings and the frozen field list are asserted in
-   * `__tests__/time-awareness.contract.test.ts`.
-   */
   temporalContext(input: {
     projectId: string;
     now?: number;
@@ -910,8 +820,6 @@ export class MemoryKernel extends KernelServices {
     const from = now - rhythmSampleDays * 24 * 60 * 60_000;
     const lastInteractionAt = this.eventStore.getLatestRawEventOccurrence({ projectId, atOrBefore: now })?.occurredAt ?? null;
     const lastUserTurnAt = this.eventStore.getLatestRawEventOccurrence({ projectId, atOrBefore: now, role: 'user' })?.occurredAt ?? null;
-    // ponytail: 5000 turns is the density/rhythm sample cap; beyond it the count saturates and the
-    // label is still `busy`. Aggregate in SQL if a project ever measures against the cap.
     const occurrences = this.eventStore.listRawEventOccurrences({ projectId, from, to: now, limit: 5_000 });
     const anchors: TemporalAnchor[] = [];
     for (const intention of this.wakeIntentions.list({ projectId, statuses: ['pending'] })) {
@@ -933,20 +841,10 @@ export class MemoryKernel extends KernelServices {
       rhythmActiveHourThreshold: input.rhythmActiveHourThreshold,
     });
   }
-
-  /**
-   * Move the kernel's clock: fire due wake intentions, announce due prospective memories as
-   * `prospective-due` events, and report the dream window and the next wake instant.
-   *
-   * Idempotent by construction: the second call at the same `now` fires nothing, because the fired
-   * rows are in the ledger. No timer, no sleeping — the caller owns the clock.
-   */
   runWakeTick(input: WakeTickInput): WakeTickResult {
     const projectId = requireProjectId(input.projectId);
     return this.wakeScheduler.tick({ ...input, projectId, timeZone: input.timeZone ?? this.projectClock.timeZone });
   }
-
-  /** The instant the base timer should next wake for, or `null` when nothing is waiting. */
   nextWakeAt(input: { projectId: string; agentId?: string; now?: number }): number | null {
     return this.wakeScheduler.nextWakeAt({
       projectId: requireProjectId(input.projectId),
@@ -954,8 +852,6 @@ export class MemoryKernel extends KernelServices {
       now: input.now ?? Date.now(),
     });
   }
-
-  /** Whether the shell's dream window is open at `now`, and when it next opens. */
   dreamWindowAt(input: { now?: number; window: DreamWindow; timeZone?: string }): DreamWindowEvaluation {
     return evaluateDreamWindowAt({
       now: input.now ?? Date.now(),
@@ -963,7 +859,6 @@ export class MemoryKernel extends KernelServices {
       window: input.window,
     });
   }
-
   assembleEpisodeTurn(
     events: MemoryEvent[],
     input: {
@@ -973,7 +868,6 @@ export class MemoryKernel extends KernelServices {
   ) {
     return this.episodeAssembler.appendTurn(events, input);
   }
-
   assembleEpisodeTurnAsync(
     events: MemoryEvent[],
     input: {
@@ -983,14 +877,12 @@ export class MemoryKernel extends KernelServices {
   ) {
     return this.episodeAssembler.appendTurnAsync(events, input);
   }
-
   appendRawEventToEpisode(
     event: MemoryEvent,
     input: { projectId: string; sessionId: string; sourceAgent?: string; now?: number },
   ) {
     return this.episodeAssembler.appendEvent(event, input);
   }
-
   appendEpisodeMessage(input: EpisodeMessageInput): EpisodeMessageResult {
     let reservedEventId: string | undefined;
     if (input.externalMessageId) {
@@ -1049,7 +941,6 @@ export class MemoryKernel extends KernelServices {
     }
     return this.finishIngestMessage(event, input, true, () => this.resumeEpisodeMessage(event, input, true));
   }
-
   async appendEpisodeMessageAsync(input: EpisodeMessageInput): Promise<EpisodeMessageResult> {
     let reservedEventId: string | undefined;
     if (input.externalMessageId) {
@@ -1092,7 +983,6 @@ export class MemoryKernel extends KernelServices {
     }
     return this.finishIngestMessageAsync(event, input, true, () => this.resumeEpisodeMessageAsync(event, input, true));
   }
-
   private finishIngestMessage(event: MemoryEvent, input: EpisodeMessageInput, created: boolean, operation: () => EpisodeMessageResult): EpisodeMessageResult {
     try {
       const result = operation();
@@ -1109,7 +999,6 @@ export class MemoryKernel extends KernelServices {
       throw error;
     }
   }
-
   private async finishIngestMessageAsync(event: MemoryEvent, input: EpisodeMessageInput, created: boolean, operation: () => Promise<EpisodeMessageResult>): Promise<EpisodeMessageResult> {
     try {
       const result = await operation();
@@ -1126,7 +1015,6 @@ export class MemoryKernel extends KernelServices {
       throw error;
     }
   }
-
   private resumeEpisodeMessage(event: MemoryEvent, input: EpisodeMessageInput, created: boolean): EpisodeMessageResult {
     let link = this.episodeStore.getEventLink(event.eventId);
     let ignored = this.episodeStore.hasEventDisposition(event.eventId);
@@ -1168,7 +1056,6 @@ export class MemoryKernel extends KernelServices {
       warnings: assembly?.warnings,
     };
   }
-
   private async resumeEpisodeMessageAsync(event: MemoryEvent, input: EpisodeMessageInput, created: boolean): Promise<EpisodeMessageResult> {
     let link = this.episodeStore.getEventLink(event.eventId);
     let ignored = this.episodeStore.hasEventDisposition(event.eventId);
@@ -1203,7 +1090,6 @@ export class MemoryKernel extends KernelServices {
       warnings: assembly?.warnings,
     };
   }
-
   private assertEpisodeIngestIdentity(event: MemoryEvent, input: EpisodeMessageInput): void {
     const payload = event.payload as { text?: unknown; metadata?: { sourceAgent?: unknown; imported?: unknown; sourceRef?: unknown } } | undefined;
     const expectedText = this.piiRedactor ? this.piiRedactor.redact(input.text).text : input.text;
@@ -1225,19 +1111,15 @@ export class MemoryKernel extends KernelServices {
       throw new Error(`episode_ingest_identity_conflict:${input.externalMessageId || event.eventId}`);
     }
   }
-
   listEpisodes(options: EpisodeListOptions = {}): MemoryEpisode[] {
     return this.episodeStore.listEpisodes(options);
   }
-
   getEpisode(episodeId: string): MemoryEpisode | undefined {
     return this.episodeStore.getEpisode(episodeId);
   }
-
   sealEpisode(episodeId: string, input: { mode: EpisodeClosureMode; reason: string; now?: number }): EpisodeClosureReceipt {
     return this.episodeStore.sealEpisode(episodeId, input);
   }
-
   sealImportedEpisode(episodeId: string, input: { reason: string; force?: boolean; now?: number }): EpisodeClosureReceipt {
     const links = this.episodeStore.listEventLinks(episodeId);
     if (!links.length) throw new Error(`episode_empty:${episodeId}`);
@@ -1253,46 +1135,37 @@ export class MemoryKernel extends KernelServices {
       now: input.now,
     });
   }
-
   sealIdleEpisodes(input: { projectId?: string; idleBefore: number; now?: number }): EpisodeClosureReceipt[] {
     return this.episodeStore.sealIdleEpisodes(input);
   }
-
   listEpisodeClosureReceipts(options: { episodeId?: string; projectId?: string; limit?: number } = {}): EpisodeClosureReceipt[] {
     return this.episodeStore.listClosureReceipts(options);
   }
-
   listEpisodeEventLinks(episodeId: string) {
     return this.episodeStore.listEventLinks(episodeId);
   }
-
   auditEpisodeBoundaries(options: {
     projectId: string; episodeId?: string; status?: MemoryEpisode['status']; limit?: number; cursor?: string;
     maxEvents?: number; maxDurationMs?: number; maxIdleGapMs?: number; timezone?: string;
   }): EpisodeBoundaryAuditResult {
     return this.episodeBoundaryAuditService.audit(options);
   }
-
   listEpisodeBoundaryDecisions(options: { projectId: string; primaryEventId?: string; limit?: number }): EpisodeBoundaryDecisionRecord[] {
     if (!options.projectId) throw new Error('projectId is required');
     return this.episodeStore.listBoundaryDecisions(options);
   }
-
   planEpisodeSplit(options: {
     projectId: string; episodeId: string; maxEvents?: number; maxDurationMs?: number; maxIdleGapMs?: number;
     timezone?: string; includeEventIds?: boolean;
   }): EpisodeSplitPlan {
     return this.episodeSplitPlanner.plan(options);
   }
-
   getEpisodeDreamStatus(projectId?: string): EpisodeDreamStatus {
     return this.episodeStore.getDreamStatus(projectId);
   }
-
   retryFailedEpisodeDreams(projectId?: string): number {
     return this.episodeStore.retryFailed(projectId);
   }
-
   repairEpisodes(options: { projectId?: string; sinceGlobalSeq?: number; limit?: number } = {}) {
     const limit = Math.max(1, Math.min(Math.trunc(options.limit ?? 500), 5000));
     let afterGlobalSeq = options.sinceGlobalSeq === undefined ? undefined : options.sinceGlobalSeq - 1;
@@ -1330,19 +1203,15 @@ export class MemoryKernel extends KernelServices {
     }
     return { scanned: eligibleEvents.length, assigned, unassigned: unassignedEventIds.length, unassignedEventIds, nextGlobalSeq: afterGlobalSeq, hasMore: events.length >= limit };
   }
-
   repairEpisode(input: EpisodeRepairInput): EpisodeRepairResult {
     validateEpisodeRepairInput(
       input,
       this.episodeStore,
       (eventId) => this.eventStore.getEvent(eventId) ?? undefined,
-      // The same resolved vocabulary the CLI guard reads: a caller reaching the kernel
-      // directly may only name an episode type the project declared (#209).
       this.taxonomy.episodeTypes,
     );
     return this.episodeStore.transaction(() => this.repairEpisodeInTransaction(input));
   }
-
   private repairEpisodeInTransaction(input: EpisodeRepairInput): EpisodeRepairResult {
     const now = input.now ?? Date.now();
     const affected = new Set<string>();
@@ -1376,7 +1245,6 @@ export class MemoryKernel extends KernelServices {
       previousStatuses.set(input.sourceEpisodeId, source.status);
       previousStatuses.set(input.targetEpisodeId, target.status);
     }
-
     if (input.operation === 'move-event') {
       const moved = this.episodeStore.moveEventForRepair(input.eventId, input.targetEpisodeId, now);
       affected.add(moved.sourceEpisodeId); affected.add(moved.targetEpisodeId);
@@ -1415,7 +1283,6 @@ export class MemoryKernel extends KernelServices {
         referencedEpisodeId: input.sourceEpisodeId, relation: 'MERGED_FROM', createdBy: 'repair', now });
       affected.add(input.sourceEpisodeId); affected.add(input.targetEpisodeId);
     }
-
     if (['move-event', 'split', 'merge', 'reclassify'].includes(input.operation)) {
       this.memoryFrameStore.supersedeEpisodes([...affected], now);
       for (const episodeId of affected) {
@@ -1437,7 +1304,6 @@ export class MemoryKernel extends KernelServices {
         }
       }
     }
-
     const staleCandidateIds: string[] = [];
     let candidateCursor: { createdAt: number; candidateId: string } | undefined;
     while (true) {
@@ -1495,7 +1361,6 @@ export class MemoryKernel extends KernelServices {
       note: 'repairId is an audit id, not a dream candidate id; do not run governance just because repairId exists.',
     };
   }
-
   private invalidatePromotedCandidate(candidate: DreamCandidateRecord, now: number): void {
     if (candidate.status !== 'promoted' || !candidate.promotionTargetId) return;
     const db = this.factStore.getDatabase();
@@ -1533,31 +1398,24 @@ export class MemoryKernel extends KernelServices {
       if (invalidated !== true) throw new Error(`graph_edge_invalidation_failed:${targetId}`);
     }
   }
-
   listDreamCandidates(options: DreamCandidateListOptions = {}): DreamCandidateRecord[] {
     return this.deepWriteCandidateStore.listCandidates(options);
   }
-
   countDreamCandidates(options: Omit<DreamCandidateListOptions, 'limit'> = {}): number {
     return this.deepWriteCandidateStore.countCandidates(options);
   }
-
   reviewDreamCandidate(input: CandidateReviewInput): CandidateReviewResult {
     return this.candidateReviewService.review(input);
   }
-
   listDreamCandidateReviews(options: { projectId?: string; candidateId?: string; limit?: number } = {}): CandidateReviewRecord[] {
     return this.candidateReviewStore.list(options);
   }
-
   bindMemoryEvent(event: MemoryEvent): MemoryBindingRecord[] {
     return this.memoryBindingService.bindRawEvent(event);
   }
-
   executeMemoryGovernancePlan(plan: MemoryGovernancePlan): MemoryGovernanceExecutionResult {
     return this.memoryGovernanceExecutor.execute(plan);
   }
-
   bindRawEvents(options: MemoryBindingBackfillOptions = {}): MemoryBindingBackfillResult {
     const limit = Math.max(1, Math.min(options.limit ?? 500, 5000));
     const afterGlobalSeq = options.sinceGlobalSeq === undefined
@@ -1584,7 +1442,6 @@ export class MemoryKernel extends KernelServices {
       failedEvents: 0,
       errors: [],
     };
-
     for (const event of records) {
       if (!this.memoryBindingService.isBindableRawEvent(event)) continue;
       result.bindableEvents += 1;
@@ -1609,52 +1466,40 @@ export class MemoryKernel extends KernelServices {
         });
       }
     }
-
     return result;
   }
-
   listMemoryBindings(options: MemoryBindingListOptions = {}): MemoryBindingRecord[] {
     return this.memoryBindingStore.listBindings(options);
   }
-
   listMemoryClusters(options: MemoryClusterListOptions = {}): MemoryClusterRecord[] {
     return this.memoryBindingStore.listClusters(options);
   }
-
   listMemoryEdges(options: MemoryEdgeListOptions = {}): MemoryEdgeRecord[] {
     return this.memoryBindingStore.listEdges(options);
   }
-
   recallMemoryBindingGraph(query: string, options: { projectId?: string; limit?: number } = {}): MemoryGraphRecallAnchor[] {
     return this.memoryBindingService.recallGraphAnchors(query, options);
   }
-
   getMemoryBindingStats(projectId?: string): MemoryBindingStats {
     return this.memoryBindingStore.getStats(projectId);
   }
-
   rebuildMemoryAtlas(options: { projectId?: string } = {}): { documents: number; actions: number } {
     return this.memoryAtlasIndexer.rebuild(options);
   }
-
   reindexMemoryAtlas(options: { projectId: string; eventId?: string; episodeId?: string }): { projectId: string; episodeIds: string[]; projectionCurrent: boolean; curatedEpisodes: number; facetEdges: number; reviewNeeded: number } {
     return this.memoryAtlasIndexer.reindex(options);
   }
-
   ensureMemoryAtlas(options: { projectId: string }): { documents: number; actions: number; refreshed: boolean } {
     return this.memoryAtlasIndexer.ensureFresh(options);
   }
-
   getMemoryFrame(episodeId: string, projectId?: string, options: { includeStaged?: boolean } = {}): MemoryFrameV1 | null {
     const episode = this.episodeStore.getEpisode(episodeId);
     if (!episode || (projectId !== undefined && episode.projectId !== projectId)) return null;
     return this.memoryFrameStore.getByEpisode(episode.projectId, episodeId, options.includeStaged ? ['active', 'needs_confirmation', 'staged'] : undefined);
   }
-
   reviewMemoryFrame(input: { frameId: string; projectId: string; action: 'approve' | 'reject'; actor: string; reason: string }): boolean {
     return this.memoryFrameStore.review(input.frameId, input.projectId, input.action, input.actor, input.reason);
   }
-
   listMemoryDimensions(projectId: string, nodeType?: string, limit = 100): Array<{ id: string; nodeType: string; label: string; confidence: number; evidenceEventIds: string[] }> {
     const allowed = new Set(['actor', 'entity', 'project', 'topic', 'issue', 'event', 'task', 'object', 'location', 'state', 'episode', 'time']);
     if (nodeType && !allowed.has(nodeType)) throw new Error(`invalid_memory_dimension:${nodeType}`);
@@ -1666,7 +1511,6 @@ export class MemoryKernel extends KernelServices {
     `).all(projectId, ...(nodeType ? [nodeType] : []), Math.max(1, Math.min(limit, 500))) as Array<{ node_id: string; node_type: string; label: string; confidence: number; evidence_event_ids_json: string }>;
     return rows.map((row) => ({ id: row.node_id, nodeType: row.node_type, label: row.label, confidence: Number(row.confidence), evidenceEventIds: JSON.parse(row.evidence_event_ids_json || '[]') as string[] }));
   }
-
   backfillMemoryFrames(options: { projectId: string; limit?: number; cursor?: string; mode?: 'shadow' | 'active' }): { projectId: string; processed: number; created: number; needsReview: number; failed: number; errors?: Array<{ episodeId: string; message: string }>; nextCursor?: string; hasMore: boolean } {
     const page = this.episodeStore.listEpisodesForFrameBackfill({ projectId: options.projectId, cursor: options.cursor, limit: options.limit });
     const selected = page.episodes;
@@ -1674,11 +1518,7 @@ export class MemoryKernel extends KernelServices {
     for (const episode of selected) {
       const events = this.episodeStore.listEventLinks(episode.episodeId).map((link) => this.eventStore.getEvent(link.eventId)).filter((event): event is MemoryEvent => Boolean(event));
       if (!events.length) continue;
-      // One episode this layer cannot frame must not stop the page: the earlier version
-      // threw out of the loop, so a single unknown episode type left every episode after
-      // it unbackfilled with no record of which one stopped it.
       try {
-        // The project's own vocabulary, so a frame the store then validates is one that vocabulary accepts (#175).
         const frame = deterministicFrameFallback({ projectId: options.projectId, episodeId: episode.episodeId, episodeType: episode.episodeType, episodeKinds: this.taxonomyResolution.taxonomy.episodeKinds.map((kind) => kind.id), events });
         const saved = this.memoryFrameStore.save({
         frame,
@@ -1686,8 +1526,6 @@ export class MemoryKernel extends KernelServices {
           status: 'staged',
           publishStatus: 'needs_confirmation',
         });
-        // Backfill active is an explicit publication request, but deterministic
-        // fallback frames remain review-only and can never become active here.
         if (options.mode === 'active') {
           const published = this.memoryFrameStore.publish(saved.frameId, 'staged', frame.needsReview ? 'needs_confirmation' : 'active');
           if (!published) throw new Error(`memory_frame_backfill_publish_conflict:${saved.frameId}`);
@@ -1699,7 +1537,6 @@ export class MemoryKernel extends KernelServices {
     }
     return { projectId: options.projectId, processed: selected.length, created, needsReview, failed: failed.length, ...(failed.length ? { errors: failed } : {}), ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}), hasMore: page.hasMore };
   }
-
   private prepareMemoryAtlasRead(options: MemoryAtlasQueryOptions): { atlasFresh: boolean; refreshError?: string } {
     if (options.refresh !== true) {
       const state = this.memoryAtlasStore.getProjectionState(options.projectId);
@@ -1716,73 +1553,61 @@ export class MemoryKernel extends KernelServices {
       throw error;
     }
   }
-
   private withProjectClock(options: MemoryAtlasQueryOptions): MemoryAtlasQueryOptions {
     const now = options.now ?? Date.now();
     const timeZone = options.timeZone ?? this.projectClock.timeZone;
     return { ...options, now, timeZone, localDateNow: options.localDateNow ?? localDateFor(now, timeZone) };
   }
-
   private withAtlasFreshness<T extends object>(result: T, freshness: { atlasFresh: boolean; refreshError?: string }): T {
     return Object.assign(result, {
       atlasFresh: freshness.atlasFresh,
       ...(freshness.refreshError ? { refreshError: freshness.refreshError } : {}),
     });
   }
-
   graphOverview(options: MemoryAtlasQueryOptions): MemoryAtlasSlice {
     const freshness = this.prepareMemoryAtlasRead(options);
     return this.withAtlasFreshness(this.memoryAtlasService.overview(options), freshness);
   }
-
   graphSearch(query: string, options: MemoryAtlasQueryOptions): MemoryAtlasSlice {
     options = this.withProjectClock(options);
     const freshness = this.prepareMemoryAtlasRead(options);
     return this.withAtlasFreshness(this.memoryAtlasService.search(query, options), freshness);
   }
-
   graphExplore(query: string, options: MemoryAtlasQueryOptions): MemoryAtlasSlice {
     options = this.withProjectClock(options);
     const freshness = this.prepareMemoryAtlasRead(options);
     return this.withAtlasFreshness(this.memoryAtlasService.explore(query, options), freshness);
   }
-
   planMemoryQuery(query: string, options: MemoryAtlasQueryOptions): { queryFrame: ReturnType<MultidimensionalQueryPlanner['plan']>; result: MemoryAtlasSlice } {
     options = this.withProjectClock(options);
     const freshness = this.prepareMemoryAtlasRead(options);
     const planned = this.atlasPathRetriever.retrieve(query, options);
     return { queryFrame: planned.queryFrame, result: this.withAtlasFreshness(planned.result, freshness) };
   }
-
   graphNode(nodeId: string, options: MemoryAtlasQueryOptions): MemoryAtlasNodeDetail | null {
     const freshness = this.prepareMemoryAtlasRead(options);
     const result = this.memoryAtlasService.node(nodeId, options);
     return result ? this.withAtlasFreshness(result, freshness) : result;
   }
-
   graphNeighbors(nodeId: string, options: MemoryAtlasQueryOptions & { hops?: number }): MemoryAtlasSlice {
     const freshness = this.prepareMemoryAtlasRead(options);
     return this.withAtlasFreshness(this.memoryAtlasService.neighbors(nodeId, options), freshness);
   }
-
   graphPath(from: string, to: string, options: MemoryAtlasQueryOptions & { maxHops?: number }): MemoryAtlasPathResult {
     const freshness = this.prepareMemoryAtlasRead(options);
     return this.withAtlasFreshness(this.memoryAtlasService.path(from, to, options), freshness);
   }
-
   graphTimeline(query: string, options: MemoryAtlasQueryOptions): MemoryAtlasTimelineResult {
     options = this.withProjectClock(options);
     const freshness = this.prepareMemoryAtlasRead(options);
     return this.withAtlasFreshness(this.memoryAtlasService.timeline(query, options), freshness);
   }
-
   touchMemoryAtlas(input: { projectId: string; nodeIds: string[]; reason: string; query?: string; now?: number }): { touched: number } {
     if (!input.projectId?.trim()) throw new Error('projectId is required');
     if (!input.reason?.trim()) throw new Error('reason is required');
     const valid = Array.from(new Set(input.nodeIds)).filter((id) => this.memoryAtlasStore.getNode(id, input.projectId)).slice(0, 30);
     return { touched: this.memoryAtlasStore.recordAccess(input.projectId, valid, input.reason, input.query, input.now) };
   }
-
   countUnboundBindableRawEvents(projectId?: string, limit: number = 1000): number {
     const max = Math.max(1, limit);
     const scoped = projectId !== undefined;
@@ -1809,7 +1634,6 @@ export class MemoryKernel extends KernelServices {
     }
     return count;
   }
-
   promoteDreamCandidates(options: DreamGovernanceRunOptions = {}): DreamGovernanceRunResult {
     const now = options.now ?? Date.now();
     this.deepWriteCandidateStore.recoverStalePromoting(now - 5 * 60_000, now);
@@ -1832,7 +1656,6 @@ export class MemoryKernel extends KernelServices {
       queue: this.getDreamCandidateQueue(options.projectId),
     };
   }
-
   getDreamCandidateQueue(projectId?: string): DreamGovernanceRunResult['queue'] {
     return {
       candidate: this.countDreamCandidates({ projectId, statuses: ['candidate'] }),
@@ -1843,7 +1666,6 @@ export class MemoryKernel extends KernelServices {
       shadow: this.countDreamCandidates({ projectId, statuses: ['shadow'] }),
     };
   }
-
   getBacklogReadings(projectId?: string, now = Date.now(), confirmationTtlMs = CONFIRMATION_TTL_MS) {
     const expiredBefore = now - confirmationTtlMs;
     const warningBefore = expiredBefore + CONFIRMATION_WARNING_MS;
@@ -1875,7 +1697,6 @@ export class MemoryKernel extends KernelServices {
       },
     };
   }
-
   countEntityAliasConflicts(projectId?: string): number {
     return this.entityStore.listAliasConflicts().filter((conflict) => {
       if (projectId === undefined) return true;
@@ -1886,7 +1707,6 @@ export class MemoryKernel extends KernelServices {
       });
     }).length;
   }
-
   buildMemoryMap(options: MemoryMapOptions = {}): MemorySelfMap {
     const projectId = options.projectId;
     const rawPage = this.eventStore.queryEvents(1, 1, {
@@ -1898,7 +1718,6 @@ export class MemoryKernel extends KernelServices {
     const episodes = this.listEpisodes({ projectId, limit: 1000 });
     const episodeDream = this.getEpisodeDreamStatus(projectId);
     const unassignedRawEvents = this.episodeStore.countUnassignedRawEvents(projectId);
-
     return {
       version: 'memory_map.v1',
       generatedAt: Date.now(),
@@ -2036,7 +1855,6 @@ export class MemoryKernel extends KernelServices {
       },
     };
   }
-
   runMaintenanceTick(options: MaintenanceTickOptions = {}): MaintenanceTickResult {
     const projectId = options.projectId;
     const ranAt = options.now ?? Date.now();
@@ -2092,7 +1910,6 @@ export class MemoryKernel extends KernelServices {
       command: [executable, ...args.map(cliArg)].join(' '),
       reason,
     });
-
     if (episodeDream.pending + episodeDream.failed > 0) {
       suggestedActions.push(suggestedAction('dream_curator', 'cogmem', [
         'dream', 'tick', ...(projectId !== undefined ? ['--project', projectId] : []), '--mode', 'auto'
@@ -2152,7 +1969,6 @@ export class MemoryKernel extends KernelServices {
       suggestedActions,
     };
   }
-
   async exportSnapshot(outputPath: string): Promise<SnapshotMeta> {
     const exporter = new SnapshotExporter({
       embeddingDimension: this.getEmbeddingDimension(),
@@ -2160,7 +1976,6 @@ export class MemoryKernel extends KernelServices {
     });
     return exporter.export(this.dbPath, outputPath);
   }
-
   async importSnapshot(snapshotPath: string, opts: ImportOptions = {}): Promise<ImportResult> {
     if (this.initialized) throw new KernelRunningError();
     if (this.dbPath === ':memory:') {
@@ -2173,7 +1988,6 @@ export class MemoryKernel extends KernelServices {
     const importer = new SnapshotImporter({ expectedEmbeddingDimension: this.getEmbeddingDimension() });
     return importer.import(snapshotPath, this.dbPath, opts);
   }
-
   getHealthStatus() {
     const lastRun = this.pipelineMetrics.getLastRun();
     const pipelineP99Ms = this.pipelineMetrics.getPipelineP99();
@@ -2207,7 +2021,6 @@ export class MemoryKernel extends KernelServices {
       extensionCount: this.extensions.size,
     };
   }
-
   getStats() {
     const db = this.factStore.getDatabase();
     const count = (sql: string): number => Number((db.prepare(sql).get() as { count?: number } | null)?.count ?? 0);
@@ -2218,7 +2031,6 @@ export class MemoryKernel extends KernelServices {
       frameCount: count(`SELECT COUNT(*) AS count FROM memory_frames WHERE status = 'active'`),
     };
   }
-
   getMetrics() {
     const stats = this.getStats();
     return {
@@ -2233,7 +2045,6 @@ export class MemoryKernel extends KernelServices {
       fallbackCount: 0,
     };
   }
-
   async forgetUser(projectId: string, _reason = 'unspecified'): Promise<ForgetUserResult> {
     const db = this.factStore.getDatabase();
     const scope = projectScope(projectId);
@@ -2251,7 +2062,6 @@ export class MemoryKernel extends KernelServices {
       brainProjections: 0,
       entityRecords: 0,
     };
-
     const projectMentionRows = db.prepare(`
       SELECT DISTINCT entity_id FROM entity_mentions
       WHERE COALESCE(project_id, '') = ? OR neuron_id IN (SELECT id FROM _forget_event_ids)
@@ -2281,7 +2091,6 @@ export class MemoryKernel extends KernelServices {
         WHERE instance_id IN (${[...projectMentionEntityIds].map(() => '?').join(',')})
       `).all(...projectMentionEntityIds) as Array<{ canonical_entity_id: string }>).map((row) => row.canonical_entity_id)),
     ]);
-
     const runDelete = (sql: string, params: Array<string | number> = []): number => {
       try {
         return Number(db.prepare(sql).run(...params).changes ?? 0);
@@ -2298,7 +2107,6 @@ export class MemoryKernel extends KernelServices {
       `DELETE FROM ${table} WHERE COALESCE(project_id, '') = ?`,
       [scope]
     );
-
     db.exec(`PRAGMA secure_delete = ON`);
     const erase = db.transaction(() => {
       Object.assign(deleted, { privacyTables: deleteRegisteredProjectContent({
@@ -2321,7 +2129,6 @@ export class MemoryKernel extends KernelServices {
       deleted.events += deleteScoped('memory_events');
       deleteScoped('compiler_confidence_runs');
       deleted.memoryBindings += this.memoryBindingStore.deleteByProject(scope);
-
       deleted.brainProjections += runDelete(`DELETE FROM prospective_memory_transitions WHERE candidate_id IN (SELECT candidate_id FROM prospective_memories WHERE COALESCE(project_id, '') = ?)`, [scope]);
       for (const table of ['prospective_memories', 'context_strategy_outcomes', 'context_activation_receipts', 'memory_timeline_entries']) {
         deleted.brainProjections += deleteScoped(table);
@@ -2333,7 +2140,6 @@ export class MemoryKernel extends KernelServices {
       for (const table of ['entity_merge_candidates', 'memory_governance_audit']) deleted.brainProjections += deleteScoped(table);
       deleted.brainProjections += runDelete(`DELETE FROM memory_governance_plans WHERE COALESCE(project_id, '') = ? OR plan_id IN (SELECT plan_id FROM memory_governance_operations WHERE COALESCE(project_id, '') = ?)`, [scope, scope]);
       deleted.brainProjections += deleteScoped('memory_governance_operations');
-
       const sharedEntityIds = (db.prepare(`
         SELECT DISTINCT entity_id FROM entity_mentions target
         WHERE COALESCE(target.project_id,'')=?
@@ -2387,17 +2193,8 @@ export class MemoryKernel extends KernelServices {
     } finally {
       db.exec(`DROP TABLE IF EXISTS _forget_event_ids`);
     }
-
     checkpointTruncate(db);
-    // #64: VACUUM needs temporary space, and the default is a file in a directory
-    // the process may not be able to write, which surfaces as `unable to open
-    // database file` and blames the database. In memory for the duration of the
-    // rebuild, so forgetting a user works on a read-only temp filesystem; the
-    // previous setting is restored afterwards, because this is the kernel's own
-    // connection and an in-memory temp store is the wrong default for large sorts.
     const previousTempStore = (db.prepare('PRAGMA temp_store').get() as { temp_store?: number } | undefined)?.temp_store ?? 0;
-    // The VACUUM temp copy is the live payload. Large + writable temp directory => FILE, so a
-    // 2 GiB service cap is not spent on a second copy of the retained data (#466).
     const pageCount = Number((db.prepare('PRAGMA page_count').get() as { page_count?: number } | undefined)?.page_count ?? 0);
     const freelistCount = Number((db.prepare('PRAGMA freelist_count').get() as { freelist_count?: number } | undefined)?.freelist_count ?? 0);
     const pageSize = Number((db.prepare('PRAGMA page_size').get() as { page_size?: number } | undefined)?.page_size ?? 0);
@@ -2408,20 +2205,13 @@ export class MemoryKernel extends KernelServices {
     try {
       db.exec(`VACUUM`);
     } catch (error) {
-      // #64: as in snapshot export, a temp-file failure here is reported by
-      // SQLite as a database problem. Name it.
       throw describeSqliteTempDirectoryFailure('forgetting a user', error) ?? error;
     } finally {
       db.exec(`PRAGMA temp_store = ${previousTempStore}`);
     }
-    // #303: VACUUM writes its new page images through the WAL, so the checkpoint above (taken
-    // before the rebuild) is not enough: the main database file still holds the pre-VACUUM pages
-    // until a later checkpoint, and a copy of that file still contains the deleted text.
     checkpointTruncate(db);
-
     return { projectId: scope, auditId, deleted };
   }
-
   getGovernanceAudit(projectId?: string): GovernanceAuditRecord[] {
     const db = this.factStore.getDatabase();
     this.ensureGovernanceAuditTable(db);
@@ -2453,18 +2243,10 @@ export class MemoryKernel extends KernelServices {
       createdAt: Number(row.created_at),
     }));
   }
-
-  /**
-   * Correct a life-sensitivity mark (#164). `daily` releases a false positive; `private` / `high`
-   * adds a mark to a missed turn; `null` restores the write-time judgment.
-   *
-   * Reads are uncached, so the next recall or surfacing query sees the correction.
-   */
   correctLifeSensitivity(eventId: string, tier: LifeSensitivityTier | null): { eventId: string; tier: LifeSensitivityTier | null } {
     if (!this.eventStore.correctLifeSensitivity(eventId, tier)) throw new Error('event_unknown');
     return { eventId, tier };
   }
-
   registerExtension(name: string, implementation: unknown): void {
     this.extensions.set(name, implementation);
     if (name === 'relationStore') {
@@ -2473,107 +2255,58 @@ export class MemoryKernel extends KernelServices {
       this.deepWritePromotionPolicy.setRelationStore(store);
     }
   }
-
   hasExtension(name: string): boolean {
     return this.extensions.has(name);
   }
-
   getExtension<T = unknown>(name: string): T | undefined {
     return this.extensions.get(name) as T | undefined;
   }
-
   private getEmbeddingDimension(): number {
     return this.embeddingProvider?.dimensions ?? config.vector.dimension;
   }
-
-  /**
-   * Shared-memory methods for surfaces (host plugins via the public entry, the internal import bridge).
-   *
-   * Every method takes the caller's host identity explicitly, and each surface fills it from its
-   * authenticated channel (the credentialed connection's identity, the bridge's configured agent):
-   * sharing must never trust an identity the caller typed into a request (ADR-0006).
-   *
-   * Writes are refused while `[shared] enabled` is off, so a default install cannot share by accident;
-   * reads return nothing in that state rather than throwing, because a read that finds nothing is a
-   * normal outcome and an exception is not.
-   */
-  /** The vocabulary compilation uses, and where it came from (#132) — `doctor` reports the latter. */
   get taxonomy(): MemoryTaxonomy { return this.taxonomyResolution.taxonomy; }
-
   get taxonomyStatus(): TaxonomyResolution { return this.taxonomyResolution; }
-
-  /** The language this project reads host-facing vocabulary in (#135). */
   get projectLanguage(): string | undefined { return this.language; }
-
-  /** Whether the read-time phase projection is applied to the default lane (#130). Off by default. */
   get phaseProjectionEnabled(): boolean { return this.phaseProjection; }
-
   get sharedEnabled(): boolean {
     return this.options.sharedEnabled === true;
   }
-
-  /** Publish items into shared collections. The first publisher of a collection becomes its owner. */
   async publishShared(items: SharedItem[]): Promise<number> {
     if (!this.sharedEnabled) throw new Error('shared_disabled');
     return this.sharedMemory.publish(items);
   }
-
   async retractShared(retraction: SharedRetraction): Promise<void> {
     if (!this.sharedEnabled) throw new Error('shared_disabled');
     return this.sharedMemory.retract(retraction);
   }
-
   async grantSharedReader(collection: string, readerHost: string, actorHost: string): Promise<void> {
     if (!this.sharedEnabled) throw new Error('shared_disabled');
     return this.sharedMemory.grantReader(collection, readerHost, actorHost);
   }
-
   async revokeSharedReader(collection: string, readerHost: string, actorHost: string): Promise<void> {
     if (!this.sharedEnabled) throw new Error('shared_disabled');
     return this.sharedMemory.revokeReader(collection, readerHost, actorHost);
   }
-
-  /** Authorized in the adapter; an unauthorized collection is simply absent from the result. */
   async subscribeShared(collections: string[], readerHost: string | undefined, options: { limit?: number } = {}): Promise<SharedItem[]> {
     if (!this.sharedEnabled) return [];
     return this.sharedMemory.subscribe(collections, { readerHost, limit: options.limit });
   }
-
-  /** Synchronous subscribe for recall, which cannot await. Same authorization, same code path. */
   subscribeSharedSync(collections: string[], readerHost: string | undefined, options: { limit?: number } = {}): SharedItem[] {
     if (!this.sharedEnabled) return [];
     return this.sharedMemory.subscribeSync(collections, { readerHost, limit: options.limit });
   }
-
-  /**
-   * How many shared items one recall may add. Unset means the derived default (a third of the
-   * injection limit), which the recall lane computes; a number here is the fitted value.
-   */
   get sharedRecallLimit(): number | undefined {
     return this.options.sharedRecallLimit;
   }
-
   async explainShared(itemHash: string): Promise<{ item: SharedItem; retractedAt: number | null } | null> {
     return this.sharedMemory.explain(itemHash);
   }
-
   async listSharedCollections(): Promise<SharedCollection[]> {
     return this.sharedMemory.listCollections();
   }
-
-  /** Synchronous listing for recall, which cannot await. Same rows as the async form. */
   listSharedCollectionsSync(): SharedCollection[] {
     return this.sharedMemory.listCollectionsSync();
   }
-
-  /**
-   * Import state for one project: every registered source with its path, adapter kind, last processed
-   * timestamp and how many records it has already ingested, newest first.
-   *
-   * On the kernel rather than behind a protocol tool (#63): the OpenClaw plugin loads the public
-   * entry and builds its API from `createMemoryKernelFromConfig`, so a capability that exists only as
-   * a protocol tool is one the automatic path cannot ask about. Read-only, so it carries no new authority.
-   */
   importStatus(projectId: string, options: { limit?: number } = {}): {
     projectId: string;
     sources: Array<Record<string, unknown>>;
@@ -2603,31 +2336,20 @@ export class MemoryKernel extends KernelServices {
         processedRecordCount: hashes.size,
       };
     });
-    // listRegisteredSources() is ordered updated_at DESC, source_id ASC, so slicing is stable and the
-    // newest sources are the ones a caller with a small limit sees.
     const sources = processed.slice(0, limit);
     return { projectId, sources, totalSources: cursors.length, returnedSources: sources.length, limit };
   }
 }
-
-/**
- * SQLite creates the database file but not its parent directories, so a
- * `--db` pointing at a fresh path failed with `unable to open database file`
- * on any machine that had not created that path yet.
- */
 function ensureDatabaseDirectory(dbPath?: string): void {
   if (!dbPath || dbPath === ':memory:' || dbPath.startsWith('file:')) return;
   mkdirSync(dirname(resolve(dbPath)), { recursive: true });
 }
-
 export function createMemoryKernel(options: MemoryKernelOptions = {}): MemoryKernel {
   ensureDatabaseDirectory(options.dbPath);
   return new MemoryKernel(options);
 }
-
 export function createMemoryKernelFromConfig(configPath?: string): MemoryKernel;
 export function createMemoryKernelFromConfig(options?: MemoryKernelFromConfigOptions): MemoryKernel;
 export function createMemoryKernelFromConfig(input: string | MemoryKernelFromConfigOptions = {}): MemoryKernel {
   return createMemoryKernel(resolveMemoryKernelOptionsFromConfig(input));
 }
-

@@ -1,10 +1,8 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
 export const OBSERVATORY_TOKEN_FILE = 'observatory-token';
 export const OBSERVATORY_TOKEN_HEADER = 'x-observatory-token';
-
 const PAIRING_FILE = 'pairing-code';
 const PAIRING_TTL_MS = 10 * 60_000;
 const PAIRING_MAX_FAILURES = 5;

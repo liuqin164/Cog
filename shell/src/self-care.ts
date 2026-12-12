@@ -4,36 +4,29 @@ import { embeddingRuntimePresent } from './embedding/model.ts';
 import { formatBytes } from './memory.ts';
 import { emergenceLabel, enqueueAway } from './presence.ts';
 import type { ShellRuntimeState } from './state/checkpoint.ts';
-
 const DAY_MS = 24 * 60 * 60_000;
 const REPEAT_MS = 7 * DAY_MS;
 const SNAPSHOT_STALE_MS = 2 * DAY_MS;
 const UNEMBEDDED_STALE_MS = DAY_MS;
 const DISK_MIN_BYTES = 2 * 1024 * 1024 * 1024;
 const SELF_CARE_ID = 'self_care';
-
 type SelfCareMemory = NonNullable<ShellRuntimeState['selfCare']>;
-
 interface CareCondition {
   key: string;
   text: string;
   severity: number;
 }
-
 export interface SelfCareStatus {
   active: boolean;
   line: string;
 }
-
 function compactTokens(tokens: number): string {
   if (tokens < 1000) return String(tokens);
   const value = tokens / 1000;
   return `${Number.isInteger(value) ? value : value.toFixed(1)}k`;
 }
-
 export class SelfCare {
   constructor(private readonly shell: CompanionShell) {}
-
   tick(at = this.shell.now()): void {
     try {
       if (this.ruleOnly()) return;
@@ -79,7 +72,6 @@ export class SelfCare {
       this.shell.trace.append('self_care_failed', { message: error instanceof Error ? error.message : String(error) }, at);
     }
   }
-
   speak(text: string, at = this.shell.now(), strength: 'proactive' | 'incidental' = 'proactive', keys?: string[]): void {
     const memory = this.memory();
     const day = this.shell.statusFace.localDay(at);
@@ -99,7 +91,6 @@ export class SelfCare {
       channelId: this.shell.currentChannelId(),
     });
   }
-
   status(at = this.shell.now()): SelfCareStatus {
     try {
       const conditions = this.conditions(at, this.backlog(at));
@@ -109,24 +100,19 @@ export class SelfCare {
       return { active: false, line: '自我照料：无' };
     }
   }
-
   private ruleOnly(): boolean {
     return this.shell.statusFace.memoryModelHealth().state === 'rule_only';
   }
-
   private memory(): SelfCareMemory {
     return this.shell.machine.runtime.selfCare ?? {};
   }
-
   private update(memory: SelfCareMemory): void {
     this.shell.machine.updateRuntime({ selfCare: memory });
   }
-
   private pendingEpisodes(): number {
     const status = this.shell.kernel.getEpisodeDreamStatus(this.shell.config.projectId);
     return status.pending + status.retryScheduled + status.failedRetryable;
   }
-
   private syncPending(): void {
     if (this.shell.machine.runtime.memoryModel?.pendingBackfill !== true) return;
     const episodes = this.pendingEpisodes();
@@ -134,11 +120,9 @@ export class SelfCare {
     if (episodes <= (memory.pendingEpisodes ?? 0)) return;
     this.update({ ...memory, pendingEpisodes: episodes });
   }
-
   private backlog(at: number) {
     return this.shell.kernel.getBacklogReadings(this.shell.config.projectId, at);
   }
-
   private sampleBacklog(at: number, count: number): void {
     const day = this.shell.statusFace.localDay(at);
     const memory = this.memory();
@@ -146,7 +130,6 @@ export class SelfCare {
     if (samples.at(-1)?.day === day) return;
     this.update({ ...memory, backlogSamples: [...samples, { day, count }].slice(-3) });
   }
-
   private conditions(at: number, backlog: ReturnType<SelfCare['backlog']>): CareCondition[] {
     const items: CareCondition[] = [];
     const runtime = this.shell.machine.runtime;
@@ -209,13 +192,11 @@ export class SelfCare {
     }
     return items;
   }
-
   private allowed(condition: CareCondition, memory: SelfCareMemory, at: number): boolean {
     const prior = memory.conditions?.[condition.key];
     if (!prior) return true;
     return at - prior.at >= REPEAT_MS || condition.severity > prior.severity;
   }
-
   private mark(allowed: CareCondition[], day: string, at: number): void {
     const memory = this.memory();
     const conditions = { ...(memory.conditions ?? {}) };
@@ -231,12 +212,10 @@ export class SelfCare {
       ...(pendingEpisodes === undefined ? { pendingEpisodes: undefined } : { pendingEpisodes }),
     });
   }
-
   private auditLink(): string {
     const base = this.shell.httpUrl ?? `http://127.0.0.1:${this.shell.config.http.port}`;
     return `${base}/observatory/#classification`;
   }
-
   private budget(): string | undefined {
     const live = this.shell.nightModelBudget;
     if (live.cap > 0) return `${compactTokens(live.spent)}/${compactTokens(live.cap)}`;
@@ -251,7 +230,6 @@ export class SelfCare {
     const cap = this.shell.config.nightBudget.maxTokensPerNight;
     return cap > 0 ? `${compactTokens(cap)}/${compactTokens(cap)}` : undefined;
   }
-
   private diskFree(): number | undefined {
     try {
       const fs = statfsSync(this.shell.config.dataDir);

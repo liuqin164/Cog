@@ -1,22 +1,18 @@
 import { chmodSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
 const ACQUIRING_GRACE_MS = 5_000;
 const LOCK_POLL_CELL = new Int32Array(new SharedArrayBuffer(4));
-
 export class RuntimeLockHeldError extends Error {
   readonly code = 'runtime_lock_held';
   constructor(readonly pid: number) {
     super(`runtime_lock_held: another companion shell owns this data directory${pid > 0 ? ` (pid ${pid})` : ''}`);
   }
 }
-
 export interface RuntimeLock {
   pid: number;
   at: number;
   start?: string;
 }
-
 function isAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -26,18 +22,14 @@ function isAlive(pid: number): boolean {
     return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
-
 function startOf(pid: number): string | undefined {
   try { const stat = readFileSync(`/proc/${pid}/stat`, 'utf8'); return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]; } catch { return undefined; }
 }
-
 export class ProcessLock {
   readonly path: string;
-
   constructor(readonly dir: string) {
     this.path = join(dir, 'runtime.lock');
   }
-
   acquire(pid = process.pid, now = Date.now()): { recoveredStalePid?: number } {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     try {
@@ -89,7 +81,6 @@ export class ProcessLock {
     }
     throw new RuntimeLockHeldError(this.read()?.pid ?? 0);
   }
-
   private read(path = this.path): RuntimeLock | undefined {
     try {
       return JSON.parse(readFileSync(path, 'utf8')) as RuntimeLock;
@@ -97,7 +88,6 @@ export class ProcessLock {
       return undefined;
     }
   }
-
   private ageMs(): number | undefined {
     try {
       return Date.now() - statSync(this.path).mtimeMs;
@@ -105,7 +95,6 @@ export class ProcessLock {
       return undefined;
     }
   }
-
   release(pid = process.pid): void {
     try {
       const holder = JSON.parse(readFileSync(this.path, 'utf8')) as RuntimeLock;
