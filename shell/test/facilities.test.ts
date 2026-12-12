@@ -17,6 +17,7 @@ describe('facilities section (#593)', () => {
       expect(tail).toContain("needs the owner's own promise with a due time");
       expect(tail).toContain('do not say one is set without a receipt');
       expect(tail).toContain('3/4 is ambiguous');
+      expect(tail).toContain('figure is an estimate');
       expect(tail).toContain('owner is one of the N');
       expect(tail).toContain('recorded automatically and gets a receipt');
       expect(tail).toContain('do not propose a command to add a commitment');
