@@ -35,6 +35,14 @@ export interface CommandHost {
   commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number }>;
   /** Owner-confirmed due change; the target is a commitment id or content substring. */
   rescheduleCommitment?(dueAt: number, target: string): CommandReply;
+  /** Goal MVP: owner-facing set/progress/pause/done. */
+  goalView?(): CommandReply;
+  goalSet?(objective: string, criteria: string): CommandReply;
+  goalProgress?(note: string): CommandReply;
+  goalStatus?(status: 'active' | 'paused'): CommandReply;
+  goalDone?(): CommandReply;
+  browserBackend?(): { backend: string; available: string[] };
+  setBrowserBackend?(backend: string): CommandReply;
   /**
    * The kernel curator's review queue (#231): counts by status and the candidates still unsettled.
    * Read-only; promotion and review stay on `cogmem memory govern|review`.
@@ -304,6 +312,43 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       if (!Number.isInteger(minutes) || minutes <= 0) return { text: '用法：/snooze <分钟> [承诺 id]', receipt: true };
       if (!host.snooze) return { text: '本进程没有接上承诺册。', receipt: true };
       return host.snooze(minutes, id);
+    },
+  },
+  {
+    name: 'browser',
+    description: '浏览器后端：/browser 查看；/browser system|chromium|obscura|none 选择（stealth 固定关）',
+    surfaces: ['palette', 'resident', 'tui'],
+    run(host, args) {
+      const trimmed = args.trim();
+      if (trimmed === '') {
+        const status = host.browserBackend?.() ?? { backend: 'none', available: [] };
+        return { text: `浏览器后端：${status.backend}\n可用：${status.available.join(', ') || '无'}\n切换：/browser system|chromium|obscura|none`, receipt: true };
+      }
+      return host.setBrowserBackend?.(trimmed) ?? { text: '浏览器配置不可用。', receipt: true };
+    },
+  },
+  {
+    name: 'goal',
+    description: '目标：/goal 查看；/goal set 目标 | 完成标准；/goal progress 进展；/goal pause|resume|done',
+    surfaces: ['palette', 'resident', 'tui'],
+    run(host, args) {
+      const trimmed = args.trim();
+      if (trimmed === '' || trimmed === 'list') return host.goalView?.() ?? { text: '目标簿不可用。', receipt: true };
+      const [verb = '', ...rest] = trimmed.split(/\s+/u);
+      const body = rest.join(' ').trim();
+      if (verb === 'set') {
+        const [objective = '', criteria = ''] = body.split('|').map((part) => part.trim());
+        if (!objective) return { text: '用法：/goal set <目标> | <完成标准>', receipt: true };
+        return host.goalSet?.(objective, criteria || '主人确认完成') ?? { text: '目标簿不可用。', receipt: true };
+      }
+      if (verb === 'progress') {
+        if (!body) return { text: '用法：/goal progress <进展>', receipt: true };
+        return host.goalProgress?.(body) ?? { text: '目标簿不可用。', receipt: true };
+      }
+      if (verb === 'pause') return host.goalStatus?.('paused') ?? { text: '目标簿不可用。', receipt: true };
+      if (verb === 'resume') return host.goalStatus?.('active') ?? { text: '目标簿不可用。', receipt: true };
+      if (verb === 'done') return host.goalDone?.() ?? { text: '目标簿不可用。', receipt: true };
+      return { text: '用法：/goal；/goal set 目标 | 标准；/goal progress 进展；/goal pause|resume|done', receipt: true };
     },
   },
   {

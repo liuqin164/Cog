@@ -40,6 +40,8 @@ export const RESERVED_CORE_COMMANDS: readonly string[] = [
   'forget',
   'export',
   'correct',
+  'goal',
+  'browser',
   'pin',
   'unpin',
 ];

@@ -1048,3 +1048,6 @@ export {
 export type { InstallGateDiagnostic, InstallStep } from './install/InstallSteps.js';
 export { printJsonDocument } from './bin/CliJson.js';
 
+
+export { GoalBook } from './goal/GoalBook.js';
+export type { Goal, GoalStatus, GoalProgress } from './goal/GoalBook.js';

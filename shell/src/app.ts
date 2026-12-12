@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ChannelContract, createMemoryKernel, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
+import { ChannelContract, createMemoryKernel, GoalBook, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
 import { defaultShellConfig, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
 import { ensureWorkspaceDirectory } from './workspace.ts';
 import { StateMachine } from './state/machine.ts';
@@ -32,6 +32,7 @@ import { dreamPlugin } from './plugins/dream.ts';
 import { emergencePlugin } from './plugins/emergence.ts';
 import { terminalPlugin, TerminalChannel, type ShellControl } from './channels/terminal.ts';
 import { webChannelPlugin } from './channels/web.ts';
+import { browserPlugin, readBrowserConfig, writeBrowserConfig, BROWSER_BACKENDS } from './plugins/browser.ts';
 import { telegramChannelPlugin } from './channels/telegram.ts';
 import { ChannelRegistry } from './channels/registry.ts';
 import { isOfficialPluginSpec } from './plugins/registry.ts';
@@ -98,6 +99,7 @@ export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[
     { plugin: memoryToolPlugin(config.memory) },
     { plugin: soulEditPlugin() },
     { plugin: selfInstallPlugin(config.selfInstall) },
+    ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
   ];
 }
 
@@ -178,6 +180,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   private drillsSinceAssembly = 0;
   compiledThroughEventId?: string;
   workLabel = '';
+  private goalBookStore?: GoalBook;
   runTurns = 0;
   runTokens = 0;
   runTier: CageTier = 'autonomous';
@@ -596,6 +599,13 @@ export class CompanionShell implements ShellControl, AttachShell {
         connectedAgents: () => [this.config.agentId],
         tracePath: join(this.config.dataDir, 'shell-events.jsonl'),
         credentials: this.credentials,
+        goal: {
+          list: (projectId: string) => this.goals().list(projectId),
+          open: (input: { projectId: string; objective: string; criteria: string }) => this.goals().open(input),
+          progress: (input: { projectId: string; goalId: string; note: string }) => this.goals().progress(input),
+          status: (input: { projectId: string; goalId: string; status: 'active' | 'paused' }) => this.goals().setStatus(input),
+          done: (input: { projectId: string; goalId: string }) => this.goals().confirmDone(input),
+        },
         companionName: () => readCompanionName(this.config.dataDir) ?? this.config.companionName,
         companionAvatar: () => companionAvatar(readCompanionName(this.config.dataDir) ?? this.config.companionName),
         channels: this.channelRegistry,
@@ -968,7 +978,8 @@ export class CompanionShell implements ShellControl, AttachShell {
   private declaredToolMismatch(restored: string[] | undefined): { declared: string[]; executable: string[] } | undefined {
     if (!restored) return undefined;
     const executable = this.executableToolNames();
-    const missing = restored.filter((name) => !executable.includes(name));
+    const gated = new Set(['browser_fetch', 'browser_screenshot']);
+    const missing = restored.filter((name) => !executable.includes(name) && !gated.has(name));
     if (missing.length === 0) return undefined;
     return { declared: [...restored].sort(), executable };
   }
@@ -1301,6 +1312,29 @@ export class CompanionShell implements ShellControl, AttachShell {
     return this.proposalsHandlers.declareTask(input);
   }
 
+  goalContext(): string {
+    const active = this.goals().active(this.config.projectId);
+    if (!active) return '';
+    const last = active.progress.at(-1);
+    return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>';
+  }
+
+  private goals(): GoalBook {
+    return this.goalBookStore ??= new GoalBook(this.kernel.eventStore);
+  }
+
+  private goalLine(): CommandReply {
+    const all = this.goals().list(this.config.projectId);
+    const active = all.find((goal) => goal.status !== 'done');
+    if (!active) return { text: all.length === 0 ? '还没有目标。用 /goal set <目标> | <完成标准> 设一个。' : '当前没有进行中的目标。', receipt: true, data: { goals: all } };
+    const progress = active.progress.slice(-3).map((item) => `- ${new Date(item.at).toISOString()}: ${item.note}`).join('\n');
+    return {
+      text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, progress ? `最近进展：\n${progress}` : '还没有进展记录。'].join('\n'),
+      receipt: true,
+      data: { goal: active },
+    };
+  }
+
   private readonly commandHost: CommandHost = {
     config: () => this.config,
     lifecycle: () => ({ state: this.machine.state, seq: this.machine.seq, costDayTokens: this.machine.runtime.costDayTokens ?? 0, sandbox: this.statusFace.sandboxState(), failedInbound: this.statusFace.failedInbound(), selfCare: this.statusFace.selfCareStatus().line }),
@@ -1319,6 +1353,45 @@ export class CompanionShell implements ShellControl, AttachShell {
     resumeSurfacing: (type: string) => this.resumeSurfacing(type),
     snooze: (minutes: number, commitmentId: string | undefined) => this.snooze(minutes, commitmentId),
     rescheduleCommitment: (dueAt: number, target: string) => this.rescheduleCommitment(dueAt, target),
+    goalView: () => this.goalLine(),
+    goalSet: (objective: string, criteria: string) => {
+      try {
+        const goal = this.goals().open({ projectId: this.config.projectId, objective, criteria, now: this.now() });
+        return { text: `已设目标：${goal.objective}\n完成标准：${goal.criteria}`, receipt: true, data: { goal } };
+      } catch (error) { return { text: `设目标失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    goalProgress: (note: string) => {
+      try {
+        const active = this.goals().active(this.config.projectId);
+        if (!active) return { text: '没有进行中的目标。', receipt: true };
+        const goal = this.goals().progress({ projectId: this.config.projectId, goalId: active.goalId, note, now: this.now() });
+        return { text: `已记进展：${note}`, receipt: true, data: { goal } };
+      } catch (error) { return { text: `记进展失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    goalStatus: (status: 'active' | 'paused') => {
+      try {
+        const active = this.goals().active(this.config.projectId);
+        if (!active) return { text: '没有进行中的目标。', receipt: true };
+        const goal = this.goals().setStatus({ projectId: this.config.projectId, goalId: active.goalId, status, now: this.now() });
+        return { text: status === 'paused' ? '目标已暂停。' : '目标已继续。', receipt: true, data: { goal } };
+      } catch (error) { return { text: `目标状态失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    browserBackend: () => ({ backend: readBrowserConfig(this.config.dataDir).backend, available: [...BROWSER_BACKENDS] }),
+    setBrowserBackend: (backend: string) => {
+      if (!BROWSER_BACKENDS.includes(backend as never)) return { text: `不支持的浏览器后端：${backend}（可选 ${BROWSER_BACKENDS.join('|')}）`, receipt: true };
+      try {
+        const config = writeBrowserConfig(this.config.dataDir, backend as never);
+        return { text: `浏览器后端已设为 ${config.backend}（stealth 关）。重启同伴后生效。`, receipt: true };
+      } catch (error) { return { text: `保存浏览器配置失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    goalDone: () => {
+      try {
+        const active = this.goals().active(this.config.projectId);
+        if (!active) return { text: '没有进行中的目标。', receipt: true };
+        const goal = this.goals().confirmDone({ projectId: this.config.projectId, goalId: active.goalId, now: this.now() });
+        return { text: `目标已完成（主人确认）：${goal.objective}`, receipt: true, data: { goal } };
+      } catch (error) { return { text: `完成目标失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
     wake: (minutes: number, reason: string) => this.wake(minutes, reason),
     quietWindow: () => (this.config.quiet ? { ...this.config.quiet, active: this.clock!.quietWindowOpen() } : undefined),
     runBudgetEnabled: () => this.config.runBudgetEnabled,

@@ -12,6 +12,14 @@ import {
 } from 'cogmem';
 import { readMemoryUsage } from './memory.ts';
 
+export interface HttpGoalFace {
+  list(projectId: string): unknown[];
+  open(input: { projectId: string; objective: string; criteria: string }): unknown;
+  progress(input: { projectId: string; goalId: string; note: string }): unknown;
+  status(input: { projectId: string; goalId: string; status: 'active' | 'paused' }): unknown;
+  done(input: { projectId: string; goalId: string }): unknown;
+}
+
 function productVersion(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let depth = 0; depth < 4; depth += 1) {
@@ -37,6 +45,7 @@ export interface HttpFaceOptions {
   channels?: HttpChannelFace;
   companionName?: () => string;
   companionAvatar?: () => string;
+  goal?: HttpGoalFace;
   webChannel?: () => {
     handle(request: Request, remoteAddress?: string): Promise<Response | null>;
     uiContribution?(): { id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' };
@@ -82,6 +91,7 @@ async function openObservatory(
   tracePath?: string,
   credentials?: HttpCredentialFace,
   channels?: HttpChannelFace,
+  goal?: HttpGoalFace,
   ui?: { slots: () => Array<{ id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' }>; name: () => string; avatar: () => string },
 ): Promise<{ db: Database; handle: (request: Request, remoteAddress?: string) => Promise<Response | null> } | undefined> {
   if (!dbPath || dbPath === ':memory:' || dbPath.startsWith('file:')) return undefined;
@@ -102,6 +112,7 @@ async function openObservatory(
       dataDir: dirname(dbPath),
       credentials,
       channels,
+      goal,
       candidates: createObservatoryCandidateFace(kernel as MemoryKernel),
       uiSlots: ui?.slots,
       companionName: ui?.name,
@@ -121,7 +132,7 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
     }
   };
 
-  const observatory = await openObservatory(kernel, kernelHealth().dbPath as string | undefined, options.connectedAgents, options.tracePath, options.credentials, options.channels, {
+  const observatory = await openObservatory(kernel, kernelHealth().dbPath as string | undefined, options.connectedAgents, options.tracePath, options.credentials, options.channels, options.goal, {
     slots: () => {
       const slots = [];
       const web = options.webChannel?.()?.uiContribution?.();

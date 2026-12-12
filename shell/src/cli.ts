@@ -5,6 +5,7 @@ import { CompanionShell } from './app.ts';
 import { defaultShellConfig, type ShellConfig } from './config.ts';
 import { runGapProbes, renderGapsMarkdown } from './probes/gaps.ts';
 import { runUpgradeGate } from './upgrade/gate.ts';
+import { BROWSER_BACKENDS, writeBrowserConfig } from './plugins/browser.ts';
 
 interface ParsedArgs {
   command: string;
@@ -89,6 +90,14 @@ async function main(): Promise<number> {
     return result.ok ? 0 : 1;
   }
   const config = defaultShellConfig({ ...overrides, terminalEnabled: parsed.command === 'once' ? false : overrides.terminalEnabled });
+  const browserFlag = parsed.flags.get('browser');
+  if (typeof browserFlag === 'string') {
+    if (!BROWSER_BACKENDS.includes(browserFlag as never)) {
+      process.stderr.write(`--browser must be one of ${BROWSER_BACKENDS.join('|')}\n`);
+      return 2;
+    }
+    writeBrowserConfig(config.dataDir, browserFlag as never);
+  }
   const shell = new CompanionShell({ config, embedding: true, onAlarm: () => process.exit(3) });
   await shell.start();
   if (parsed.command === 'once') {

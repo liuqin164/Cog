@@ -1,0 +1,155 @@
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Readability } from '@mozilla/readability';
+import { parseHTML } from 'linkedom';
+import TurndownService from 'turndown';
+import { fetchPinned, validateRemoteUrl } from './web.ts';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import type { NativePlugin, ToolDefinition } from './host.ts';
+
+export const BROWSER_BACKENDS = ['none', 'obscura', 'chromium', 'system'] as const;
+export type BrowserBackend = (typeof BROWSER_BACKENDS)[number];
+export interface BrowserConfig { backend: BrowserBackend; stealth: false }
+
+const CONFIG_FILE = 'browser.json';
+const TOOLS = ['browser_fetch', 'browser_screenshot'] as const;
+const MAX_CHARS = 30_000;
+
+export function readBrowserConfig(dataDir: string): BrowserConfig {
+  const path = join(dataDir, CONFIG_FILE);
+  const env = process.env.COG_BROWSER_BACKEND;
+  if (!existsSync(path)) {
+    const backend = BROWSER_BACKENDS.includes(env as BrowserBackend) ? env as BrowserBackend : 'none';
+    return { backend, stealth: false };
+  }
+  const parsed = JSON.parse(readFileSync(path, 'utf8')) as { backend?: unknown; stealth?: unknown };
+  const backend = BROWSER_BACKENDS.includes(parsed.backend as BrowserBackend) ? parsed.backend as BrowserBackend : 'none';
+  return { backend, stealth: false };
+}
+
+export function writeBrowserConfig(dataDir: string, backend: BrowserBackend): BrowserConfig {
+  mkdirSync(dataDir, { recursive: true });
+  const config: BrowserConfig = { backend, stealth: false };
+  writeFileSync(join(dataDir, CONFIG_FILE), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  return config;
+}
+
+function binaryFor(backend: BrowserBackend): string | undefined {
+  if (backend === 'obscura') return Bun.which('obscura') ?? process.env.OBSCURA_BIN ?? undefined;
+  if (backend === 'chromium') return Bun.which('chromium') ?? Bun.which('chromium-browser') ?? undefined;
+  if (backend === 'system') return Bun.which('google-chrome') ?? Bun.which('google-chrome-stable') ?? Bun.which('chromium') ?? undefined;
+  return undefined;
+}
+
+function extract(html: string): string {
+  try {
+    const { document } = parseHTML(html);
+    const article = new Readability(document).parse();
+    if (article?.content) {
+      const markdown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' }).turndown(article.content);
+      if (markdown.trim()) return markdown;
+    }
+    return document.body?.textContent?.replace(/\s+/gu, ' ').trim() ?? '';
+  } catch {
+    return html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ').trim();
+  }
+}
+
+async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }> {
+  let current = await validateRemoteUrl(raw, { lookup: (hostname) => dnsLookup(hostname, { all: true, verbatim: true }), allowLoopback: false });
+  for (let redirects = 0; redirects <= 5; redirects += 1) {
+    if (!current.pin) throw new Error('browser_url_unpinned');
+    const response = await fetchPinned(current.url, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: { Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1', 'Accept-Encoding': 'identity', 'User-Agent': 'Mozilla/5.0 (compatible; cogmem-browser/1.0)' },
+    }, current.pin);
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location');
+      await response.body?.cancel().catch(() => {});
+      if (!location) throw new Error('browser_redirect_without_location');
+      current = await validateRemoteUrl(new URL(location, current.url).href, { lookup: (hostname) => dnsLookup(hostname, { all: true, verbatim: true }), allowLoopback: false });
+      continue;
+    }
+    if (!response.ok) throw new Error(`browser_http_${response.status}`);
+    return { html: await response.text(), finalUrl: current.url.href };
+  }
+  throw new Error('browser_too_many_redirects');
+}
+
+function definitions(dataDir: string): ToolDefinition[] {
+  const fetchTool: ToolDefinition = {
+    name: 'browser_fetch',
+    description: 'Fetch a public page through the configured read-only browser backend and return its readable text. backend=none reports unavailable.',
+    parameters: { type: 'object', properties: { url: { type: 'string' }, maxChars: { type: 'number' } }, required: ['url'] },
+    replay: 'safe',
+    async execute({ args }) {
+      const config = readBrowserConfig(dataDir);
+      if (config.backend === 'none') return { output: 'browser_backend_unavailable: no browser backend is configured; choose system, chromium or obscura in browser.json.', isError: true };
+      const bin = binaryFor(config.backend);
+      if (!bin) {
+        const hint = config.backend === 'obscura'
+          ? 'install Obscura and set OBSCURA_BIN, or choose system/chromium'
+          : `install the ${config.backend} browser or choose another backend`;
+        return { output: `browser_backend_unavailable: ${config.backend} binary not found; ${hint}.`, isError: true };
+      }
+      if (config.backend === 'obscura') {
+        return { output: 'browser_backend_unavailable: Obscura is configured but its fetch adapter is not implemented in this slice; use system/chromium.', isError: true };
+      }
+      let dom: { html: string; finalUrl: string };
+      try { dom = await safeHtml(String(args?.url ?? '')); } catch (error) { return { output: `browser_fetch_failed: ${error instanceof Error ? error.message : String(error)}`, isError: true }; }
+      const limit = Math.min(MAX_CHARS, Number(args?.maxChars) > 0 ? Number(args.maxChars) : MAX_CHARS);
+      const text = extract(dom.html).slice(0, limit);
+      if (!text.trim()) return { output: 'browser_fetch_empty: the backend returned no readable text.', isError: true };
+      return { output: text, isError: false };
+    },
+  };
+  const screenshot: ToolDefinition = {
+    name: 'browser_screenshot',
+    description: 'Capture a screenshot through the configured read-only browser backend into the data directory.',
+    parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+    replay: 'safe',
+    async execute({ args }) {
+      const config = readBrowserConfig(dataDir);
+      if (config.backend === 'none') return { output: 'browser_backend_unavailable: no browser backend is configured.', isError: true };
+      const bin = binaryFor(config.backend);
+      if (!bin || config.backend === 'obscura') return { output: `browser_backend_unavailable: ${config.backend} screenshot adapter is not available in this slice.`, isError: true };
+      const dir = join(dataDir, 'screenshots');
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, `shot-${Date.now()}.png`);
+      const profile = `/tmp/cog-browser-${process.pid}-${Date.now()}`;
+      const temp = `/tmp/cog-browser-page-${process.pid}-${Date.now()}.html`;
+      try {
+        const page = await safeHtml(String(args?.url ?? ''));
+        writeFileSync(temp, page.html);
+        const proc = Bun.spawn({
+          cmd: [bin, '--headless=new', '--disable-gpu', '--no-sandbox', `--user-data-dir=${profile}`, '--window-size=1280,800', `--screenshot=${path}`, `file://${temp}`],
+          stdout: 'ignore', stderr: 'pipe',
+        });
+        const timer = setTimeout(() => proc.kill(), 45_000);
+        const code = await proc.exited;
+        clearTimeout(timer);
+        if (code !== 0 || !existsSync(path)) {
+          const stderr = await new Response(proc.stderr).text();
+          return { output: `browser_screenshot_failed: ${stderr.trim().slice(0, 300)}`, isError: true };
+        }
+        return { output: `screenshot: ${path}`, isError: false };
+      } catch (error) {
+        return { output: `browser_screenshot_failed: ${error instanceof Error ? error.message : String(error)}`, isError: true };
+      } finally {
+        rmSync(profile, { recursive: true, force: true });
+        rmSync(temp, { force: true });
+      }
+    },
+  };
+  return [fetchTool, screenshot];
+}
+
+export function browserPlugin(options: { dataDir: string }): NativePlugin {
+  return {
+    name: 'browser',
+    apply(ctx) {
+      for (const definition of definitions(options.dataDir)) ctx.registerTool(definition);
+    },
+  };
+}

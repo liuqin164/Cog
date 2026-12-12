@@ -285,7 +285,11 @@ export type MemoryEventType =
   // self-correction, a CLOSED row is its ending. Separate from the commitment book.
   | 'INTENTION_OPENED'
   | 'INTENTION_UPDATED'
-  | 'INTENTION_CLOSED';
+  | 'INTENTION_CLOSED'
+  | 'GOAL_OPENED'
+  | 'GOAL_UPDATED'
+  | 'GOAL_PROGRESS'
+  | 'GOAL_CLOSED';
 
 // -------------------- Topology --------------------
 

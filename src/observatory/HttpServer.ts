@@ -7,6 +7,7 @@ import { ensureUsableTempSpace } from '../utils/SqliteTempDirectory.js';
 import { createObservatoryCandidateFace } from './candidates.js';
 import { MemoryObservatory } from './MemoryObservatory.js';
 import { createObservatoryRoutes, OBSERVATORY_PREFIX, type ObservatoryChannelFace, type ObservatoryCredentialFace } from './routes.js';
+import { GoalBook } from '../goal/GoalBook.js';
 import { readObservatoryToken } from './token.js';
 
 export interface ObservatoryRuntime {
@@ -72,6 +73,13 @@ export async function startObservatoryServer(options: ObservatoryServerOptions):
     credentials: options.credentials,
     candidates: createObservatoryCandidateFace(kernel, { readOnly: residentRunning(dataDir) }),
     channels: options.channels,
+    goal: {
+      list: (projectId: string) => new GoalBook(kernel.eventStore).list(projectId),
+      open: (input) => new GoalBook(kernel.eventStore).open(input),
+      progress: (input) => new GoalBook(kernel.eventStore).progress(input),
+      status: (input) => new GoalBook(kernel.eventStore).setStatus(input),
+      done: (input) => new GoalBook(kernel.eventStore).confirmDone(input),
+    },
   });
 
   const httpServer = Bun.serve({

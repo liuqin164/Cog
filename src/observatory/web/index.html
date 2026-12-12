@@ -153,6 +153,8 @@ td, th, .num { font-variant-numeric: tabular-nums; }
 .side-controls label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-3); width: 100%; }
 .side-controls select { flex: 1; min-width: 0; }
 .side-controls .meta { width: 100%; overflow-wrap: anywhere; }
+.goal-actions { display: flex; gap: 6px; width: 100%; }
+.goal-actions .icon-btn { flex: 1; font-size: 11px; padding: 5px 6px; }
 .nav { padding: 14px 12px 4px; display: flex; flex-direction: column; gap: 2px; }
 .nav-item { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 12px; background: none; border: 0; border-radius: 9px; color: var(--ink-2); font: inherit; font-size: 14.5px; cursor: pointer; text-align: left; min-height: 2.5rem; }
 .nav-item:hover { background: var(--panel); color: var(--ink); }
@@ -384,29 +386,36 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
       <div><b data-companion-name>Cog</b><span>同伴 · 常驻</span></div>
     </div>
     <div class="side-controls">
-      <label>项目 <select id="project-select"></select></label>
+      <label><span data-i18n="project">项目</span> <select id="project-select"></select></label>
+      <label><span data-i18n="language">语言</span> <select id="language-select"><option value="zh">中文</option><option value="ja">日本語</option><option value="en">English</option></select></label>
+      <label><span data-i18n="goal">目标</span> <select id="goal-select"></select></label>
+      <div class="goal-actions">
+        <button class="icon-btn" id="goal-new" type="button" data-i18n="goalNew">设目标</button>
+        <button class="icon-btn" id="goal-progress" type="button" data-i18n="goalProgress">进展</button>
+        <button class="icon-btn" id="goal-done" type="button" data-i18n="goalDone">完成</button>
+      </div>
       <span id="source-badge" class="badge badge-live"><span class="dot"></span><span id="source-label">live</span></span>
       <span class="meta" id="waterline"></span>
     </div>
     <nav class="nav" aria-label="主导航">
       <div class="nav-group" data-group="chat"><!--ui:tabs:chat--></div>
-      <div class="nav-group" data-group="memory"><span class="nav-group-label">记忆</span><!--ui:tabs:memory-->
+      <div class="nav-group" data-group="memory"><span class="nav-group-label" data-i18n="memory">记忆</span><!--ui:tabs:memory-->
         <button class="nav-item" id="tab-starmap" role="tab" aria-controls="view-starmap" aria-selected="false">记忆星图<span class="count">6 类</span></button>
-        <button class="nav-item" id="tab-classification" role="tab" aria-controls="view-classification" aria-selected="false">分类审计</button>
+        <button class="nav-item" id="tab-classification" role="tab" aria-controls="view-classification" aria-selected="false" data-i18n="classification">分类审计</button>
       </div>
-      <div class="nav-group" data-group="settings"><span class="nav-group-label">设置</span><!--ui:tabs:settings-->
-        <button class="nav-item" id="tab-soul" role="tab" aria-controls="view-soul" aria-selected="false">灵魂</button>
+      <div class="nav-group" data-group="settings"><span class="nav-group-label" data-i18n="settings">设置</span><!--ui:tabs:settings-->
+        <button class="nav-item" id="tab-soul" role="tab" aria-controls="view-soul" aria-selected="false" data-i18n="soul">灵魂</button>
       </div>
     </nav>
     <div class="sect">记忆册</div>
     <div class="books" id="sidebar-books"></div>
     <div class="sect">诊断</div>
     <nav class="nav" aria-label="诊断">
-      <button class="nav-item" id="tab-timeline" role="tab" aria-controls="view-timeline" aria-selected="false">时间线</button>
-      <button class="nav-item" id="tab-recalls" role="tab" aria-controls="view-recalls" aria-selected="false">召回检查</button>
-      <button class="nav-item" id="tab-round" role="tab" aria-controls="view-round" aria-selected="false">本轮记忆</button>
-      <button class="nav-item" id="tab-credentials" role="tab" aria-controls="view-credentials" aria-selected="false">凭据</button>
-      <button class="nav-item" id="tab-health" role="tab" aria-controls="view-health" aria-selected="false">健康</button>
+      <button class="nav-item" id="tab-timeline" role="tab" aria-controls="view-timeline" aria-selected="false" data-i18n="timeline">时间线</button>
+      <button class="nav-item" id="tab-recalls" role="tab" aria-controls="view-recalls" aria-selected="false" data-i18n="recalls">召回检查</button>
+      <button class="nav-item" id="tab-round" role="tab" aria-controls="view-round" aria-selected="false" data-i18n="round">本轮记忆</button>
+      <button class="nav-item" id="tab-credentials" role="tab" aria-controls="view-credentials" aria-selected="false" data-i18n="credentials">凭据</button>
+      <button class="nav-item" id="tab-health" role="tab" aria-controls="view-health" aria-selected="false" data-i18n="health">健康</button>
     </nav>
     <div class="foot">
       <div class="scope-row" id="scope-bar">
@@ -419,7 +428,7 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
   <div class="main">
     <header class="topbar">
       <div><div class="view-title" id="view-title">星海</div></div>
-      <span class="view-note" id="view-note">对话、星图、审计与灵魂，在一个外壳里切换</span>
+      <span class="view-note" id="view-note" data-i18n="viewNote">对话、星图、审计与灵魂，在一个外壳里切换</span>
       <div class="spacer"></div>
       <button class="icon-btn only-mobile" id="insp-toggle" aria-label="打开本轮记忆面板">本轮记忆</button>
     </header>
@@ -464,7 +473,7 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
   </div>
   <aside class="insp" id="inspector" aria-label="本轮记忆面板">
     <button class="insp-close" id="insp-close" aria-label="关闭本轮记忆面板">×</button>
-    <div class="insp-head"><h2>记忆星图 · 缩略</h2><p class="note">点开进完整星图。亮起的星，是同伴此刻正用着的记忆。</p></div>
+    <div class="insp-head"><h2 data-i18n="inspectorTitle">记忆星图 · 缩略</h2><p class="note" data-i18n="inspectorNote">点开进完整星图。亮起的星，是同伴此刻正用着的记忆。</p></div>
     <div class="mini-map" id="mini-map" role="button" aria-label="打开完整记忆星图" tabindex="0"><canvas id="mini-canvas"></canvas><span class="mm-tag" id="mini-tag"></span></div>
     <div id="panel" aria-live="polite"></div>
   </aside>

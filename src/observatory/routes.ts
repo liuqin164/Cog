@@ -13,6 +13,13 @@ export interface ObservatorySoulFace {
   save(input: { agentId: string; content: string; actor: 'user'; reason?: string }): SoulVersion;
   rollback(input: { agentId: string; version: number; actor: 'user'; reason?: string }): SoulVersion;
 }
+export interface ObservatoryGoalFace {
+  list(projectId: string): unknown[];
+  open(input: { projectId: string; objective: string; criteria: string }): unknown;
+  progress(input: { projectId: string; goalId: string; note: string }): unknown;
+  status(input: { projectId: string; goalId: string; status: 'active' | 'paused' }): unknown;
+  done(input: { projectId: string; goalId: string }): unknown;
+}
 export interface ObservatoryRouteOptions {
   token?: string;
   dataDir?: string;
@@ -22,6 +29,7 @@ export interface ObservatoryRouteOptions {
   uiSlots?: () => ObservatoryUiSlot[];
   companionName?: () => string;
   companionAvatar?: () => string;
+  goal?: ObservatoryGoalFace;
 }
 export type ObservatoryUiGroup = 'chat' | 'memory' | 'settings';
 export interface ObservatoryUiSlot {
@@ -535,7 +543,7 @@ export function createObservatoryRoutes(
       }
     }
 
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
+    if (request.method !== 'GET' && request.method !== 'HEAD' && !(url.pathname === '/observatory/goal' && request.method === 'POST')) {
       return new Response('method_not_allowed: this endpoint is read-only', { status: 405, headers: { allow: 'GET, HEAD' } });
     }
 
@@ -556,6 +564,36 @@ export function createObservatoryRoutes(
     const project = url.searchParams.get('project') ?? undefined;
     const agent = url.searchParams.get('agent') ?? undefined;
     try {
+      if (url.pathname === '/observatory/goal') {
+        if (request.method === 'GET') {
+          if (!options.goal) return jsonResponse({ error: 'goal_unavailable' }, 503, acceptEncoding);
+          const projectId = queryParam(url, 'project') ?? 'companion';
+          const goals = options.goal.list(projectId);
+          return jsonResponse({ projectId, goals, active: goals.find((goal) => (goal as { status?: string }).status !== 'done') ?? null }, 200, acceptEncoding);
+        }
+        if (request.method !== 'POST') return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET, POST' } });
+        if (!options.goal) return jsonResponse({ error: 'goal_unavailable' }, 503, acceptEncoding);
+        const refused = refuseWrite(request, options.token, acceptEncoding);
+        if (refused) return refused;
+        const body = await readJsonBody(request);
+        if (!body) return jsonResponse({ error: 'invalid_json' }, 400, acceptEncoding);
+        const projectId = typeof body.projectId === 'string' && body.projectId !== '' ? body.projectId : 'companion';
+        const goalId = typeof body.goalId === 'string' && body.goalId !== '' ? body.goalId : undefined;
+        try {
+          if (body.action === 'set') {
+            return jsonResponse({ goal: options.goal.open({ projectId, objective: String(body.objective ?? ''), criteria: String(body.criteria ?? '主人确认完成') }) }, 200, acceptEncoding);
+          }
+          const activeId = goalId ?? (options.goal.list(projectId).find((goal) => (goal as { status?: string }).status !== 'done') as { goalId?: string } | undefined)?.goalId;
+          if (!activeId) return jsonResponse({ error: 'goal_not_found' }, 404, acceptEncoding);
+          if (body.action === 'progress') return jsonResponse({ goal: options.goal.progress({ projectId, goalId: activeId, note: String(body.note ?? '') }) }, 200, acceptEncoding);
+          if (body.action === 'pause') return jsonResponse({ goal: options.goal.status({ projectId, goalId: activeId, status: 'paused' }) }, 200, acceptEncoding);
+          if (body.action === 'resume') return jsonResponse({ goal: options.goal.status({ projectId, goalId: activeId, status: 'active' }) }, 200, acceptEncoding);
+          if (body.action === 'done') return jsonResponse({ goal: options.goal.done({ projectId, goalId: activeId }) }, 200, acceptEncoding);
+          return jsonResponse({ error: 'invalid_goal_action' }, 400, acceptEncoding);
+        } catch (error) {
+          return jsonResponse({ error: 'goal_action_failed', message: error instanceof Error ? error.message : String(error) }, 400, acceptEncoding);
+        }
+      }
       if (url.pathname === '/observatory/health') {
         return jsonResponse(observatory.health({ projectId: project }), 200, acceptEncoding);
       }
