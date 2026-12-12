@@ -341,6 +341,15 @@ export class ContextLanes {
       });
       return;
     }
+    let sourceEventId: string | undefined;
+    try {
+      const row = this.shell.kernel.eventStore.getDatabase().query(
+        "SELECT event_id FROM memory_events WHERE project_id = ? AND session_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' AND occurred_at >= ? AND occurred_at <= ? ORDER BY occurred_at DESC, global_seq DESC LIMIT 1",
+      ).get(this.shell.config.projectId, this.shell.config.sessionId, pending.startedAt - 60_000, pending.endedAt) as { event_id?: string } | undefined;
+      sourceEventId = row?.event_id;
+    } catch {
+      sourceEventId = undefined;
+    }
     const evidence = procedureEvidenceOf(calls);
     if (!evidence) {
       if (final) {
@@ -389,6 +398,7 @@ export class ContextLanes {
             steps: evidence.steps,
             tools: evidence.tools,
             declarationEventId: evidence.declarationEventId,
+            ...(sourceEventId ? { sourceEventId } : {}),
           },
         },
       });

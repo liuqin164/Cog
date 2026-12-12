@@ -2650,7 +2650,9 @@ const I18N = {
   },
 };
 const LANG_KEY = 'cog-observatory-lang';
-let lang = localStorage.getItem(LANG_KEY) || 'zh';
+const storedLang = localStorage.getItem(LANG_KEY);
+let lang = ['zh', 'ja', 'en'].includes(storedLang) ? storedLang : 'zh';
+if (storedLang !== null && storedLang !== lang) localStorage.setItem(LANG_KEY, lang);
 function t(key) { return (I18N[lang] || I18N.zh)[key] || I18N.zh[key] || key; }
 function applyLanguage() {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;

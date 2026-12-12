@@ -242,6 +242,7 @@ interface Descriptor {
   tools: string[];
   checklist: boolean;
   outcome?: 'succeeded' | 'failed';
+  sourceEventId?: string;
 }
 
 interface Experience {
@@ -351,6 +352,7 @@ export function procedureDescriptorOf(metadata: Record<string, unknown>): Descri
     tools: strings(input.tools, MAX_TOOLS),
     checklist: input.checklist === true,
     outcome,
+    ...(typeof input.sourceEventId === 'string' && input.sourceEventId.trim() ? { sourceEventId: input.sourceEventId.trim() } : {}),
   };
 }
 
@@ -665,9 +667,10 @@ export class ProcedureCompiler {
       delivery: list.some((item) => item.descriptor.checklist) ? 'checklist' : 'recall',
       support: { successes: successes.length, failures: failures.length, lastOutcome: last.descriptor.outcome },
       sourceRefs: uniqRefs([
-        ...(correction ? [correction.event] : []),
-        ...ordered.map((item) => item.event),
-      ].map(refOf)),
+        ...(correction ? [refOf(correction.event)] : []),
+        ...ordered.map((item) => refOf(item.event)),
+        ...ordered.flatMap((item) => item.descriptor.sourceEventId ? [{ eventId: item.descriptor.sourceEventId, eventType: 'raw_event', sourceId: 'companion-shell', role: 'user' as const }] : []),
+      ]),
       recordedAt,
     };
     return { domain: entry.domain, key: entry.key, own: true, entry };

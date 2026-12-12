@@ -829,6 +829,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       onAssemblySuccess: () => {
         this.contextAssemblyConsecutive = 0;
       },
+      excludedRecallEventIds: (query?: string) => this.procedureSourceEventIds(query),
       recallLimit: 3,
     }));
     this.host.register(dreamPlugin({
@@ -1340,6 +1341,18 @@ export class CompanionShell implements ShellControl, AttachShell {
       receipt: true,
       data: { goal: active },
     };
+  }
+
+  private procedureSourceEventIds(query?: string): string[] {
+    const assignment = this.machine.runtime.openAssignment;
+    const task = assignment?.text ?? (this.runLane === 'work' ? (query ?? this.currentRunUserText) : '');
+    if (!task) return [];
+    try {
+      const assembly = this.backend.assembleTaskProcedures({ projectId: this.config.projectId, task });
+      return [...new Set(assembly.items.flatMap((item) => item.sourceRefs.map((ref) => ref.eventId)).filter((id): id is string => typeof id === 'string' && id !== ''))];
+    } catch {
+      return [];
+    }
   }
 
   private selectedGoal(): ReturnType<GoalBook['active']> {

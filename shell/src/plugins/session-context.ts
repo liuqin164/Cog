@@ -45,6 +45,7 @@ export interface SessionContextPluginConfig {
   onAssemblyFailure?: (message: string) => void;
   onAssemblySuccess?: () => void;
   recallLimit?: number;
+  excludedRecallEventIds?: (query?: string) => readonly string[];
 }
 
 export function sessionContextPlugin(config: SessionContextPluginConfig): NativePlugin {
@@ -119,6 +120,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
               systemPrompt: turn.stablePrompt,
             };
           }
+          const excludedRecall = new Set(config.excludedRecallEventIds?.(query) ?? []);
           const recall = query
             ? backend.recall({
                 agentId: config.agentId,
@@ -129,7 +131,9 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
                 excludeSessionTailTurns: config.tailTurns,
                 limit: config.recallLimit ?? 3, ...config.clock(),
                 includeProfileLane: false,
-              }).items.map(toContextItem)
+              }).items
+                .filter((item) => !item.sourceAnchor?.eventId || !excludedRecall.has(item.sourceAnchor.eventId))
+                .map(toContextItem)
             : [];
           const assembly = assemble(recall, recent, busCtx?.runId, undefined, query, toolNames, toolTokens, model);
           const stablePrompt = accept(assembly);
