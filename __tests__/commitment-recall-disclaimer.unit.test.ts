@@ -123,6 +123,16 @@ describe('a memory disclaimer is not a promise', () => {
     expect(recognizeCommitments({ text: '请告诉我会议实际要开多久', role: 'assistant', occurredAt: NOW })).toEqual([]);
   });
 
+  test('an owner request to the assistant is not an owner promise', () => {
+    expect(recognizeCommitments({ text: '帮我写这周的工作周报', role: 'user', occurredAt: NOW })).toEqual([]);
+    expect(recognizeCommitments({ text: '我到时候会直接告诉你读不到', role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
+  test('a deferred delivery promise still lands', () => {
+    expect(recognizeCommitments({ text: '我到时候会把上线报告发给你。', role: 'assistant', occurredAt: NOW })).toHaveLength(1);
+    expect(recognizeCommitments({ text: '麻烦你记一下：我下周一之前把方案发给你。', role: 'user', occurredAt: NOW })[0]?.content).toBe('我下周一之前把方案发给你');
+  });
+
   test('a real first-person promise still lands', () => {
     const [signal] = recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: NOW });
     expect(signal?.owner).toBe('agent');
