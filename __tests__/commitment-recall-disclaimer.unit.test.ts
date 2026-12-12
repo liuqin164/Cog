@@ -133,6 +133,11 @@ describe('a memory disclaimer is not a promise', () => {
     expect(recognizeCommitments({ text: '麻烦你记一下：我下周一之前把方案发给你。', role: 'user', occurredAt: NOW })[0]?.content).toBe('我下周一之前把方案发给你');
   });
 
+  test('assurance and ambiguity asides are not promises', () => {
+    expect(recognizeCommitments({ text: '拿不准时我会先问你是哪一位', role: 'assistant', occurredAt: NOW })).toEqual([]);
+    expect(recognizeCommitments({ text: '这周的周报我可以直接写成三条', role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
   test('a real first-person promise still lands', () => {
     const [signal] = recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: NOW });
     expect(signal?.owner).toBe('agent');
