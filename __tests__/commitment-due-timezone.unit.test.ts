@@ -75,6 +75,21 @@ describe('a due instant follows the project time zone, not UTC', () => {
     expect(parseCommitmentDue('今晚8:30交报告。', now, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2026, 11, 11, 11, 30));
   });
 
+  test('a passport pickup reminder is a commitment', () => {
+    expect(recognizeCommitments({ text: '提醒我明天下午三点取护照。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })).toHaveLength(1);
+    expect(recognizeCommitments({ text: '明天下午三点我去取护照，不用提醒我。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })).toEqual([]);
+  });
+
+  test('a trailing opt-out does not swallow an unrelated promise', () => {
+    expect(recognizeCommitments({ text: '明天下午三点交报告，别提醒我太早了。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })).toHaveLength(1);
+    expect(recognizeCommitments({ text: '明天下午三点交报告，另外别再提醒我买咖啡豆了。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })).toHaveLength(1);
+  });
+
+  test('a multi-intent receipt keeps only the promise', () => {
+    const signal = recognizeCommitments({ text: '明天下午三点交报告，另外以后咖啡别加糖，今天天气真不错。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(signal.content).toBe('明天下午三点交报告');
+  });
+
   test('inviting someone to dinner is a commitment', () => {
     expect(recognizeCommitments({ text: '周六晚上七点请王芳吃饭。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })).toHaveLength(1);
   });

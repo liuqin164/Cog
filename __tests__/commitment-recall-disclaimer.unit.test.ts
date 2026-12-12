@@ -111,6 +111,10 @@ describe('a memory disclaimer is not a promise', () => {
     expect(recognizeIntentions({ text: '我帮你把那顿饭安排成“必须成行”的样子', role: 'assistant', occurredAt: NOW })).toEqual([]);
   });
 
+  test('an assistant no-follow-up aside is not a promise', () => {
+    expect(recognizeCommitments({ text: '我这边没有需要跟进的', role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
   test('a real first-person promise still lands', () => {
     const [signal] = recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: NOW });
     expect(signal?.owner).toBe('agent');
