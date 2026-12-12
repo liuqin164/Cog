@@ -45,6 +45,7 @@ export const COMMITMENT_EVENT_TYPES = [
   'COMMITMENT_DISMISSED',
   'COMMITMENT_SNOOZED',
   'COMMITMENT_RESCHEDULED',
+  'COMMITMENT_UPDATED',
 ] as const;
 export type CommitmentEventType = (typeof COMMITMENT_EVENT_TYPES)[number];
 
@@ -60,6 +61,7 @@ export const COMMITMENT_API_METHODS = [
   'reschedule',
   'complete',
   'cancel',
+  'correctContent',
   'audit',
 ] as const;
 
@@ -182,6 +184,8 @@ interface BasePromise {
   content: string;
   dueAt?: number;
   dueCondition?: string;
+  recurrenceDays?: number;
+  relativeMinutes?: boolean;
   confidence: CommitmentConfidence;
   sourceRefs: MemorySourceRef[];
   openedAt: number;
@@ -192,6 +196,8 @@ interface StoredCommitment {
   closed?: { status: 'completed' | 'cancelled'; at: number; sourceRefs: MemorySourceRef[] };
   /** A later owner-confirmed due instant that overrides the opening turn's due. */
   dueOverride?: number;
+  contentOverride?: string;
+  lastCompletionAt?: number;
   surfacedDueKey?: number;
   surfacedAt?: number;
   resumeAt?: number;
@@ -338,7 +344,7 @@ function toEntry(state: StoredCommitment, now: number): CommitmentEntry | null {
     commitmentId: base.commitmentId,
     owner: base.owner,
     agentId: base.agentId,
-    content: base.content,
+    content: state.contentOverride ?? base.content,
     dueAt: dueAtOf(state),
     dueCondition: base.dueCondition,
     status,
@@ -386,19 +392,35 @@ export class CommitmentBook {
       .filter((state) => state.base && !state.closed)
       .map((state) => state.base!);
     for (const promise of derived) {
-      const state = stored.get(promise.commitmentId);
+      let state = stored.get(promise.commitmentId);
       if (!state?.base) {
         const duplicate = promise.owner === 'user' && promise.dueAt !== undefined && openPromises.some((existing) => existing.owner === 'user'
           && existing.dueAt === promise.dueAt
           && samePromiseContent(existing.content, promise.content));
         if (duplicate) continue;
         this.appendOpened(projectId, promise, now);
+        state = { base: promise, version: 1, snoozeCount: 0 };
+        stored.set(promise.commitmentId, state);
         openPromises.push(promise);
         opened += 1;
       }
       if (promise.closed && !state?.closed) {
-        this.appendClosed(projectId, promise, promise.closed, now);
-        closed += 1;
+        const days = promise.recurrenceDays;
+        if (days && days > 0 && promise.owner === 'user' && state?.base) {
+          if (state.lastCompletionAt === promise.closed.at) continue;
+          let next = (state.dueOverride ?? promise.dueAt ?? now) + days * 86_400_000;
+          while (next <= now) next += days * 86_400_000;
+          this.appendMark(projectId, promise.commitmentId, 'COMMITMENT_UPDATED', { dueAt: next, occurrenceCompleted: true, completionAt: promise.closed.at, evidenceEventId: promise.closed.sourceRefs[promise.closed.sourceRefs.length - 1]?.eventId, at: now }, now);
+          state.dueOverride = next;
+          state.lastCompletionAt = promise.closed.at;
+          state.resumeAt = undefined;
+          state.surfacedDueKey = undefined;
+          state.dismissedDueKey = undefined;
+          state.version += 1;
+        } else {
+          this.appendClosed(projectId, promise, promise.closed, now);
+          closed += 1;
+        }
       }
     }
     return { projectId, opened, closed, entries: derived.length, compiledAt: now };
@@ -435,6 +457,7 @@ export class CommitmentBook {
       if (input.owner !== undefined && entry.owner !== input.owner) continue;
       // A snooze moves the occurrence to its resume instant; nothing is handed out before it.
       if (state.resumeAt !== undefined && now < state.resumeAt) continue;
+      if (state.base?.relativeMinutes && now < entry.dueAt!) continue;
       const dueKey = occurrenceKeyOf(state, entry.dueAt);
       if (state.surfacedDueKey === dueKey || state.dismissedDueKey === dueKey) continue;
       this.appendMark(projectId, commitmentId, 'COMMITMENT_SURFACED', { dueKey, at: now }, now);
@@ -474,6 +497,7 @@ export class CommitmentBook {
         const state = states.get(entry.commitmentId);
         if (!state) return true;
         if (state.resumeAt !== undefined && now < state.resumeAt) return false;
+        if (state.base?.relativeMinutes && entry.dueAt !== undefined && now < entry.dueAt) return false;
         return state.dismissedDueKey !== occurrenceKeyOf(state, entry.dueAt);
       })
       .slice(0, limit);
@@ -556,6 +580,22 @@ export class CommitmentBook {
     return toEntry(state, now)!;
   }
 
+  correctContent(input: { projectId: string; commitmentId: string; content: string; evidenceEventId: string; now?: number }): CommitmentEntry {
+    const projectId = requiredText(input.projectId, 'project_id_required');
+    const commitmentId = requiredText(input.commitmentId, 'commitment_id_required');
+    const content = requiredText(input.content, 'invalid_commitment_evidence');
+    const evidence = this.events.getEvent(input.evidenceEventId);
+    if (!evidence || (evidence.projectId ?? '') !== projectId) throw commitmentError('invalid_commitment_evidence', input.evidenceEventId);
+    const now = input.now ?? Date.now();
+    const state = this.states(projectId).get(commitmentId);
+    const entry = state ? toEntry(state, now) : null;
+    if (!state || !entry) throw commitmentError('commitment_unknown', commitmentId);
+    this.appendMark(projectId, commitmentId, 'COMMITMENT_UPDATED', { content, evidenceEventId: evidence.eventId, at: now }, now);
+    state.contentOverride = content;
+    state.version += 1;
+    return toEntry(state, now)!;
+  }
+
   /**
    * Change a promise's due instant on the owner's explicit instruction. This is not a snooze: the
    * occurrence itself moves, so status and every later reminder use the new instant. The correction
@@ -595,6 +635,27 @@ export class CommitmentBook {
 
   /** Completion by the owner's word or by a recorded artifact. The evidence must be a real event. */
   complete(input: { projectId: string; commitmentId: string; evidenceEventId: string; now?: number }): CommitmentEntry {
+    const projectId = requiredText(input.projectId, 'project_id_required');
+    const now = input.now ?? Date.now();
+    const state = this.states(projectId).get(requiredText(input.commitmentId, 'commitment_id_required'));
+    const entry = state ? toEntry(state, now) : null;
+    if (!state || !entry) throw commitmentError('commitment_unknown', input.commitmentId);
+    if (state.closed) return entry;
+    const days = state.base?.recurrenceDays;
+    if (days && days > 0) {
+      const evidence = this.events.getEvent(input.evidenceEventId);
+      if (!evidence || (evidence.projectId ?? '') !== projectId) throw commitmentError('invalid_commitment_evidence', input.evidenceEventId);
+      let next = (dueAtOf(state) ?? now) + days * 86_400_000;
+      while (next <= now) next += days * 86_400_000;
+      this.appendMark(projectId, state.base!.commitmentId, 'COMMITMENT_UPDATED', { dueAt: next, occurrenceCompleted: true, completionAt: evidence.occurredAt, evidenceEventId: evidence.eventId, at: now }, now);
+      state.lastCompletionAt = evidence.occurredAt;
+      state.dueOverride = next;
+      state.resumeAt = undefined;
+      state.surfacedDueKey = undefined;
+      state.dismissedDueKey = undefined;
+      state.version += 1;
+      return toEntry(state, now)!;
+    }
     return this.close(input, 'completed');
   }
 
@@ -721,6 +782,8 @@ export class CommitmentBook {
           content: signal.content,
           dueAt: signal.dueAt,
           dueCondition: signal.dueCondition,
+          recurrenceDays: signal.recurrenceDays,
+          relativeMinutes: signal.relativeMinutes,
           confidence: signal.confidence,
           sourceRefs: [refOf(event)],
           openedAt: event.occurredAt,
@@ -775,6 +838,12 @@ export class CommitmentBook {
       } else if (eventType === 'COMMITMENT_SNOOZED') {
         state.resumeAt = Number(row.payload.resumeAt ?? row.event.occurredAt);
         state.snoozeCount += 1;
+      } else if (eventType === 'COMMITMENT_UPDATED') {
+        if (typeof row.payload.content === 'string') state.contentOverride = row.payload.content;
+        if (row.payload.dueAt !== undefined) state.dueOverride = Number(row.payload.dueAt);
+        if (row.payload.completionAt !== undefined) state.lastCompletionAt = Number(row.payload.completionAt);
+        if (row.payload.dueAt !== undefined) { state.resumeAt = undefined; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; }
+        state.version = Number(row.payload.version ?? state.version + 1);
       } else if (eventType === 'COMMITMENT_RESCHEDULED') {
         state.dueOverride = Number(row.payload.dueAt);
         state.resumeAt = undefined;
@@ -827,7 +896,7 @@ export class CommitmentBook {
   private appendMark(
     projectId: string,
     commitmentId: string,
-    eventType: 'COMMITMENT_SURFACED' | 'COMMITMENT_ASKED' | 'COMMITMENT_DISMISSED' | 'COMMITMENT_SNOOZED' | 'COMMITMENT_RESCHEDULED',
+    eventType: 'COMMITMENT_SURFACED' | 'COMMITMENT_ASKED' | 'COMMITMENT_DISMISSED' | 'COMMITMENT_SNOOZED' | 'COMMITMENT_RESCHEDULED' | 'COMMITMENT_UPDATED',
     payload: Record<string, unknown>,
     now: number,
   ): void {
@@ -872,6 +941,8 @@ function baseFromPayload(payload: Record<string, unknown>): BasePromise | undefi
     content,
     dueAt: typeof payload.dueAt === 'number' ? payload.dueAt : undefined,
     dueCondition: typeof payload.dueCondition === 'string' ? payload.dueCondition : undefined,
+    recurrenceDays: typeof payload.recurrenceDays === 'number' ? payload.recurrenceDays : undefined,
+    relativeMinutes: payload.relativeMinutes === true,
     confidence: payload.confidence === 'tentative' ? 'tentative' : 'explicit',
     sourceRefs: Array.isArray(payload.sourceRefs) ? payload.sourceRefs as MemorySourceRef[] : [],
     openedAt: Number(payload.openedAt ?? 0),

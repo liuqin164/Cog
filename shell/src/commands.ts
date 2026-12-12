@@ -36,6 +36,7 @@ export interface CommandHost {
   /** Owner-confirmed due change; the target is a commitment id or content substring. */
   rescheduleCommitment?(dueAt: number, target: string): CommandReply;
   cancelCommitment?(target: string): CommandReply;
+  correctCommitment?(target: string, content: string): CommandReply;
   holdAssignment?(): CommandReply | Promise<CommandReply>;
   /** Goal MVP: owner-facing set/progress/pause/done. */
   goalView?(): CommandReply;
@@ -226,7 +227,7 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   {
     name: 'commitments',
     description: '承诺册概览；改期：reschedule <ISO 时间> <id 或关键词>；关闭：cancel <id 或关键词>',
-    argumentHint: 'reschedule <ISO 时间> <id 或关键词> | cancel <id 或关键词>',
+    argumentHint: 'reschedule … | cancel … | correct <id|关键词> | <新内容>',
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
       const [verb = '', ...rest] = (args ?? '').trim().split(/\s+/u).filter(Boolean);
@@ -239,6 +240,12 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         }
         if (!host.rescheduleCommitment) return { text: '本进程没有接上承诺册。', receipt: true };
         return host.rescheduleCommitment(dueAt, target);
+      }
+      if (verb === 'correct') {
+        const [target = '', ...words] = rest.join(' ').split('|').map((part) => part.trim());
+        const content = words.join('|').trim();
+        if (!target || !content) return { text: '用法：/commitments correct <id 或关键词> | <新内容>', receipt: true };
+        return host.correctCommitment?.(target, content) ?? { text: '本进程没有接上承诺册。', receipt: true };
       }
       if (verb === 'cancel') {
         const target = rest.join(' ').trim();

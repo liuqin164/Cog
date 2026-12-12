@@ -146,6 +146,7 @@ guarantees is deterministic:
 | `reschedule` | a `RESCHEDULED` row | Move the promise's due instant on the owner's explicit instruction; a closed promise is returned unchanged. |
 | `complete` | a `CLOSED` row | Close on completion evidence (a real event in the project). |
 | `cancel` | a `CLOSED` row | Close on the owner's cancellation. |
+| `correctContent` | an `UPDATED` row | Replace the promise's wording on the owner's explicit correction; the opening row stays as evidence. |
 | `audit` | — | Every commitment row for the project, oldest first. |
 
 Adding a method is an additive change and does not bump the constant. Removing or renaming one does.
@@ -182,6 +183,7 @@ Adding a method is an additive change and does not bump the constant. Removing o
 | `COMMITMENT_DISMISSED` | A reminder is silenced for its occurrence. | `commitmentId`, `projectId`, `dueKey`, `at` |
 | `COMMITMENT_SNOOZED` | The owner defers an announced promise to a chosen instant. | `commitmentId`, `projectId`, `dueKey`, `resumeAt`, `reason?`, `at` |
 | `COMMITMENT_RESCHEDULED` | A later owner-confirmed due instant replaces the opening one. | `commitmentId`, `projectId`, `dueAt`, `reason?`, `at`, `version` |
+| `COMMITMENT_UPDATED` | An owner-confirmed wording fix, or a recurring promise's completed occurrence advanced to its next due instant. | `commitmentId`, `projectId`, `content?`, `dueAt?`, `completionAt?`, `at`, `version` |
 
 ## Errors (frozen)
 
