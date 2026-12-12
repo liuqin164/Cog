@@ -40,7 +40,7 @@ const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(
 // "确认一下我就帮你更新" is a confirmation request, not a promise; mining it produced a false
 // receipt in the correction probe (2026-12-11).
 // A conditional offer ("要的话我可以…") is not a promise; mining it produced a receipt.
-const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|没有需要跟进)/u;
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|没有需要跟进|当回事)/u;
 const AMBIGUITY_ASIDE = /(?:日期|时间|哪一天).{0,8}先跟你确认/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
@@ -70,10 +70,11 @@ function clausesOf(text: string): string[] {
       const previous = local[local.length - 1];
       const joins = previous !== undefined
         && (/(说|答应|承诺|表示|称|回复|告诉)$/u.test(previous) || /^(如果|要是|假如|万一|倘若|一旦|若能)/u.test(previous));
+      const responsibility = /^(?:上午|下午|中午|晚上|明早|明晚|今晚|明天|今天|后天|大后天|这周|本周|下周|下个月|月底|周[一二三四五六日天]|星期[一二三四五六日天])?\s*负责/u.test(part);
       const detail = previous !== undefined
         && !CORRECTION.test(part) && !isQuestion(part)
         && !FIRST_PERSON.test(part) && !FIRST_PERSON_PLURAL.test(part) && !FIRST_PERSON_ENGLISH.test(part)
-        && !ACTION.test(part) && !FUTURE.test(part);
+        && !ACTION.test(part) && (!FUTURE.test(part) || responsibility);
       if (joins || detail) local[local.length - 1] = `${previous}，${part}`;
       else local.push(part);
     }
@@ -332,6 +333,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
 function contentOf(clause: string): string {
   return clause
     .replace(/[，,]\s*另外\s*以后.*$/u, '')
+    .replace(/[，,]\s*(?!(?:上午|下午|中午|晚上|周末|明早|明晚|今晚|明天|今天|后天|大后天|这周|本周|下周|下个月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|马上|回头|以后|预算|合同|物料|会场|现场|财务|设计|文案|流程|细节|具体|执行))[\p{Script=Han}]{2,4}\s*负责.*$/u, '')
     .replace(/^(好的|嗯|行|可以|那)[，,、\s]*/u, '')
     .replace(/[，,、\s]+$/u, '')
     .trim();

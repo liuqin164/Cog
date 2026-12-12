@@ -80,6 +80,18 @@ describe('a due instant follows the project time zone, not UTC', () => {
     expect(recognizeCommitments({ text: '明天下午三点我去取护照，不用提醒我。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })).toEqual([]);
   });
 
+  test('a same-speaker continuation keeps its second assignment', () => {
+    const signal = recognizeCommitments({ text: '明天上午交周报，下午负责对接客户。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(signal.content).toContain('下午负责对接客户');
+    const later = recognizeCommitments({ text: '明天上午交周报，后天负责对接客户。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(later.content).toContain('后天负责对接客户');
+  });
+
+  test('a shared plan keeps only the owner assignment', () => {
+    const signal = recognizeCommitments({ text: '周六聚会我负责订餐厅，王芳负责买酒，李明负责接人。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })[0]!;
+    expect(signal.content).toBe('周六聚会我负责订餐厅');
+  });
+
   test('a trailing opt-out does not swallow an unrelated promise', () => {
     expect(recognizeCommitments({ text: '明天下午三点交报告，别提醒我太早了。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })).toHaveLength(1);
     expect(recognizeCommitments({ text: '明天下午三点交报告，另外别再提醒我买咖啡豆了。', role: 'user', occurredAt: Date.UTC(2026, 11, 12, 0), timeZone: 'Asia/Tokyo' })).toHaveLength(1);
