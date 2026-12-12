@@ -517,3 +517,24 @@ describe('natural confirmation of pending proposals', () => {
     }
   }, 30_000);
 });
+
+describe('natural confirmation variants', () => {
+  test('accepts 好，就这样 and rejects 不要确认', async () => {
+    const shell = makeShell(makeTempDir(), offering('pause', '测试'), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      await shell.submit('我累了');
+      const rejected = await shell.submit('不要确认');
+      expect(rejected?.assistantText).not.toContain('已暂停捕获');
+      expect(shell.capturePaused).toBe(false);
+      expect(shell.currentProposals()).toHaveLength(1);
+      const accepted = await shell.submit('好，就这样');
+      expect(accepted?.assistantText).toContain('已暂停捕获');
+      expect(shell.capturePaused).toBe(true);
+      const none = await shell.submit('确认');
+      expect(none?.assistantText).toContain('没有待确认');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+});

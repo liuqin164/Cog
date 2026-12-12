@@ -7,28 +7,18 @@ export interface GoalProgress {
   eventId: string;
   completionProposed?: boolean;
 }
-export interface Goal {
-  goalId: string;
-  projectId: string;
-  objective: string;
-  criteria: string;
-  status: GoalStatus;
-  createdAt: number;
-  updatedAt: number;
-  confirmedByOwner: boolean;
-  progress: GoalProgress[];
-}
+export interface Goal { goalId: string; projectId: string; objective: string; criteria: string; status: GoalStatus; createdAt: number; updatedAt: number; confirmedByOwner: boolean; deadlineAt?: number; progress: GoalProgress[]; }
 function text(value: unknown, field: string): string {
   if (typeof value !== 'string' || value.trim() === '') throw new Error(`goal_${field}_required`);
   return value.trim();
 }
 export class GoalBook {
   constructor(private readonly events: EventStore) {}
-  open(input: { projectId: string; objective: string; criteria: string; now?: number }): Goal {
+  open(input: { projectId: string; objective: string; criteria: string; deadlineAt?: number; now?: number }): Goal {
     const objective = text(input.objective, 'objective');
     const criteria = text(input.criteria, 'criteria');
     const existing = this.list(input.projectId).find((goal) => goal.status !== 'done' && goal.objective === objective && goal.criteria === criteria);
-    if (existing && existing.objective === objective && existing.criteria === criteria) return existing;
+    if (existing && existing.objective === objective && existing.criteria === criteria) { if (input.deadlineAt !== undefined && existing.deadlineAt !== input.deadlineAt) { const at = input.now ?? Date.now(); this.events.append({ streamId: `goal:${existing.goalId}`, streamType: 'system', eventType: 'GOAL_UPDATED', projectId: input.projectId, role: 'system', occurredAt: at, payload: { deadlineAt: input.deadlineAt } }); return this.get(input.projectId, existing.goalId)!; } return existing; }
     const goalId = randomUUID();
     const now = input.now ?? Date.now();
     this.events.append({
@@ -38,7 +28,7 @@ export class GoalBook {
       projectId: input.projectId,
       role: 'system',
       occurredAt: now,
-      payload: { goalId, objective, criteria, status: 'active' },
+      payload: { goalId, objective, criteria, status: 'active', ...(input.deadlineAt ? { deadlineAt: input.deadlineAt } : {}) },
     });
     return this.get(input.projectId, goalId)!;
   }
@@ -94,11 +84,13 @@ export class GoalBook {
     const body = (event: (typeof events)[number]) => event.payload as Record<string, unknown>;
     const first = body(opened);
     let status: GoalStatus = 'active';
+    let deadlineAt: number | undefined;
     let confirmedByOwner = false;
     const progress: GoalProgress[] = [];
     for (const event of events) {
       const payload = body(event);
       if (event.eventType === 'GOAL_UPDATED' && (payload.status === 'active' || payload.status === 'paused')) status = payload.status;
+      if (event.eventType === 'GOAL_UPDATED' && typeof payload.deadlineAt === 'number') deadlineAt = payload.deadlineAt;
       if (event.eventType === 'GOAL_PROGRESS') {
         progress.push({
           note: String(payload.note ?? ''),
@@ -121,6 +113,7 @@ export class GoalBook {
       createdAt: opened.occurredAt,
       updatedAt: events.at(-1)?.occurredAt ?? opened.occurredAt,
       confirmedByOwner,
+      deadlineAt: deadlineAt ?? (typeof first.deadlineAt === 'number' ? first.deadlineAt : undefined),
       progress,
     };
   }

@@ -106,8 +106,8 @@ export function paletteRows(view: TuiView, query: string, width: number, env: Re
 function statusLines(view: TuiView): string[] {
   const presence = view.presence;
   const dreams = view.lastDream ? `${view.lastDream.localDate}（${view.lastDream.eventCount} 条事件）` : presence?.dreams[0] ? `${presence.dreams[0].localDate}（${presence.dreams[0].eventCount} 条事件）` : '本会话暂无记录';
-  const pending = view.commitments.filter((item) => item.status === 'pending' || item.status === 'confirmed').length;
-  const dueSoon = view.commitments.filter((item) => item.status === 'confirmed' && item.updatedAt > 0).length;
+  const pending = view.commitments.filter((item) => item.status === 'pending' || item.status === 'due_soon' || item.status === 'overdue').length;
+  const dueSoon = view.commitments.filter((item) => item.status === 'due_soon' || item.status === 'overdue').length;
   return [
     `生命周期：${LIFECYCLE_WORD[view.lifecycle]}`,
     `记忆：${view.status.kernelConnected ? '在线' : '断开（只读降级）'}`,
@@ -151,7 +151,7 @@ function commitmentLines(view: TuiView): string[] {
   return items.map((item) => `${statusWord(item.status)} · ${item.title}`);
 }
 function statusWord(status: string): string {
-  return ({ pending: '待确认', confirmed: '已确认', deferred: '已推迟', completed: '已兑现', rejected: '已拒绝', expired: '已过期' } as Record<string, string>)[status] ?? status;
+  return ({ pending: '待办', due_soon: '临期', overdue: '已过期', completed: '已兑现', cancelled: '已取消' } as Record<string, string>)[status] ?? status;
 }
 function helpLines(view: TuiView): string[] {
   return [

@@ -25,7 +25,7 @@ export interface CommandHost {
   holdAssignment?(): CommandReply | Promise<CommandReply>;
   goalView?(): CommandReply;
   goalList?(): CommandReply;
-  goalSet?(objective: string, criteria: string): CommandReply;
+  goalSet?(objective: string, criteria: string, deadlineAt?: number): CommandReply;
   goalProgress?(note: string): CommandReply;
   goalStatus?(status: 'active' | 'paused'): CommandReply;
   goalDone?(): CommandReply;
@@ -194,8 +194,14 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         return host.cancelCommitment?.(target) ?? { text: '本进程没有接上承诺册。', receipt: true };
       }
       const items = host.commitments();
-      const fulfilled = items.filter((item) => item.status === 'completed').length;
-      return { text: `承诺册 ${items.length} 条（已兑现 ${fulfilled} 条）`, data: { companion_commitments: { items } } };
+      if (verb === 'page') {
+        const page = Math.max(1, Number(rest[0] ?? '1') || 1);
+        const size = 20;
+        const shown = items.slice((page - 1) * size, page * size);
+        if (shown.length === 0) return { text: `没有第 ${page} 页；共 ${items.length} 条开放承诺。`, receipt: true };
+        return { text: [`承诺册第 ${page} 页（共 ${items.length} 条，显示 ${shown.length} 条）：`, ...shown.map((item) => `- ${item.title} · ${item.status}`)].join('\n'), receipt: true, data: { companion_commitments: { items: shown, page, total: items.length } } };
+      }
+      return { text: `承诺册 ${items.length} 条开放承诺；/commitments page 1 查看前 20 条`, data: { companion_commitments: { items } } };
     },
   },
   {
@@ -283,7 +289,7 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   },
   {
     name: 'goal',
-    description: '目标：/goal 查看；/goal set 目标 | 完成标准；/goal progress 进展；/goal pause|resume|done',
+    description: '目标：/goal 查看；/goal set 目标 | 完成标准 | 截止日；/goal progress 进展；/goal pause|resume|done',
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
       const trimmed = args.trim();
@@ -296,9 +302,11 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         return host.goalUse?.(body) ?? { text: '目标簿不可用。', receipt: true };
       }
       if (verb === 'set') {
-        const [objective = '', criteria = ''] = body.split('|').map((part) => part.trim());
-        if (!objective) return { text: '用法：/goal set <目标> | <完成标准>', receipt: true };
-        return host.goalSet?.(objective, criteria || '主人确认完成') ?? { text: '目标簿不可用。', receipt: true };
+        const [objective = '', criteria = '', rawDeadline = ''] = body.split('|').map((part) => part.trim());
+        if (!objective) return { text: '用法：/goal set <目标> | <完成标准> | [截止日]', receipt: true };
+        const deadlineAt = rawDeadline ? Date.parse(rawDeadline) : undefined;
+        if (rawDeadline && (!Number.isFinite(deadlineAt) || deadlineAt! <= 0)) return { text: '截止日看不懂：用 ISO 日期，如 2026-12-31。', receipt: true };
+        return host.goalSet?.(objective, criteria || '主人确认完成', deadlineAt) ?? { text: '目标簿不可用。', receipt: true };
       }
       if (verb === 'progress') {
         if (!body) return { text: '用法：/goal progress <进展>', receipt: true };

@@ -247,7 +247,7 @@ export class CommitmentBook { private readonly events: EventStore;
         } } }
     return { projectId, opened, closed, entries: derived.length, compiledAt: now };
   }
-  countOpen(input: { projectId: string; now?: number }): number { const projectId = requiredText(input.projectId, 'project_id_required'); const now = input.now ?? Date.now(); return [...this.states(projectId).values()].filter((state) => { const entry = toEntry(state, now); return entry !== null && isOpenStatus(entry.status); }).length; }
+  listPage(input: { projectId: string; offset: number; limit: number; now?: number }): CommitmentEntry[] { const projectId = requiredText(input.projectId, 'project_id_required'); const now = input.now ?? Date.now(); const offset = Math.max(0, Math.floor(input.offset)); return this.entries(projectId, now).slice(offset, offset + Math.max(0, Math.floor(input.limit))); } countOpen(input: { projectId: string; now?: number }): number { const projectId = requiredText(input.projectId, 'project_id_required'); const now = input.now ?? Date.now(); return [...this.states(projectId).values()].filter((state) => { const entry = toEntry(state, now); return entry !== null && isOpenStatus(entry.status); }).length; }
   list(input: CommitmentListInput): CommitmentEntry[] { const projectId = requiredText(input.projectId, 'project_id_required');
     const now = input.now ?? Date.now();
     const limit = this.limitOf(input.limit);

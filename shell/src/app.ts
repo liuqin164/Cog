@@ -953,9 +953,19 @@ export class CompanionShell implements ShellControl, AttachShell {
   }
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
     const pending = this.currentProposals().filter((proposal) => proposal.status === 'pending' && (proposal.kind === undefined || proposal.kind === 'command'));
-    const confirmAll = /^\s*(?:全部确认|都确认|全确认)\s*[。.!！]?\s*$/u.test(text);
-    const confirm = confirmAll || /^\s*(?:确认|确定|好的|可以)\s*[。.!！]?\s*$/u.test(text);
+    const normalized = text.trim().replace(/[。.!！,，\s]+$/u, '');
+    const confirmAll = /^(?:全部确认|都确认|全确认)$/u.test(normalized);
+    const confirm = confirmAll || /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|好的|可以|就这样|改吧|就这么办)(?:吧|啊)?$/u.test(normalized);
     const cancel = /^\s*(?:算了|取消|不用了|别改了)\s*[。.!！]?\s*$/u.test(text);
+    if (!pending.length && (confirm || cancel) && this.machine.runtime.suspension?.kind !== 'question') {
+      const runId = `proposal-${Date.now().toString(36)}`;
+      const assistantText = cancel ? '现在没有待确认的提议。' : '现在没有待确认的提议，不需要确认。';
+      const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
+      await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
+      await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
+      if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
+      return summary;
+    }
     if (this.machine.runtime.suspension?.kind !== 'question' && pending.length > 0 && (confirm || cancel)) {
       const runId = `proposal-${Date.now().toString(36)}`;
       onRunStart?.(runId);
@@ -1090,9 +1100,9 @@ export class CompanionShell implements ShellControl, AttachShell {
   }
   commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number }> {
     try {
-      return this.kernel.prospectiveMemoryService
-        .list({ projectId: this.config.projectId, statuses: ['pending', 'confirmed', 'deferred', 'completed'], limit: 100 })
-        .map((record) => ({ candidateId: record.candidateId, title: record.title, status: record.status, updatedAt: record.updatedAt }));
+      return this.kernel.commitments.listPage({ projectId: this.config.projectId, offset: 0, limit: 5000, now: this.now() })
+        .filter((entry) => entry.status === 'pending' || entry.status === 'due_soon' || entry.status === 'overdue')
+        .map((entry) => ({ candidateId: entry.commitmentId, title: entry.content, status: entry.status, updatedAt: entry.openedAt }));
     } catch (error) {
       this.trace.append('commitments_read_failed', { message: error instanceof Error ? error.message : String(error) });
       return [];
@@ -1172,6 +1182,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         receipt: true,
       };
     }
+    if (matches[0]!.dueAt === dueAt) return { text: `「${matches[0]!.content}」已经是 ${new Date(dueAt).toISOString()}，没有重复改期。`, receipt: true };
     try {
       const updated = this.backend.rescheduleCommitment({
         projectId, commitmentId: matches[0]!.commitmentId, dueAt, reason: 'owner_command', now,
@@ -1297,7 +1308,8 @@ export class CompanionShell implements ShellControl, AttachShell {
       const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active');
       if (!active) return '';
       const last = active.progress.at(-1);
-      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>';
+      const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
+      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>';
     } catch {
       return '';
     }
@@ -1311,7 +1323,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     if (!active) return { text: all.length === 0 ? '还没有目标。用 /goal set <目标> | <完成标准> 设一个。' : '当前没有进行中的目标。', receipt: true, data: { goals: all } };
     const progress = active.progress.slice(-3).map((item) => `- ${new Date(item.at).toISOString()}: ${item.note}`).join('\n');
     return {
-      text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, progress ? `最近进展：\n${progress}` : '还没有进展记录。'].join('\n'),
+      text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, active.deadlineAt ? `截止：${new Date(active.deadlineAt).toISOString()}${active.deadlineAt < this.now() ? '（已过期）' : ''}` : '', progress ? `最近进展：\n${progress}` : '还没有进展记录。'].join('\n'),
       receipt: true,
       data: { goal: active },
     };
@@ -1397,10 +1409,10 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (all.length === 0) return { text: '还没有目标。用 /goal set <目标> | <完成标准> 设一个。', receipt: true };
       return { text: all.map((goal) => `${goal.status.padEnd(7)} ${goal.goalId.slice(0, 8)} ${goal.objective}`).join('\n'), receipt: true, data: { goals: all } };
     },
-    goalSet: (objective: string, criteria: string) => {
+    goalSet: (objective: string, criteria: string, deadlineAt?: number) => {
       try {
-        const goal = this.goals().open({ projectId: this.config.projectId, objective, criteria, now: this.now() });
-        return { text: `已设目标：${goal.objective}\n完成标准：${goal.criteria}`, receipt: true, data: { goal } };
+        const goal = this.goals().open({ projectId: this.config.projectId, objective, criteria, ...(deadlineAt ? { deadlineAt } : {}), now: this.now() });
+        return { text: `已设目标：${goal.objective}\n完成标准：${goal.criteria}${goal.deadlineAt ? `\n截止：${new Date(goal.deadlineAt).toISOString()}` : ''}`, receipt: true, data: { goal } };
       } catch (error) { return { text: `设目标失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
     },
     goalUse: (target: string) => {
