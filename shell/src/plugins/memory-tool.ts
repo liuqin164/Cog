@@ -44,15 +44,17 @@ function memoryTool(
   return {
     name: 'memory',
     description:
-      'Cogmem memory. action="search" query returns up to 5 lane-matched entries with mem:<eventId>. action="read" eventId opens that ledger row. action="recent" n returns this session\'s newest turns. action="procedure" query returns compiled steps/tools; use it for "how did you do X". Use search when the lane missed; say whether it found the memory.',
+      'Cogmem memory. action="search" query returns up to 5 lane-matched entries with mem:<eventId>. action="read" eventId opens that ledger row. action="recent" n returns this session\'s newest turns. action="procedure" query returns compiled steps/tools; use it for "how did you do X". action="calc" with expression and optional chainId evaluates arithmetic and records the step; action="calc_history" with chainId recaps it. Use search when the lane missed; say whether it found the memory.',
     replay: 'safe',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['search', 'read', 'recent', 'procedure'] },
+        action: { type: 'string', enum: ['search', 'read', 'recent', 'procedure', 'calc', 'calc_history'] },
         query: { type: 'string' },
         eventId: { type: 'string' },
         n: { type: 'integer' },
+        expression: { type: 'string' },
+        chainId: { type: 'string' },
       },
       required: ['action'],
     },
@@ -99,6 +101,24 @@ function memoryTool(
         if (lines.length === 0 && procedureLines.length === 0) return '[memory search: no matching memory]';
         return [`[memory search: ${lines.length} turn(s), ${procedureLines.length} procedure(s)]`, ...procedureLines, ...lines].join('\n');
       }
+      if (action === 'calc') {
+        const expression = requiredText(args, 'expression');
+        if (!/^[0-9+\-*/().%\s]+$/u.test(expression)) throw new Error('invalid_arguments: "expression" may contain only numbers, + - * / ( ) . %');
+        const value = Function(`"use strict";return (${expression})`)();
+        if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('calc_failed');
+        const chainId = typeof args?.chainId === 'string' && args.chainId.trim() ? args.chainId.trim() : `calc-${Date.now().toString(36)}`;
+        const row = kernel.eventStore.getDatabase().query("SELECT COUNT(*) AS n FROM memory_events WHERE project_id = ? AND json_extract(payload_json, '$.metadata.calculation.chainId') = ? AND json_extract(payload_json, '$.metadata.calculation.chainId') IS NOT NULL").get(config.projectId, chainId) as { n: number };
+        const step = Number(row?.n ?? 0) + 1;
+        kernel.recordRawEvent({ projectId: config.projectId, threadId: `calc:${chainId}`, sessionId: `calc:${chainId}`, role: 'system', content: `${expression} = ${value}`, sourceId: 'calculator', metadata: { calculation: { chainId, step, expression, result: value } } });
+        return JSON.stringify({ chainId, step, expression, result: value });
+      }
+      if (action === 'calc_history') {
+        const chainId = typeof args?.chainId === 'string' && args.chainId.trim() ? args.chainId.trim() : undefined;
+        const rows = kernel.eventStore.getDatabase().query("SELECT payload_json FROM memory_events WHERE project_id = ? AND payload_json LIKE ? ORDER BY rowid ASC").all(config.projectId, '%"calculation"%') as Array<{ payload_json: string }>;
+        const steps = rows.map((row) => JSON.parse(row.payload_json) as { metadata?: { calculation?: { chainId: string; step: number; expression: string; result: number } } }).map((payload) => payload.metadata?.calculation).filter((calc): calc is { chainId: string; step: number; expression: string; result: number } => calc != null && (chainId === undefined || calc.chainId === chainId));
+        if (steps.length === 0) return '[calc_history: no calculation]';
+        return steps.map((calc) => `${calc.chainId} #${calc.step}: ${calc.expression} = ${calc.result}`).join('\n');
+      }
       if (action === 'procedure') {
         const query = requiredText(args, 'query');
         const entries = kernel.procedures.recall({ projectId: config.projectId, task: query, limit: 3 });
@@ -138,7 +158,7 @@ function memoryTool(
           ...page.items.map((item) => `- ${item.speaker}: ${item.text}\n  mem:${item.eventId}`),
         ].join('\n');
       }
-      throw new Error('invalid_arguments: "action" must be search, read, recent or procedure');
+      throw new Error('invalid_arguments: "action" must be search, read, recent, procedure, calc or calc_history');
     },
   };
 }

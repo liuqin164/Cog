@@ -15,11 +15,23 @@ const RECEIPT_LABELS: Record<AgentTurnReceiptAction, string> = {
   forget: '别记',
 };
 
+const NAMED_RECEIPT_ZONES: ReadonlyArray<{ name: string; zone: string }> = [
+  { name: '伦敦', zone: 'Europe/London' },
+  { name: '纽约', zone: 'America/New_York' },
+  { name: '北京', zone: 'Asia/Shanghai' },
+  { name: '上海', zone: 'Asia/Shanghai' },
+  { name: '台北', zone: 'Asia/Taipei' },
+  { name: '首尔', zone: 'Asia/Seoul' },
+  { name: '悉尼', zone: 'Australia/Sydney' },
+];
 const ZONE_LABELS: Record<string, string> = {
   'Asia/Tokyo': 'JST',
   'Asia/Shanghai': 'CST',
   'Asia/Seoul': 'KST',
   'Asia/Taipei': 'CST',
+  'Europe/London': '伦敦',
+  'America/New_York': '纽约',
+  'Australia/Sydney': '悉尼',
   UTC: 'UTC',
 };
 
@@ -66,8 +78,13 @@ export function formatAgentTurnReceipt(receipt: AgentTurnReceipt): string {
     : english
       ? (receipt.kind === 'commitment' ? 'promise' : 'intention')
       : (receipt.kind === 'commitment' ? '承诺' : '打算');
+  const named = receipt.dueAt !== undefined
+    ? NAMED_RECEIPT_ZONES.find((item) => receipt.content.includes(`${item.name}时间`))
+    : undefined;
   const due = receipt.dueAt !== undefined
-    ? formatReceiptDue(receipt.dueAt, receipt.timeZone, japanese, english)
+    ? (named && named.zone !== receipt.timeZone
+      ? `${formatReceiptDue(receipt.dueAt, named.zone, japanese, english)} / ${formatReceiptDue(receipt.dueAt, receipt.timeZone, japanese, english)}`
+      : formatReceiptDue(receipt.dueAt, receipt.timeZone, japanese, english))
     : receipt.dueCondition ?? '';
   const prefix = japanese ? '承知しました' : english ? 'Noted' : '记下了';
   return `${prefix} · ${label}${english ? ': ' : '：'}${due}${bodyOf(receipt)}`;

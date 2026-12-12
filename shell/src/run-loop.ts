@@ -122,7 +122,8 @@ export class RunLoop {
       }
     }
     if (suspension) this.shell.proposalsHandlers.supersedeSuspension('new_input');
-    this.beginUserAssignment(text, suspension !== undefined);
+    const resumeToken = /^(?:继续|接着|continue|go on)[。.!！?\s]*$/iu.test(text);
+    this.beginUserAssignment(text, suspension !== undefined || (resumeToken && this.shell.machine.runtime.openAssignment?.lastRunId !== undefined));
     try {
       return await this.executeRun(text, 'message_received', 'user_message', 'message_received', undefined, channel, undefined, onRunStart);
     } catch (error) {
@@ -546,7 +547,7 @@ export class RunLoop {
       return 'question_paused';
     }
     if (summary.stopReason === 'run_complete') {
-      if (assignment) this.shell.machine.updateRuntime({ openAssignment: undefined, suspension: undefined });
+      if (this.shell.runLane !== 'chat' && assignment) this.shell.machine.updateRuntime({ openAssignment: undefined, suspension: undefined });
       return 'run_complete';
     }
     const findings = assignment ? this.captureFindings(summary, assignment) : undefined;

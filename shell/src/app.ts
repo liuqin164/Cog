@@ -1379,6 +1379,33 @@ export class CompanionShell implements ShellControl, AttachShell {
     resumeSurfacing: (type: string) => this.resumeSurfacing(type),
     snooze: (minutes: number, commitmentId: string | undefined) => this.snooze(minutes, commitmentId),
     rescheduleCommitment: (dueAt: number, target: string) => this.rescheduleCommitment(dueAt, target),
+    holdAssignment: async () => {
+      const assignment = this.machine.runtime.openAssignment;
+      const suspension = this.machine.runtime.suspension;
+      if (!assignment || suspension?.kind !== 'question') return { text: '没有正在等待回答的任务。', receipt: true };
+      this.machine.updateRuntime({ suspension: undefined, openAssignment: { ...assignment, nextStep: 'resume after owner hold', lastRunId: undefined, stoppedAt: undefined } });
+      await this.machine.dispatch('recovered_run', { reason: 'owner_hold' });
+      this.trace.append('assignment_held', { assignmentId: assignment.id, suspensionId: suspension.id });
+      return { text: '任务已暂挂，问题先留着；你可以先聊别的，说「继续」再接上。', receipt: true };
+    },
+    cancelCommitment: (target: string) => {
+      try {
+        const now = this.now();
+        const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+        const exact = entries.find((entry) => entry.commitmentId === target);
+        const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
+        if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
+        if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
+        const evidence = this.kernel.eventStore.getDatabase().query(
+          "SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1",
+        ).get(this.config.projectId) as { event_id?: string } | undefined;
+        if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未关闭。', receipt: true };
+        const closed = this.kernel.commitments.cancel({ projectId: this.config.projectId, commitmentId: matches[0]!.commitmentId, evidenceEventId: evidence.event_id, now });
+        return { text: `已关闭承诺：${closed.content}`, receipt: true, data: { commitment: closed } };
+      } catch (error) {
+        return { text: `关闭承诺失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
+      }
+    },
     goalView: () => this.goalLine(),
     goalList: () => {
       const all = this.goals().list(this.config.projectId);

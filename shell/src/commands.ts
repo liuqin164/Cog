@@ -35,6 +35,8 @@ export interface CommandHost {
   commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number }>;
   /** Owner-confirmed due change; the target is a commitment id or content substring. */
   rescheduleCommitment?(dueAt: number, target: string): CommandReply;
+  cancelCommitment?(target: string): CommandReply;
+  holdAssignment?(): CommandReply | Promise<CommandReply>;
   /** Goal MVP: owner-facing set/progress/pause/done. */
   goalView?(): CommandReply;
   goalList?(): CommandReply;
@@ -223,8 +225,8 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   },
   {
     name: 'commitments',
-    description: '承诺册概览；改到期时间：reschedule <ISO 时间> <id 或内容关键词>',
-    argumentHint: 'reschedule <ISO 时间> <id 或内容关键词>',
+    description: '承诺册概览；改期：reschedule <ISO 时间> <id 或关键词>；关闭：cancel <id 或关键词>',
+    argumentHint: 'reschedule <ISO 时间> <id 或关键词> | cancel <id 或关键词>',
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
       const [verb = '', ...rest] = (args ?? '').trim().split(/\s+/u).filter(Boolean);
@@ -237,6 +239,11 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         }
         if (!host.rescheduleCommitment) return { text: '本进程没有接上承诺册。', receipt: true };
         return host.rescheduleCommitment(dueAt, target);
+      }
+      if (verb === 'cancel') {
+        const target = rest.join(' ').trim();
+        if (target === '') return { text: '用法：/commitments cancel <承诺 id 或内容关键词>', receipt: true };
+        return host.cancelCommitment?.(target) ?? { text: '本进程没有接上承诺册。', receipt: true };
       }
       const items = host.commitments();
       const fulfilled = items.filter((item) => item.status === 'completed').length;
@@ -301,6 +308,14 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
       return host.resendFailedInbound?.(args.trim() || undefined) ?? { text: '当前实例不支持重发。', receipt: true };
+    },
+  },
+  {
+    name: 'hold',
+    description: '暂挂当前任务的待答问题，保留任务；闲聊后用「继续」接上',
+    surfaces: ['palette', 'resident', 'tui'],
+    run(host) {
+      return host.holdAssignment?.() ?? { text: '当前实例不支持暂挂任务。', receipt: true };
     },
   },
   {

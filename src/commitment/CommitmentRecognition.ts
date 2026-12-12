@@ -145,14 +145,26 @@ function chineseNumber(token: string): number {
   return digits[token] ?? 1;
 }
 
+
+const NAMED_ZONES: ReadonlyArray<{ name: string; zone: string }> = [
+  { name: '伦敦', zone: 'Europe/London' },
+  { name: '纽约', zone: 'America/New_York' },
+  { name: '北京', zone: 'Asia/Shanghai' },
+  { name: '上海', zone: 'Asia/Shanghai' },
+  { name: '台北', zone: 'Asia/Taipei' },
+  { name: '首尔', zone: 'Asia/Seoul' },
+  { name: '悉尼', zone: 'Australia/Sydney' },
+];
 export function parseCommitmentDue(text: string, now: number, timeZone?: string): { dueAt?: number; dueCondition?: string } {
   const condition = CONDITION.exec(text);
   if (condition) return { dueCondition: condition[0] };
 
   const zone = resolveTimeZone(timeZone);
+  const named = NAMED_ZONES.find((item) => text.includes(`${item.name}时间`));
+  if (named && named.zone !== zone) return parseCommitmentDue(text.split(`${named.name}时间`).join(' '), now, named.zone);
   const clock = (value: number): { dueAt: number } => ({ dueAt: value });
   const today = localDay(now, zone);
-  const at = (days: number, hour = 18): { dueAt: number } => clock(localClock(today, days, hour, zone));
+  const at = (days: number, hour = 18, minute = 0): { dueAt: number } => clock(localClock(today, days, hour, zone, minute));
 
   if (/下个?月(?:的)?今天|下个?月同日/u.test(text)) {
     const month = today.month === 12 ? 1 : today.month + 1;
@@ -257,6 +269,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
     } else if ((period === '上午' || period === '早上' || period === '明早') && hour === 12) {
       hour = 0;
     }
+    const minute = /(?:点|時)\s*(?:半|30分)/u.test(text) ? 30 : 0;
     const weekday = /(?:周|星期)([一二三四五六日天])/u.exec(text);
     const anchoredDay = /大后天|后天|明天|明日|明晚|明早|あした|今天|今日|今晚|今夜/u.test(text);
     if (weekday && !anchoredDay) {
@@ -264,14 +277,14 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
       const days = /下周/u.test(text)
         ? 7 - isoWeekday(today.weekday) + isoWeekday(target)
         : (target - today.weekday + 7) % 7;
-      let due = at(days, hour).dueAt;
-      if (!/这周|本周|下周/u.test(text) && due <= now) due = at(days + 7, hour).dueAt;
+      let due = at(days, hour, minute).dueAt;
+      if (!/这周|本周|下周/u.test(text) && due <= now) due = at(days + 7, hour, minute).dueAt;
       return clock(due);
     }
     const days = /大后天/u.test(text) ? 3 : /后天/u.test(text) ? 2 : /明天|明日|明晚|明早|あした/u.test(text) ? 1 : 0;
-    let due = at(days, hour).dueAt;
+    let due = at(days, hour, minute).dueAt;
     const explicitToday = /今天|今日/u.test(text);
-    if (!explicitToday && days === 0 && due <= now) due = at(1, hour).dueAt;
+    if (!explicitToday && days === 0 && due <= now) due = at(1, hour, minute).dueAt;
     return clock(due);
   }
 

@@ -108,7 +108,7 @@ function definitions(dataDir: string): ToolDefinition[] {
       const limit = Math.min(MAX_CHARS, Number(args?.maxChars) > 0 ? Number(args.maxChars) : MAX_CHARS);
       const text = extract(dom.html).slice(0, limit);
       if (!text.trim()) return { output: 'browser_fetch_empty: the backend returned no readable text.', isError: true };
-      return { output: text, isError: false };
+      return { output: `source: ${dom.finalUrl}\n\n${text}`, isError: false };
     },
   };
   const screenshot: ToolDefinition = {
