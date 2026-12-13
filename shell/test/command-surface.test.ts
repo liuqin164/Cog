@@ -19,7 +19,7 @@ import { TerminalChannel } from '../src/channels/terminal.ts';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
 const NO_DREAM = { windowStartHour: 0, windowEndHour: 1, runKernelNight: false, maxEpisodes: 5 };
-const SPEC_COMMANDS = ['soul', 'memory', 'commitments', 'candidates', 'status', 'context', 'sleep', 'dream', 'pause', 'resume', 'why', 'model', 'help', 'exit'];
+const SPEC_COMMANDS = ['soul', 'commitments', 'candidates', 'status', 'context', 'sleep', 'dream', 'pause', 'resume', 'model', 'help', 'exit'];
 
 async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
   const started = Date.now();
@@ -94,9 +94,10 @@ describe('unknown /foo is one receipt on every face and never reaches the model'
       expect(dispatch.overlay).toBeUndefined();
 
       // The hint points at a real command, so a typo is recoverable.
-      const hinted = /最接近的核心命令：\/(\w+)/u.exec(expected)?.[1];
+      const hinted = /想用 \/(\w+)？/u.exec(expected)?.[1];
       expect(hinted).toBeDefined();
       expect(CORE_COMMANDS.some((command) => command.name === hinted)).toBe(true);
+      expect(unknownCommandReply('exit').text).toBe('没有 /exit 这个命令。');
     } finally {
       await shell.stop();
     }
@@ -123,7 +124,7 @@ describe('unknown /foo is one receipt on every face and never reaches the model'
     channel.start();
     try {
       input.write('/nope\n');
-      await waitFor(() => output.text().includes('unknown command'));
+      await waitFor(() => output.text().includes('没有 /'));
       expect(submitted).toEqual([]);
     } finally {
       channel.stop();
@@ -188,5 +189,11 @@ describe('plugin commands: the hint reaches the palette, a failure names the com
     } finally {
       await host.stop();
     }
+  });
+
+  test('a /sleep notice does not repeat the sleep lecture', () => {
+    const view = new TuiView();
+    expect(dispatchTuiCommand('sleep', '', view).notice).toBe('正在让它进 DORMANT……');
+    expect(CORE_COMMANDS.find((command) => command.name === 'sleep')?.description).toContain('关窗');
   });
 });

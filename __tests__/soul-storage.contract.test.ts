@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { KernelAgentMemoryBackend } from '../src/agent/AgentMemoryBackend.js';
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
@@ -22,10 +20,6 @@ import { makeTempDir } from './helpers/tmp.js';
 /**
  * The F17 soul contract (#194): a versioned per-agent table, an owner-only write face, an agent that
  * may read and propose but never save, and an injection that is byte-stable until the owner edits it.
- *
- * The document's frozen tables are read back and compared with the code's lists. The behaviour tests
- * are the ticket's discriminators: edit, rollback and audit; an agent write refused; two agents
- * isolated; a proposal that does not change the current soul; and the length limit.
  */
 
 const scratch = makeTempDir('cogmem-soul-');
@@ -40,47 +34,55 @@ afterAll(() => {
   kernel.close();
 });
 
-const markdown = readFileSync(fileURLToPath(new URL('../docs/soul-storage.md', import.meta.url)), 'utf8');
-
-function sectionAfter(heading: string): string {
-  return markdown.split(heading)[1]?.split(/\n#{2,3} /)[0] ?? '';
-}
-
-function backtickedFirstColumn(section: string): string[] {
-  return [...section.matchAll(/^\|\s*`([^`]+)`/gmu)].map((match) => match[1]!);
-}
-
-function endpointRows(section: string): string[] {
-  return [...section.matchAll(/^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|\s*(?:yes|no)\s*\|/gmu)]
-    .map((match) => `${match[2]} ${match[1]}`);
-}
-
-describe('the contract document and the frozen lists agree', () => {
-  test('the version-field table is exactly SOUL_VERSION_FIELDS, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## The version table (frozen)'))).toEqual([...SOUL_VERSION_FIELDS]);
+describe('the frozen lists carry their defined values', () => {
+  test('SOUL_VERSION_FIELDS is the frozen field set, in order', () => {
+    expect([...SOUL_VERSION_FIELDS]).toEqual([
+      'agentId',
+      'version',
+      'content',
+      'supersedes',
+      'createdAt',
+      'createdBy',
+      'reason',
+      'tokenCount',
+    ]);
   });
 
-  test('the endpoint table is exactly SOUL_ENDPOINTS, in order', () => {
-    expect(endpointRows(sectionAfter('## Endpoints (frozen)'))).toEqual([...SOUL_ENDPOINTS]);
+  test('SOUL_ENDPOINTS is the frozen endpoint set, in order', () => {
+    expect([...SOUL_ENDPOINTS]).toEqual([
+      'GET /observatory/soul',
+      'POST /observatory/soul',
+      'POST /observatory/soul/rollback',
+    ]);
   });
 
-  test('the audit table is exactly SOUL_AUDIT_ACTIONS, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Audit events (frozen)'))).toEqual([...SOUL_AUDIT_ACTIONS]);
+  test('SOUL_AUDIT_ACTIONS is the frozen list, in order', () => {
+    expect([...SOUL_AUDIT_ACTIONS]).toEqual(['soul_save', 'soul_rollback', 'soul_edit_proposed']);
   });
 
-  test('the injection table is exactly SOUL_INJECTION_RULES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Injection into the pinned lane (frozen)'))).toEqual([...SOUL_INJECTION_RULES]);
+  test('SOUL_INJECTION_RULES is the frozen list, in order', () => {
+    expect([...SOUL_INJECTION_RULES]).toEqual(['position', 'verbatim', 'stability', 'effective', 'cache']);
   });
 
-  test('the error table is exactly SOUL_ERROR_CODES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Errors (frozen)'))).toEqual([...SOUL_ERROR_CODES]);
+  test('SOUL_ERROR_CODES is the frozen list, in order', () => {
+    expect([...SOUL_ERROR_CODES]).toEqual([
+      'agent_id_required',
+      'soul_content_required',
+      'soul_too_long',
+      'soul_agent_write_forbidden',
+      'soul_writer_required',
+      'soul_version_unknown',
+      'soul_version_is_current',
+      'soul_source_refs_required',
+      'soul_diff_required',
+      'soul_counterexample_required',
+      'soul_evidence_ambiguous',
+    ]);
   });
 
-  test('the version is 1 and the length limit is 2000 tokens, rejected rather than truncated', () => {
+  test('the version is 1 and the length limit is 2000 tokens', () => {
     expect(SOUL_CONTRACT_VERSION).toBe(1);
     expect(SOUL_MAX_TOKENS).toBe(2000);
-    expect(sectionAfter('## Length limit (frozen)')).toContain('rejected');
-    expect(sectionAfter('## Length limit (frozen)')).toContain(String(SOUL_MAX_TOKENS));
   });
 });
 

@@ -88,6 +88,7 @@ describe('progress watchdog', () => {
     try {
       const run = shell.submit('run a silent spin', 'web');
       await waitUntil(() => provider.waiting === 1);
+      const activeRunId = shell.machine.activeRunId!;
       provider.answer({ text: '', toolCalls: [READ] });
       await waitUntil(() => provider.waiting === 1);
       clock.advance(PROGRESS_FIRST_MS);
@@ -97,6 +98,8 @@ describe('progress watchdog', () => {
       expect(shell.trace.read().some((record) => record.kind === 'progress_line' && record.forced === true)).toBe(true);
       clock.advance(WATCHDOG_STOP_MS - PROGRESS_FIRST_MS);
       shell.progressWatchdog.tick();
+      const table = (shell.progressWatchdog as unknown as { runs: Map<string, unknown> }).runs;
+      expect(table.has(activeRunId)).toBe(false);
       const summary = await run;
       expect(summary?.stopReason).toBe('run_aborted');
       expect(shell.state).toBe('IDLE');

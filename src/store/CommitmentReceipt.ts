@@ -15,11 +15,23 @@ const RECEIPT_LABELS: Record<AgentTurnReceiptAction, string> = {
   forget: '别记',
 };
 
+const NAMED_RECEIPT_ZONES: ReadonlyArray<{ name: string; zone: string }> = [
+  { name: '伦敦', zone: 'Europe/London' },
+  { name: '纽约', zone: 'America/New_York' },
+  { name: '北京', zone: 'Asia/Shanghai' },
+  { name: '上海', zone: 'Asia/Shanghai' },
+  { name: '台北', zone: 'Asia/Taipei' },
+  { name: '首尔', zone: 'Asia/Seoul' },
+  { name: '悉尼', zone: 'Australia/Sydney' },
+];
 const ZONE_LABELS: Record<string, string> = {
   'Asia/Tokyo': 'JST',
   'Asia/Shanghai': 'CST',
   'Asia/Seoul': 'KST',
   'Asia/Taipei': 'CST',
+  'Europe/London': '伦敦',
+  'America/New_York': '纽约',
+  'Australia/Sydney': '悉尼',
   UTC: 'UTC',
 };
 
@@ -27,7 +39,7 @@ function zoneLabel(timeZone: string): string {
   return ZONE_LABELS[timeZone] ?? timeZone;
 }
 
-export function formatReceiptDue(dueAt: number, timeZone: string): string {
+export function formatReceiptDue(dueAt: number, timeZone: string, japanese = false, english = false): string {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     weekday: 'short',
@@ -38,24 +50,44 @@ export function formatReceiptDue(dueAt: number, timeZone: string): string {
     hourCycle: 'h23',
   }).formatToParts(dueAt);
   const part = (type: string): string => parts.find((item) => item.type === type)?.value ?? '';
-  const weekdays: Record<string, string> = { Mon: '周一', Tue: '周二', Wed: '周三', Thu: '周四', Fri: '周五', Sat: '周六', Sun: '周日' };
-  return `${weekdays[part('weekday')] ?? part('weekday')}（${part('month')}/${part('day')} ${part('hour')}:${part('minute')} ${zoneLabel(timeZone)}）`;
+  const weekdays: Record<string, string> = japanese
+    ? { Mon: '月曜日', Tue: '火曜日', Wed: '水曜日', Thu: '木曜日', Fri: '金曜日', Sat: '土曜日', Sun: '日曜日' }
+    : english
+      ? { Mon: 'Mon', Tue: 'Tue', Wed: 'Wed', Thu: 'Thu', Fri: 'Fri', Sat: 'Sat', Sun: 'Sun' }
+      : { Mon: '周一', Tue: '周二', Wed: '周三', Thu: '周四', Fri: '周五', Sat: '周六', Sun: '周日' };
+  const open = english ? ' (' : '（';
+  const close = english ? ')' : '）';
+  return `${weekdays[part('weekday')] ?? part('weekday')}${open}${part('month')}/${part('day')} ${part('hour')}:${part('minute')} ${zoneLabel(timeZone)}${close}`;
 }
 
 function bodyOf(receipt: AgentTurnReceipt): string {
   const content = receipt.content.replace(/^(好的|嗯|行|可以|那)[，,、\s]*/u, '').trim();
   if (receipt.kind !== 'commitment' || receipt.owner !== 'user') return content;
-  const stripped = content.replace(/^我(?:们)?(?:会|将|要|打算|准备)?\s*/u, '');
-  return `提醒你${stripped || content}`;
+  const promise = content
+    .replace(/^(?:帮我|替我)记(?:一下|下)?[：:，,\s]*/u, '')
+    .replace(/^我(?:们)?(?:会|将|要|打算|准备)?\s*/u, '')
+    .trim();
+  return promise || content;
 }
 
 export function formatAgentTurnReceipt(receipt: AgentTurnReceipt): string {
-  const label = receipt.kind === 'commitment' ? '承诺' : '打算';
+  const japanese = /[\u3040-\u30ff]/u.test(receipt.content);
+  const english = !japanese && !/[\u4e00-\u9fff]/u.test(receipt.content) && /[A-Za-z]/u.test(receipt.content);
+  const label = japanese
+    ? (receipt.kind === 'commitment' ? '約束' : '予定')
+    : english
+      ? (receipt.kind === 'commitment' ? 'promise' : 'intention')
+      : (receipt.kind === 'commitment' ? '承诺' : '打算');
+  const named = receipt.dueAt !== undefined
+    ? NAMED_RECEIPT_ZONES.find((item) => receipt.content.includes(`${item.name}时间`))
+    : undefined;
   const due = receipt.dueAt !== undefined
-    ? formatReceiptDue(receipt.dueAt, receipt.timeZone)
+    ? (named && named.zone !== receipt.timeZone
+      ? `${formatReceiptDue(receipt.dueAt, named.zone, japanese, english)} / ${formatReceiptDue(receipt.dueAt, receipt.timeZone, japanese, english)}`
+      : formatReceiptDue(receipt.dueAt, receipt.timeZone, japanese, english))
     : receipt.dueCondition ?? '';
-  const buttons = receipt.actions.map((action) => `[${RECEIPT_LABELS[action]}]`).join(' ');
-  return `记下了 · ${label}：${due}${bodyOf(receipt)}  ${buttons}`;
+  const prefix = japanese ? '承知しました' : english ? 'Noted' : '记下了';
+  return `${prefix} · ${label}${english ? ': ' : '：'}${due}${bodyOf(receipt)}`;
 }
 
 function receiptOf(input: {
@@ -99,7 +131,6 @@ export function buildAgentTurnReceipt(input: {
     role: input.role,
     occurredAt: input.occurredAt,
     timeZone,
-    includeAmbiguous: true,
   })[0];
   if (commitment) {
     return receiptOf({

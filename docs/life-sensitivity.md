@@ -6,8 +6,8 @@ hears about an owner's life: **health, finance, identity papers and family priva
 and a forensic opening — rather than inventing a second mechanism.
 
 The code is `src/security/LifeSensitivity.ts`. The narrow F6 interface it enters through is
-`SensitivityTagSource` in `src/surfacing/SurfacingCandidates.ts`; that shape is frozen by
-`docs/surfacing-candidates.md` and is not changed here. This document is held by
+`SensitivityTagSource` in `src/surfacing/SurfacingCandidates.ts`; that shape is frozen by its
+contract test and is not changed here. This document is held by
 `__tests__/life-sensitivity.contract.test.ts`.
 
 ## What this face does not do
@@ -163,8 +163,7 @@ withheld.
 ## Composition
 
 F8's occasion gate and F10's life-information gate were designed apart. This section is the
-composition rule. It is duplicated verbatim in `docs/occasion-scope.md` and
-`docs/life-sensitivity.md`; both copies must stay identical.
+composition rule; the occasion gate's own contract test freezes its half.
 
 The gates are an **intersection**: a candidate is returned only when every gate allows it. A gate
 that withholds names itself in the trace, so a reader can tell which one said no. On the surfacing

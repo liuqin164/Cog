@@ -100,7 +100,7 @@ describe('the terminal channel consumes F12 strengths', () => {
 
       await channel.handleLine('/nope');
       expect(submitted).toEqual(['你好']);
-      expect(output.text()).toContain('unknown command');
+      expect(output.text()).toContain('没有 /');
     } finally {
       channel.stop();
     }

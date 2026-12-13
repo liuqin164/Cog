@@ -21,13 +21,11 @@ import {
 import { defaultFetchHealth, runDoctor, type DoctorCheck } from './doctor.ts';
 import { defaultShellHome } from './layout.ts';
 import { defaultRunner, type Platform, type ServiceSpec } from './service.ts';
-
 const USAGE = [
   'Usage: cogmem doctor [--data <dir>] [--json] [--out <path>]',
   '  --data <dir>  companion data directory (default ~/.cogmem/companion)',
   '  --out <path>  write the same JSON the command prints to a file',
 ].join('\n');
-
 interface InstallState {
   schema: 1;
   done: string[];
@@ -44,19 +42,16 @@ interface InstallState {
   };
   pid?: number;
 }
-
 interface Options {
   dataDir?: string;
   json: boolean;
   help: boolean;
 }
-
 function usageError(message: string): never {
   console.error(message);
   console.error(USAGE);
   process.exit(1);
 }
-
 function parse(argv: string[]): Options {
   const options: Options = { json: false, help: false };
   for (let index = 0; index < argv.length; index += 1) {
@@ -82,7 +77,6 @@ function parse(argv: string[]): Options {
   }
   return options;
 }
-
 function readState(path: string): InstallState | undefined {
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as InstallState;
@@ -92,19 +86,16 @@ function readState(path: string): InstallState | undefined {
   }
   return undefined;
 }
-
 function checkDiagnostics(checks: DoctorCheck[]): InstallGateDiagnostic[] {
   return checks
     .filter((check) => check.warn || !check.ok)
     .map((check) => ({ code: check.id, message: check.detail }));
 }
-
 function gateLevel(checks: DoctorCheck[]): 'ok' | 'warn' | 'fail' {
   if (checks.some((check) => !check.ok && !check.warn)) return 'fail';
   if (checks.some((check) => check.warn)) return 'warn';
   return 'ok';
 }
-
 function pathDiagnostics(): { diagnostics: InstallGateDiagnostic[]; steps: InstallStep[] } {
   const binDir = resolveCliBinDir(process.argv[1], process.env);
   if (!hasInstalledLauncher(binDir) || isOnPath(binDir, process.env)) return { diagnostics: [], steps: [] };
@@ -113,7 +104,6 @@ function pathDiagnostics(): { diagnostics: InstallGateDiagnostic[]; steps: Insta
     steps: pathWarningSteps(binDir),
   };
 }
-
 function launcherDiagnostic(): InstallGateDiagnostic | undefined {
   return hasCogmemLauncher() && !readCogmemLauncherTarget()
     ? {
@@ -122,13 +112,11 @@ function launcherDiagnostic(): InstallGateDiagnostic | undefined {
     }
     : undefined;
 }
-
 function printChecks(checks: DoctorCheck[]): void {
   for (const check of checks) {
     console.log(`${check.warn ? 'WARN' : check.ok ? 'OK  ' : 'FAIL'} ${check.id}: ${check.detail}`);
   }
 }
-
 function printSteps(steps: InstallStep[]): void {
   if (steps.length === 0) {
     console.log('');
@@ -142,7 +130,6 @@ function printSteps(steps: InstallStep[]): void {
     console.log(`      ${step.when} — ${step.purpose}`);
   }
 }
-
 function emit(payload: Record<string, unknown>, gate: ReturnType<typeof buildGate>, text: () => void, json: boolean): never {
   if (json) {
     printJsonDocument(JSON.stringify({
@@ -165,14 +152,12 @@ function emit(payload: Record<string, unknown>, gate: ReturnType<typeof buildGat
   }
   process.exit(gate.exitCode);
 }
-
 async function main(): Promise<void> {
   const options = parse(process.argv.slice(2));
   if (options.help) {
     console.log(USAGE);
     return;
   }
-
   const homeDir = process.env.HOME || homedir();
   const dataDir = resolve(options.dataDir ?? join(homeDir, '.cogmem', 'companion'));
   const statePath = join(dataDir, 'install.json');
@@ -181,7 +166,6 @@ async function main(): Promise<void> {
   const path = pathDiagnostics();
   const launcher = launcherDiagnostic();
   const baseDiagnostics = [...path.diagnostics, ...(launcher ? [launcher] : [])];
-
   if (!state || !state.done.includes('resident') || !state.done.includes('awake')) {
     const reason = state === undefined
       ? `no companion install at ${statePath}`
@@ -195,7 +179,6 @@ async function main(): Promise<void> {
     };
     emit({ dataDir, installState: state ? statePath : null, checks: [] }, gate, text, options.json);
   }
-
   const choices = state.choices ?? {};
   const platform: Platform = choices.platform === 'darwin' || (!choices.platform && process.platform === 'darwin') ? 'darwin' : 'linux';
   const serviceName = choices.serviceName ?? 'cogmem-companion';
@@ -244,7 +227,6 @@ async function main(): Promise<void> {
     ...(report.backlog ? { backlog: report.backlog } : {}),
   }, gate, text, options.json);
 }
-
 main().catch((error) => {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);

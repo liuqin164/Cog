@@ -1,18 +1,9 @@
-/**
- * The agent's channel for drafting a soul edit: one tool, `propose_soul_edit`.
- *
- * It records a draft for the owner and returns; it never appends a soul version. The draft is stored
- * in the kernel's audit ledger and shown in the star-sea editor, where only the owner's save applies
- * it. F17's red line is unchanged: nothing on this face can write the current soul.
- */
 import type { KernelAgentMemoryBackend } from 'cogmem';
 import type { NativePlugin } from './host.ts';
-
 function field(args: unknown, key: string): string {
   const value = (args as Record<string, unknown> | undefined)?.[key];
   return typeof value === 'string' ? value : '';
 }
-
 export function soulEditPlugin(): NativePlugin {
   return {
     name: 'soul-edit',

@@ -69,7 +69,7 @@ export const DELIVERY_URGENT_SOURCES = ['wake-intention', 'prospective-memory', 
 /** A candidate at or above this confidence is `normal` when its source is not urgent. Frozen. */
 export const DELIVERY_NORMAL_CONFIDENCE = 0.85;
 
-/** F7's level cap. Frozen by `docs/surfacing-feedback.md`. */
+/** F7's level cap. Frozen by `__tests__/surfacing-feedback.contract.test.ts`. */
 export const DELIVERY_FEEDBACK_MAX_LEVEL = 3;
 
 /**

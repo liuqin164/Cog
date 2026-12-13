@@ -47,6 +47,21 @@ function pluginInput(name: string, source: string) {
 }
 
 describe('plugin self-install runs through the owner approval gate', () => {
+  test('a source without name/apply is rejected before the owner approves it', async () => {
+    const dir = makeTempDir('plugin-self-install-shape-');
+    const provider = proposing({ name: 'bad-shape', purpose: '形状错误', source: 'export default { setup() {} };', permissions: { provide: [], inject: [], data: [] } });
+    const shell = makeShell(dir, provider, { dream: { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 } });
+    await shell.start();
+    try {
+      await shell.submit('写一个插件');
+      expect(toolOutput(provider)).toContain('plugin_invalid_shape');
+      expect(shell.pluginProposals.pending()).toHaveLength(0);
+      expect(kinds(shell, 'plugin_proposed')).toHaveLength(0);
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('propose → approve → restart → health → invoke → remove leaves nothing behind', async () => {
     const dir = makeTempDir('plugin-self-install-');
     const dataDir = join(dir, 'data');

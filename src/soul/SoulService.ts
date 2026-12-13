@@ -4,7 +4,7 @@
  * A soul is the companion's own persona text. It is stored per agent, appended rather than updated,
  * and the current version is the highest version for that agent. The owner writes through the
  * observatory; the agent may read its own soul and propose an edit, but it has no save face. The
- * written contract is `docs/soul-storage.md`, held by `__tests__/soul-storage.contract.test.ts`.
+ * written contract is held by `__tests__/soul-storage.contract.test.ts`.
  */
 import type Database from 'bun:sqlite';
 import { createHash, randomUUID } from 'node:crypto';

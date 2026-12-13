@@ -4,7 +4,6 @@ import { bwrapUsable } from '../plugins/builtin-tools.ts';
 import { formatBytes } from '../memory.ts';
 import { embeddingRuntimePresent } from '../embedding/model.ts';
 import { serviceStatus, type Platform, type Runner, type ServiceSpec } from './service.ts';
-
 export interface HealthPayload {
   status: string;
   bind: string;
@@ -22,13 +21,11 @@ export interface HealthPayload {
   storage?: StorageProgress;
   backlog?: BacklogReading;
 }
-
 export interface StorageProgress {
   rawEvents?: number;
   embeddings?: { completed: number; total: number; failed: number };
   recallDecisions?: { rows: number; maxRows: number };
 }
-
 export interface BacklogReading {
   measuredAt: number;
   unboundEvents: number;
@@ -52,7 +49,6 @@ export interface BacklogReading {
     };
   };
 }
-
 export interface DoctorContext {
   dataDir: string;
   dbPath: string;
@@ -62,39 +58,31 @@ export interface DoctorContext {
   spec: ServiceSpec;
   platform: Platform;
   run: Runner;
-  /** `service` checks the unit; `process` checks the pid an install without a manager left behind. */
   mode: 'service' | 'process';
   pid?: number;
   embeddingProvider?: string;
   embeddingRuntimePresent?: () => boolean;
 }
-
 export interface DoctorCheck {
   id: string;
   ok: boolean;
   detail: string;
   warn?: boolean;
 }
-
 export interface DoctorReport {
   ok: boolean;
   checks: DoctorCheck[];
   storage?: StorageProgress;
   backlog?: BacklogReading;
 }
-
 function mode(path: string): number {
   return statSync(path).mode & 0o777;
 }
-
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
-
 export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   let storage: StorageProgress | undefined;
   let backlog: BacklogReading | undefined;
-
-  // 1. The data directory is the private one the installer made.
   try {
     const dirMode = mode(ctx.dataDir);
     checks.push({
@@ -105,16 +93,12 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
   } catch (error) {
     checks.push({ id: 'data-dir', ok: false, detail: error instanceof Error ? error.message : String(error) });
   }
-
-  // 2. Snapshot output is private too (the security posture printed at install time).
   const snapshots = join(ctx.dataDir, 'snapshots');
   checks.push({
     id: 'snapshot-dir',
     ok: existsSync(snapshots) && mode(snapshots) === 0o700,
     detail: existsSync(snapshots) ? `${snapshots} mode ${mode(snapshots).toString(8)}` : `${snapshots} missing`,
   });
-
-  // 3. The resident is up and its kernel says ok; the payload also carries the bind address.
   try {
     const health = await ctx.fetchHealth();
     const kernelOk = health.kernel?.status === 'ok' && health.kernel?.package === 'cogmem';
@@ -167,8 +151,6 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
         detail: health.memoryModel.line ?? `memory model ${state}`,
       });
     }
-    // The unit's ceiling is only observable through the resident's own cgroup reading. A service
-    // install must have one; a no-manager process legitimately has none.
     const memory = health.memory;
     const capped = typeof memory?.limitBytes === 'number' && memory.limitBytes > 0;
     const capRequired = ctx.platform === 'linux' && ctx.mode === 'service';
@@ -183,11 +165,7 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
     checks.push({ id: 'resident-health', ok: false, detail: error instanceof Error ? error.message : String(error) });
     checks.push({ id: 'loopback-only', ok: false, detail: 'resident unreachable, bind unknown' });
   }
-
-  // 4. The control socket `cog` attaches to.
   checks.push({ id: 'attach-socket', ok: existsSync(ctx.socketPath), detail: ctx.socketPath });
-
-  // 5. The service manager knows the unit (or the process an install without one left behind).
   if (ctx.mode === 'process') {
     let alive = false;
     try {
@@ -212,8 +190,6 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
           .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
         const restarts = Number(fields.NRestarts ?? '0');
         const burst = Number(fields.StartLimitBurst ?? '5');
-        // systemd 255 keeps `Result=exit-code` when the start limit trips; the distinguishable
-        // state is "failed after at least a full burst of restarts". Newer versions also name it.
         const stopped = fields.Result === 'start-limit-hit'
           || (fields.ActiveState === 'failed' && restarts > 0 && restarts >= burst);
         checks.push({
@@ -228,7 +204,6 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
       checks.push({ id: 'service', ok: false, detail: error instanceof Error ? error.message : String(error) });
     }
   }
-
   if ((ctx.embeddingProvider ?? 'local') === 'local') {
     const present = (ctx.embeddingRuntimePresent ?? embeddingRuntimePresent)();
     checks.push({
@@ -238,7 +213,6 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
       detail: present ? '@huggingface/transformers resolvable' : 'local embedding runtime @huggingface/transformers missing: recall falls back to lexical; rerun cogmem install',
     });
   }
-
   const sandbox = bwrapUsable();
   checks.push({
     id: 'sandbox',
@@ -248,7 +222,6 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
       ? 'bubblewrap usable: bash runs isolated'
       : 'bubblewrap unavailable: bash runs unsandboxed and says so; install bubblewrap on Linux to restore isolation',
   });
-
   return {
     ok: checks.every((check) => check.ok || check.warn === true),
     checks,
@@ -256,7 +229,6 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
     ...(backlog ? { backlog } : {}),
   };
 }
-
 export async function defaultFetchHealth(url: string): Promise<HealthPayload> {
   const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
   if (!response.ok) throw new Error(`health HTTP ${response.status}`);

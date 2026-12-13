@@ -1,16 +1,7 @@
-/**
- * The task-boundary declaration (#246 A2).
- *
- * The shell attaches every new user message to the open assignment, because "is this a new task"
- * is a semantic judgement and guessing it from words is forbidden. The front model says it
- * explicitly here instead; the shell settles the old assignment and the trace keeps the shape.
- */
 import type { NativePlugin, ToolOutcome } from './host.ts';
-
 export interface AssignmentHost {
   declareTask(input: { action?: string; runId?: string; domain?: string; key?: string; checklist?: boolean }): { ok: boolean; text: string };
 }
-
 export function assignmentPlugin(): NativePlugin {
   return {
     name: 'assignment',
@@ -20,9 +11,7 @@ export function assignmentPlugin(): NativePlugin {
       ctx.registerTool({
         name: 'declare_task',
         description:
-          'Declare a task boundary for the open assignment. Use action "start" only when the user\'s newest line begins work that is not a continuation of the open assignment, and "end" when that task is finished. Judge by meaning, not by a word: if the line continues the open work, do not call this tool. '
-          + 'When ending a task, also fill `domain` (the kind of work, e.g. "release" or "security review") and `key` (this practice\'s identity inside that domain). '
-          + 'The practice book records the task\'s steps and tools from its real tool calls; do not write steps yourself. Leave domain/key empty and no practice is recorded.',
+          'Declare a task boundary. Use "start" only when the newest line begins different work; use "end" when finished, with domain/key for the practice book (steps come from real tool calls). If you stop mid-task for owner confirmation, call ask_user; a plain text question ends the run and closes the assignment.',
         replay: 'never',
         parameters: {
           type: 'object',

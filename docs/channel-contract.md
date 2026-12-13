@@ -2,7 +2,7 @@
 
 The shell and a channel share one shape, so adding a channel does not change the kernel or the
 shell. This document is that shape: message in, surfacing out, presence, and account identity. The
-occasion declaration is F8's (`docs/occasion-scope.md`), consumed here as-is.
+occasion declaration is F8's, consumed here as-is.
 
 The code is `src/channel/ChannelContract.ts`, reached as `ChannelContract` and through the kernel's
 `occasionScope`. It is held to this document by `__tests__/channel-contract.contract.test.ts`,

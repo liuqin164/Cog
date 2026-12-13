@@ -12,8 +12,8 @@ describe('the surfacing loop closes in the shell (#330)', () => {
     const shell = makeShell(dir, provider, { dream: NO_DREAM }, { now: () => now });
     await shell.start();
     try {
-      const events: unknown[] = [];
-      shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
+      const events: Array<{ reason?: string }> = [];
+      shell.host.bus.on('companion_emergence', (event: { reason?: string }) => events.push(event));
       const reply = await shell.runCommand('wake', '1 看看烤箱');
       expect(reply.receipt).toBe(true);
 
@@ -23,6 +23,7 @@ describe('the surfacing loop closes in the shell (#330)', () => {
       now = BASE + 60_000;
       await shell.tick(now);
       expect(events).toHaveLength(1);
+      expect(events[0]?.reason).toBe('到点醒来');
       expect(provider.calls).toHaveLength(1);
       expect(shell.trace.read().some((record) => record.kind === 'wake_intention_registered')).toBe(true);
     } finally {
@@ -90,7 +91,7 @@ describe('the surfacing loop closes in the shell (#330)', () => {
     }
   }, 30_000);
 
-  test('/snooze moves a surfaced commitment to its resume instant', async () => {
+  test('/commitments snooze moves a surfaced commitment to its resume instant', async () => {
     const dir = makeTempDir();
     const provider = new ScriptedProvider([
       { text: '提醒你。', toolCalls: [] },
@@ -100,6 +101,8 @@ describe('the surfacing loop closes in the shell (#330)', () => {
     const shell = makeShell(dir, provider, { dream: NO_DREAM }, { now: () => now });
     await shell.start();
     try {
+      const events: Array<{ reason?: string }> = [];
+      shell.host.bus.on('companion_emergence', (event: { reason?: string }) => events.push(event));
       await shell.backend.rememberTurnWithResult({
         agentId: shell.config.agentId,
         projectId: shell.config.projectId,
@@ -116,8 +119,9 @@ describe('the surfacing loop closes in the shell (#330)', () => {
       now = due;
       await shell.tick(due);
       expect(provider.calls).toHaveLength(1);
+      expect(events[0]?.reason).toBe('承诺到期');
 
-      const snoozed = await shell.runCommand('snooze', '30');
+      const snoozed = await shell.runCommand('commitments', 'snooze 30');
       expect(snoozed.receipt).toBe(true);
       const commitment = shell.backend.surfacingFeedbackState({ projectId: shell.config.projectId, now })
         .types.find((entry) => entry.type === 'commitment')!;

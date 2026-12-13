@@ -38,10 +38,8 @@ import {
 } from '../embedding/model.ts';
 import { probeEmbedding, resolveEmbeddingDimensions, type EmbeddingProbeResult } from '../embedding/provider.ts';
 import { writeAtomicFile } from '../upgrade/records.ts';
-
 export const INSTALL_STEPS = ['preflight', 'place', 'model', 'rhythm', 'resident', 'awake'] as const;
 export type InstallStepId = (typeof INSTALL_STEPS)[number];
-
 const STEP_LABELS: Record<InstallStepId, string> = {
   preflight: '预检（系统 / 运行时 / 磁盘 / 端口）',
   place: '落位（装包、建数据目录、空库初始化、写默认 soul）',
@@ -50,7 +48,6 @@ const STEP_LABELS: Record<InstallStepId, string> = {
   resident: '常驻（注册用户级服务、拉起、doctor、星海地址）',
   awake: '自检式首醒（落账 → 重启 → 召回对上）',
 };
-
 export interface InstallFlags {
   dataDir?: string;
   workspace?: string;
@@ -61,13 +58,10 @@ export interface InstallFlags {
   platform?: string;
   serviceName?: string;
   homeDir?: string;
-  /** Where the shell package lives, when the entry point is not beside it. */
   shell?: string;
-  /** `--yes` has no model route of its own: the route must be named here. */
   provider?: string;
   baseUrl?: string;
   model?: string;
-  /** The vector provider is independent of the chat route (#313). Local is the default. */
   embeddingProvider?: string;
   embeddingBaseUrl?: string;
   embeddingModel?: string;
@@ -78,7 +72,6 @@ export interface InstallFlags {
   uninstall?: boolean;
   help?: boolean;
 }
-
 export interface InstallChoices {
   dataDir: string;
   workspaceRoot: string;
@@ -93,12 +86,9 @@ export interface InstallChoices {
   dreamEndHour: number;
   quietStartHour: number | null;
   quietEndHour: number | null;
-  /** No api key here, ever: the key lives only in the 0600 env file. */
   model: { provider: ModelProviderKind | ''; baseUrl: string; model: string };
-  /** No key here either; `COGMEM_EMBEDDING_API_KEY` lives only in the 0600 env file. */
   embedding: { provider: EmbeddingProviderKind; baseUrl: string; model: string; dimensions: number };
 }
-
 export interface InstallState {
   schema: 1;
   done: InstallStepId[];
@@ -109,25 +99,18 @@ export interface InstallState {
   embeddingRuntime?: string;
   updatedAt: number;
 }
-
 export interface ResidentHandle {
   pid: number;
   kill(): void;
 }
-
 export interface InstallerHooks {
   probe?: typeof probeModel;
-  /** Tests stub the 99 MiB download; production uses the real Hugging Face fetch. */
   ensureEmbedding?: (dataDir: string, onProgress?: (progress: EmbeddingProgress) => void) => Promise<EmbeddingEnsureResult>;
-  /** Tests stub the remote endpoint; production makes one real embedding call. */
   probeEmbedding?: (config: EmbeddingConfig, apiKey: string) => Promise<EmbeddingProbeResult>;
   fetchHealth?: (url: string) => Promise<HealthPayload>;
-  /** The first-wake probe's channel to the running resident: its attach control socket. */
   openProbe?: (socketPath: string) => Promise<ProbeSession>;
-  /** `--skip-service` only: how to start and stop the resident without a service manager. */
   spawnResident?: (args: string[], env: Record<string, string>, cwd: string) => ResidentHandle;
 }
-
 export interface InstallerOptions {
   io: InstallIO;
   run: Runner;
@@ -140,10 +123,7 @@ export interface InstallerOptions {
   now?: () => number;
   hooks?: InstallerHooks;
 }
-
-/** A step that completed with a degradation: not green, but not a reason to stop the install (#280). */
 type StepResult = { ok: true; warnings?: string[] } | { ok: false; message: string; hint?: string };
-
 export function parseEnvFile(path: string): Record<string, string> {
   if (!existsSync(path)) return {};
   const result: Record<string, string> = {};
@@ -153,24 +133,19 @@ export function parseEnvFile(path: string): Record<string, string> {
   }
   return result;
 }
-
 function serializeEnvFile(values: Record<string, string>): string {
   return `${Object.entries(values).map(([key, value]) => `${key}=${value}`).join('\n')}\n`;
 }
-
 function hour(value: string | number, fallback: number): number {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed >= 0 && parsed <= 23 ? parsed : fallback;
 }
-
 function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
-
 function platformLabel(platform: string): string {
   return platform === 'darwin' ? 'macOS' : platform === 'linux' ? 'Linux' : platform;
 }
-
 export class Installer {
   private readonly io: InstallIO;
   private readonly runner: Runner;
@@ -183,9 +158,7 @@ export class Installer {
   private readonly hooks: InstallerHooks;
   private readonly choices: InstallChoices;
   private state: InstallState;
-  /** The `--skip-service` resident this process started, when there is one. */
   private resident?: ResidentHandle;
-
   constructor(options: InstallerOptions) {
     this.io = options.io;
     this.runner = options.run;
@@ -214,43 +187,32 @@ export class Installer {
       embedding: { provider: 'local', baseUrl: '', model: EMBEDDING_MODEL, dimensions: EMBEDDING_DIMENSIONS },
     };
     this.state = this.loadState();
-    // Resumed choices win over the process defaults, so a re-run from another directory still points
-    // at the same data dir, workspace and rhythm the first run chose.
     Object.assign(this.choices, this.state.choices);
     this.choices.dataDir = resolve(this.choices.dataDir);
     this.choices.workspaceRoot = resolve(this.choices.workspaceRoot);
     if (this.flags.name !== undefined) this.choices.companionName = normalizeCompanionName(this.flags.name);
   }
-
   private get statePath(): string {
     return join(this.choices.dataDir, 'install.json');
   }
-
   private get envPath(): string {
     return join(this.choices.dataDir, 'env');
   }
-
-  /** Where user-defined routes live (0600). The mg route is never written here. */
   private get routesPath(): string {
     return join(this.choices.dataDir, 'routes.json');
   }
-
   private get dbPath(): string {
     return join(this.choices.dataDir, 'memory.sqlite');
   }
-
   private get socketPath(): string {
     return join(this.choices.dataDir, 'attach.sock');
   }
-
   private get logPath(): string {
     return join(this.choices.dataDir, 'service.log');
   }
-
   private get healthUrl(): string {
     return `http://127.0.0.1:${this.choices.httpPort}/health`;
   }
-
   private loadState(): InstallState {
     if (!existsSync(this.statePath)) return { schema: 1, done: [], choices: {}, updatedAt: this.now() };
     try {
@@ -262,14 +224,12 @@ export class Installer {
     } catch {}
     throw new Error(`install_state_corrupt: ${this.statePath}（原文件已保留为 .broken）`);
   }
-
   private saveState(): void {
     mkdirSync(this.choices.dataDir, { recursive: true, mode: 0o700 });
     this.state.choices = { ...this.state.choices, ...this.choices, model: { ...this.choices.model } };
     this.state.updatedAt = this.now();
     writeAtomicFile(this.statePath, `${JSON.stringify(this.state, null, 2)}\n`);
   }
-
   private ensureObservatoryToken(): void {
     const path = join(this.choices.dataDir, 'observatory-token');
     if (existsSync(path)) return;
@@ -280,7 +240,6 @@ export class Installer {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
   }
-
   private writeEnvFile(patch: Record<string, string | undefined>): void {
     const merged: Record<string, string> = { ...parseEnvFile(this.envPath) };
     for (const [key, value] of Object.entries(patch)) {
@@ -289,7 +248,6 @@ export class Installer {
     }
     writeAtomicFile(this.envPath, serializeEnvFile(merged));
   }
-
   async run(): Promise<number> {
     if (this.flags.help) {
       this.io.say(INSTALL_USAGE);
@@ -300,7 +258,6 @@ export class Installer {
     this.io.say(`平台：${platformLabel(this.choices.platform)}`);
     if (this.choices.platform !== 'linux') return this.refusePlatform();
     if (this.flags.name !== undefined) this.saveState();
-
     if (this.flags.yes && !this.state.done.includes('model')) {
       const missing = this.missingYesRoute()
       if (missing.length > 0) {
@@ -310,7 +267,6 @@ export class Installer {
         return 1
       }
     }
-
     this.io.say('安全口径：所有服务面仅回环（127.0.0.1）；快照/数据目录 0700；模型钥匙只经安全输入进 0600 配置文件，不打印、不进日志。');
     this.io.say('全新安装：无旧安装分流、无记忆继承、无迁移分支。');
     mkdirSync(this.choices.dataDir, { recursive: true, mode: 0o700 });
@@ -319,7 +275,6 @@ export class Installer {
     const pairingCode = mintObservatoryPairingCode(this.choices.dataDir);
     this.io.say(`观测台配对码：${pairingCode}（10 分钟内有效，只显示这一次）`);
     if (this.state.done.includes('model') && this.choices.embedding.provider === 'local') { await this.ensureLocalEmbeddingRuntime(); this.saveState(); }
-
     const steps: Record<InstallStepId, () => Promise<StepResult>> = {
       preflight: () => this.stepPreflight(),
       place: () => this.stepPlace(),
@@ -328,7 +283,6 @@ export class Installer {
       resident: () => this.stepResident(),
       awake: () => this.stepAwake(),
     };
-
     const warnings: string[] = [];
     for (const [index, step] of INSTALL_STEPS.entries()) {
       if (this.state.done.includes(step)) {
@@ -356,7 +310,6 @@ export class Installer {
       delete this.state.failedAt;
       this.saveState();
     }
-
     if (warnings.length > 0) {
       this.io.say('\n安装完成，但有降级（不是全绿）：');
       for (const warning of warnings) this.io.say(`  ! ${warning}`);
@@ -367,13 +320,11 @@ export class Installer {
     this.io.say(`终端运行 ${open} 附着：--data ${this.choices.dataDir} --workspace ${this.choices.workspaceRoot} --http-port ${this.choices.httpPort}`);
     return 0;
   }
-
   private refusePlatform(): number {
     this.io.say(`不支持的平台：${platformLabel(this.choices.platform)}`);
     this.io.say('Cogmem 5.0 只支持 Linux（systemd 用户服务）；macOS 与 Windows 都不在支持范围，未写入任何服务配置。');
     return 1;
   }
-
   private async uninstall(): Promise<number> {
     this.io.say('卸载：停服务、摘单元、保留记忆库。');
     await uninstallService(this.runner, this.serviceSpec(), this.choices.platform as Platform);
@@ -381,15 +332,6 @@ export class Installer {
     this.io.say(`记忆库保留在 ${this.dbPath}；要连数据一起删，手动删目录 ${this.choices.dataDir}。`);
     return 0;
   }
-
-  /**
-   * The workspace defaults to the directory the installer was run in (#302). From `~` that is the
-   * operator home — `~/.ssh`, `~/.bashrc` and the data dir all fall inside the tools' reach — and a
-   * directory that contains the data dir exposes the env file's model key. The tools now refuse the
-   * data dir and a symlinked escape, but the cwd the user picked still widened the read face, and
-   * `--yes` must not swallow that. Loud and recorded, not fatal: a wide workspace is unusable-looking
-   * rather than broken, and refusing it would break the common `cd ~ && install.sh` flow.
-   */
   private announceWorkspaceRisk(): void {
     const workspace = this.choices.workspaceRoot;
     const dataDir = this.choices.dataDir;
@@ -408,16 +350,12 @@ export class Installer {
     this.state.workspaceWarning = reason;
     this.saveState();
   }
-
-  // ── Step 0: 预检 ──────────────────────────────────────────────────────────
-
   private async stepPreflight(): Promise<StepResult> {
     const uname = await this.runner('uname', ['-srm']);
     if (uname.code !== 0) {
       return { ok: false, message: `环境探测失败：uname 退出 ${uname.code}`, hint: uname.stderr.trim() };
     }
     this.io.say(`系统：${uname.stdout.trim()}`);
-
     const sandbox = await this.runner('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--', '/bin/true'], { timeoutMs: 2_000 });
     if (sandbox.code === 0) {
       this.io.say('沙箱：bubblewrap 可用（bash 在隔离中运行）');
@@ -425,7 +363,6 @@ export class Installer {
       this.io.say('沙箱：bubblewrap 不可用——bash 将以无隔离方式运行，结果标注 [sandbox: off]，/status 显示为关。');
       if (this.choices.platform === 'linux') this.io.say('  Linux 上装 bubblewrap 即恢复隔离（如 sudo apt install bubblewrap）。');
     }
-
     const bunVersion = await this.runner(this.bunPath, ['--version']);
     const version = bunVersion.stdout.trim();
     const major = Number(version.split('.')[0]);
@@ -433,7 +370,6 @@ export class Installer {
       return { ok: false, message: `运行时不可用：bun ${version || '?'}（退出 ${bunVersion.code}）`, hint: `安装 bun 1.x，或把 --bun 指向它；当前用的 ${this.bunPath}` };
     }
     this.io.say(`运行时：bun ${version} (${this.bunPath})`);
-
     try {
       const fs = statfsSync(this.choices.dataDir);
       const free = Number(fs.bavail) * Number(fs.bsize);
@@ -444,7 +380,6 @@ export class Installer {
     } catch (error) {
       this.io.say(`磁盘：无法探测（${error instanceof Error ? error.message : String(error)}），跳过`);
     }
-
     const portState = await this.portState(this.choices.httpPort);
     if (portState === 'taken') {
       return {
@@ -456,8 +391,6 @@ export class Installer {
     this.io.say(`端口：127.0.0.1:${this.choices.httpPort} ${portState === 'ours' ? '已有本壳在跑（续装）' : '空闲'}`);
     return { ok: true };
   }
-
-  /** `ours` when the port answers this service's /health, `free` when bindable, `taken` otherwise. */
   private async portState(port: number): Promise<'free' | 'ours' | 'taken'> {
     try {
       const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1_500) });
@@ -467,7 +400,6 @@ export class Installer {
       }
       return 'taken';
     } catch {
-      // Nothing answered; try to bind it ourselves.
     }
     try {
       const probe = Bun.serve({ port, hostname: '127.0.0.1', fetch: () => new Response('') });
@@ -477,9 +409,6 @@ export class Installer {
       return 'taken';
     }
   }
-
-  // ── Step 1: 落位 ──────────────────────────────────────────────────────────
-
   private async stepPlace(): Promise<StepResult> {
     const entry = cliEntry(this.shellDir);
     if (!existsSync(entry)) {
@@ -494,7 +423,6 @@ export class Installer {
     } else {
       this.io.say('装包：依赖已就位（node_modules 存在）');
     }
-
     mkdirSync(this.choices.dataDir, { recursive: true, mode: 0o700 });
     chmodSync(this.choices.dataDir, 0o700);
     const snapshots = join(this.choices.dataDir, 'snapshots');
@@ -503,8 +431,6 @@ export class Installer {
     this.io.say(`数据目录：${this.choices.dataDir}（0700，快照目录 ${snapshots}）`);
     this.io.say('提醒：夜间快照（brain-*.snap）与周归档（archive-*.snap）是整库明文副本，Cog 不会替你加密；'
       + '机器可能丢失或共享时，请用全盘 / 卷加密（LUKS、FileVault 或加密目录）保护，并像对待数据库本身一样对待拷走的快照。');
-    // One stable session identity per install (#248). A re-run or an upgrade reuses the value
-    // already in the env file; only an install that has none mints one.
     const existingSession = parseEnvFile(this.envPath).COG_SESSION;
     if (existingSession) {
       this.io.say(`会话身份：沿用已有 ${existingSession}（重跑 / 升级不覆盖）`);
@@ -513,8 +439,6 @@ export class Installer {
       this.writeEnvFile({ COG_SESSION: sessionId });
       this.io.say(`会话身份：新装生成 ${sessionId}（${this.envPath}，0600；重跑 / 升级不覆盖）`);
     }
-    // The operating copy of the two cages. Never overwritten: a re-run must not undo an edited
-    // number. The resident falls back to the source defaults when the file is absent.
     const budgetsPath = join(this.choices.dataDir, 'budgets.json');
     if (!existsSync(budgetsPath)) {
       writeFileSync(
@@ -529,8 +453,6 @@ export class Installer {
       writePluginRegistry(this.choices.dataDir, [...OFFICIAL_PLUGIN_SPECS]);
       this.io.say(`原生插件注册表：预装 ${OFFICIAL_PLUGIN_SPECS.join(', ')}（${pluginsPath}，0600；之后用 /plugins add 登记）`);
     }
-
-    // 空库初始化 through the kernel's own API — migrations and schema come from the kernel, not here.
     const kernel = createMemoryKernel({ dbPath: this.dbPath, projectTimeZone: this.choices.timeZone });
     try {
       const health = kernel.getHealthStatus();
@@ -538,20 +460,14 @@ export class Installer {
     } finally {
       kernel.close();
     }
-
     const row = writeDefaultSoul(this.dbPath, this.choices.agentId, this.now());
     const readBack = readSoul(this.dbPath, this.choices.agentId);
     if (!readBack || readBack.content !== DEFAULT_SOUL) {
       return { ok: false, message: '默认 soul 写入后读不回（逐字比对不一致）', hint: `检查 ${this.dbPath} 的写权限。` };
     }
     this.io.say(`默认 soul：v${row.version}，${Buffer.byteLength(row.content)} 字节，逐字读回一致`);
-
     return { ok: true };
   }
-
-  // ── Step 2: 模型 ──────────────────────────────────────────────────────────
-
-  /** What `--yes` still needs. Flags only: a resumed value is not an explicit choice this run. */
   private missingYesRoute(): string[] {
     const missing: string[] = []
     if (!this.flags.provider) missing.push('--provider')
@@ -565,7 +481,6 @@ export class Installer {
     }
     return missing
   }
-
   private async stepModel(): Promise<StepResult> {
     let provider: ModelProviderKind | '' = this.choices.model.provider;
     let baseUrl = this.choices.model.baseUrl;
@@ -573,15 +488,10 @@ export class Installer {
     let routeName = 'custom';
     const envKey = parseEnvFile(this.envPath).MG_API_KEY ?? process.env.MG_API_KEY ?? process.env.COGMEM_MODEL_KEY ?? '';
     let apiKey = envKey;
-
-    // Flags win over a resumed choice, so a re-run can correct the route without editing state.
     if (this.flags.provider !== undefined) provider = this.flags.provider as ModelProviderKind | '';
     if (this.flags.baseUrl !== undefined) baseUrl = this.flags.baseUrl;
     if (this.flags.model !== undefined) model = this.flags.model;
-
     if (this.flags.yes) {
-      // No route is guessed for an unattended install. mg is one of the two explicit choices, not
-      // the fallback, because nobody else's machine runs the author's local gateway (#286).
       const missing: string[] = [];
       if (provider === '') missing.push('--provider');
       else if (provider !== 'mg' && provider !== 'openai_compatible') {
@@ -631,7 +541,6 @@ export class Installer {
     }
     if (provider === 'mg') apiKey = apiKey || 'magpie';
     if (provider === '') return { ok: false, message: '没有选择模型路线', hint: '重跑本安装器，在第 3 步选择 mg 或 openai_compatible。' };
-
     this.choices.model = { provider, baseUrl, model };
     const choice: ModelChoice = { provider, baseUrl, apiKey, model };
     this.io.say(`探活：向这条路线打一发真实调用（模型 ${model}）…本地网关可能要几分钟，请等它答话，不通就停在本步`);
@@ -645,7 +554,6 @@ export class Installer {
     }
     this.io.say(`探活通过：${probe.latencyMs} ms，端点回了「${probe.sample}」`);
     if (provider === 'mg') {
-      // The built-in route is the existing env config, untouched: no routes file is created for it.
       this.writeEnvFile(modelEnv(choice));
       this.io.say(`模型配置已写入 ${this.envPath}（0600；钥匙只在这里，不出现在任何输出里）`);
     } else {
@@ -655,19 +563,12 @@ export class Installer {
     }
     return this.stepEmbedding();
   }
-
-  /**
-   * The vector provider is a separate choice from the chat route (#313). Local is the default and
-   * keeps the existing 99 MiB supply step; a remote endpoint is probed now, before the resident is
-   * registered, so a provider that cannot return a vector stops the install instead of degrading it.
-   */
   private async stepEmbedding(): Promise<StepResult> {
     let provider = this.choices.embedding.provider;
     let baseUrl = this.choices.embedding.baseUrl;
     let model = this.choices.embedding.provider === 'local' ? '' : this.choices.embedding.model;
     let modelExplicit = this.choices.embedding.provider !== 'local';
     let dimensions = this.choices.embedding.provider === 'local' ? undefined : this.choices.embedding.dimensions;
-
     if (this.flags.embeddingProvider !== undefined) {
       if (this.flags.embeddingProvider !== 'local' && this.flags.embeddingProvider !== 'ollama' && this.flags.embeddingProvider !== 'openai') {
         return {
@@ -690,7 +591,6 @@ export class Installer {
       }
       dimensions = parsed;
     }
-
     if (!this.flags.yes) {
       const picked = await this.io.ask('向量 provider（local=本机 bge / ollama / openai；默认 local）', {
         default: provider,
@@ -707,7 +607,6 @@ export class Installer {
         modelExplicit = true;
       }
     }
-
     if (provider === 'local') {
       this.choices.embedding = { provider, baseUrl: '', model: EMBEDDING_MODEL, dimensions: EMBEDDING_DIMENSIONS };
       this.writeEnvFile({
@@ -722,7 +621,6 @@ export class Installer {
       await this.ensureLocalEmbeddingModel();
       return { ok: true };
     }
-
     const defaults = REMOTE_EMBEDDING_DEFAULTS[provider];
     baseUrl = baseUrl.trim() || defaults.baseUrl;
     model = modelExplicit ? model.trim() : '';
@@ -733,7 +631,6 @@ export class Installer {
         hint: '非交互安装不会替你选向量模型；补齐 --embedding-model 后重跑。',
       };
     }
-
     const queryPrefix = this.flags.embeddingQueryPrefix ?? '';
     const config: EmbeddingConfig = {
       provider,
@@ -744,7 +641,6 @@ export class Installer {
     };
     const expected = resolveEmbeddingDimensions(config);
     config.dimensions = expected;
-
     let apiKey = '';
     if (provider === 'openai') {
       const stored = parseEnvFile(this.envPath).COGMEM_EMBEDDING_API_KEY;
@@ -759,7 +655,6 @@ export class Installer {
         };
       }
     }
-
     this.io.say(`向量探针：向 ${provider} 打一发真实 embedding（模型 ${model}）…`);
     const probe = await (this.hooks.probeEmbedding ?? probeEmbedding)(config, apiKey);
     if (!probe.ok) {
@@ -777,7 +672,6 @@ export class Installer {
         hint: '核对 --embedding-dimensions 或模型自身的输出维度。',
       };
     }
-
     this.choices.embedding = { provider, baseUrl, model, dimensions: probedDimensions };
     this.writeEnvFile({
       COGMEM_EMBEDDING_PROVIDER: provider,
@@ -791,7 +685,6 @@ export class Installer {
     if (provider === 'openai') this.io.say('向量钥匙只写入 0600 env 文件，不出现在任何输出里。');
     return { ok: true };
   }
-
   private async ensureLocalEmbeddingRuntime(): Promise<void> {
     if (!embeddingRuntimePresent()) {
       this.io.say('embedding 运行时：安装 @huggingface/transformers（仅本地向量需要）…');
@@ -808,7 +701,6 @@ export class Installer {
     }
     this.state.embeddingRuntime = LOCAL_EMBEDDING_RUNTIME;
   }
-
   private async ensureLocalEmbeddingModel(): Promise<void> {
     this.io.say('embedding 模型：检查本机 bge-base-zh-v1.5（约 99 MiB，缺失则从 Hugging Face 下载）…');
     let lastFile = '';
@@ -824,17 +716,12 @@ export class Installer {
       this.io.say('  安装继续；召回降级为词面（lexical），健康页会显示 embedding 降级。');
     }
   }
-
-  /** Upsert a named route and make it the active one; the file is 0600 and never printed. */
   private saveRoute(route: ModelRoute): ModelRoute {
     const store = new RouteStore(this.routesPath).load();
     const saved = store.add(route);
     store.setActive(saved.name);
     return saved;
   }
-
-  // ── Step 3: 节律 ──────────────────────────────────────────────────────────
-
   private async stepRhythm(): Promise<StepResult> {
     let companionName = this.choices.companionName;
     let timeZone = this.choices.timeZone;
@@ -842,7 +729,6 @@ export class Installer {
     let dreamEnd = this.choices.dreamEndHour;
     let quietStart = this.choices.quietStartHour;
     let quietEnd = this.choices.quietEndHour;
-
     if (!this.flags.yes) {
       companionName = normalizeCompanionName(await this.io.ask('同伴的名字（中文名或英文名；装好后可用 --name 改名）', { default: companionName }));
       timeZone = await this.io.ask('时区（IANA，如 Asia/Tokyo）', { default: timeZone });
@@ -869,7 +755,6 @@ export class Installer {
         return { ok: false, message: '节律未确认', hint: '重跑本安装器，从第 4 步重新选。' };
       }
     }
-
     if (dreamStart === dreamEnd) {
       return {
         ok: false,
@@ -877,7 +762,6 @@ export class Installer {
         hint: '把结束改到开始之后，或跨午夜（如 23 → 6）。',
       };
     }
-
     this.choices.timeZone = timeZone;
     this.choices.companionName = companionName;
     this.choices.dreamStartHour = dreamStart;
@@ -893,9 +777,6 @@ export class Installer {
     this.io.say(`节律已写入：时区 ${timeZone}，做梦 ${dreamStart}:00-${dreamEnd}:00，勿扰 ${quietStart === null ? '关' : `${quietStart}:00-${quietEnd}:00`}`);
     return { ok: true };
   }
-
-  // ── Step 4: 常驻 ──────────────────────────────────────────────────────────
-
   private serviceSpec(): ServiceSpec {
     return {
       serviceName: this.choices.serviceName,
@@ -912,7 +793,6 @@ export class Installer {
       env: { ...parseEnvFile(this.envPath) },
     };
   }
-
   private async stepResident(): Promise<StepResult> {
     const spec = this.serviceSpec();
     if (this.flags.skipService) {
@@ -924,7 +804,6 @@ export class Installer {
       this.io.say(`服务单元：${installed.path}`);
       this.io.say(`开机自启：${installed.autostart}`);
     }
-
     const health = await this.waitForHealth();
     if (!health) {
       return {
@@ -934,20 +813,17 @@ export class Installer {
       };
     }
     this.io.say(`常驻已起：state=${health.state ?? '?'} kernel=${health.kernel?.status ?? '?'} db=${health.kernel?.dbPath ?? '?'}`);
-
     this.io.say('doctor 全检：');
     const report = await this.doctor();
     for (const check of report.checks) this.io.say(`  ${check.warn ? 'WARN' : check.ok ? 'OK  ' : 'FAIL'} ${check.id}：${check.detail}`);
     if (!report.ok) {
       return { ok: false, message: 'doctor 没有全绿', hint: `先看上面 FAIL 的项；日志 ${this.logPath}` };
     }
-
     this.io.say(`星海（观测台）：http://127.0.0.1:${this.choices.httpPort}/observatory/`);
     this.io.say(`健康页：${this.healthUrl}`);
     this.io.say('两处都只回环；快照目录 0700；模型钥匙只在 0600 的 env 文件里。');
     return { ok: true };
   }
-
   private async doctor(): Promise<DoctorReport> {
     return runDoctor({
       dataDir: this.choices.dataDir,
@@ -963,7 +839,6 @@ export class Installer {
       pid: this.state.pid,
     });
   }
-
   private async waitForHealth(timeoutMs = 40_000): Promise<HealthPayload | undefined> {
     const fetchHealth = this.hooks.fetchHealth ?? defaultFetchHealth;
     const deadline = this.now() + timeoutMs;
@@ -972,15 +847,11 @@ export class Installer {
         const health = await fetchHealth(this.healthUrl);
         if (health.status === 'ok') return health;
       } catch {
-        // Not up yet.
       }
       await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
     }
     return undefined;
   }
-
-  // ── Step 5: 自检式首醒 ────────────────────────────────────────────────────
-
   private async stepAwake(): Promise<StepResult> {
     const token = `install-probe-${randomUUID().slice(0, 8)}`;
     const openProbe = this.hooks.openProbe ?? openProbeSession;
@@ -991,13 +862,11 @@ export class Installer {
       return { ok: false, message: `落账失败：${wrote.text.slice(0, 300)}`, hint: `resident health ${this.healthUrl}` };
     }
     this.io.say(`落账：${token}（经常驻的 attach 控制口写进它的内核，单一写者）`);
-
     this.io.say('重启进程…');
     await this.restartResident();
     if (!(await this.waitForHealth())) {
       return { ok: false, message: '重启后进程没有回 health', hint: `日志 ${this.logPath}` };
     }
-
     const after = await openProbe(this.socketPath);
     const recalled = await after.recall(token);
     if (!recalled.ok || !recalled.text.includes(token)) {
@@ -1009,11 +878,6 @@ export class Installer {
       };
     }
     this.io.say(`召回对上：重启后仍能召回 ${token}`);
-
-    // The recall above can be satisfied by the lexical lane. This is the check that tells the two
-    // apart (#280): a real vector, of the model's dimension, through the resident's own embedder.
-    // A probe that cannot answer is a degradation, not a stopped install: the resident is up and its
-    // memory works, only the semantic lane is missing.
     const embedded: ProbeReply = await after.embed('安装自检：语义召回通道探针').catch((error) => ({
       ok: false,
       text: error instanceof Error ? error.message : String(error),
@@ -1029,7 +893,6 @@ export class Installer {
     this.io.say(`语义探针通过：真实向量 ${embedded.dimensions} 维`);
     return { ok: true };
   }
-
   private async restartResident(): Promise<void> {
     if (this.flags.skipService) {
       this.stopResident();
@@ -1039,7 +902,6 @@ export class Installer {
     }
     await restartService(this.runner, this.serviceSpec(), this.choices.platform as Platform);
   }
-
   private spawnResident(): void {
     const args = residentArgs(this.serviceSpec());
     if (this.hooks.spawnResident) {
@@ -1056,12 +918,6 @@ export class Installer {
     }
     this.state.pid = this.resident.pid;
   }
-
-  /**
-   * Stop the resident this process started, by handle — not by `process.kill(pid)` on a number that a
-   * resumed run only knows from disk. A hook that returns a handle decides how it dies; a resumed run
-   * with no handle falls back to the pid.
-   */
   private stopResident(): void {
     if (this.resident) {
       this.resident.kill();
@@ -1072,12 +928,10 @@ export class Installer {
       try {
         process.kill(this.state.pid, 'SIGTERM');
       } catch {
-        // Already gone: a restart is what the caller wanted either way.
       }
     }
   }
 }
-
 export const INSTALL_USAGE = [
   'Usage: cogmem install [--data <dir>] [--workspace <dir>] [--project <id>] [--agent <id>]',
   '              [--name <companion name>]',
@@ -1099,10 +953,7 @@ export const INSTALL_USAGE = [
   '  --skip-service 不注册用户服务，直接拉起进程（无 systemd/launchd 的沙箱）',
   '  --uninstall    停服务、摘单元；记忆库保留',
 ].join('\n');
-
-/** Boolean flags take no value; everything else consumes the next token. */
 const BOOLEAN_FLAGS = new Set(['yes', 'skip-service', 'uninstall', 'help']);
-
 export function parseInstallFlags(argv: string[]): InstallFlags {
   const flags: InstallFlags = {};
   const value = (name: string): string | undefined => {
@@ -1139,8 +990,6 @@ export function parseInstallFlags(argv: string[]): InstallFlags {
   if (port !== undefined) flags.httpPort = Number(port);
   return flags;
 }
-
-/** The process entry. `shell/bin/install` is a two-line shim over this. */
 export async function runInstallCli(argv: string[], streams?: TerminalStreams): Promise<number> {
   const resolvedStreams = streams ?? { input: process.stdin, output: process.stdout };
   const flags = parseInstallFlags(argv);
@@ -1166,9 +1015,6 @@ export async function runInstallCli(argv: string[], streams?: TerminalStreams): 
     io.close();
   }
 }
-
-// `dist/shell/install/installer.js` is the published `cogmem install` entry; importing it in tests
-// or from `shell/bin/install` must not start an install.
 if (import.meta.main) {
   process.exit(await runInstallCli(process.argv.slice(2)));
 }

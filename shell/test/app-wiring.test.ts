@@ -1,7 +1,57 @@
 import { describe, expect, test } from 'bun:test';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
 describe('shell wiring', () => {
+  test('a named workspace that does not exist yet is created before the tools run', async () => {
+    const dir = makeTempDir();
+    const workspace = join(dir, 'workspace-not-yet-created');
+    const provider = new ScriptedProvider([
+      { text: '先看一下。', toolCalls: [{ toolCallId: 'c1', toolName: 'bash', input: { command: 'echo workspace-ok' } }] },
+      { text: '看完了。', toolCalls: [] },
+    ]);
+    const shell = makeShell(dir, provider, { workspaceRoot: workspace });
+    await shell.start();
+    try {
+      expect(existsSync(workspace)).toBe(true);
+      await shell.submit('跑一下');
+      const toolMessage = (provider.calls[1]?.messages ?? []).find((message) => message.role === 'tool');
+      expect(toolMessage?.content).toContain('workspace-ok');
+      expect(toolMessage?.isError).toBe(false);
+    } finally {
+      await shell.stop();
+    }
+  });
+  test('a workspace removed mid-run is recreated before the next bash call', async () => {
+    const dir = makeTempDir();
+    const workspace = join(dir, 'workspace-deleted-mid-run');
+    const provider = new ScriptedProvider([
+      { text: '跑一下。', toolCalls: [{ toolCallId: 'c1', toolName: 'bash', input: { command: 'pwd' } }] },
+      { text: '跑完了。', toolCalls: [] },
+    ]);
+    const shell = makeShell(dir, provider, { workspaceRoot: workspace });
+    await shell.start();
+    try {
+      rmSync(workspace, { recursive: true, force: true });
+      await shell.submit('跑一下');
+      const toolMessage = (provider.calls[1]?.messages ?? []).find((message) => message.role === 'tool');
+      expect(toolMessage?.isError).toBe(false);
+      expect(toolMessage?.content).toContain(workspace);
+      expect(existsSync(workspace)).toBe(true);
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('a workspace path that is a file is refused with a named error', async () => {
+    const dir = makeTempDir();
+    const workspace = join(dir, 'workspace-is-a-file');
+    writeFileSync(workspace, 'not a directory\n');
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'x', toolCalls: [] }]), { workspaceRoot: workspace });
+    await expect(shell.start()).rejects.toThrow(/workspace_path_is_file/);
+  });
+
   test('transitions reach the plugin bus, the companion plugins are services, and WAKING injects the time block', async () => {
     const dir = makeTempDir();
     const shell = makeShell(dir, new ScriptedProvider([{ text: 'x', toolCalls: [] }]));

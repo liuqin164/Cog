@@ -1,10 +1,5 @@
-// ============================================
-// 配置管理 - 统一管理所有配置
-// ============================================
-
 import type { EmbeddingConfig } from '../types/index.js';
 import { DEFAULT_VECTOR_DIMENSION } from '../config/VectorDimension.js';
-
 export interface AgentBrainConfig {
   vector: {
     dimension: number;
@@ -33,13 +28,10 @@ export interface AgentBrainConfig {
     enabled: boolean;
   };
   recall: {
-    /** Trigger vector fallback when candidateNeuronIds.length < this. Default 12. */
     vectorFallbackThreshold: number;
-    /** Master switch for vector semantic search. Default true. */
     vectorEnabled: boolean;
   };
 }
-
 const DEFAULT_CONFIG: AgentBrainConfig = {
   vector: {
     dimension: DEFAULT_VECTOR_DIMENSION,
@@ -77,14 +69,11 @@ const DEFAULT_CONFIG: AgentBrainConfig = {
     vectorEnabled: true
   }
 };
-
 class Config {
   private config: AgentBrainConfig;
-
   constructor(overrides: Partial<AgentBrainConfig> = {}) {
     this.config = this.merge(DEFAULT_CONFIG, overrides);
   }
-
   private merge(base: AgentBrainConfig, overrides: Partial<AgentBrainConfig>): AgentBrainConfig {
     const result = { ...base } as Record<string, unknown>;
     const overrideKeys = Object.keys(overrides) as (keyof AgentBrainConfig)[];
@@ -101,7 +90,6 @@ class Config {
     }
     return result as unknown as AgentBrainConfig;
   }
-
   get(key?: string): unknown {
     if (!key) return this.config;
     const keys = key.split('.');
@@ -111,7 +99,6 @@ class Config {
     }
     return value;
   }
-
   set(key: string, value: unknown): void {
     const keys = key.split('.');
     let obj: Record<string, unknown> = this.config as unknown as Record<string, unknown>;
@@ -120,7 +107,6 @@ class Config {
     }
     obj[keys[keys.length - 1]] = value;
   }
-
   get vector() { return this.config.vector; }
   get embedding() { return this.config.embedding; }
   get energy() { return this.config.energy; }
@@ -128,12 +114,9 @@ class Config {
   get index() { return this.config.index; }
   get logging() { return this.config.logging; }
   get recall() { return this.config.recall; }
-
   static default(): AgentBrainConfig {
     return { ...DEFAULT_CONFIG };
   }
-
 }
-
 export const config = new Config();
 export { Config as ConfigClass };

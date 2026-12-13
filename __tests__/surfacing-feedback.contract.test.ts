@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { KernelAgentMemoryBackend } from '../src/agent/AgentMemoryBackend.js';
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
@@ -25,14 +23,12 @@ import {
 import { makeTempDir } from './helpers/tmp.js';
 
 /**
- * The F7 surfacing-feedback contract (#161), asserted against the document it claims to implement.
+ * The F7 surfacing-feedback contract (#161).
  *
- * The document test reads the frozen tables out of `docs/surfacing-feedback.md` and compares them
- * with the code's lists, the way F1–F6 do. The behaviour tests are the ticket's acceptance: three
- * consecutive ignores measurably reduce that type's proactive frequency (and removing the feedback
- * port restores it), a stop holds the type at zero until an explicit resume, throttling does not
- * touch another type, the state reads back and reconciles with the ledger audit, and the frozen
- * rules are readable in the state.
+ * The behaviour tests are the ticket's acceptance: three consecutive ignores measurably reduce that
+ * type's proactive frequency (and removing the feedback port restores it), a stop holds the type at
+ * zero until an explicit resume, throttling does not touch another type, the state reads back and
+ * reconciles with the ledger audit, and the frozen rules are readable in the state.
  */
 
 const scratch = makeTempDir('cogmem-surfacing-feedback-');
@@ -52,26 +48,6 @@ beforeAll(() => {
 afterAll(() => {
   kernel.close();
 });
-
-const markdown = readFileSync(fileURLToPath(new URL('../docs/surfacing-feedback.md', import.meta.url)), 'utf8');
-
-/** The text of one heading's section, stopping at the next heading of the same or a higher level. */
-function sectionAfter(heading: string): string {
-  return markdown.split(heading)[1]?.split(/\n#{2,3} /)[0] ?? '';
-}
-
-/** The backticked first column of every table row in a section, in order. */
-function firstColumn(section: string): string[] {
-  return [...section.matchAll(/^\|\s*`([^`]+)`\s*\|/gmu)].map((match) => match[1]!);
-}
-
-/** The first cell and remaining cells of every backticked-first-column table row. */
-function tableRows(section: string): Array<{ first: string; cells: string[] }> {
-  return [...section.matchAll(/^\|\s*`([^`]+)`\s*\|(.*)\|\s*$/gmu)].map((match) => ({
-    first: match[1]!,
-    cells: match[2]!.split('|').map((cell) => cell.trim().replace(/`/g, '')),
-  }));
-}
 
 let seq = 0;
 function writeTurn(projectId: string, content: string, occurredAt = now - 60_000) {
@@ -105,39 +81,87 @@ function candidateOf(result: ReturnType<typeof proactive>, source: (typeof SURFA
   return candidate;
 }
 
-describe('the contract document and the frozen lists agree', () => {
-  test('the type table is exactly SURFACING_FEEDBACK_TYPES, in order', () => {
-    expect(firstColumn(sectionAfter('## Types (frozen)'))).toEqual([...SURFACING_FEEDBACK_TYPES]);
+describe('the frozen lists carry their defined values', () => {
+  test('SURFACING_FEEDBACK_TYPES is the frozen list, in order, and matches SURFACING_SOURCES', () => {
+    expect([...SURFACING_FEEDBACK_TYPES]).toEqual([
+      'wake-intention',
+      'prospective-memory',
+      'profile',
+      'procedure',
+      'commitment',
+      'ledger',
+    ]);
     expect(SURFACING_FEEDBACK_TYPES).toEqual([...SURFACING_SOURCES]);
   });
 
-  test('the outcome table is exactly SURFACING_FEEDBACK_OUTCOMES, in order', () => {
-    expect(firstColumn(sectionAfter('## Outcomes (frozen)'))).toEqual([...SURFACING_FEEDBACK_OUTCOMES]);
+  test('SURFACING_FEEDBACK_OUTCOMES and SURFACING_FEEDBACK_EVENT_TYPES are the frozen lists, in order', () => {
+    expect([...SURFACING_FEEDBACK_OUTCOMES]).toEqual(['engaged', 'ignored', 'stopped', 'snoozed']);
+    expect([...SURFACING_FEEDBACK_EVENT_TYPES]).toEqual([
+      'SURFACING_DELIVERED',
+      'SURFACING_FEEDBACK_RECORDED',
+      'SURFACING_TYPE_RESUMED',
+    ]);
   });
 
-  test('the event-type table is exactly SURFACING_FEEDBACK_EVENT_TYPES, in order', () => {
-    expect(firstColumn(sectionAfter('## Event types (frozen)'))).toEqual([...SURFACING_FEEDBACK_EVENT_TYPES]);
+  test('the feedback-event, resume-event and audit field sets are frozen, in order', () => {
+    expect([...SURFACING_FEEDBACK_EVENT_FIELDS]).toEqual([
+      'eventId',
+      'projectId',
+      'candidateId',
+      'type',
+      'outcome',
+      'sourceRefs',
+      'occurredAt',
+    ]);
+    expect([...SURFACING_FEEDBACK_RESUME_FIELDS]).toEqual(['eventId', 'projectId', 'type', 'occurredAt']);
+    expect([...SURFACING_FEEDBACK_AUDIT_FIELDS]).toEqual([
+      'eventId',
+      'eventType',
+      'type',
+      'candidateId',
+      'outcome',
+      'sourceRefs',
+      'occurredAt',
+    ]);
   });
 
-  test('the feedback-event and resume-event field tables are exactly their frozen lists', () => {
-    expect(firstColumn(sectionAfter('## Feedback event fields (frozen)'))).toEqual([...SURFACING_FEEDBACK_EVENT_FIELDS]);
-    expect(firstColumn(sectionAfter('## Resume event fields (frozen)'))).toEqual([...SURFACING_FEEDBACK_RESUME_FIELDS]);
-    expect(firstColumn(sectionAfter('## Audit entry fields (frozen)'))).toEqual([...SURFACING_FEEDBACK_AUDIT_FIELDS]);
+  test('SURFACING_FEEDBACK_RULES and its field list are frozen', () => {
+    expect([...SURFACING_FEEDBACK_RULE_FIELDS]).toEqual([
+      'ignoredThreshold',
+      'maxLevel',
+      'baseCooldownMs',
+      'ignoreAfterMs',
+    ]);
+    expect(SURFACING_FEEDBACK_RULES).toEqual({
+      ignoredThreshold: 3,
+      maxLevel: 3,
+      baseCooldownMs: 21_600_000,
+      ignoreAfterMs: 86_400_000,
+    });
   });
 
-  test('the rules table is exactly the frozen rule parameters and values', () => {
-    const rows = tableRows(sectionAfter('## Rules (frozen)'));
-    expect(rows.map((row) => row.first)).toEqual([...SURFACING_FEEDBACK_RULE_FIELDS]);
-    for (const row of rows) {
-      expect(row.cells[0]).toBe(String(SURFACING_FEEDBACK_RULES[row.first as keyof typeof SURFACING_FEEDBACK_RULES]));
-    }
-  });
-
-  test('the state, type-state, API and error tables are exactly their frozen lists', () => {
-    expect(firstColumn(sectionAfter('## State fields (frozen)'))).toEqual([...SURFACING_FEEDBACK_STATE_FIELDS]);
-    expect(firstColumn(sectionAfter('## Type state fields (frozen)'))).toEqual([...SURFACING_FEEDBACK_TYPE_FIELDS]);
-    expect(firstColumn(sectionAfter('## API (frozen)'))).toEqual([...SURFACING_FEEDBACK_API_METHODS]);
-    expect(firstColumn(sectionAfter('## Errors (frozen)'))).toEqual([...SURFACING_FEEDBACK_ERROR_CODES]);
+  test('the state, type-state, API and error field sets are frozen, in order', () => {
+    expect([...SURFACING_FEEDBACK_STATE_FIELDS]).toEqual(['projectId', 'now', 'rules', 'types', 'stoppedTypes']);
+    expect([...SURFACING_FEEDBACK_TYPE_FIELDS]).toEqual([
+      'type',
+      'consecutiveIgnored',
+      'level',
+      'ignoredCount',
+      'engagedCount',
+      'stopped',
+      'stoppedAt',
+      'lastIgnoredAt',
+      'cooldownUntil',
+    ]);
+    expect([...SURFACING_FEEDBACK_API_METHODS]).toEqual(['record', 'state', 'resume', 'audit', 'deliver', 'pending']);
+    expect([...SURFACING_FEEDBACK_ERROR_CODES]).toEqual([
+      'project_id_required',
+      'surfacing_candidate_id_required',
+      'invalid_surfacing_feedback_type',
+      'invalid_surfacing_feedback_outcome',
+      'invalid_surfacing_feedback_now',
+      'invalid_surfacing_feedback_source_refs',
+    ]);
     expect(SURFACING_FEEDBACK_CONTRACT_VERSION).toBe(1);
   });
 });

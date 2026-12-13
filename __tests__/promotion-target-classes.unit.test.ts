@@ -1,21 +1,13 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { KernelAgentMemoryBackend } from '../src/agent/AgentMemoryBackend.js';
 import { createMemoryKernel } from '../src/factory.js';
 import { makeTempDir } from './helpers/tmp.js';
 
-const coreRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const glossaryPath = join(coreRoot, 'GLOSSARY.md');
-const storePath = join(coreRoot, 'src/store/DeepWriteCandidateStore.ts');
-
-// `promotion_target_id` carries three different kinds of value, and `GLOSSARY.md` plus the
-// `updateCandidateStatus` doc comment have to name all three: a referent row id, a locator (event
-// id or topic path), and nothing at all. This test runs a real curator over a real database,
-// promotes for real, and compares the distribution it observes against what the docs enumerate.
-// A doc that only lists referents tells a reader that `memory/auditability` is a belief id.
+// `promotion_target_id` carries three different kinds of value: a referent row id, a locator
+// (event id or topic path), and nothing at all. This test runs a real curator over a real
+// database, promotes for real, and classifies every value the run produces.
 
 type Class = 'referent' | 'locator_event' | 'locator_topic' | 'empty' | 'self' | 'unknown';
 
@@ -36,7 +28,7 @@ interface Observed {
   klass: Class;
 }
 
-test('every promotion target a real curator writes falls in a class the docs name', async () => {
+test('every promotion target a real curator writes falls in one of the three id classes', async () => {
   const dir = makeTempDir('cogmem-promotion-classes-');
   const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.db'), vectorBackend: 'sqlite-vec' });
   const backend = new KernelAgentMemoryBackend(kernel);
@@ -145,31 +137,10 @@ test('every promotion target a real curator writes falls in a class the docs nam
     if (item.klass === 'locator_topic') expect(item.targetId).toContain('/');
   }
 
-  // Every type the real run produced has to be named where the three classes are described.
-  const glossary = readFileSync(glossaryPath, 'utf8');
-  const candidatesSection = glossary.slice(glossary.indexOf('### Candidates'));
-  const storeSource = readFileSync(storePath, 'utf8');
-  const docCommentStart = storeSource.indexOf('`promotionTarget.type` names one of three classes');
-  expect(docCommentStart).toBeGreaterThan(-1);
-  const docComment = storeSource.slice(docCommentStart, storeSource.indexOf('*/', docCommentStart));
-
-  for (const doc of [candidatesSection, docComment]) {
-    expect(doc).toContain('referent');
-    expect(doc).toContain('locator');
-    expect(doc).toContain('reason class');
-    // `summary` used to be missing from the referent list even though the promotion policy writes it.
-    expect(doc).toContain('summary');
-    expect(doc).toContain('memory/auditability');
-  }
-
   // Only promoted rows have a promotion target; a `needs_confirmation` row still names the type it
   // would become, and that type is not one of the three id classes.
   const promoted = observed.filter((item) => item.status === 'promoted');
   const observedTypes = [...new Set(promoted.map((item) => item.targetType).filter((type): type is string => Boolean(type)))];
   expect(promoted.length).toBeGreaterThanOrEqual(5);
   expect(observedTypes.length).toBeGreaterThanOrEqual(5);
-  for (const type of observedTypes) {
-    expect(`${type} ${candidatesSection.includes(type)}`).toBe(`${type} true`);
-    expect(`${type} ${docComment.includes(type)}`).toBe(`${type} true`);
-  }
 });

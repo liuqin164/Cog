@@ -2,8 +2,8 @@
  * The time-awareness contract's code half (F2 of #156): the block the kernel hands a shell at
  * wake/turn start, and the schedule evaluation a shell's timer reads instead of polling.
  *
- * The written contract is `docs/time-awareness.md`; `__tests__/time-awareness.contract.test.ts`
- * reads its tables and fails when the two disagree. Everything here is a pure function of an
+ * The written contract is `__tests__/time-awareness.contract.test.ts`;
+ * it reads the tables and fails when the two disagree. Everything here is a pure function of an
  * injected `now` and a ledger slice — no `Date.now()`, no timer, no sleep — so the whole behaviour
  * is testable on a simulated clock, and a shell that ticks on its own clock gets the same answer.
  */
@@ -30,8 +30,8 @@ export const ANCHOR_KINDS = ['wake-intention', 'prospective-memory'] as const;
 export type AnchorKind = (typeof ANCHOR_KINDS)[number];
 
 /**
- * The context block's top-level fields, frozen as a list. `docs/time-awareness.md`'s field table is
- * compared against this position by position, the way `docs/events.md`'s type table is.
+ * The context block's top-level fields, frozen as a list. `__tests__/time-awareness.contract.test.ts`
+ * compares this position by position, the way `docs/events.md`'s type table is compared.
  */
 export const TEMPORAL_CONTEXT_FIELDS = [
   'now',

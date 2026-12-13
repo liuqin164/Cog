@@ -38,7 +38,7 @@ describe('terminal channel round trip', () => {
       expect(shell.state).toBe('IDLE');
 
       input.write('/definitely-not-a-command\n');
-      await waitFor(() => output.text().includes('unknown command'));
+      await waitFor(() => output.text().includes('没有 /'));
 
       const clock = shell.host.getService<{ localDate(at?: number): string }>('clock');
       const events = shell.kernel.getThreadEvents(`companion-day:${clock.localDate()}`, { projectId: shell.config.projectId, limit: 50 });

@@ -1,13 +1,5 @@
-/**
- * The outer lifecycle: six states, one declarative table, no transition decided anywhere else.
- *
- * The inner RUNNING cycle is Pi's turn loop (see agent-loop.ts); this file is the memory-native
- * skeleton around it — waking injects the time context, dreaming consolidates the day, and the
- * emergence decision point is a transition, not a plugin side effect.
- */
 export const STATES = ['DORMANT', 'WAKING', 'IDLE', 'RUNNING', 'DREAMING', 'SUSPENDED'] as const;
 export type State = (typeof STATES)[number];
-
 export const TRIGGERS = [
   'boot',
   'message_received',
@@ -30,14 +22,12 @@ export const TRIGGERS = [
   'shutdown',
 ] as const;
 export type Trigger = (typeof TRIGGERS)[number];
-
 export interface TransitionEdge {
   from: State;
   trigger: Trigger;
   to: State;
   note: string;
 }
-
 export const TRANSITION_TABLE: readonly TransitionEdge[] = [
   { from: 'DORMANT', trigger: 'boot', to: 'WAKING', note: 'process start injects the time context' },
   { from: 'DORMANT', trigger: 'message_received', to: 'WAKING', note: 'a message while asleep wakes the shell' },
@@ -71,18 +61,15 @@ export const TRANSITION_TABLE: readonly TransitionEdge[] = [
   { from: 'DREAMING', trigger: 'recovered_run', to: 'IDLE', note: 'a killed dream resumes at idle' },
   { from: 'DREAMING', trigger: 'shutdown', to: 'DORMANT', note: 'shutdown during the night' },
 ] as const;
-
 export class IllegalTransitionError extends Error {
   readonly code = 'illegal_transition';
   constructor(readonly from: State, readonly trigger: Trigger) {
     super(`illegal_transition: ${from} has no edge for trigger "${trigger}"`);
   }
 }
-
 export function nextState(from: State, trigger: Trigger): State | undefined {
   return TRANSITION_TABLE.find((edge) => edge.from === from && edge.trigger === trigger)?.to;
 }
-
 export function isState(value: string): value is State {
   return (STATES as readonly string[]).includes(value);
 }

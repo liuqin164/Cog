@@ -62,23 +62,25 @@ describe('the conversational lane (#568)', () => {
     }
   }, 30_000);
 
-  test('memory is capped at two calls per conversational message', async () => {
+  test('memory is capped at three calls per conversational message', async () => {
     const provider = new ScriptedProvider([
       { text: '', toolCalls: [{ toolCallId: 'm1', toolName: 'memory', input: { action: 'search', query: 'one' } }] },
       { text: '', toolCalls: [{ toolCallId: 'm2', toolName: 'memory', input: { action: 'search', query: 'two' } }] },
       { text: '', toolCalls: [{ toolCallId: 'm3', toolName: 'memory', input: { action: 'search', query: 'three' } }] },
+      { text: '', toolCalls: [{ toolCallId: 'm4', toolName: 'memory', input: { action: 'search', query: 'four' } }] },
       { text: '记不清了。', toolCalls: [] },
     ]);
     const shell = makeShell(makeTempDir('chat-memory-cap-'), provider, { dream: NO_DREAM });
     await shell.start();
     try {
       const summary = await shell.submit('你还记得我吗？');
-      expect(summary!.toolCalls).toHaveLength(3);
+      expect(summary!.toolCalls).toHaveLength(4);
       expect(summary!.toolResults[0]!.isError).toBe(false);
       expect(summary!.toolResults[1]!.isError).toBe(false);
-      expect(summary!.toolResults[2]!.isError).toBe(true);
-      expect(summary!.toolResults[2]!.output).toContain('chat_memory_cap_exceeded');
-      expect(provider.calls).toHaveLength(4);
+      expect(summary!.toolResults[2]!.isError).toBe(false);
+      expect(summary!.toolResults[3]!.isError).toBe(true);
+      expect(summary!.toolResults[3]!.output).toContain('chat_memory_cap_exceeded');
+      expect(provider.calls).toHaveLength(5);
     } finally {
       await shell.stop();
     }
@@ -154,7 +156,7 @@ describe('the conversational lane (#568)', () => {
     }
   }, 30_000);
 
-  test('a task enters the work loop with the full tool set and announces escalation', async () => {
+  test('a task enters the work loop with the full tool set and opens silently', async () => {
     const provider = new ScriptedProvider([
       { text: '先读一下。', toolCalls: [{ toolCallId: 'r1', toolName: 'read', input: { path: 'notes.txt' } }] },
       { text: '读完了。', toolCalls: [] },
@@ -170,8 +172,23 @@ describe('the conversational lane (#568)', () => {
       expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('read');
       expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('bash');
       expect(summary!.toolResults[0]!.isError).toBe(false);
-      expect(notices).toHaveLength(1);
-      expect(notices[0]).toContain('持续任务');
+      expect(notices).toEqual([]);
+      expect(shell.trace.read().some((record) => record.kind === 'assignment_opened')).toBe(true);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('a record request stays conversational and opens no work tools', async () => {
+    const provider = new ScriptedProvider([{ text: '好。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('chat-record-'), provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      await shell.submit('帮我记一下：下周三之前把分享稿发给你。');
+      expect(shell.runLane).toBe('chat');
+      const names = provider.calls[0]!.tools.map((tool) => tool.name);
+      expect(names).not.toContain('bash');
+      expect(names).toContain('memory');
     } finally {
       await shell.stop();
     }
@@ -209,6 +226,9 @@ describe('lane classification of the 2026-12-01 evening script', () => {
       expect(classifyLane(line)).toBe('chat');
     }
     expect(classifyLane('帮我读一下 notes.txt')).toBe('work');
+    expect(classifyLane('读工作区的 missing-file.txt，再访问 http://127.0.0.1:1/nope')).toBe('work');
+    expect(classifyLane('我今天读了一本书')).toBe('chat');
+    expect(classifyLane('我上周访问了奶奶')).toBe('chat');
     expect(classifyLane('执行')).toBe('work');
     expect(classifyLane('继续', true)).toBe('work');
     expect(classifyLane('继续', false)).toBe('chat');

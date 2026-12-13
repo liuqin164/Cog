@@ -27,7 +27,7 @@ import { sessionError } from './SessionErrors.js';
 import { serializeUntrustedLaneText, serializeUntrustedMemory } from '../agent/UntrustedMemorySerializer.js';
 import type { ConversationSpeaker } from '../conversation/index.js';
 
-/** The lane order, frozen by `docs/session-context.md`. */
+/** The lane order, frozen by `__tests__/session-context.contract.test.ts`. */
 export const SESSION_CONTEXT_LANES = ['pinned', 'profile', 'digest', 'working_set', 'tail', 'recall'] as const;
 export type SessionContextLaneName = (typeof SESSION_CONTEXT_LANES)[number];
 
@@ -48,7 +48,7 @@ export const SESSION_CONTEXT_LANE_PRIORITY: Readonly<Record<SessionContextLaneNa
 /** Lanes whose rendered bytes must not change between assemblies: the provider's cache prefix. */
 export const SESSION_CONTEXT_STABLE_LANES = ['pinned', 'profile'] as const;
 
-/** The decision record's field set, frozen by `docs/session-context.md`. */
+/** The decision record's field set, frozen by `__tests__/session-context.contract.test.ts`. */
 export const SESSION_CONTEXT_DECISION_FIELDS = [
   'lane',
   'action',

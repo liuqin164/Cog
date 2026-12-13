@@ -8,22 +8,18 @@ import {
   isStrongUpdateInstanceSignal,
   normalizeLexiconText
 } from '../lexicon/coreMemoryLexicon.js';
-
 export enum EntityInstanceDecisionSignal {
   STRONG_NEW_SIGNAL = 'strong_new_signal',
   STRONG_UPDATE_SIGNAL = 'strong_update_signal',
   AMBIGUOUS = 'ambiguous'
 }
-
 export enum PendingEntityFallbackStrategy {
   ASSUME_NEW = 'ASSUME_NEW',
   ASSUME_LATEST = 'ASSUME_LATEST',
   STAY_PENDING = 'STAY_PENDING'
 }
-
 export const STRONG_NEW_SIGNAL_PHRASES = ENTITY_INSTANCE_SIGNAL_LEXICON.strongNew;
 export const STRONG_UPDATE_SIGNAL_PHRASES = ENTITY_INSTANCE_SIGNAL_LEXICON.strongUpdate;
-
 export interface EntityInstanceResolutionDecision {
   normalizedText: string;
   signal: EntityInstanceDecisionSignal;
@@ -31,7 +27,6 @@ export interface EntityInstanceResolutionDecision {
   fallback: PendingEntityFallbackStrategy;
   shouldCreatePending: boolean;
 }
-
 export interface EntityResolutionResult {
   resolved: EntityRecord[];
   relatedEntityIds: string[];
@@ -42,10 +37,8 @@ export interface EntityResolutionResult {
     candidates: EntityDisambiguationCandidate[];
   }>;
 }
-
 export class EntityResolutionEngine {
   constructor(private entityStore: EntityStore) {}
-
   resolve(input: {
     query: string;
     ir: QueryIR;
@@ -58,7 +51,6 @@ export class EntityResolutionEngine {
       ...input.ir.semantics.entityHints,
       ...this.extractImplicitRefs(input.query)
     ])).filter(Boolean);
-
     const disambiguation = candidateRefs.map((ref) => ({
       reference: ref,
       candidates: this.entityStore.listReferenceCandidatesWithRelativeSupport(
@@ -70,17 +62,14 @@ export class EntityResolutionEngine {
         }
       )
     }));
-
     const resolved = disambiguation
       .map((item) => item.candidates[0]?.entity)
       .filter((entity): entity is EntityRecord => Boolean(entity));
-
     const relatedEntityIds = Array.from(new Set(
       resolved.flatMap((entity) => this.entityStore.listRelations(entity.entityId, undefined, input.projectId).map((relation) =>
         relation.sourceEntityId === entity.entityId ? relation.targetEntityId : relation.sourceEntityId
       ))
     )).filter((entityId) => !resolved.some((entity) => entity.entityId === entityId));
-
     return {
       resolved,
       relatedEntityIds,
@@ -89,7 +78,6 @@ export class EntityResolutionEngine {
       disambiguation: disambiguation.filter((item) => item.candidates.length > 0)
     };
   }
-
   private resolveBeforeTime(ir: QueryIR): number | undefined {
     if (ir.temporal.end) return ir.temporal.end;
     if (ir.temporal.relative === 'around_half_year_ago') {
@@ -100,16 +88,13 @@ export class EntityResolutionEngine {
     }
     return undefined;
   }
-
   private extractImplicitRefs(query: string): string[] {
     return extractRelativeReferences(normalizeLexiconText(query));
   }
-
   private inferType(reference: string, query: string): string | undefined {
     return inferReferenceType(reference, query);
   }
 }
-
 export function decideEntityInstanceResolution(text: string): EntityInstanceResolutionDecision {
   const normalizedText = normalizeEntityInstanceText(text);
   const strongNewMatch = STRONG_NEW_SIGNAL_PHRASES.find((phrase) => normalizedText.includes(phrase.toLowerCase()));
@@ -122,7 +107,6 @@ export function decideEntityInstanceResolution(text: string): EntityInstanceReso
       shouldCreatePending: false
     };
   }
-
   const strongUpdateMatch = STRONG_UPDATE_SIGNAL_PHRASES.find((phrase) => normalizedText.includes(phrase.toLowerCase()));
   if (strongUpdateMatch) {
     return {
@@ -133,7 +117,6 @@ export function decideEntityInstanceResolution(text: string): EntityInstanceReso
       shouldCreatePending: false
     };
   }
-
   return {
     normalizedText,
     signal: EntityInstanceDecisionSignal.AMBIGUOUS,
@@ -141,7 +124,6 @@ export function decideEntityInstanceResolution(text: string): EntityInstanceReso
     shouldCreatePending: true
   };
 }
-
 function normalizeEntityInstanceText(text: string): string {
   const normalized = normalizeLexiconText(text)
     .toLowerCase()

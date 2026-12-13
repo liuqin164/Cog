@@ -1,33 +1,19 @@
-/**
- * Registering the resident as a *user-level* service — systemd user on Linux, launchd agent on
- * macOS. No sudo, no root unit, no system-wide state: the companion belongs to the person, and an
- * installer that needed root to keep it alive would be the wrong shape.
- *
- * Every command goes through an injected `Runner`, so the unit rendering and the enable/restart
- * sequence are testable without a live service manager.
- */
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { cliEntry } from './layout.ts';
-
 export type Platform = 'linux' | 'darwin';
-
 export interface CommandResult {
   code: number;
   stdout: string;
   stderr: string;
 }
-
 export interface RunOptions {
   cwd?: string;
   env?: Record<string, string>;
   timeoutMs?: number;
 }
-
 export type Runner = (command: string, args: string[], options?: RunOptions) => Promise<CommandResult>;
-
-/** The real runner: spawn, collect, never echo a key (callers only pass commands, not secrets). */
 export function defaultRunner(): Runner {
   return (command, args, options = {}) =>
     new Promise<CommandResult>((resolvePromise) => {
@@ -51,17 +37,9 @@ export function defaultRunner(): Runner {
       });
     });
 }
-
-/**
- * The resident's cgroup ceiling (#226). `MemoryHigh` is the throttle, `MemoryMax` the hard limit;
- * both are sized for an idle RSS around 200 MB with room for a Dream night, and this box has already
- * been taken down once by an uncapped process. Values are unit syntax, not bytes.
- */
 export const COMPANION_MEMORY_HIGH = '1536M';
 export const COMPANION_MEMORY_MAX = '2048M';
-
 export interface ServiceSpec {
-  /** Unit basename on Linux, label on macOS. One name, two conventions. */
   serviceName: string;
   bunPath: string;
   shellDir: string;
@@ -72,21 +50,15 @@ export interface ServiceSpec {
   httpPort: number;
   envFile: string;
   logFile: string;
-  /** The HOME the service files go under; overridable so a sandbox does not touch the real one. */
   homeDir: string;
-  /** Launchd embeds the environment; the map includes the model key, hence the 0600 plist. */
   env: Record<string, string>;
 }
-
 export function launchdLabel(serviceName: string): string {
   return `com.cogmem.${serviceName.replace(/^cogmem-?/, '') || 'companion'}`;
 }
-
 function quote(value: string): string {
   return /[^A-Za-z0-9_@%+=:,./-]/u.test(value) ? `"${value.replace(/(["\\$])/gu, '\\$1')}"` : value;
 }
-
-/** The argv the service runs: the resident, attachable, line channel off. */
 export function residentArgs(spec: ServiceSpec): string[] {
   return [
     spec.bunPath,
@@ -102,34 +74,21 @@ export function residentArgs(spec: ServiceSpec): string[] {
     '--http-port', String(spec.httpPort),
   ];
 }
-
 export function systemdUnitPath(spec: ServiceSpec): string {
   return join(spec.homeDir, '.config', 'systemd', 'user', `${spec.serviceName}.service`);
 }
-
 export function launchdPlistPath(spec: ServiceSpec): string {
   return join(spec.homeDir, 'Library', 'LaunchAgents', `${launchdLabel(spec.serviceName)}.plist`);
 }
-
 export function servicePath(spec: ServiceSpec, platform: Platform): string {
   return platform === 'linux' ? systemdUnitPath(spec) : launchdPlistPath(spec);
 }
-
-/**
- * The user unit.
- *
- * `WantedBy=default.target` is what makes `enable` mean "start with the user session"; a machine
- * that must run the companion with nobody logged in also needs `loginctl enable-linger` (the
- * installer prints that, it does not silently change a machine-wide setting).
- */
 export function renderSystemdUnit(spec: ServiceSpec): string {
   return [
     '[Unit]',
     'Description=Cogmem companion (resident, user service)',
     'Documentation=https://github.com/liuqin164/Cog',
     'After=network.target',
-    // Five starts in five minutes: a transient crash still self-heals, a deterministic failure
-    // stops and leaves the last log instead of rewriting it every three seconds.
     'StartLimitIntervalSec=300',
     'StartLimitBurst=5',
     '',
@@ -144,10 +103,6 @@ export function renderSystemdUnit(spec: ServiceSpec): string {
     `MemoryMax=${COMPANION_MEMORY_MAX}`,
     'NoNewPrivileges=true',
     'PrivateTmp=true',
-    // The workspace and data directory are the only writable paths. ProtectHome stays read-only
-    // rather than hidden or absent because both may live under $HOME; hiding home would make the
-    // resident and its checkout unreadable, while ReadWritePaths carves out the two paths the
-    // companion actually writes. ProtectSystem covers the rest of the filesystem, including /etc.
     'ProtectSystem=strict',
     'ProtectHome=read-only',
     `ReadWritePaths=${[spec.workspaceRoot, spec.dataDir].map(quote).join(' ')}`,
@@ -162,14 +117,10 @@ export function renderSystemdUnit(spec: ServiceSpec): string {
     '',
   ].join('\n');
 }
-
 function xmlEscape(value: string): string {
   return value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
 }
-
 export function renderLaunchdPlist(spec: ServiceSpec): string {
-  // launchd has no per-service RSS ceiling (no MemoryHigh/MemoryMax equivalent). The plist cannot
-  // carry the cap; on macOS the health face still reports RSS and the absence of a limit.
   const args = residentArgs(spec).map((arg) => `    <string>${xmlEscape(arg)}</string>`).join('\n');
   const env = Object.entries(spec.env)
     .flatMap(([key, value]) => [`    <key>${xmlEscape(key)}</key>`, `    <string>${xmlEscape(value)}</string>`])
@@ -204,12 +155,10 @@ export function renderLaunchdPlist(spec: ServiceSpec): string {
     '',
   ].join('\n');
 }
-
 export interface ServiceHandle {
   platform: Platform;
   spec: ServiceSpec;
 }
-
 async function must(run: Runner, command: string, args: string[]): Promise<CommandResult> {
   const result = await run(command, args);
   if (result.code !== 0) {
@@ -217,8 +166,6 @@ async function must(run: Runner, command: string, args: string[]): Promise<Comma
   }
   return result;
 }
-
-/** Write the unit/plist and hand it to the service manager. Idempotent: re-running replaces it. */
 export async function installService(run: Runner, spec: ServiceSpec, platform: Platform): Promise<{ path: string; autostart: string }> {
   const path = servicePath(spec, platform);
   mkdirSync(dirname(path), { recursive: true });
@@ -235,7 +182,6 @@ export async function installService(run: Runner, spec: ServiceSpec, platform: P
   await must(run, 'launchctl', ['bootstrap', `gui/${uid}`, path]);
   return { path, autostart: 'RunAtLoad=true + KeepAlive=true（登录即起，退出自动拉起）' };
 }
-
 export async function restartService(run: Runner, spec: ServiceSpec, platform: Platform): Promise<void> {
   if (platform === 'linux') {
     await must(run, 'systemctl', ['--user', 'restart', `${spec.serviceName}.service`]);
@@ -244,8 +190,6 @@ export async function restartService(run: Runner, spec: ServiceSpec, platform: P
   const uid = typeof process.getuid === 'function' ? process.getuid() : 501;
   await must(run, 'launchctl', ['kickstart', '-k', `gui/${uid}/${launchdLabel(spec.serviceName)}`]);
 }
-
-/** `active` or `inactive` on Linux; `loaded`/`missing` on macOS (launchd has no single active word). */
 export async function serviceStatus(run: Runner, spec: ServiceSpec, platform: Platform): Promise<string> {
   if (platform === 'linux') {
     const result = await run('systemctl', ['--user', 'is-active', `${spec.serviceName}.service`]);
@@ -255,8 +199,6 @@ export async function serviceStatus(run: Runner, spec: ServiceSpec, platform: Pl
   const result = await run('launchctl', ['print', `gui/${uid}/${launchdLabel(spec.serviceName)}`]);
   return result.code === 0 ? 'loaded' : 'missing';
 }
-
-/** Stop, unload and remove. Used by `--uninstall` and by tests that must not leave a unit behind. */
 export async function uninstallService(run: Runner, spec: ServiceSpec, platform: Platform): Promise<void> {
   const path = servicePath(spec, platform);
   if (platform === 'linux') {

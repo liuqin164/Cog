@@ -277,7 +277,7 @@ function emergenceCard(event) {
   const icon = el('div', 'sc-ic');
   icon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>';
   const body = el('div');
-  body.append(el('b', '', '承诺浮现'), el('p', '', `${event.text || ''}\n${event.reason || ''}`.trim()));
+  body.append(el('b', '', '承诺浮现'), el('p', '', event.text || ''));
   body.append(el('p', 'result'));
   const actions = el('div', 'sc-actions');
   const act = async (action, minutes, okOnSuccess) => {

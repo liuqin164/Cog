@@ -1,58 +1,29 @@
-/**
- * The model step: pick where the companion thinks, then prove it can actually speak before the
- * install moves on.
- *
- * The shell has exactly one provider shape — OpenAI-compatible chat completions, which is what the
- * mg gateway speaks (`src/plugins/mg-provider.ts`). So there are two choices, not three: the local
- * gateway, or someone else's OpenAI-compatible endpoint. An Anthropic option would be a lie: no
- * plugin in this shell can call it.
- */
 import { MgModelProvider } from '../plugins/mg-provider.ts';
 import type { ModelProvider } from '../state/agent-loop.ts';
 import { classifyEndpointFailure } from '../state/retry.ts';
-
 export type ModelProviderKind = 'mg' | 'openai_compatible';
-
 export interface ModelChoice {
   provider: ModelProviderKind;
   baseUrl: string;
   apiKey: string;
   model: string;
 }
-
 export const MODEL_PRESETS: Record<ModelProviderKind, { label: string; baseUrl: string; model: string; needsKey: boolean }> = {
   mg: { label: 'mg 网关（本机 magpie，OpenAI 兼容）', baseUrl: 'http://127.0.0.1:3425/v1', model: 'auto/deepseek-v4.1-flash', needsKey: false },
   openai_compatible: { label: '自填 OpenAI 兼容端点', baseUrl: '', model: '', needsKey: true },
 };
-
 export type ProbeResult =
   | { ok: true; latencyMs: number; sample: string }
   | { ok: false; code: string; message: string; hint: string };
-
 export interface ProbeOptions {
   timeoutMs?: number;
-  /** Tests and hosts inject a provider; the default is the real mg chat call. */
   provider?: ModelProvider;
   now?: () => number;
 }
-
-/**
- * The mg gateway's routing group measured ~2.5 minutes for a one-word reply on this box, and a cold
- * route can be slower. The probe waits long enough to tell "slow" from "dead" — a liveness check that
- * gives up before the thing it is checking ever answers is a false negative, not a safety property.
- */
 export const DEFAULT_PROBE_TIMEOUT_MS = 360_000;
-
-/** The env names the resident already reads (`defaultShellConfig`); the key never leaves the env file. */
 export function modelEnv(choice: ModelChoice): Record<string, string> {
   return { MG_BASE_URL: choice.baseUrl, MG_API_KEY: choice.apiKey, MG_MODEL: choice.model };
 }
-
-/**
- * One failure, said in plain language. The class comes from the ladder's own `classifyEndpointFailure`
- * (`src/state/retry.ts`); this layer only turns a class into a sentence a user can act on. A URL is
- * never echoed here, so a key embedded in one cannot leak through a diagnosis.
- */
 function classify(error: unknown): { code: string; message: string; hint: string } {
   const message = error instanceof Error ? error.message : String(error);
   const status = /(?<![a-z0-9])(\d{3})(?![a-z0-9])/i.exec(message)?.[1];
@@ -73,11 +44,6 @@ function classify(error: unknown): { code: string; message: string; hint: string
       return { code: 'model_call_failed', message, hint: '这是一次真实调用，失败了就不是配置问题就是链路问题。' };
   }
 }
-
-/**
- * One real chat call. Nothing here is simulated: the same `ModelProvider` the resident uses answers,
- * so a green probe is the same code path the first turn will take.
- */
 export async function probeModel(choice: ModelChoice, options: ProbeOptions = {}): Promise<ProbeResult> {
   const now = options.now ?? Date.now;
   const timeoutMs = options.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;

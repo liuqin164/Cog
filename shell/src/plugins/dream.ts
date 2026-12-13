@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
-
 import type { KernelAgentMemoryBackend, MemoryEvent, MemoryKernel, MemorySourceRef } from 'cogmem';
 import type { TraceLog } from '../trace.ts';
 import type { NativePlugin } from './host.ts';
-
 export interface DreamServiceOptions {
   kernel: MemoryKernel;
   backend: KernelAgentMemoryBackend;
@@ -17,9 +15,7 @@ export interface DreamServiceOptions {
   afterKernelNight?: (now: number) => void;
   beforeEpisode?: (episodeId: string, attempt: number, index: number, total: number) => void;
 }
-
 export interface DreamPluginConfig extends Omit<DreamServiceOptions, 'kernel' | 'backend' | 'trace'> {}
-
 export interface DreamResult {
   localDate: string;
   eventCount: number;
@@ -34,10 +30,8 @@ export interface DreamResult {
   memoryModelUsed: boolean;
   memoryModelDegraded?: string;
 }
-
 export class DreamService {
   constructor(private readonly options: DreamServiceOptions) {}
-
   async integrate(localDate: string, dayThreadId: string, now = Date.now()): Promise<DreamResult> {
     const { kernel, backend, agentId, projectId, sessionId } = this.options;
     const events = kernel.getThreadEvents(dayThreadId, { projectId, limit: 5_000 }).filter((event) => !isDreamProduct(event));
@@ -147,12 +141,10 @@ export class DreamService {
     };
   }
 }
-
 function isDreamProduct(event: MemoryEvent): boolean {
   const metadata = (event.payload as { metadata?: { kind?: unknown } } | undefined)?.metadata;
   return metadata?.kind === 'dream-integration';
 }
-
 function dedupeRefs(events: MemoryEvent[]): MemorySourceRef[] {
   const seen = new Set<string>();
   const refs: MemorySourceRef[] = [];
@@ -175,7 +167,6 @@ function dedupeRefs(events: MemoryEvent[]): MemorySourceRef[] {
   }
   return refs;
 }
-
 function summarize(localDate: string, events: MemoryEvent[], nightNote?: string): string {
   const counts = { user: 0, assistant: 0, tool: 0, other: 0 };
   for (const event of events) {
@@ -192,12 +183,10 @@ function summarize(localDate: string, events: MemoryEvent[], nightNote?: string)
   if (nightNote) lines.push(`内核 dream 备注：${nightNote}`);
   return lines.join('\n');
 }
-
 function textOf(event: MemoryEvent): string {
   const text = (event.payload as { text?: unknown } | undefined)?.text;
   return typeof text === 'string' ? text : '';
 }
-
 export function dreamPlugin(config: DreamPluginConfig): NativePlugin {
   return {
     name: 'dream',

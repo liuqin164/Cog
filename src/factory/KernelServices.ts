@@ -194,18 +194,18 @@ export abstract class KernelServices {
   readonly soul: SoulService;
   /**
    * The surfacing candidate query: the kernel's half of emergence, with deterministic sensitivity
-   * grading. The shell decides whether to speak. Contract: `docs/surfacing-candidates.md`.
+   * grading. The shell decides whether to speak. Contract: `__tests__/surfacing-candidates.contract.test.ts`.
    */
   readonly surfacing: SurfacingCandidates;
   /**
    * Channel → occasion bindings (#162). A host registers once per connection; recall and
    * surfacing resolve the occasion from that registration, never from the call. Contract:
-   * `docs/occasion-scope.md`.
+   * `__tests__/occasion-scope.contract.test.ts`.
    */
   readonly occasionScope: OccasionScope;
   /**
    * The owner's feedback on surfaced candidates and the deterministic modulation it applies to the
-   * proactive channel (#161). Contract: `docs/surfacing-feedback.md`.
+   * proactive channel (#161). Contract: `__tests__/surfacing-feedback.contract.test.ts`.
    */
   readonly surfacingFeedback: SurfacingFeedback;
   /**
@@ -497,7 +497,7 @@ export abstract class KernelServices {
     );
     // The person entity layer (#158). It owns no storage: a person is an `entity_instances` row with
     // `type = 'person'`, and merging rides the governed, audited `entityGovernanceService` above.
-    // Contract: `docs/person-entities.md`.
+    // Contract: `__tests__/person-entities.contract.test.ts`.
     this.persons = new PersonDirectory({
       entities: this.entityStore,
       governance: this.entityGovernanceService,

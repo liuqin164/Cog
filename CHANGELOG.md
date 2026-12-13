@@ -2,13 +2,21 @@
 
 ## 5.0.0 (unreleased)
 
-- **A stopped task no longer resumes silently, and a chat that becomes a task says so (#562).** When a
+- **Owner-facing commitments and goals grew an explicit control surface.** Open commitments now
+  surface in the prompt only while relevant, owners can reschedule, correct, hold, cancel and close
+  them in natural language, receipts quote the owner's words, recurring items roll to the next
+  occurrence, and `/goal` plus `/commitments <person|date>` give deterministic command access.
+  Follow-up questions resolve topic anchors and state changes, and web/Telegram/terminal share one
+  pending-proposal list. User-visible effect, in one line: a promise made once is visible, editable
+  and recallable across restarts without asking again.
+
+- **A stopped task no longer resumes silently (#562).** When a
   work run stops with its assignment still open, the next unrelated message no longer attaches to it:
   the assignment is set aside and the owner is offered `/continue` (resume) or `/continue drop`
   (discard) as a proposal on the live faces; a direct reply to a budget-paused task still continues it
-  in place. A message that escalates into a work assignment now emits a notice on the originating face
-  (terminal, web, and Telegram) naming the task and the drop command. User-visible effect, in one line:
-  nothing restarts behind the owner's back, and every chat-turned-task announces itself.
+  in place. A message that escalates into a work assignment opens the assignment silently; the owner
+  hears about it only when a stopped task needs the `/continue` decision. User-visible effect, in one
+  line: nothing restarts behind the owner's back, and ordinary tool use is not narrated as a task.
 
 - **macOS is declared unsupported (#468).** `install.sh` and `cogmem install` refuse Darwin at the
   platform guard, before bun, the package manager, a plist or `launchctl` is touched, and the upgrade

@@ -5,17 +5,14 @@ import {
   INTERACTION_EVENT_PREFIX,
   matchBindingReplyIntent
 } from '../lexicon/coreMemoryLexicon.js';
-
 export interface BindingResult {
   bound: boolean;
   pendingRegistered: boolean;
   unit?: InteractionUnitRecord | null;
   reason: string;
 }
-
 export class InteractionBinder {
   constructor(private store: InteractionUnitStore) {}
-
   process(neuron: Neuron): BindingResult {
     const text = neuron.content.trim();
     const bindIntent = this.detectBindIntent(text);
@@ -32,7 +29,6 @@ export class InteractionBinder {
           reason: 'no_pending_interaction_found'
         };
       }
-
       const semanticText = `${bindIntent.semanticPrefix}: ${pending.referenceText}`;
       const unit = this.store.resolvePendingWithReply({
         pendingId: pending.pendingId,
@@ -40,7 +36,6 @@ export class InteractionBinder {
         semanticText,
         resolvedAt: neuron.metadata.createdAt
       });
-
       return {
         bound: true,
         pendingRegistered: false,
@@ -48,7 +43,6 @@ export class InteractionBinder {
         reason: 'reply_bound_to_pending_interaction'
       };
     }
-
     const pendingType = this.detectPendingType(text);
     if (pendingType) {
       const unit = this.store.createUnit({
@@ -71,7 +65,6 @@ export class InteractionBinder {
         reason: 'registered_pending_interaction'
       };
     }
-
     const unit = this.store.createUnit({
       type: text.endsWith('?') ? 'question' : 'statement',
       messageNeuronIds: [neuron.id],
@@ -86,18 +79,15 @@ export class InteractionBinder {
       reason: 'standalone_interaction'
     };
   }
-
   private detectPendingType(text: string): PendingBindingType | null {
     return detectPendingBindingPromptType(text);
   }
-
   private detectBindIntent(text: string): {
     types: PendingBindingType[];
     semanticPrefix: string;
   } | null {
     const intent = matchBindingReplyIntent(text);
     if (!intent) return null;
-
     if (intent.kind === 'approved') {
       return { types: ['action', 'question'], semanticPrefix: INTERACTION_EVENT_PREFIX.approved };
     }

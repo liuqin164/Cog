@@ -18,7 +18,7 @@
 import type { ConversationSpeaker } from '../conversation/index.js';
 import type { SessionTurn } from './SessionLedger.js';
 
-/** The entry's field set, frozen by `docs/session-context.md`. */
+/** The entry's field set, frozen by `__tests__/session-context.contract.test.ts`. */
 export const SESSION_DIGEST_ENTRY_FIELDS = [
   'entryId',
   'kind',

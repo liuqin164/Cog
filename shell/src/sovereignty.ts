@@ -4,14 +4,11 @@ import type { CommandReply } from './commands.ts';
 import { formatBytes } from './memory.ts';
 import { forgetRuntimeText } from './state/checkpoint.ts';
 import { forgetHash, forgetNeedles } from './trace.ts';
-
 export class SovereigntyCommands {
   private pendingForget?: { start: number; end: number };
   private pendingExport?: { path: string };
   private pendingProcedureCorrection?: { domain: string; key: string; value: string; title: string; steps: string[] };
-
   constructor(private readonly shell: CompanionShell) {}
-
   forgetPreview(start: number, end: number): CommandReply {
     if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
       return { text: '删除窗口无效：起点必须早于终点（半开窗口 [起, 止)）。', receipt: true };
@@ -31,7 +28,6 @@ export class SovereigntyCommands {
       receipt: true,
     };
   }
-
   forgetConfirm(): CommandReply {
     const pending = this.pendingForget;
     if (!pending) return { text: '还没有预览：先 /forget <起> <止> 看范围和条数。', receipt: true };
@@ -76,7 +72,6 @@ export class SovereigntyCommands {
       data: { sovereignty_delete: result },
     };
   }
-
   resumePendingForget(): void {
     const pending = this.shell.machine.runtime.pendingForget;
     if (!pending) return;
@@ -86,7 +81,6 @@ export class SovereigntyCommands {
     this.shell.trace.forgetWindow(pending.start, pending.end, [], pending.hashes);
     this.shell.machine.updateRuntime({ pendingForget: undefined });
   }
-
   private rangeHashes(projectId: string, start: number, end: number): string[] {
     const hashes = new Set<string>();
     for (const event of this.shell.kernel.eventStore.iterateProjectEvents(projectId, start, end)) {
@@ -96,7 +90,6 @@ export class SovereigntyCommands {
     }
     return [...hashes];
   }
-
   exportMemory(path: string | undefined): CommandReply {
     const arg = path?.trim() ?? '';
     if (arg === 'confirm') {
@@ -117,7 +110,6 @@ export class SovereigntyCommands {
     }
     return this.writeExport(outputPath, false);
   }
-
   private writeExport(outputPath: string, confirmed: boolean): CommandReply {
     const result = this.shell.kernel.sovereignty.exportArchive({ projectId: this.shell.config.projectId, outputPath });
     if (confirmed) this.pendingExport = undefined;
@@ -129,7 +121,6 @@ export class SovereigntyCommands {
       data: { sovereignty_export: result },
     };
   }
-
   async correctProfile(key: string, value: string): Promise<CommandReply> {
     const projectId = this.shell.config.projectId;
     const entries = this.shell.kernel.profile.entries({ projectId });
@@ -185,7 +176,6 @@ export class SovereigntyCommands {
       data: { profile_correction: { ledger: entry.ledger, key: entry.key, value: corrected.value, version: corrected.version, replaced: counts, selfCheck: check } },
     };
   }
-
   private correctionSelfCheck(projectId: string, key: string, oldValue: string, newValue: string, correctionEventId: string) {
     const question = `${key.replace(/[|._]+/gu, ' ')} 现在是什么？`;
     const recall = (query: string) => this.shell.backend.recall({ agentId: this.shell.config.agentId, projectId, query, limit: 8 });
@@ -198,7 +188,6 @@ export class SovereigntyCommands {
     }
     return { question, hit: asked.items.some((item) => item.text.includes(newValue)), oldHits: oldHits.size };
   }
-
   private proposeProcedureCorrection(key: string, value: string, knownProfiles: string): CommandReply {
     const projectId = this.shell.config.projectId;
     this.shell.kernel.procedures.compile({ projectId, now: this.shell.now() });
@@ -239,7 +228,6 @@ export class SovereigntyCommands {
       data: { procedure_correction_proposal: { domain: entry.domain, key: entry.key, value } },
     };
   }
-
   async confirmProcedureCorrection(): Promise<CommandReply> {
     const pending = this.pendingProcedureCorrection;
     if (!pending) return { text: '还没有做法提议：先 /correct <做法键> <新做法>。', receipt: true };
@@ -287,9 +275,7 @@ export class SovereigntyCommands {
       },
     };
   }
-
 }
-
 function isWithin(root: string, target: string): boolean {
   const rel = relative(resolve(root), resolve(target));
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));

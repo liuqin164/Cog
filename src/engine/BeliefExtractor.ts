@@ -1,11 +1,9 @@
 import type { BeliefCandidate, BeliefValidityKind, Neuron } from '../types/index.js';
 import { ownerAssertion } from '../lexicon/coreMemoryLexicon.js';
-
 interface ExtractionContext {
   neuron: Neuron;
   sourceEventId: string;
 }
-
 interface SchemaRule {
   name: string;
   regex: RegExp;
@@ -15,7 +13,6 @@ interface SchemaRule {
   extractionReason: BeliefCandidate['extractionReason'];
   valueType?: BeliefCandidate['objectValue']['type'];
 }
-
 const PREFERENCE_AND_DECISION_RULES: SchemaRule[] = [
   {
     name: 'preference_like_cn',
@@ -74,7 +71,6 @@ const PREFERENCE_AND_DECISION_RULES: SchemaRule[] = [
     extractionReason: 'decision_statement'
   }
 ];
-
 const CONSTRAINT_RULES: SchemaRule[] = [
   {
     name: 'constraint_required_cn',
@@ -117,7 +113,6 @@ const CONSTRAINT_RULES: SchemaRule[] = [
     extractionReason: 'workflow_rule'
   }
 ];
-
 const WORKFLOW_RULES: SchemaRule[] = [
   {
     name: 'workflow_cn',
@@ -136,7 +131,6 @@ const WORKFLOW_RULES: SchemaRule[] = [
     extractionReason: 'workflow_rule'
   }
 ];
-
 const FACT_RULES: Array<{
   name: string;
   regex: RegExp;
@@ -162,15 +156,12 @@ const FACT_RULES: Array<{
     confidence: 0.84
   }
 ];
-
 export class BeliefExtractor {
   extract(context: ExtractionContext): BeliefCandidate[] {
     const { neuron, sourceEventId } = context;
     if (neuron.metadata.type !== 'chat' && neuron.metadata.type !== 'doc') return [];
-
     const content = ownerAssertion(neuron.content);
     if (!content) return [];
-
     const base = this.getBaseContext(neuron, sourceEventId, content);
     const candidates = [
       ...this.extractSchemaRules(content, base, PREFERENCE_AND_DECISION_RULES),
@@ -182,28 +173,22 @@ export class BeliefExtractor {
       ...this.extractProceduralSequences(content, base),
       ...this.extractNestedFactGraphs(content, base)
     ];
-
     return this.dedupeCandidates(candidates);
   }
-
   private extractSchemaRules(
     content: string,
     base: ReturnType<BeliefExtractor['getBaseContext']>,
     rules: SchemaRule[]
   ): BeliefCandidate[] {
     const matches: BeliefCandidate[] = [];
-
     for (const rule of rules) {
       const match = content.match(rule.regex);
       if (!match?.[1]) continue;
-
       const entity = this.normalizeEntity(match[1]);
       if (!entity) continue;
-
       const value = typeof rule.value === 'function' ? rule.value(match) : rule.value;
       const temporal = this.extractTemporalWindow(content, base.createdAt);
       const conditional = this.extractCondition(content);
-
       matches.push({
         projectId: base.projectId,
         scope: base.scope,
@@ -233,23 +218,18 @@ export class BeliefExtractor {
         extractionReason: rule.extractionReason
       });
     }
-
     return matches;
   }
-
   private extractFactRules(
     content: string,
     base: ReturnType<BeliefExtractor['getBaseContext']>
   ): BeliefCandidate[] {
     const matches: BeliefCandidate[] = [];
-
     for (const rule of FACT_RULES) {
       const match = content.match(rule.regex);
       if (!match?.[1]) continue;
-
       const value = this.normalizeFactValue(match[1]);
       if (!value) continue;
-
       const temporal = this.extractTemporalWindow(content, base.createdAt);
       matches.push({
         projectId: base.projectId,
@@ -276,17 +256,14 @@ export class BeliefExtractor {
         extractionReason: 'tool_verified_fact'
       });
     }
-
     return matches;
   }
-
   private extractMultiSlotFacts(
     content: string,
     base: ReturnType<BeliefExtractor['getBaseContext']>
   ): BeliefCandidate[] {
     const temporal = this.extractTemporalWindow(content, base.createdAt);
     const matches: BeliefCandidate[] = [];
-
     const serviceUses = content.match(/(?:service|服务)\s*([\w\-./]+)\s*(?:uses|使用)\s*([\w\-./]+)/i);
     if (serviceUses?.[1] && serviceUses?.[2]) {
       const subject = this.normalizeEntity(serviceUses[1]);
@@ -324,7 +301,6 @@ export class BeliefExtractor {
         });
       }
     }
-
     const portBinding = content.match(/(?:service|module|服务|模块)\s*([\w\-./]+)\s*(?:runs on port|port|运行在端口)\s*(\d{2,5})/i);
     if (portBinding?.[1] && portBinding?.[2]) {
       const subject = this.normalizeEntity(portBinding[1]);
@@ -361,17 +337,14 @@ export class BeliefExtractor {
         });
       }
     }
-
     return matches;
   }
-
   private extractProceduralSequences(
     content: string,
     base: ReturnType<BeliefExtractor['getBaseContext']>
   ): BeliefCandidate[] {
     const steps = this.parseSequenceSteps(content);
     if (steps.length < 2) return [];
-
     const temporal = this.extractTemporalWindow(content, base.createdAt);
     return [{
       projectId: base.projectId,
@@ -404,14 +377,12 @@ export class BeliefExtractor {
       extractionReason: 'workflow_rule'
     }];
   }
-
   private extractExecutablePlanGraphs(
     content: string,
     base: ReturnType<BeliefExtractor['getBaseContext']>
   ): BeliefCandidate[] {
     const plan = this.parseExecutablePlanGraph(content);
     if (!plan) return [];
-
     const temporal = this.extractTemporalWindow(content, base.createdAt);
     return [{
       projectId: base.projectId,
@@ -459,14 +430,12 @@ export class BeliefExtractor {
       extractionReason: 'workflow_rule'
     }];
   }
-
   private extractNestedFactGraphs(
     content: string,
     base: ReturnType<BeliefExtractor['getBaseContext']>
   ): BeliefCandidate[] {
     const graph = this.parseNestedFactGraph(content);
     if (!graph) return [];
-
     const temporal = this.extractTemporalWindow(content, base.createdAt);
     return [{
       projectId: base.projectId,
@@ -500,7 +469,6 @@ export class BeliefExtractor {
       extractionReason: 'tool_verified_fact'
     }];
   }
-
   private extractTemporalWindow(
     content: string,
     now: number
@@ -513,7 +481,6 @@ export class BeliefExtractor {
     const startOfToday = new Date(now);
     startOfToday.setHours(0, 0, 0, 0);
     const dayStart = startOfToday.getTime();
-
     if (/(今天|today)/i.test(content)) {
       return {
         kind: 'time_range',
@@ -527,7 +494,6 @@ export class BeliefExtractor {
         }
       };
     }
-
     if (/(本周|this week)/i.test(content)) {
       const date = new Date(now);
       const day = date.getDay() || 7;
@@ -546,7 +512,6 @@ export class BeliefExtractor {
         }
       };
     }
-
     if (/(这个月|this month)/i.test(content)) {
       const date = new Date(now);
       date.setHours(0, 0, 0, 0);
@@ -565,10 +530,8 @@ export class BeliefExtractor {
         }
       };
     }
-
     return { validFrom: now };
   }
-
   private extractCondition(content: string): { raw: string; dsl: Record<string, unknown> } | undefined {
     const cnIf = content.match(/如果(.+?)[，,]\s*(?:就|则)/i);
     if (cnIf?.[1]) {
@@ -578,7 +541,6 @@ export class BeliefExtractor {
         dsl: this.buildConditionDsl(raw, 'zh')
       };
     }
-
     const enIf = content.match(/if\s+(.+?)[,，]\s*(?:then\s+)?/i);
     if (enIf?.[1]) {
       const raw = enIf[1].trim();
@@ -587,7 +549,6 @@ export class BeliefExtractor {
         dsl: this.buildConditionDsl(raw, 'en')
       };
     }
-
     const inProject = content.match(/在\s*([\w\-./]+)\s*项目里/i);
     if (inProject?.[1]) {
       const projectHint = inProject[1].trim().toLowerCase();
@@ -601,10 +562,8 @@ export class BeliefExtractor {
         }
       };
     }
-
     return undefined;
   }
-
   private resolveValidityKind(
     temporalKind?: BeliefValidityKind,
     conditionalKind?: BeliefValidityKind
@@ -612,7 +571,6 @@ export class BeliefExtractor {
     if (conditionalKind) return conditionalKind;
     return temporalKind;
   }
-
   private getBaseContext(neuron: Neuron, sourceEventId: string, content: string) {
     return {
       neuronId: neuron.id,
@@ -624,20 +582,16 @@ export class BeliefExtractor {
       content
     };
   }
-
   private normalizeEntity(raw: string): string | null {
     const entity = raw.trim().toLowerCase().replace(/^[\s"'`]+|[\s"'`?!.。，！？]+$/g, '');
     return entity.length >= 2 ? entity : null;
   }
-
   private normalizeFactValue(raw: string): string | null {
     const value = raw.trim().replace(/^[\s"'`]+|[\s"'`。！？,，]+$/g, '');
     return value.length >= 2 ? value : null;
   }
-
   private parseSequenceSteps(content: string): string[] {
     const cleaned = content.replace(/^(?:plan|计划|workflow|流程)\s*[:：]\s*/i, '').trim();
-
     if (/先/.test(cleaned) && /再/.test(cleaned)) {
       const normalized = cleaned.replace(/然后|接着/g, '再');
       const parts = normalized
@@ -647,7 +601,6 @@ export class BeliefExtractor {
         .map((step) => step.split(/[\s,，。]+/)[0]!.toLowerCase());
       if (parts.length >= 2) return parts;
     }
-
     if (cleaned.includes('->') || (/first/i.test(cleaned) && /then/i.test(cleaned))) {
       const normalized = cleaned
         .replace(/first/gi, '')
@@ -659,15 +612,12 @@ export class BeliefExtractor {
         .map((step) => step.split(/[\s,，。]+/)[0]!.toLowerCase());
       if (parts.length >= 2) return parts;
     }
-
     return [];
   }
-
   private buildConditionDsl(raw: string, lang: 'zh' | 'en'): Record<string, unknown> {
     const normalized = raw.replace(/\s+/g, ' ').trim();
     const expr = this.parseConditionExpression(normalized, lang);
     const clauses = this.flattenConditionClauses(expr);
-
     return {
       version: 2,
       op: 'when',
@@ -676,33 +626,27 @@ export class BeliefExtractor {
       expr
     };
   }
-
   private toConditionClause(part: string, lang: 'zh' | 'en'): Record<string, unknown> {
     if (lang === 'zh') {
       const negativeProject = part.match(/不是\s*([\w\u4e00-\u9fa5\-./]+)\s*环境/i);
       if (negativeProject?.[1]) {
         return { kind: 'environment', operator: 'neq', value: negativeProject[1].toLowerCase() };
       }
-
       const project = part.match(/(?:是)?\s*([\w\u4e00-\u9fa5\-./]+)\s*项目/i);
       if (project?.[1]) {
         return { kind: 'project_hint', operator: 'eq', value: project[1].toLowerCase() };
       }
-
       const positiveEnv = part.match(/(?:是|在)?\s*([\w\u4e00-\u9fa5\-./]+)\s*环境/i);
       if (positiveEnv?.[1]) {
         return { kind: 'environment', operator: 'eq', value: positiveEnv[1].toLowerCase() };
       }
-
       const state = part.match(/([\w\u4e00-\u9fa5\-./]+)\s*状态/i);
       if (state?.[1]) {
         return { kind: 'state', operator: 'eq', value: state[1].toLowerCase() };
       }
-
       if (/已批准|审批通过|approved|approval/i.test(part)) {
         return { kind: 'approval', operator: 'eq', value: 'approved' };
       }
-
       const policy = part.match(/([\w\u4e00-\u9fa5\-./]+)\s*策略/i);
       if (policy?.[1]) {
         return { kind: 'policy_hint', operator: 'eq', value: policy[1].toLowerCase() };
@@ -712,35 +656,28 @@ export class BeliefExtractor {
       if (negativeEnv?.[1]) {
         return { kind: 'environment', operator: 'neq', value: negativeEnv[1].toLowerCase() };
       }
-
       const project = part.match(/([\w\-./]+)\s+project/i);
       if (project?.[1]) {
         return { kind: 'project_hint', operator: 'eq', value: project[1].toLowerCase() };
       }
-
       const positiveEnv = part.match(/([\w\-./]+)\s+env/i);
       if (positiveEnv?.[1]) {
         return { kind: 'environment', operator: 'eq', value: positiveEnv[1].toLowerCase() };
       }
-
       const state = part.match(/([\w\-./]+)\s+state/i);
       if (state?.[1]) {
         return { kind: 'state', operator: 'eq', value: state[1].toLowerCase() };
       }
-
       if (/approved|approval/i.test(part)) {
         return { kind: 'approval', operator: 'eq', value: 'approved' };
       }
-
       const policy = part.match(/([\w\-./]+)\s+policy/i);
       if (policy?.[1]) {
         return { kind: 'policy_hint', operator: 'eq', value: policy[1].toLowerCase() };
       }
     }
-
     return { kind: 'raw_text', operator: 'eq', value: part };
   }
-
   private parseConditionExpression(
     raw: string,
     lang: 'zh' | 'en'
@@ -754,7 +691,6 @@ export class BeliefExtractor {
         clauses: orParts.map((part) => this.parseConditionExpression(part, lang))
       };
     }
-
     const andParts = this.splitTopLevelByOperators(normalized, lang === 'zh' ? ['并且', '而且', '且', '和'] : ['and']);
     if (andParts.length > 1) {
       return {
@@ -763,36 +699,29 @@ export class BeliefExtractor {
         clauses: andParts.map((part) => this.parseConditionExpression(part, lang))
       };
     }
-
     return this.toConditionClause(normalized, lang);
   }
-
   private flattenConditionClauses(expr: Record<string, unknown>): Record<string, unknown>[] {
     const kind = String(expr.kind || '');
     if (kind !== 'group') return [expr];
-
     const clauses = Array.isArray(expr.clauses) ? expr.clauses as Record<string, unknown>[] : [];
     return clauses.flatMap((clause) => this.flattenConditionClauses(clause));
   }
-
   private normalizeConditionOperators(raw: string, lang: 'zh' | 'en'): string {
     const normalized = raw
       .replace(/[（【]/g, '(')
       .replace(/[）】]/g, ')')
       .replace(/\s+/g, ' ')
       .trim();
-
     if (lang === 'zh') {
       return normalized
         .replace(/并且|而且|以及/g, '且')
         .replace(/或者/g, '或');
     }
-
     return normalized
       .replace(/\&\&/g, ' and ')
       .replace(/\|\|/g, ' or ');
   }
-
   private stripOuterParentheses(raw: string): string {
     let text = raw.trim();
     while (text.startsWith('(') && text.endsWith(')') && this.isBalancedParentheses(text.slice(1, -1))) {
@@ -800,7 +729,6 @@ export class BeliefExtractor {
     }
     return text;
   }
-
   private isBalancedParentheses(raw: string): boolean {
     let depth = 0;
     for (const ch of raw) {
@@ -812,13 +740,11 @@ export class BeliefExtractor {
     }
     return depth === 0;
   }
-
   private splitTopLevelByOperators(raw: string, operators: string[]): string[] {
     const parts: string[] = [];
     let buffer = '';
     let depth = 0;
     let index = 0;
-
     while (index < raw.length) {
       const ch = raw[index]!;
       if (ch === '(') {
@@ -827,14 +753,12 @@ export class BeliefExtractor {
         index += 1;
         continue;
       }
-
       if (ch === ')') {
         depth -= 1;
         buffer += ch;
         index += 1;
         continue;
       }
-
       if (depth === 0) {
         const matched = operators.find((operator) => raw.slice(index, index + operator.length).toLowerCase() === operator.toLowerCase());
         if (matched) {
@@ -844,39 +768,31 @@ export class BeliefExtractor {
           continue;
         }
       }
-
       buffer += ch;
       index += 1;
     }
-
     if (buffer.trim()) parts.push(buffer.trim());
     return parts.length > 0 ? parts : [raw];
   }
-
   private parseNestedFactGraph(content: string): { path: string[]; nodes: string[]; edges: Array<{ from: string; to: string }> } | null {
     const graphMatch = content.match(/(?:graph|architecture|架构)\s*[:：]\s*([^\n]+)/i);
     const candidate = graphMatch?.[1] || (/->/.test(content) ? content : '');
     if (!candidate) return null;
-
     const path = candidate
       .split(/->|→/)
       .map((part) => part.trim().toLowerCase())
       .filter((part) => /^[\w\-./]+$/.test(part));
-
     if (path.length < 3) return null;
-
     const edges = path.slice(0, -1).map((from, index) => ({
       from,
       to: path[index + 1]!
     }));
-
     return {
       path,
       nodes: Array.from(new Set(path)),
       edges
     };
   }
-
   private parseExecutablePlanGraph(content: string): {
     entrySteps: string[];
     nodes: string[];
@@ -896,7 +812,6 @@ export class BeliefExtractor {
     mergePropagation: Array<{ into: string; propagates: string[] }>;
   } | null {
     if (!/(plan|计划|rollback|recover|recovery|redeploy|retry|失败)/i.test(content)) return null;
-
     const baseSegment = content.split(/如果|if\s+/i)[0]?.trim() || content;
     const entrySteps = this.parseSequenceSteps(baseSegment);
     const handlers = this.parsePlanHandlers(content);
@@ -912,34 +827,26 @@ export class BeliefExtractor {
     const runtimeValidation = this.parseRuntimeValidation(content);
     const executorBindings = this.parseExecutorBindings(content);
     const mergePropagation = this.parseMergePropagation(content);
-
     if (entrySteps.length < 2 && handlers.length === 0 && retryPolicies.length === 0 && mergePoints.length === 0 && branchPoints.length === 0 && stateTransitions.length === 0 && policyExecutors.length === 0 && executionGuards.length === 0 && stateMachines.length === 0 && policyRuntime.length === 0 && mergeConstraints.length === 0 && runtimeValidation.length === 0 && executorBindings.length === 0 && mergePropagation.length === 0) return null;
-
     const nodes = new Set<string>(entrySteps);
     const edges: Array<{ from: string; to: string; kind: 'dependency' | 'failure' | 'recovery' | 'retry' | 'merge' | 'branch' | 'state_transition' }> = [];
-
     for (let i = 0; i < entrySteps.length - 1; i++) {
       edges.push({ from: entrySteps[i]!, to: entrySteps[i + 1]!, kind: 'dependency' });
     }
-
     for (const handler of handlers) {
       nodes.add(handler.trigger);
       for (const step of handler.steps) nodes.add(step);
-
       if (handler.steps[0]) {
         edges.push({ from: handler.trigger, to: handler.steps[0], kind: 'failure' });
       }
-
       for (let i = 0; i < handler.steps.length - 1; i++) {
         edges.push({ from: handler.steps[i]!, to: handler.steps[i + 1]!, kind: 'recovery' });
       }
     }
-
     for (const policy of retryPolicies) {
       nodes.add(policy.target);
       edges.push({ from: policy.target, to: policy.target, kind: 'retry' });
     }
-
     for (const mergePoint of mergePoints) {
       nodes.add(mergePoint.into);
       for (const branch of mergePoint.branches) {
@@ -947,7 +854,6 @@ export class BeliefExtractor {
         edges.push({ from: branch, to: mergePoint.into, kind: 'merge' });
       }
     }
-
     for (const branchPoint of branchPoints) {
       nodes.add(branchPoint.from);
       for (const branch of branchPoint.branches) {
@@ -955,55 +861,44 @@ export class BeliefExtractor {
         edges.push({ from: branchPoint.from, to: branch, kind: 'branch' });
       }
     }
-
     for (const transition of stateTransitions) {
       nodes.add(transition.entity);
       nodes.add(transition.from);
       nodes.add(transition.to);
       edges.push({ from: transition.from, to: transition.to, kind: 'state_transition' });
     }
-
     for (const executor of policyExecutors) {
       nodes.add(executor.target);
     }
-
     for (const guard of executionGuards) {
       nodes.add(guard.target);
       for (const requirement of guard.requires) nodes.add(requirement);
     }
-
     for (const machine of stateMachines) {
       nodes.add(machine.entity);
       for (const state of machine.states) nodes.add(state);
     }
-
     for (const runtime of policyRuntime) {
       nodes.add(runtime.target);
       nodes.add(runtime.policy);
     }
-
     for (const constraint of mergeConstraints) {
       nodes.add(constraint.into);
       for (const requirement of constraint.requires) nodes.add(requirement);
     }
-
     for (const validation of runtimeValidation) {
       nodes.add(validation.target);
       for (const check of validation.checks) nodes.add(check);
     }
-
     for (const binding of executorBindings) {
       nodes.add(binding.target);
       nodes.add(binding.executor);
     }
-
     for (const propagation of mergePropagation) {
       nodes.add(propagation.into);
       for (const item of propagation.propagates) nodes.add(item);
     }
-
     if (edges.length === 0) return null;
-
     return {
       entrySteps,
       nodes: Array.from(nodes),
@@ -1023,10 +918,8 @@ export class BeliefExtractor {
       mergePropagation
     };
   }
-
   private parsePlanHandlers(content: string): Array<{ trigger: string; on: 'failure'; steps: string[] }> {
     const handlers: Array<{ trigger: string; on: 'failure'; steps: string[] }> = [];
-
     const cnPattern = /([\w\-./]+)\s*失败(?:了)?\s*(?:就|则|后)?\s*([^\n，。,；;]+)/gi;
     let match: RegExpExecArray | null;
     while ((match = cnPattern.exec(content)) !== null) {
@@ -1034,21 +927,17 @@ export class BeliefExtractor {
       const steps = this.parseHandlerSteps(match[2] || '');
       if (trigger && steps.length > 0) handlers.push({ trigger, on: 'failure', steps });
     }
-
     const enPattern = /if\s+([\w\-./]+)\s+fail(?:s)?\s+(?:then\s+)?([^\n,.;]+)/gi;
     while ((match = enPattern.exec(content)) !== null) {
       const trigger = this.normalizeEntity(match[1] || '');
       const steps = this.parseHandlerSteps(match[2] || '');
       if (trigger && steps.length > 0) handlers.push({ trigger, on: 'failure', steps });
     }
-
     return handlers;
   }
-
   private parseHandlerSteps(raw: string): string[] {
     const direct = this.parseSequenceSteps(raw);
     if (direct.length >= 1) return direct;
-
     return raw
       .replace(/然后|接着/gi, '->')
       .replace(/\band\b/gi, '->')
@@ -1056,10 +945,8 @@ export class BeliefExtractor {
       .map((step) => step.trim().toLowerCase())
       .filter((step) => /^[\w\-./]+$/.test(step));
   }
-
   private parseRetryPolicies(content: string): Array<{ target: string; maxAttempts: number; backoff?: string }> {
     const policies: Array<{ target: string; maxAttempts: number; backoff?: string }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /retry\s+([\w\-./]+)\s+(\d+)\s+times(?:\s+with\s+backoff\s+([\w\-./]+))?/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1068,7 +955,6 @@ export class BeliefExtractor {
       const backoff = match[3]?.toLowerCase();
       if (target && maxAttempts > 0) policies.push({ target, maxAttempts, backoff });
     }
-
     const cnPattern = /重试\s*([\w\-./]+)\s*(\d+)\s*次(?:.*?退避\s*([\w\-./]+))?/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const target = this.normalizeEntity(match[1] || '');
@@ -1076,13 +962,10 @@ export class BeliefExtractor {
       const backoff = match[3]?.toLowerCase();
       if (target && maxAttempts > 0) policies.push({ target, maxAttempts, backoff });
     }
-
     return policies;
   }
-
   private parseMergePoints(content: string): Array<{ into: string; branches: string[] }> {
     const mergePoints: Array<{ into: string; branches: string[] }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /merge\s+([\w\-./]+)\s+and\s+([\w\-./]+)\s+(?:before|into)\s+([\w\-./]+)/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1091,7 +974,6 @@ export class BeliefExtractor {
       const into = this.normalizeEntity(match[3] || '');
       if (left && right && into) mergePoints.push({ into, branches: [left, right] });
     }
-
     const cnPattern = /合并\s*([\w\-./]+)\s*和\s*([\w\-./]+)\s*(?:后进入|到|再到)\s*([\w\-./]+)/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const left = this.normalizeEntity(match[1] || '');
@@ -1099,13 +981,10 @@ export class BeliefExtractor {
       const into = this.normalizeEntity(match[3] || '');
       if (left && right && into) mergePoints.push({ into, branches: [left, right] });
     }
-
     return mergePoints;
   }
-
   private parseBranchPoints(content: string): Array<{ from: string; branches: string[] }> {
     const branchPoints: Array<{ from: string; branches: string[] }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /after\s+([\w\-./]+)\s+branch\s+to\s+([\w\-./]+)\s+and\s+([\w\-./]+)/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1114,7 +993,6 @@ export class BeliefExtractor {
       const right = this.normalizeEntity(match[3] || '');
       if (from && left && right) branchPoints.push({ from, branches: [left, right] });
     }
-
     const cnPattern = /([\w\-./]+)\s*后分支到\s*([\w\-./]+)\s*和\s*([\w\-./]+)/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const from = this.normalizeEntity(match[1] || '');
@@ -1122,13 +1000,10 @@ export class BeliefExtractor {
       const right = this.normalizeEntity(match[3] || '');
       if (from && left && right) branchPoints.push({ from, branches: [left, right] });
     }
-
     return branchPoints;
   }
-
   private parseStateTransitions(content: string): Array<{ entity: string; from: string; to: string }> {
     const transitions: Array<{ entity: string; from: string; to: string }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /([\w\-./]+)\s+state\s+([\w\-./]+)\s*->\s*([\w\-./]+)/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1137,7 +1012,6 @@ export class BeliefExtractor {
       const to = this.normalizeEntity(match[3] || '');
       if (entity && from && to) transitions.push({ entity, from, to });
     }
-
     const cnPattern = /([\w\-./]+)\s*状态\s*([\w\-./]+)\s*->\s*([\w\-./]+)/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const entity = this.normalizeEntity(match[1] || '');
@@ -1145,13 +1019,10 @@ export class BeliefExtractor {
       const to = this.normalizeEntity(match[3] || '');
       if (entity && from && to) transitions.push({ entity, from, to });
     }
-
     return transitions;
   }
-
   private parsePolicyExecutors(content: string): Array<{ policy: string; target: string; config?: string }> {
     const executors: Array<{ policy: string; target: string; config?: string }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /use\s+([\w\-./]+)\s+policy\s+for\s+([\w\-./]+)(?:\s+with\s+([\w\-./]+))?/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1160,7 +1031,6 @@ export class BeliefExtractor {
       const config = match[3]?.toLowerCase();
       if (policy && target) executors.push({ policy, target, config });
     }
-
     const cnPattern = /对\s*([\w\-./]+)\s*使用\s*([\w\-./]+)\s*策略(?:\s*配置\s*([\w\-./]+))?/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const target = this.normalizeEntity(match[1] || '');
@@ -1168,13 +1038,10 @@ export class BeliefExtractor {
       const config = match[3]?.toLowerCase();
       if (policy && target) executors.push({ policy, target, config });
     }
-
     return executors;
   }
-
   private parseExecutionGuards(content: string): Array<{ target: string; requires: string[] }> {
     const guards: Array<{ target: string; requires: string[] }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /([\w\-./]+)\s+only if\s+([\w\-./]+)\s+passes/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1182,27 +1049,22 @@ export class BeliefExtractor {
       const requirement = this.normalizeEntity(match[2] || '');
       if (target && requirement) guards.push({ target, requires: [requirement] });
     }
-
     const guardPattern = /guard\s+([\w\-./]+)\s+requires\s+([\w\-./]+)/gi;
     while ((match = guardPattern.exec(content)) !== null) {
       const target = this.normalizeEntity(match[1] || '');
       const requirement = this.normalizeEntity(match[2] || '');
       if (target && requirement) guards.push({ target, requires: [requirement] });
     }
-
     const cnPattern = /([\w\-./]+)\s*只有\s*([\w\-./]+)\s*才能执行/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const target = this.normalizeEntity(match[1] || '');
       const requirement = this.normalizeEntity(match[2] || '');
       if (target && requirement) guards.push({ target, requires: [requirement] });
     }
-
     return guards;
   }
-
   private parseStateMachines(content: string): Array<{ entity: string; states: string[] }> {
     const machines: Array<{ entity: string; states: string[] }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /([\w\-./]+)\s+state\s+([\w\-./\s>,-]+(?:->\s*[\w\-./]+)+)/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1213,7 +1075,6 @@ export class BeliefExtractor {
         .filter((item): item is string => Boolean(item));
       if (entity && states.length >= 2) machines.push({ entity, states });
     }
-
     const cnPattern = /([\w\-./]+)\s*状态机\s*([\w\-./\s>,-]+(?:->\s*[\w\-./]+)+)/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const entity = this.normalizeEntity(match[1] || '');
@@ -1223,13 +1084,10 @@ export class BeliefExtractor {
         .filter((item): item is string => Boolean(item));
       if (entity && states.length >= 2) machines.push({ entity, states });
     }
-
     return machines;
   }
-
   private parsePolicyRuntime(content: string): Array<{ policy: string; mode?: string; target: string }> {
     const runtimes: Array<{ policy: string; mode?: string; target: string }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /policy runtime\s+([\w\-./]+)\s+mode\s+([\w\-./]+)\s+for\s+([\w\-./]+)/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1238,7 +1096,6 @@ export class BeliefExtractor {
       const target = this.normalizeEntity(match[3] || '');
       if (policy && target) runtimes.push({ policy, mode: mode || undefined, target });
     }
-
     const cnPattern = /([\w\-./]+)\s*策略运行时\s*模式\s*([\w\-./]+)\s*作用于\s*([\w\-./]+)/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const policy = this.normalizeEntity(match[1] || '');
@@ -1246,13 +1103,10 @@ export class BeliefExtractor {
       const target = this.normalizeEntity(match[3] || '');
       if (policy && target) runtimes.push({ policy, mode: mode || undefined, target });
     }
-
     return runtimes;
   }
-
   private parseMergeConstraints(content: string): Array<{ into: string; requires: string[] }> {
     const constraints: Array<{ into: string; requires: string[] }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /merge\s+into\s+([\w\-./]+)\s+requires\s+([\w\-./]+)\s+and\s+([\w\-./]+)/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1261,7 +1115,6 @@ export class BeliefExtractor {
       const right = this.normalizeEntity(match[3] || '');
       if (into && left && right) constraints.push({ into, requires: [left, right] });
     }
-
     const cnPattern = /合并到\s*([\w\-./]+)\s*需要\s*([\w\-./]+)\s*和\s*([\w\-./]+)/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const into = this.normalizeEntity(match[1] || '');
@@ -1269,13 +1122,10 @@ export class BeliefExtractor {
       const right = this.normalizeEntity(match[3] || '');
       if (into && left && right) constraints.push({ into, requires: [left, right] });
     }
-
     return constraints;
   }
-
   private parseRuntimeValidation(content: string): Array<{ target: string; checks: string[] }> {
     const validations: Array<{ target: string; checks: string[] }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /validate\s+([\w\-./]+)\s+with\s+([\w\-./]+)\s+and\s+([\w\-./]+)/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1284,7 +1134,6 @@ export class BeliefExtractor {
       const right = this.normalizeEntity(match[3] || '');
       if (target && left && right) validations.push({ target, checks: [left, right] });
     }
-
     const cnPattern = /校验\s*([\w\-./]+)\s*使用\s*([\w\-./]+)\s*和\s*([\w\-./]+)/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const target = this.normalizeEntity(match[1] || '');
@@ -1292,13 +1141,10 @@ export class BeliefExtractor {
       const right = this.normalizeEntity(match[3] || '');
       if (target && left && right) validations.push({ target, checks: [left, right] });
     }
-
     return validations;
   }
-
   private parseExecutorBindings(content: string): Array<{ target: string; executor: string; mode?: string }> {
     const bindings: Array<{ target: string; executor: string; mode?: string }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /execute\s+([\w\-./]+)\s+with\s+([\w\-./]+)(?:\s+mode\s+([\w\-./]+))?/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1307,7 +1153,6 @@ export class BeliefExtractor {
       const mode = this.normalizeEntity(match[3] || '') || undefined;
       if (target && executor) bindings.push({ target, executor, mode });
     }
-
     const cnPattern = /用\s*([\w\-./]+)\s*执行\s*([\w\-./]+)(?:\s*模式\s*([\w\-./]+))?/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const executor = this.normalizeEntity(match[1] || '');
@@ -1315,13 +1160,10 @@ export class BeliefExtractor {
       const mode = this.normalizeEntity(match[3] || '') || undefined;
       if (target && executor) bindings.push({ target, executor, mode });
     }
-
     return bindings;
   }
-
   private parseMergePropagation(content: string): Array<{ into: string; propagates: string[] }> {
     const propagations: Array<{ into: string; propagates: string[] }> = [];
-
     let match: RegExpExecArray | null;
     const enPattern = /merge\s+into\s+([\w\-./]+)\s+propagates\s+([\w\-./]+)\s+and\s+([\w\-./]+)/gi;
     while ((match = enPattern.exec(content)) !== null) {
@@ -1330,7 +1172,6 @@ export class BeliefExtractor {
       const right = this.normalizeEntity(match[3] || '');
       if (into && left && right) propagations.push({ into, propagates: [left, right] });
     }
-
     const cnPattern = /合并到\s*([\w\-./]+)\s*传播\s*([\w\-./]+)\s*和\s*([\w\-./]+)/gi;
     while ((match = cnPattern.exec(content)) !== null) {
       const into = this.normalizeEntity(match[1] || '');
@@ -1338,13 +1179,10 @@ export class BeliefExtractor {
       const right = this.normalizeEntity(match[3] || '');
       if (into && left && right) propagations.push({ into, propagates: [left, right] });
     }
-
     return propagations;
   }
-
   private dedupeCandidates(candidates: BeliefCandidate[]): BeliefCandidate[] {
     const deduped = new Map<string, BeliefCandidate>();
-
     for (const candidate of candidates) {
       const key = [
         candidate.subject,
@@ -1354,13 +1192,11 @@ export class BeliefExtractor {
         candidate.validityKind || 'open',
         candidate.metadata?.conditionExpr || ''
       ].join('|');
-
       const existing = deduped.get(key);
       if (!existing || candidate.confidence > existing.confidence) {
         deduped.set(key, candidate);
       }
     }
-
     return Array.from(deduped.values());
   }
 }

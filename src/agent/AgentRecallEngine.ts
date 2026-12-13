@@ -32,7 +32,7 @@ import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
 import { RecallDecisionTrace, type RecallTraceSuppression } from '../observability/RecallDecisionTrace.js';
 import { TraceStore } from '../observability/TraceStore.js';
 import { digestAnchors } from '../session/SessionDigest.js';
-import { detectBackReference, type BackReferenceRewrite } from './BackReference.js';
+import { detectBackReference, type BackReferenceRewrite, type BackReferenceTopicAnchor } from './BackReference.js';
 import type {
   AgentRecallDecisionTrace,
   AgentRecallItem,
@@ -76,15 +76,9 @@ import {
   withRedactionMarks,
   ZERO_EXPLANATION_SAMPLE,
 } from './AgentRecallText.js';
-
 const RRF_K = 60;
 const RELATIVE_WINDOW_BOOST = 0.004;
 const RELATIVE_QUERY_FILLERS = new Set([...'发生做聊说讨论问提干记告诉事情要跟去来刚才方', 'just', 'now', 'moments', 'ago']);
-
-/**
- * Per backend instance, never global: document frequency describes one database, and a daemon serving
- * two of them must not answer the second with the first one's counts.
- */
 const RAW_TERM_DF_CACHE = new WeakMap<object, { watermark: number; counts: Map<string, number> }>();
 const PRIVATE_CHECKED_ITEMS = new WeakMap<object, WeakSet<AgentRecallItem>>();
 const FREQUENT_TERM_MIN = 3;
@@ -97,14 +91,22 @@ const PROFILE_CUE_STOP_WORDS = new Set([
   '上次', '之前', '以前', '当时', '现在', '最近', '问题', '记忆',
   'the', 'a', 'an', 'what', 'did', 'do', 'we', 'you', 'last', 'about',
 ]);
-
 export class AgentRecallEngine {
   constructor(private readonly kernel: MemoryKernel, private readonly binding?: ChannelBinding) {}
-
   recall(query: AgentRecallQuery): AgentRecallResult {
     query = this.withRelativeDates(query);
     const rewrite = this.rewriteBackReference(query);
+    if (rewrite?.topicAnchors !== undefined && rewrite.topicAnchors.length >= 2) {
+      const menu = this.followUpMenu(query, rewrite);
+      if (menu) {
+        this.recordRecallTrace(query, menu, [], rewrite);
+        return menu;
+      }
+    }
     if (rewrite?.anchorText) query = { ...query, anchorText: rewrite.anchorText };
+    if (rewrite?.topicAnchor !== undefined && rewrite.anchorTime !== undefined) {
+      query = { ...query, startTime: Math.max(query.startTime ?? 0, rewrite.anchorTime + 1) };
+    }
     if (rewrite?.followUp && rewrite.kind === 'previous_session' && rewrite.anchorTime !== undefined) {
       query = { ...query, startTime: Math.max(query.startTime ?? 0, rewrite.anchorTime) };
     }
@@ -118,9 +120,7 @@ export class AgentRecallEngine {
     this.rememberCanonicalIds(query, finished);
     return finished;
   }
-
   private readonly lastCanonicalIds = new Map<string, { ids: string[]; at: number }>();
-
   private withRelativeDates(query: AgentRecallQuery): AgentRecallQuery {
     const timeZone = query.timeZone ?? this.kernel.eventStore.getProjectTimeZone();
     const relative = relativeDateRange(query.query, { now: query.now, localDateNow: query.localDateNow, timeZone });
@@ -132,11 +132,23 @@ export class AgentRecallEngine {
       ...(relative && hasContent ? { relativeWindow: { from: relative.from, to: relative.to } } : {}),
     };
   }
-
   private rewriteBackReference(query: AgentRecallQuery): BackReferenceRewrite | undefined {
     if (query.anchorText?.trim()) return undefined;
     const detection = detectBackReference(query.query);
     if (!detection) return undefined;
+    if (detection.kind === 'state_follow_up') {
+      const sessionId = query.excludeSessionId ?? query.sessionId;
+      const stored = sessionId === undefined ? undefined : this.lastCanonicalIds.get(this.canonicalKey(query, sessionId));
+      const storedFresh = stored !== undefined && (query.now ?? Date.now()) - stored.at <= BACK_REFERENCE_ANCHOR_TTL_MS;
+      if (!storedFresh) {
+        const anchors = this.followUpTopicAnchors(query);
+        if (anchors.length >= 2) return { ...detection, anchorText: '', terms: [], topicAnchors: anchors };
+        if (anchors.length === 1) {
+          const [anchor] = anchors;
+          return { ...detection, anchorText: anchor.cues.join(' '), anchorTime: anchor.occurredAt, terms: anchor.cues, topicAnchor: anchor };
+        }
+      }
+    }
     try {
       const anchor = this.backReferenceAnchor(query, detection.kind);
       return {
@@ -149,7 +161,6 @@ export class AgentRecallEngine {
       return undefined;
     }
   }
-
   private backReferenceAnchor(query: AgentRecallQuery, kind: BackReferenceRewrite['kind']): { text: string; occurredAt?: number } {
     const terms = new Set<string>();
     let occurredAt: number | undefined;
@@ -205,7 +216,131 @@ export class AgentRecallEngine {
     }
     return { text: [...terms].filter((term) => term.length >= 2).slice(0, 12).join(' '), occurredAt };
   }
-
+  private followUpTopicAnchors(query: AgentRecallQuery): BackReferenceTopicAnchor[] {
+    const projectId = query.projectId;
+    if (!projectId) return [];
+    const now = query.now ?? Date.now();
+    const scopeQuery = { ...query, sessionId: undefined, excludeSessionId: undefined, excludeSessionBeforeTurnSeq: undefined };
+    const cuesOf = (text: string): string[] => [...new Set([...digestAnchors(text), ...extractRecallKeywords(text)])]
+      .map((term) => term.trim())
+      .filter((term) => term.length >= 2)
+      .slice(0, 12);
+    const inScope = (eventId?: string): boolean => {
+      if (!eventId) return false;
+      const event = this.kernel.eventStore.getEvent(eventId);
+      return event !== null
+        && !eventHoldsSecretMark(event)
+        && !eventHoldsLifeSensitivityMark(event)
+        && this.isRawEventInRecallScope(event, scopeQuery, query.intent);
+    };
+    const live: BackReferenceTopicAnchor[] = [];
+    const episodes: BackReferenceTopicAnchor[] = [];
+    try {
+      for (const episode of this.kernel.listEpisodes({ projectId, statuses: ['soft_sealed', 'sealed'], limit: 6 })) {
+        if (!inScope(episode.startEventId)) continue;
+        const text = (episode.summary ?? episode.topicPath ?? episode.episodeType).trim();
+        if (text === '') continue;
+        episodes.push({
+          kind: 'episode',
+          text,
+          cues: cuesOf(`${episode.topicPath ?? ''} ${text}`),
+          occurredAt: Math.max(episode.sealedAt ?? 0, episode.updatedAt),
+          eventId: episode.startEventId,
+        });
+      }
+    } catch { /* an older kernel without episodes contributes none */ }
+    try {
+      for (const entry of this.kernel.commitments.list({ projectId, now, limit: 8 })) {
+        if (entry.status === 'completed' || entry.status === 'cancelled') continue;
+        const eventId = entry.sourceRefs[0]?.eventId;
+        if (!inScope(eventId)) continue;
+        live.push({ kind: 'commitment', text: entry.content, cues: cuesOf(entry.content), occurredAt: entry.openedAt, eventId });
+      }
+    } catch { /* no commitment book */ }
+    try {
+      for (const entry of this.kernel.intentions.list({ projectId, now, statuses: ['active'], limit: 8 })) {
+        const eventId = entry.sourceRefs[0]?.eventId;
+        if (!inScope(eventId)) continue;
+        live.push({ kind: 'intention', text: entry.content, cues: cuesOf(entry.content), occurredAt: entry.openedAt, eventId });
+      }
+    } catch { /* no intention book */ }
+    const seen = new Set<string>();
+    return (live.length > 0 ? live : episodes)
+      .sort((left, right) => right.occurredAt - left.occurredAt)
+      .filter((anchor) => {
+        const key = normalizeQueryText(anchor.text);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 5);
+  }
+  private followUpMenu(query: AgentRecallQuery, rewrite: BackReferenceRewrite): AgentRecallResult | undefined {
+    const candidates: AgentRecallItem[] = [];
+    for (const anchor of rewrite.topicAnchors ?? []) {
+      const event = anchor.eventId ? this.kernel.eventStore.getEvent(anchor.eventId) : undefined;
+      if (!event) continue;
+      candidates.push({
+        id: anchor.eventId!,
+        text: anchor.text.replace(/\s+/gu, ' ').slice(0, 100),
+        tags: ['recall_menu', 'topic_anchor'],
+        source: anchor.eventId!,
+        sourceAnchor: this.toAgentSourceAnchor(event),
+      });
+    }
+    const visible = this.gateOccasionEntries(candidates, query).items;
+    if (visible.length < 2) return undefined;
+    const text = [
+      '<recent-items>',
+      '最近像是有几件事，你想问哪一件？',
+      ...visible.slice(0, 3).map((item) => `- ${item.text} · mem:${item.source}`),
+      '</recent-items>',
+    ].join('\n');
+    return {
+      recallMode: 'raw_ledger_fallback',
+      semanticIndex: false,
+      fallbackUsed: true,
+      items: [{ id: 'topic-anchor-menu', text, tags: ['recall_menu', 'topic_anchor_menu'], source: 'recall_menu' }],
+      decisionTrace: recallDecisionTrace('none', 'back_reference_menu', {
+        graph: 0, navigation: 0, scopedNavigation: 0, brainFallback: 0, rawLedger: 0, atlas: 0,
+      }, 1),
+    };
+  }
+  private followUpStateChanges(query: AgentRecallQuery, anchor: BackReferenceTopicAnchor): string[] {
+    const projectId = query.projectId;
+    if (!projectId) return [];
+    const now = query.now ?? Date.now();
+    const bigrams = (text: string): string[] => {
+      const chars = [...normalizeQueryText(text).replace(/\s+/gu, '')];
+      const out: string[] = [];
+      for (let index = 0; index + 1 < chars.length; index += 1) out.push(`${chars[index]}${chars[index + 1]}`);
+      return out;
+    };
+    const anchorBigrams = new Set(bigrams(anchor.text));
+    const matches = (text: string): boolean => bigrams(text).filter((pair) => anchorBigrams.has(pair)).length >= 2;
+    const statusLabel: Record<string, string> = {
+      pending: '仍待办', due_soon: '快到期', overdue: '已逾期', completed: '已完成', cancelled: '已取消',
+      active: '进行中', done: '已完成', abandoned: '已放弃', converted: '已转成承诺', stale: '已过期',
+    };
+    const lines: string[] = [];
+    try {
+      for (const entry of this.kernel.commitments.list({ projectId, now, limit: 50, statuses: ['pending', 'due_soon', 'overdue', 'completed', 'cancelled'] })) {
+        if (!matches(entry.content)) continue;
+        const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
+        if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
+        lines.push(`承诺「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」：${statusLabel[entry.status] ?? entry.status}`);
+      }
+    } catch { /* no commitment book */ }
+    try {
+      for (const entry of this.kernel.intentions.list({ projectId, now, limit: 50, statuses: ['active', 'done', 'abandoned', 'converted', 'stale'] })) {
+        if (!matches(entry.content)) continue;
+        const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
+        if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
+        lines.push(`打算「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」：${statusLabel[entry.status] ?? entry.status}`);
+      }
+    } catch { /* no intention book */ }
+    return lines.slice(0, 3);
+  }
   private finishBackReference(
     query: AgentRecallQuery,
     rewrite: BackReferenceRewrite | undefined,
@@ -222,7 +357,19 @@ export class AgentRecallEngine {
             - (left.sourceAnchor?.occurredAt ?? left.sourceContext?.event?.occurredAt ?? 0)
           )),
         };
-    if (ordered.items.length > 0 || !query.projectId) return ordered;
+    const changes = rewrite.topicAnchor === undefined ? [] : this.followUpStateChanges(query, rewrite.topicAnchor);
+    const withChanges = changes.length === 0
+      ? ordered
+      : {
+          ...ordered,
+          items: [{
+            id: 'topic-state-changes',
+            text: ['<state-changes>', ...changes, '</state-changes>'].join('\n'),
+            tags: ['state_changes'],
+            source: 'state_changes',
+          }, ...ordered.items],
+        };
+    if (withChanges.items.length > 0 || !query.projectId) return withChanges;
     if (gateWithheld) return ordered;
     let episodes: ReturnType<MemoryKernel['listEpisodes']>;
     try {
@@ -257,7 +404,6 @@ export class AgentRecallEngine {
       items: [{ id: 'recent-items-menu', text, tags: ['recall_menu'], source: 'recall_menu' }],
     };
   }
-
   private rememberCanonicalIds(query: AgentRecallQuery, result: AgentRecallResult): void {
     const sessionId = query.excludeSessionId ?? query.sessionId;
     if (!query.recordBackReferenceAnchor || !sessionId) return;
@@ -272,18 +418,15 @@ export class AgentRecallEngine {
       if (at - value.at > BACK_REFERENCE_ANCHOR_TTL_MS) this.lastCanonicalIds.delete(key);
     }
   }
-
   private canonicalKey(query: AgentRecallQuery, sessionId: string): string {
     return `${query.agentId}\u0000${sessionId}`;
   }
-
   private effectiveQueryText(query: AgentRecallQuery): string {
     return [query.query, query.anchorText]
       .map((text) => String(text ?? '').trim())
       .filter(Boolean)
       .join(' ');
   }
-
   private touchAtlasRecallHits(query: AgentRecallQuery, result: AgentRecallResult): void {
     if (!query.projectId) return;
     const nodeIds = new Set<string>();
@@ -307,7 +450,6 @@ export class AgentRecallEngine {
       });
     }
   }
-
   private scopeExcludedSessionTail(query: AgentRecallQuery): AgentRecallQuery {
     const sessionId = query.excludeSessionId;
     const turns = query.excludeSessionTailTurns;
@@ -324,7 +466,6 @@ export class AgentRecallEngine {
     const latest = Math.max(...sequences);
     return { ...query, excludeSessionBeforeTurnSeq: latest - turns + 1 };
   }
-
   private withProfileItems(query: AgentRecallQuery, result: RecallCoreResult): RecallCoreResult {
     if (!query.projectId) return result;
     if (query.includeProfileLane === false) return result;
@@ -356,7 +497,6 @@ export class AgentRecallEngine {
     if (items.length === 0) return result;
     return { ...result, items: [...result.items, ...items] };
   }
-
   private withoutSupersededByProfile(
     query: AgentRecallQuery,
     result: RecallCoreResult,
@@ -376,7 +516,6 @@ export class AgentRecallEngine {
       suppressed: [{ reason: 'profile_superseded', count: dropped.length, ids: dropped }],
     };
   }
-
   private itemSurvivesProfileCorrections(item: AgentRecallItem, signals: readonly ProfileCorrectionSignal[]): boolean {
     const evidence = new Set(item.evidenceEventIds ?? []);
     const anchor = item.sourceAnchor?.eventId;
@@ -390,7 +529,6 @@ export class AgentRecallEngine {
     }
     return true;
   }
-
   private itemSharesSignalKey(item: AgentRecallItem, signal: ProfileCorrectionSignal): boolean {
     const key = signal.key.toLowerCase();
     return [item.canonicalId, item.displayTitle, item.topicPath, ...item.tags].some((value) => {
@@ -398,7 +536,6 @@ export class AgentRecallEngine {
       return text === key || text === `canonicalkey:${key}` || text === `topic:${key}`;
     });
   }
-
   private toAgentProfileItem(entry: ProfileRecallEntry, query: AgentRecallQuery): AgentRecallItem | null {
     const eventId = entry.sourceRefs.find((ref) => ref.eventId)?.eventId;
     if (!eventId) return null;
@@ -421,7 +558,6 @@ export class AgentRecallEngine {
       canAnswerExactQuote: false,
     };
   }
-
   private recordRecallTrace(
     query: AgentRecallQuery,
     result: AgentRecallResult,
@@ -435,8 +571,6 @@ export class AgentRecallEngine {
       trace.record({
         projectId: query.projectId,
         agentId: query.agentId,
-        // The question only. `anchorText` is deliberately not a fallback: a caller may fill it with a
-        // returned item's text (the OpenClaw plugin does), and an item's text must never reach this row.
         query: String(query.query ?? ''),
         lane: decision?.selectedLane ?? 'none',
         reason: decision?.reason ?? 'unknown',
@@ -448,17 +582,7 @@ export class AgentRecallEngine {
       this.recordTraceFailure(query, error);
     }
   }
-
-  /**
-   * The trace table, created on the first recall rather than when the kernel opens.
-   *
-   * Deliberately not part of kernel setup: the 4.0 baseline schema is pinned object-for-object against
-   * the installer's own output, and this table is not the installer's. It appears when there is a
-   * decision to record, which is also the first moment it can have rows. `null` means "this kernel
-   * cannot write one", which is not an error — recall still answers.
-   */
   private recallTraceWriter: RecallDecisionTrace | null | undefined;
-
   private recallTrace(query: AgentRecallQuery): RecallDecisionTrace | null {
     if (this.recallTraceWriter !== undefined) return this.recallTraceWriter;
     try {
@@ -466,16 +590,11 @@ export class AgentRecallEngine {
       store.initSchema();
       this.recallTraceWriter = new RecallDecisionTrace(store);
     } catch (error) {
-      // Recorded, not silent: "a trace that cannot be written leaves a mark" applies to failing to
-      // open the writer as much as to failing to append. Once, not per recall — there is nothing to
-      // retry, and a per-recall record would be noise on the hot path.
       this.recallTraceWriter = null;
       this.recordTraceFailure(query, error);
     }
     return this.recallTraceWriter;
   }
-
-  /** The failure record for a trace that could not be written. Never allowed to escape. */
   private recordTraceFailure(query: AgentRecallQuery, error: unknown): void {
     try {
       this.kernel.pipelineMetrics.recordNonFatal('recall_trace_failed', {
@@ -483,37 +602,16 @@ export class AgentRecallEngine {
         message: error instanceof Error ? error.message : String(error),
       });
     } catch {
-      // The answer is already built; a second failure has nowhere useful to go.
     }
   }
-
-  /**
-   * #67: shared items ride their own lane.
-   *
-   * Another agent's text must never arrive looking like this agent's own memory, so shared items are
-   * **appended** after the private ones rather than merged into their slots: private memory keeps the
-   * budget it had, and the shared lane spends only its own. Every shared item names its source host and
-   * collection, which is what a renderer needs to present it as a reference rather than an instruction.
-   *
-   * Every shared collection appears here while sharing is enabled (#146: publishing is still explicit, reading is
-   * not gated per reader), and the read goes through the adapter's `subscribeSync` — the recall path never queries
-   * the shared table itself. A read-only lane: nothing here writes.
-   */
   private withSharedLane(query: AgentRecallQuery, result: AgentRecallResult): AgentRecallResult {
     if (!this.kernel.sharedEnabled) return result;
     const agentId = query.agentId;
     if (!agentId) return result;
-    // Reading is open to any agent that can connect (#146, 2026-11-06): the readers list is no longer a gate.
-    // The registry stays in the database and is left unused on purpose — a future multi-user deployment can turn it
-    // back on — but nothing here consults it, so there is no runtime branch to keep in step.
     const readable = this.kernel.listSharedCollectionsSync().map((collection) => collection.collection);
     if (readable.length === 0) return result;
-
     const injectionLimit = query.limit ?? 5;
-    // Derived default until the fitted value is configured: a third of what this recall injects, so a
-    // busy shared collection cannot crowd out the memory the agent actually owns.
     const budget = this.kernel.sharedRecallLimit ?? Math.max(1, Math.ceil(injectionLimit / 3));
-    // One extra is fetched so `sharedDropped` reports a real count instead of "at least the budget".
     const available = this.kernel.subscribeSharedSync(readable, agentId, { limit: budget + 1 });
     const chosen = available.slice(0, budget);
     const shared: AgentRecallItem[] = chosen.map((item) => {
@@ -538,24 +636,14 @@ export class AgentRecallEngine {
         : result.decisionTrace,
     };
   }
-
-  /**
-   * Whether a recalled item's anchor event carries the secret mark (#142).
-   *
-   * The mark lives on the event, so this is a lookup rather than a second judgement: the lanes differ in where
-   * they read an event from, and this is the one question they must all ask before handing it to a caller.
-   */
   private itemHoldsSecretMark(item: AgentRecallItem): boolean {
     const meta = item as { secretFindings?: { total?: number } };
     if (Number(meta.secretFindings?.total ?? 0) > 0) return true;
     return this.itemChainEvents(item).some((event) => eventHoldsSecretMark(event));
   }
-
-  /** The same chain, asked for the life-information mark (#164) instead. */
   private itemHoldsLifeSensitivityMark(item: AgentRecallItem): boolean {
     return this.itemChainEvents(item).some((event) => eventHoldsLifeSensitivityMark(event));
   }
-
   private withholdPrivateItem(item: AgentRecallItem): boolean {
     if (this.itemHoldsSecretMark(item)) {
       const ids = SECRET_WITHHELD_EVENT_IDS.get(this) ?? new Set<string>();
@@ -571,7 +659,6 @@ export class AgentRecallEngine {
     }
     return false;
   }
-
   private itemChainEvents(item: AgentRecallItem): MemoryEvent[] {
     const chain = new Map<string, MemoryEvent>();
     const anchor = (item.sourceAnchor as { eventId?: string } | undefined)?.eventId;
@@ -581,22 +668,9 @@ export class AgentRecallEngine {
     }
     return [...chain.values()];
   }
-
-  /**
-   * Whether an agent may read an item, read from the same chain as the secret mark (#143).
-   *
-   * The rule (2026-11-07, route 1): imported material is project-level public whatever `sourceAgent` says,
-   * because making an import worth doing means the other agents in the project can read it; a turn someone had
-   * is scoped to the agent that had it; material whose chain names no agent — a migration, an old row, a record
-   * written by a connection that had no identity — is public too. Cross-project isolation is untouched: this
-   * only ever widens within one project, and the shared lane stays the one deliberate cross-agent channel.
-   */
   private itemVisibleToAgent(item: AgentRecallItem, agentId: string): boolean {
-    // One composition for both surfaces (`eventsVisibleToAgent`): the chain is derived here, because
-    // an item and an Atlas node reach their events differently, and the judgement is shared.
     return eventsVisibleToAgent(this.itemChainEvents(item), agentId);
   }
-
   private projectPhases(items: AgentRecallItem[], query: AgentRecallQuery): { items: AgentRecallItem[]; suppressed: Array<{ reason: RecallSuppressionReason; count: number }> } {
     if (!this.kernel.phaseProjectionEnabled) return { items, suppressed: [] };
     const now = Number(query.now ?? Date.now());
@@ -606,7 +680,6 @@ export class AgentRecallEngine {
     if (projected.gist > 0) suppressed.push({ reason: 'phase_gist', count: projected.gist });
     return { items: projected.items, suppressed };
   }
-
   private recallPrivate(query: AgentRecallQuery): { result: AgentRecallResult; suppressedIds: RecallTraceSuppression[] } {
     SECRET_WITHHELD_EVENT_IDS.set(this, new Set());
     LIFE_SENSITIVITY_WITHHELD_EVENT_IDS.set(this, new Set());
@@ -696,16 +769,6 @@ export class AgentRecallEngine {
       suppressedIds,
     };
   }
-
-  /**
-   * The occasion admission (#162), applied to the whole answer after the shared lane.
-   *
-   * Every local lane returns through `recallPrivate`, and the shared lane appends after it, so this
-   * is the one place a connection's occasion can filter everything a caller will receive. The
-   * occasion is resolved from the backend's binding; a query cannot declare it. A withheld item is
-   * counted and named, never dropped silently — `occasion_private_tier` for private/high material
-   * outside `private`, `occasion_third_party` for another person's material in `public`.
-   */
   private applyOccasionGate(
     query: AgentRecallQuery,
     result: AgentRecallResult,
@@ -740,15 +803,6 @@ export class AgentRecallEngine {
       suppressedIds: [...suppressedIds, ...gate.suppressedIds],
     };
   }
-
-
-  /**
-   * Which kind of zero this is, from the index rather than from a second recall.
-   *
-   * One bounded raw search for the same question, then the identity test the lanes already apply.
-   * Nothing else runs: no vectors, no lanes, no ranking. The answer is counts only, because how many
-   * turns another identity holds says nothing about what they contain.
-   */
   private explainZeroResult(query: AgentRecallQuery): ZeroExplanation {
     const text = this.effectiveQueryText(query).trim();
     if (!text) return { kind: 'no_match', thisScope: 0, otherScopes: 0 };
@@ -774,8 +828,6 @@ export class AgentRecallEngine {
       ...(query.agentId ? { agentId: query.agentId } : {}),
     };
   }
-
-  /** An answer with no items, keeping the shape every caller already handles. */
   private emptyRecallResult(query: AgentRecallQuery, reason: AgentRecallDecisionTrace['reason']): RecallCoreResult {
     const queryPlan = compileAgentRecallQuery({ query: query.query, intent: query.intent, anchorText: query.anchorText, taxonomy: this.kernel.taxonomy });
     return {
@@ -788,16 +840,6 @@ export class AgentRecallEngine {
       }, 0),
     };
   }
-
-  /**
-   * The occasion admission (#162).
-   *
-   * Every lane returns through `recallPrivate`, so this is the one place the filter can run. The
-   * occasion is resolved from the backend's connection binding; a query cannot declare it. A
-   * withheld item is counted and named, never dropped silently — `occasion_private_tier` for
-   * private/high material outside `private`, `occasion_third_party` for another person's material
-   * in `public`.
-   */
   private gateOccasionEntries(
     items: AgentRecallItem[],
     query: AgentRecallQuery,
@@ -834,7 +876,6 @@ export class AgentRecallEngine {
       suppressedIds: dropped.map(([reason, ids]) => ({ reason, count: ids.length, ids })),
     };
   }
-
   private gateSocialEntries(
     items: AgentRecallItem[],
     query: AgentRecallQuery,
@@ -842,7 +883,6 @@ export class AgentRecallEngine {
   ): {
     items: AgentRecallItem[];
     suppressed: Array<{ reason: RecallSuppressionReason; count: number }>;
-    /** The same removals, by id, for the trace (#187). Counts alone cannot name what was dropped. */
     suppressedIds: RecallTraceSuppression[];
   } {
     if (forensic) return { items, suppressed: [], suppressedIds: [] };
@@ -859,32 +899,19 @@ export class AgentRecallEngine {
       if (isSocialTurn(text)) { entrySocialIds.push(item.id); continue; }
       if (measurable) {
         const overlap = [...frequent, ...rare].filter((term) => text.includes(term));
-        // "Resting only on high-frequency words" is measured against the shared filler vocabulary as
-        // well as the corpus: a hit is discarded only when every word it shares with the question is
-        // both everywhere in this project and part of the pleasantry vocabulary, i.e. the whole match
-        // is one turn of small talk. Frequency alone is not enough evidence — this repository's own
-        // corpus holds an answer deliberately worded like seven others, and a rule that discards on
-        // frequency alone suppresses exactly that answer.
         const onlyCommonWords = overlapIsOnlySmallTalk(overlap, frequent);
         if (onlyCommonWords) {
           if (grey) { belowFloorIds.push(item.id); continue; }
-          // A real question gets the same rule as the grey one: a match made only of pleasantries
-          // is not a match, whichever lane produced the item (#321).
           belowRelevanceFloorIds.push(item.id);
           continue;
         }
       }
-      // Defence 4 for real questions: a lexical retrieve is allowed to be weak, but not unrelated.
-      // One content character, latin word or number in common is the floor; the neutral pronouns and
-      // particles below are what a question says about itself, not about what it is asking (#321).
       if (hasContentCue && contentCueOverlap(queryText, text).length === 0) {
         belowRelevanceFloorIds.push(item.id);
         continue;
       }
       kept.push(item);
     }
-    // One shape, two projections: the trace's counts and the same removals by id. Two parallel
-    // if-chains here would be the same fact written twice (#187).
     const removals: Array<{ reason: RecallSuppressionReason; ids: string[] }> = [
       { reason: 'entry_social', ids: entrySocialIds },
       { reason: 'grey_below_floor', ids: belowFloorIds },
@@ -897,7 +924,6 @@ export class AgentRecallEngine {
       suppressedIds: dropped.map((removal) => ({ reason: removal.reason, count: removal.ids.length, ids: removal.ids })),
     };
   }
-
   private queryTermFrequencies(query: AgentRecallQuery): { frequent: Set<string>; rare: Set<string> } {
     const text = this.effectiveQueryText(query);
     const frequent = new Set<string>(); const rare = new Set<string>();
@@ -920,7 +946,6 @@ export class AgentRecallEngine {
     }
     return { frequent, rare };
   }
-
   private recallCore(query: AgentRecallQuery, laneLimit?: number): RecallCoreResult {
     const queryPlan = compileAgentRecallQuery({
       query: query.query,
@@ -971,7 +996,6 @@ export class AgentRecallEngine {
       ),
     };
   }
-
   private recallPreviousSession(query: AgentRecallQuery, queryPlan: AgentRecallQueryPlan): RecallCoreResult {
     const limit = query.limit ?? 5;
     const previousSessionId = this.findPreviousSessionId(query);
@@ -988,7 +1012,6 @@ export class AgentRecallEngine {
         whyMatched: 'previous_session_summary',
         canAnswerExactQuote: true,
       }));
-
     return {
       recallMode: 'raw_ledger_fallback',
       items,
@@ -1003,7 +1026,6 @@ export class AgentRecallEngine {
       }, items.length),
     };
   }
-
   private recallForensicQuote(query: AgentRecallQuery, queryPlan: AgentRecallQueryPlan): RecallCoreResult {
     const limit = query.limit ?? 5;
     const anchorItems = this.recallForensicAnchor(query, queryPlan, limit);
@@ -1031,7 +1053,6 @@ export class AgentRecallEngine {
       ...facetQuoteItems,
     ].filter((item, index, array) => array.findIndex((candidate) => candidate.id === item.id) === index)
       .slice(0, limit);
-
     return {
       recallMode: 'raw_ledger_fallback',
       items,
@@ -1051,7 +1072,6 @@ export class AgentRecallEngine {
       ),
     };
   }
-
   private recallHistoricalDiscussion(query: AgentRecallQuery, queryPlan: AgentRecallQueryPlan, laneLimit?: number): RecallCoreResult {
     const limit = laneLimit ?? query.limit ?? 5;
     const allowsGraph = laneAllowed(query.retrievalPolicy, 'graph');
@@ -1092,7 +1112,6 @@ export class AgentRecallEngine {
       ),
     };
   }
-
   private facetGraphQuoteItemsForQuery(
     query: AgentRecallQuery,
     queryPlan: AgentRecallQueryPlan,
@@ -1130,7 +1149,6 @@ export class AgentRecallEngine {
       return [];
     }
   }
-
   private facetGraphItemsForQuery(query: AgentRecallQuery, limit: number): {
     items: AgentRecallItem[];
     cards: MemoryAtlasCard[];
@@ -1169,7 +1187,6 @@ export class AgentRecallEngine {
       return { items: [], cards: [], relatedButNotSelected: [], relaxationTrace: [] };
     }
   }
-
   private toAgentRecallItemFromAtlasCard(card: MemoryAtlasCard, query: AgentRecallQuery): AgentRecallItem | null {
     const eventIds = [...new Set([card.sourceLocator?.eventId, ...card.evidenceEventIds].filter((id): id is string => Boolean(id)))];
     const scopedAnchor = eventIds.map((id) => this.kernel.eventStore.getEvent(id)).find((event): event is MemoryEvent => Boolean(event && isAgentRawEvent(event, query.agentId) && this.isRawEventInRecallScope(event, query, query.intent)));
@@ -1199,7 +1216,6 @@ export class AgentRecallEngine {
       canAnswerExactQuote: Boolean(sourceContext),
     };
   }
-
   private toAgentRecallItemFromAtlasNode(node: MemoryAtlasNode, query: AgentRecallQuery): AgentRecallItem | null {
     const scopedEvidence = (node.evidence ?? [])
       .map((evidence) => this.kernel.eventStore.getEvent(evidence.eventId))
@@ -1226,14 +1242,12 @@ export class AgentRecallEngine {
       canAnswerExactQuote: false,
     };
   }
-
   private isAllowedAtlasCollection(item: AgentRecallItem, collection?: string): boolean {
     const eventId = item.sourceAnchor?.eventId;
     if (!eventId) return item.sourceType === 'compiled_memory' || item.sourceType === 'imported_summary' || !collection;
     const event = this.kernel.eventStore.getEvent(eventId);
     return event ? isAllowedRawEventCollection(event, collection) : !collection;
   }
-
   private recallForensicAnchor(query: AgentRecallQuery, queryPlan: AgentRecallQueryPlan, limit: number): AgentRecallItem[] {
     if (!query.anchorEventId) return [];
     const context = this.kernel.getEventContext(query.anchorEventId, { before: 4, after: 4 });
@@ -1257,7 +1271,6 @@ export class AgentRecallEngine {
         canAnswerExactQuote: true,
       }));
   }
-
   private searchRawEventsByQueryPlan(
     queryPlan: AgentRecallQueryPlan,
     query: AgentRecallQuery,
@@ -1285,7 +1298,6 @@ export class AgentRecallEngine {
     }
     return out;
   }
-
   private rawEventsForLocalDateCue(query: AgentRecallQuery, limit: number): MemoryEvent[] {
     const timeZone = query.timeZone ?? this.kernel.eventStore.getProjectTimeZone();
     const localDate = localDateCue(query.query, { now: query.now, localDateNow: query.localDateNow, timeZone });
@@ -1305,7 +1317,6 @@ export class AgentRecallEngine {
       endTime: range.to,
     }).records;
   }
-
   private rawLedgerFallbackItemsForQuery(
     queryPlan: AgentRecallQueryPlan,
     query: AgentRecallQuery,
@@ -1316,7 +1327,6 @@ export class AgentRecallEngine {
     return this.collectRawLedgerItems(queryPlan, { ...query, threadId: undefined }, limit)
       .map((item) => ({ ...item, tags: [...(item.tags ?? []), 'cross_thread'] }));
   }
-
   private collectRawLedgerItems(
     queryPlan: AgentRecallQueryPlan,
     query: AgentRecallQuery,
@@ -1367,7 +1377,6 @@ export class AgentRecallEngine {
       candidateLimit = Math.min(candidateLimit * 2, RAW_LANE_CANDIDATE_CAP);
     }
   }
-
   private memoryBindingGraphItemsForQuery(
     query: AgentRecallQuery,
     queryPlan: AgentRecallQueryPlan,
@@ -1382,7 +1391,6 @@ export class AgentRecallEngine {
     );
     const items: AgentRecallItem[] = [];
     const seen = new Set<string>();
-
     for (const anchor of anchors) {
       if (seen.has(anchor.eventId)) continue;
       const event = this.kernel.getEventContext(anchor.eventId, { before: 0, after: 0 })?.event;
@@ -1390,7 +1398,6 @@ export class AgentRecallEngine {
       if (!this.isRawEventInRecallScope(event, query, queryPlan.intent)) continue;
       if (this.isOperationalNoiseRawEvent(event)) continue;
       if (!this.hasReadableEventText(event)) continue;
-
       const item = this.toAgentRawRecallItem(event, {
         sourceType: 'raw_ledger',
         whyMatched: 'memory_binding_graph',
@@ -1408,12 +1415,10 @@ export class AgentRecallEngine {
       });
       seen.add(anchor.eventId);
     }
-
     return items
       .sort((a, b) => this.graphRecallTextScore(b, query) - this.graphRecallTextScore(a, query))
       .slice(0, limit);
   }
-
   private graphRecallTextScore(item: AgentRecallItem, query: AgentRecallQuery): number {
     const queryTerms = discriminativeProbes(this.effectiveQueryText(query))
       .filter((term) => !/^(cogmem|memory|project|之前|什么|问题|why|did|say)$/i.test(term));
@@ -1421,7 +1426,6 @@ export class AgentRecallEngine {
     const overlap = queryTerms.filter((term) => haystack.includes(term)).length;
     return overlap + (item.confidence || 0);
   }
-
   private recallCueTerms(queryPlan: AgentRecallQueryPlan): string[] {
     const terms = [
       ...queryPlan.keywords,
@@ -1431,7 +1435,6 @@ export class AgentRecallEngine {
       .filter((term) => term.length >= 2 && !/^(hermes|openclaw|cogmem)$/i.test(term));
     return uniqueNonEmpty(terms);
   }
-
   private itemSearchableText(item: AgentRecallItem): string {
     return [
       item.text,
@@ -1439,7 +1442,6 @@ export class AgentRecallEngine {
       item.tags.join(' '),
     ].join('\n');
   }
-
   private mergeRecallItems(primary: AgentRecallItem[], secondary: AgentRecallItem[], limit: number, forensic = false): AgentRecallItem[] {
     const semanticAtlas = secondary.find((item) => item.source === 'memory_atlas' && (item.tags.includes('atlas_node') || item.tags.includes('facet_graph') || item.tags.includes('atlas_path')));
     const hasSemanticAtlas = primary.some((item) => item.source === 'memory_atlas' && (item.tags.includes('atlas_node') || item.tags.includes('facet_graph') || item.tags.includes('atlas_path')));
@@ -1488,12 +1490,10 @@ export class AgentRecallEngine {
     });
     return kept.slice(0, limit);
   }
-
   private withAtlasItems(result: RecallCoreResult, atlasItems: AgentRecallItem[], limit: number, forensic = false): RecallCoreResult {
     if (!atlasItems.length) return result;
     return { ...result, items: this.mergeRecallItems(result.items, atlasItems, limit, forensic) };
   }
-
   private atlasItemsForAgentQuery(searchText: string, query: AgentRecallQuery, allowsRawSource: boolean): AgentRecallItem[] {
     const recall = this.kernel.searchAtlas(searchText, {
       projectId: query.projectId,
@@ -1511,7 +1511,6 @@ export class AgentRecallEngine {
       .filter((item) => item.sourceType !== 'raw_ledger' || allowsRawSource)
       .filter((item) => this.isAllowedAtlasCollection(item, query.collection));
   }
-
   private dedupeRawEventsByTurnPreferUser(events: MemoryEvent[]): MemoryEvent[] {
     const byTurn = new Map<string, MemoryEvent>();
     for (const event of events) {
@@ -1531,7 +1530,6 @@ export class AgentRecallEngine {
       || a.eventId.localeCompare(b.eventId)
     ));
   }
-
   private expandRawSearchTexts(queryPlan: AgentRecallQueryPlan): string[] {
     const hostNeutralKeywords = queryPlan.keywords.filter((keyword) => !/^(hermes|openclaw|cogmem)$/i.test(keyword));
     return uniqueNonEmpty([
@@ -1542,7 +1540,6 @@ export class AgentRecallEngine {
       ...hostNeutralKeywords.filter((keyword) => keyword.length >= 2),
     ]);
   }
-
   private findPreviousSessionId(query: AgentRecallQuery): string | undefined {
     const currentSessionIds = [query.sessionId, query.excludeSessionId]
       .filter((value): value is string => Boolean(value));
@@ -1567,7 +1564,6 @@ export class AgentRecallEngine {
     }
     return undefined;
   }
-
   private getSessionEvents(sessionId: string, query: AgentRecallQuery, limit: number): MemoryEvent[] {
     const page = this.kernel.eventStore.queryEvents(1, Math.max(limit, 1), {
       projectId: query.projectId !== undefined ? [query.projectId] : undefined,
@@ -1585,7 +1581,6 @@ export class AgentRecallEngine {
       || a.eventId.localeCompare(b.eventId)
     ));
   }
-
   private dedupeRawEventsByTurnPreferCue(events: MemoryEvent[], queryPlan: AgentRecallQueryPlan): MemoryEvent[] {
     const byTurn = new Map<string, MemoryEvent>();
     for (const event of events) {
@@ -1618,22 +1613,18 @@ export class AgentRecallEngine {
       || a.eventId.localeCompare(b.eventId)
     ));
   }
-
   private rawEventCueScore(event: MemoryEvent, queryPlan: AgentRecallQueryPlan): number {
     const haystack = this.rawEventText(event).toLowerCase();
     return this.recallCueTerms(queryPlan)
       .reduce((score, cue) => score + (haystack.includes(cue.toLowerCase()) ? 1 : 0), 0);
   }
-
   private relativeWindowBoost(event: MemoryEvent, query: AgentRecallQuery): number {
     const window = query.relativeWindow;
     return window && event.occurredAt >= window.from && event.occurredAt < window.to ? RELATIVE_WINDOW_BOOST : 0;
   }
-
   private rawEventTextLength(event: MemoryEvent): number {
     return this.rawEventText(event).length;
   }
-
   private rawEventText(event: MemoryEvent): string {
     const payload = event.payload as { text?: unknown; output?: unknown; title?: unknown };
     if (typeof payload.text === 'string') return payload.text;
@@ -1641,7 +1632,6 @@ export class AgentRecallEngine {
     if (typeof payload.title === 'string') return payload.title;
     return JSON.stringify(event.payload);
   }
-
   private isRawEventInRecallScope(event: MemoryEvent, query: AgentRecallQuery, effectiveIntent?: AgentRecallIntent): boolean {
     if (event.eventType === 'SHELL_STATE_RECORDED') return false;
     if (query.startTime !== undefined && event.occurredAt < query.startTime) return false;
@@ -1663,7 +1653,6 @@ export class AgentRecallEngine {
     if (!isAllowedRawEventCollection(event, query.collection)) return false;
     return true;
   }
-
   private isOperationalNoiseRawEvent(event: MemoryEvent): boolean {
     const payload = event.payload as { text?: unknown; metadata?: Record<string, unknown> };
     const tags = Array.isArray(payload.metadata?.tags) ? payload.metadata.tags : [];
@@ -1677,7 +1666,6 @@ export class AgentRecallEngine {
     }
     return isOperationalNoiseText(typeof payload.text === 'string' ? payload.text : JSON.stringify(event.payload));
   }
-
   private isAllowedSession(event: MemoryEvent, query: AgentRecallQuery, effectiveIntent: AgentRecallIntent | undefined = query.intent): boolean {
     if (query.excludeSessionId && event.sessionId === query.excludeSessionId
       && (query.excludeSessionBeforeTurnSeq === undefined
@@ -1685,25 +1673,21 @@ export class AgentRecallEngine {
     if (query.sessionId && effectiveIntent && effectiveIntent !== 'memory_recall' && event.sessionId === query.sessionId) return false;
     return true;
   }
-
   private hasReadableEventText(event: MemoryEvent): boolean {
     const payload = event.payload as { text?: unknown; output?: unknown; title?: unknown };
     return typeof payload.text === 'string'
       || typeof payload.output === 'string'
       || typeof payload.title === 'string';
   }
-
   private quoteEventPriority(event: MemoryEvent, queryPlan?: AgentRecallQueryPlan): number {
     const cuePenalty = queryPlan && this.rawEventCueScore(event, queryPlan) > 0 ? 0 : queryPlan ? 10 : 0;
     if (event.role === 'user') return cuePenalty;
     if (event.role === 'assistant') return cuePenalty + 1;
     return cuePenalty + 2;
   }
-
   private isQuoteSourceEvent(event: MemoryEvent): boolean {
     return event.role === 'user' || (!event.role && event.rawEventType === 'message');
   }
-
   private toAgentRawRecallItem(
     event: MemoryEvent,
     options: {
@@ -1750,7 +1734,6 @@ export class AgentRecallEngine {
       ...(toolObservation ? { trust: TOOL_OBSERVATION_TRUST } : {}),
     };
   }
-
   private toAgentSourceContext(eventId: string, scope?: AgentRecallQuery): AgentRecallSourceContext | undefined {
     const beforeCount = 2;
     const afterCount = 2;
@@ -1760,11 +1743,6 @@ export class AgentRecallEngine {
       before: beforeCount,
       after: afterCount,
     });
-    // The anchor was never checked and the scope test passes everything when no scope is given, which is how a
-    // marked turn came back inside another item's window with its text intact (#142, second measurement) — the
-    // key arrived even though the raw lane had already withheld the event itself. A marked event is therefore
-    // excluded from a window by default, and only an exempt (forensic / exact-quote) intent may see it; the by-id
-    // read does not come through here at all, so it stays whole.
     const secretExempt = Boolean(scope && FORENSIC_SOCIAL_EXEMPT_INTENTS.has(String(scope.intent ?? '')));
     if (eventHoldsSecretMark(context.event) && !secretExempt) return undefined;
     if (eventHoldsLifeSensitivityMark(context.event) && !secretExempt) return undefined;
@@ -1773,8 +1751,6 @@ export class AgentRecallEngine {
     const inScope = (candidate: MemoryEvent) => {
       if (isToolObservationEvent(candidate) && !isPromotedToolObservation(candidate)) return false;
       if (!secretExempt && eventHoldsSecretMark(candidate)) return false;
-      // A window is part of the answer: a daily item's neighbours must obey the same occasion as
-      // the item, or a group query reaches a private turn through the two turns around it (#162).
       if (occasion !== 'private' && !occasionDecisionFor(this.kernel, occasion, {
         projectId: candidate.projectId,
         text: this.eventText(candidate),
@@ -1802,7 +1778,6 @@ export class AgentRecallEngine {
       },
     };
   }
-
   private toAgentSourceContextEvent(event: MemoryEvent): AgentRecallSourceContextEvent {
     const text = this.eventText(event);
     return {
@@ -1828,7 +1803,6 @@ export class AgentRecallEngine {
       text,
     };
   }
-
   private toAgentSourceAnchorFromContextEvent(event: AgentRecallSourceContextEvent): AgentRecallSourceAnchor {
     return {
       eventId: event.eventId,
@@ -1842,7 +1816,6 @@ export class AgentRecallEngine {
       eventOrdinal: event.eventOrdinal,
     };
   }
-
   private toAgentSourceAnchor(event: MemoryEvent): AgentRecallSourceAnchor {
     return {
       eventId: event.eventId,
@@ -1861,13 +1834,10 @@ export class AgentRecallEngine {
       orderingConfidence: event.orderingConfidence,
     };
   }
-
   private eventText(event: MemoryEvent): string {
     return occasionEventText(event);
   }
-
 }
-
 function normalizeQueryText(text: string): string {
   return text.normalize('NFKC').toLowerCase().replace(/[\s\u3000]+/gu, '');
 }

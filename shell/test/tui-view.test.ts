@@ -68,6 +68,12 @@ describe('scroll follow (spec §3)', () => {
 });
 
 describe('degraded kernel (spec §8)', () => {
+  test('the status bar says 记忆在线 rather than naming the kernel', () => {
+    const frame = text(fixtureView('IDLE'));
+    expect(frame).toContain('记忆在线');
+    expect(frame).not.toContain('内核已连接');
+  });
+
   test('a disconnected kernel is a warning in the status bar and a banner in the flow', () => {
     const view = new TuiView();
     view.applyEvent({ name: 'companion_status', payload: { status: { kernelConnected: false, lifecycle: 'IDLE', name: 'cogmem', model: 'mg/x', workspace: '/w', showWorkspace: true, contextTokens: 0, contextSweetSpot: 6_000, costTokens: 0, timeZone: 'UTC' } } });

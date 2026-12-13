@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
 import {
@@ -14,14 +12,13 @@ import {
 import { makeTempDir } from './helpers/tmp.js';
 
 /**
- * The F4 person-entity contract (#158), asserted against the document it claims to implement.
+ * The F4 person-entity contract (#158).
  *
- * Same shape as the F1/F2/F3 contract tests: the document's frozen tables are read back and compared
- * with the code's lists. The behaviour tests below are the ticket's acceptance: nickname / full name
- * / relational term resolve to one stable id (and two relational terms stay two people), a corrected
- * attribute puts the old value in history and out of the default read, and a wrong attachment is
- * undone on the next read. Merge and split are asserted where the ticket says they live — the
- * governed entity merge with its audit log.
+ * The behaviour tests below are the ticket's acceptance: nickname / full name / relational term
+ * resolve to one stable id (and two relational terms stay two people), a corrected attribute puts
+ * the old value in history and out of the default read, and a wrong attachment is undone on the
+ * next read. Merge and split are asserted where the ticket says they live — the governed entity
+ * merge with its audit log.
  */
 
 const scratch = makeTempDir('cogmem-person-contract-');
@@ -36,35 +33,69 @@ afterAll(() => {
   kernel.close();
 });
 
-const markdown = readFileSync(fileURLToPath(new URL('../docs/person-entities.md', import.meta.url)), 'utf8');
-
-/** The text of one heading's section, stopping at the next heading of the same or a higher level. */
-function sectionAfter(heading: string): string {
-  return markdown.split(heading)[1]?.split(/\n#{2,3} /)[0] ?? '';
-}
-
-/** The backticked first column of every table row in a section, in order. */
-function backtickedFirstColumn(section: string): string[] {
-  return [...section.matchAll(/^\|\s*`([A-Za-z][A-Za-z0-9_.-]*)`/gmu)].map((match) => match[1]!);
-}
-
-describe('the contract document and the frozen lists agree', () => {
-  test('the face table is exactly PERSON_API_METHODS, in order', () => {
-    const documented = backtickedFirstColumn(sectionAfter('## The face (frozen)'));
-    expect(documented.length).toBeGreaterThan(0);
-    expect(documented).toEqual([...PERSON_API_METHODS]);
+describe('the frozen lists carry their defined values', () => {
+  test('PERSON_API_METHODS is the frozen face, in order', () => {
+    expect([...PERSON_API_METHODS]).toEqual([
+      'ensurePerson',
+      'resolvePerson',
+      'getPerson',
+      'addAlias',
+      'relate',
+      'relations',
+      'reviseAttribute',
+      'attributes',
+      'attributeHistory',
+      'attachMemory',
+      'detachMemory',
+      'memories',
+      'recall',
+      'graph',
+      'mergePersons',
+      'splitPerson',
+    ]);
   });
 
-  test('the error table is exactly PERSON_ERROR_CODES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Errors (frozen)'))).toEqual([...PERSON_ERROR_CODES]);
+  test('PERSON_ERROR_CODES is the frozen list, in order', () => {
+    expect([...PERSON_ERROR_CODES]).toEqual([
+      'project_id_required',
+      'person_name_required',
+      'person_alias_required',
+      'unknown_person',
+      'not_a_person',
+      'ambiguous_person_reference',
+      'invalid_person_relation_type',
+      'person_relation_self',
+      'person_attribute_key_required',
+      'person_attribute_value_required',
+      'person_evidence_neuron_required',
+      'person_memory_neuron_required',
+      'invalid_limit',
+    ]);
   });
 
-  test('the relation-label table is exactly PERSON_RELATION_TYPES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Relation labels (frozen)'))).toEqual([...PERSON_RELATION_TYPES]);
+  test('PERSON_RELATION_TYPES is the frozen list, in order', () => {
+    expect([...PERSON_RELATION_TYPES]).toEqual([
+      'spouse_of',
+      'partner_of',
+      'parent_of',
+      'child_of',
+      'sibling_of',
+      'friend_of',
+      'colleague_of',
+      'related_to',
+    ]);
   });
 
-  test('the field table is exactly PERSON_FIELDS, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Person fields (frozen)'))).toEqual([...PERSON_FIELDS]);
+  test('PERSON_FIELDS is the frozen field set, in order', () => {
+    expect([...PERSON_FIELDS]).toEqual([
+      'personId',
+      'canonicalName',
+      'aliases',
+      'projectId',
+      'status',
+      'createdAt',
+      'updatedAt',
+    ]);
   });
 
   test('every frozen method exists on the directory, and the version constant is 1', () => {

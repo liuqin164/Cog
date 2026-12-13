@@ -3,21 +3,18 @@ import type { RunSummary } from '../state/agent-loop.ts';
 import { SecretRedactor } from '../kernel-host.ts';
 import type { TraceLog } from '../trace.ts';
 import type { NativePlugin } from './host.ts';
-
+let pendingCorrection: { projectId: string; from: string; to: string } | undefined;
 export const MAX_CAPTURED_TOOL_RESULT_CHARS = 48_000;
 const MEMORY_REQUEST_RE = /记住|不要忘记|别忘记|remember|don't forget/i;
 const TOOL_REFERENCE_RE = /工具|读取|读到|文件|结果|这条|这个|tool|read|result/i;
 const TOOL_OBSERVATION_PROMOTED_KEY = 'toolObservationPromoted';
-
 function promotesToolObservations(userText: string): boolean {
   return MEMORY_REQUEST_RE.test(userText) && TOOL_REFERENCE_RE.test(userText);
 }
-
 function boundToolResult(text: string): string {
   if (text.length <= MAX_CAPTURED_TOOL_RESULT_CHARS) return text;
   return `${text.slice(0, MAX_CAPTURED_TOOL_RESULT_CHARS)}\n\n[tool result truncated: ${text.length - MAX_CAPTURED_TOOL_RESULT_CHARS} chars omitted]`;
 }
-
 export interface CaptureServiceOptions {
   backend: KernelAgentMemoryBackend;
   kernel: MemoryKernel;
@@ -29,7 +26,6 @@ export interface CaptureServiceOptions {
   trace?: TraceLog;
   paused?: () => boolean;
 }
-
 export interface CaptureResult {
   turnId: string;
   userEventId?: string;
@@ -39,7 +35,6 @@ export interface CaptureResult {
   redactionCount: number;
   receipt?: AgentTurnReceipt;
 }
-
 export interface CapturedTurn {
   userEventId: string;
   assistantEventIds: string[];
@@ -48,18 +43,14 @@ export interface CapturedTurn {
   redactionCount: number;
   userText: string;
 }
-
 export class CaptureService {
   private readonly redactor: SecretRedactor;
-
   constructor(private readonly options: CaptureServiceOptions) {
     this.redactor = options.redactor ?? new SecretRedactor();
   }
-
   paused(): boolean {
     return this.options.paused?.() === true;
   }
-
   recordMessage(input: {
     threadId: string;
     turnId: string;
@@ -94,7 +85,6 @@ export class CaptureService {
     });
     return { event, redactions: markTotal(marked.metadata), turnSeq };
   }
-
   async recordToolCall(input: {
     threadId: string;
     turnId: string;
@@ -125,7 +115,6 @@ export class CaptureService {
     });
     return { event, redactions: markTotal(marked.metadata) };
   }
-
   async recordToolResult(input: {
     threadId: string;
     turnId: string;
@@ -163,7 +152,6 @@ export class CaptureService {
     });
     return { event, redactions: markTotal(marked.metadata) };
   }
-
   async finalizeRun(summary: RunSummary, threadId: string, captured: CapturedTurn): Promise<CaptureResult> {
     if (this.paused()) {
       this.options.trace?.append('capture_paused', {
@@ -210,7 +198,6 @@ export class CaptureService {
       ...(result.receipt ? { receipt: result.receipt } : {}),
     };
   }
-
   async captureRun(summary: RunSummary, threadId: string): Promise<CaptureResult> {
     if (this.paused()) {
       this.options.trace?.append('capture_paused', {
@@ -292,7 +279,6 @@ export class CaptureService {
       });
       toolResultEventIds.push(event.eventId);
     }
-
     this.options.trace?.append('capture_run', {
       runId: summary.runId,
       turnId: summary.turnId,
@@ -310,7 +296,6 @@ export class CaptureService {
       ...(result.receipt ? { receipt: result.receipt } : {}),
     };
   }
-
   private async captureAutonomousRun(summary: RunSummary, threadId: string): Promise<CaptureResult> {
     const { backend, agentId, projectId, sessionId } = this.options;
     const assistant = this.redactor.mark(summary.assistantText || '(no assistant text)');
@@ -385,7 +370,6 @@ export class CaptureService {
     });
     return { turnId: summary.turnId, assistantEventId, toolCallEventIds, toolResultEventIds, redactionCount };
   }
-
   async captureTerminalRecord(text: string, threadId: string, title = 'terminal record'): Promise<MemoryEvent | undefined> {
     if (this.paused()) {
       this.options.trace?.append('capture_paused', { kind: 'terminal-record', threadId, chars: text.length });
@@ -405,11 +389,9 @@ export class CaptureService {
     });
   }
 }
-
 function markTotal(metadata: Record<string, unknown>): number {
   return Number((metadata.secretFindings as { total?: number } | undefined)?.total ?? 0);
 }
-
 function mergeMarks(list: Array<Record<string, unknown>>): Record<string, unknown> {
   let total = 0;
   let chars = 0;
@@ -420,16 +402,13 @@ function mergeMarks(list: Array<Record<string, unknown>>): Record<string, unknow
   if (total === 0) return {};
   return { secretFindings: { total }, redaction: { count: total, chars } };
 }
-
 export interface CapturePluginConfig {
   agentId: string;
   projectId: string;
   sessionId: string;
   channel?: () => string;
-  /** The shell's `/pause` gate; see {@link CaptureServiceOptions.paused}. */
   paused?: () => boolean;
 }
-
 export function capturePlugin(config: CapturePluginConfig): NativePlugin {
   return {
     name: 'capture',
@@ -531,6 +510,23 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
             if (!buffer.userEventId) {
               buffer.userEventId = written.event.eventId;
               buffer.primaryUserText = content;
+              const ordinal = /^\s*第\s*([一二三1-3])\s*(?:条|个)\s*[。.!！]?\s*$/u.exec(content)?.[1];
+              const ordinalIndex = ordinal ? '一二三'.indexOf(ordinal) : -1;
+              const ordinalPosition = ordinalIndex >= 0 ? ordinalIndex : ordinal ? Number(ordinal) - 1 : -1;
+              const selected = ordinal && pendingCorrection?.projectId === config.projectId && ordinalPosition >= 0
+                ? kernel.commitments.list({ projectId: config.projectId, now: Date.now(), statuses: ['pending', 'due_soon', 'overdue'], limit: 100 }).filter((entry) => entry.content.includes(pendingCorrection!.from))[ordinalPosition]
+                : undefined;
+              if (selected && pendingCorrection) {
+                kernel.commitments.correctContent({ projectId: config.projectId, commitmentId: selected.commitmentId, content: selected.content.replace(pendingCorrection.from, pendingCorrection.to), evidenceEventId: written.event.eventId, now: Date.now() });
+                pendingCorrection = undefined;
+              } else {
+                const correction = kernel.commitments.correctContentFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+                pendingCorrection = correction.status === 'ambiguous' && correction.from && correction.to ? { projectId: config.projectId, from: correction.from, to: correction.to } : undefined;
+              }
+              kernel.commitments.changeRecurrenceFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              kernel.commitments.completeBatchFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              kernel.commitments.cancelBatchFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              kernel.commitments.cancelMinuteFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
             }
           }
         }
@@ -638,6 +634,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
             const result = await service.captureRun(summary, threadId);
             if (result.receipt) await eventBus.emit('commitment_receipt', result.receipt);
           }
+          kernel.commitments.compile({ projectId: config.projectId, now: Date.now() });
         } catch (error) {
           trace?.append('capture_failed', {
             runId,

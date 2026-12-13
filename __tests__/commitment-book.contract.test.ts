@@ -527,3 +527,137 @@ describe('a busy ledger still sees its newest turn', () => {
     expect(kernel.commitments.surfaceDue({ projectId, now: entries[0]!.dueAt! })).toHaveLength(0);
   }, 30_000);
 });
+
+describe('reschedule moves the due instant on an explicit owner instruction', () => {
+  test('the new instant drives status, surfacing and replay; the old occurrence is silent', () => {
+    const projectId = 'commitment-reschedule';
+    const now = Date.UTC(2026, 10, 15, 9);
+    say({ projectId, text: '我明天把文件发你。', occurredAt: now });
+    kernel.commitments.compile({ projectId, now: now + 1_000 });
+    const entry = kernel.commitments.list({ projectId, now: now + 1_000 })[0]!;
+    const newDue = now + 5 * DAY;
+
+    const moved = kernel.commitments.reschedule({
+      projectId, commitmentId: entry.commitmentId, dueAt: newDue, reason: '用户说不是明天，是下周', now: now + 2_000,
+    });
+    expect(moved.dueAt).toBe(newDue);
+    expect(moved.status).toBe('pending');
+    expect(moved.version).toBe(entry.version + 1);
+    const row = kernel.commitments.audit({ projectId, commitmentId: entry.commitmentId })
+      .find((candidate) => candidate.eventType === 'COMMITMENT_RESCHEDULED')!;
+    expect(row.payload.dueAt).toBe(newDue);
+    expect(row.payload.reason).toBe('用户说不是明天，是下周');
+
+    expect(kernel.commitments.surfaceDue({ projectId, now: entry.dueAt! })).toEqual([]);
+    expect(kernel.commitments.surfaceDue({ projectId, now: newDue })).toHaveLength(1);
+    // Replaying the ledger (a later read) keeps the override.
+    expect(kernel.commitments.list({ projectId, now: now + 3_000 })[0]!.dueAt).toBe(newDue);
+  });
+
+  test('unknown, invalid and closed promises are refused or unchanged', () => {
+    const projectId = 'commitment-reschedule-guards';
+    const now = Date.UTC(2026, 10, 15, 9);
+    expect(() => kernel.commitments.reschedule({ projectId, commitmentId: 'missing', dueAt: now + DAY }))
+      .toThrow('commitment_unknown');
+
+    say({ projectId, text: '我明天把文件发你。', occurredAt: now });
+    kernel.commitments.compile({ projectId, now: now + 1_000 });
+    const entry = kernel.commitments.list({ projectId, now: now + 1_000 })[0]!;
+    expect(() => kernel.commitments.reschedule({ projectId, commitmentId: entry.commitmentId, dueAt: Number.NaN }))
+      .toThrow('invalid_commitment_due');
+    expect(() => kernel.commitments.reschedule({ projectId, commitmentId: entry.commitmentId, dueAt: 0 }))
+      .toThrow('invalid_commitment_due');
+
+    const word = say({ projectId, text: '算了，不用发了。', occurredAt: now + 2_000 });
+    kernel.commitments.cancel({ projectId, commitmentId: entry.commitmentId, evidenceEventId: word.eventId, now: now + 3_000 });
+    const unchanged = kernel.commitments.reschedule({ projectId, commitmentId: entry.commitmentId, dueAt: now + 7 * DAY });
+    expect(unchanged.status).toBe('cancelled');
+    expect(unchanged.dueAt).toBe(entry.dueAt);
+  });
+});
+
+describe('two phrasings of one promise open one entry', () => {
+  test('same owner, same due, shared cues: one entry and one reminder', () => {
+    const projectId = 'commitment-duplicate';
+    const now = Date.UTC(2026, 11, 11, 1);
+    say({ projectId, text: '明天下午三点交报告。', occurredAt: now });
+    say({ projectId, text: '记得啊，明天15:00前报告要交。', occurredAt: now + 60_000 });
+    kernel.commitments.compile({ projectId, now: now + 120_000 });
+    const entries = kernel.commitments.list({ projectId, now: now + 120_000 });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.dueAt).toBe(Date.UTC(2026, 11, 12, 15));
+    expect(kernel.commitments.surfaceDue({ projectId, now: entries[0]!.dueAt! })).toHaveLength(1);
+    expect(kernel.commitments.surfaceDue({ projectId, now: entries[0]!.dueAt! + 1 })).toEqual([]);
+  });
+});
+
+describe('an implicit pickup completion closes the pickup promise', () => {
+  test('孩子接回来了 closes; 孩子还没接 does not', () => {
+    const projectId = 'commitment-pickup';
+    const now = Date.UTC(2026, 11, 14, 1);
+    say({ projectId, text: '我下午三点接孩子。', occurredAt: now });
+    kernel.commitments.compile({ projectId, now: now + 1_000 });
+    const entry = kernel.commitments.list({ projectId, now: now + 1_000 })[0]!;
+    expect(entry.content).toContain('接孩子');
+    expect(kernel.commitments.surfaceDue({ projectId, now: entry.dueAt! })).toHaveLength(1);
+    say({ projectId, text: '孩子还没接。', occurredAt: entry.dueAt! + 60_000 });
+    kernel.commitments.compile({ projectId, now: entry.dueAt! + 120_000 });
+    expect(kernel.commitments.list({ projectId, now: entry.dueAt! + 120_000 })[0]!.status).not.toBe('completed');
+    say({ projectId, text: '孩子接回来了。', occurredAt: entry.dueAt! + 180_000 });
+    kernel.commitments.compile({ projectId, now: entry.dueAt! + 240_000 });
+    expect(kernel.commitments.list({ projectId, now: entry.dueAt! + 240_000 })[0]!.status).toBe('completed');
+  });
+});
+
+describe('distinct promises at the same instant are not deduped', () => {
+  test('交月度报告 vs 交季度报告 stay two entries', () => {
+    const projectId = 'commitment-distinct';
+    const now = Date.UTC(2026, 11, 11, 1);
+    say({ projectId, text: '明天上午10:00交月度报告。', occurredAt: now });
+    say({ projectId, text: '明天上午10:00交季度报告。', occurredAt: now + 60_000 });
+    kernel.commitments.compile({ projectId, now: now + 120_000 });
+    expect(kernel.commitments.list({ projectId, now: now + 120_000 })).toHaveLength(2);
+  });
+});
+
+describe('a bare 做完了 after one reminder closes that promise', () => {
+  test('status completed, one closed row, and no later reminder', () => {
+    const projectId = 'commitment-bare-done';
+    const now = Date.UTC(2026, 11, 14, 1);
+    say({ projectId, text: '我明天下午三点交报告。', occurredAt: now });
+    kernel.commitments.compile({ projectId, now: now + 1_000 });
+    const entry = kernel.commitments.list({ projectId, now: now + 1_000 })[0]!;
+    expect(kernel.commitments.surfaceDue({ projectId, now: entry.dueAt! })).toHaveLength(1);
+
+    say({ projectId, text: '做完了。', occurredAt: entry.dueAt! + 60_000 });
+    kernel.commitments.compile({ projectId, now: entry.dueAt! + 120_000 });
+    expect(kernel.commitments.list({ projectId, now: entry.dueAt! + 120_000 })[0]!.status).toBe('completed');
+    expect(kernel.commitments.surfaceDue({ projectId, now: entry.dueAt! + 180_000 })).toEqual([]);
+    expect(kernel.commitments.audit({ projectId, commitmentId: entry.commitmentId })
+      .filter((row) => row.eventType === 'COMMITMENT_CLOSED')).toHaveLength(1);
+  });
+
+  test('我做完了 also closes the single surfaced promise', () => {
+    const projectId = 'commitment-bare-done-first-person';
+    const now = Date.UTC(2026, 11, 14, 1);
+    say({ projectId, text: '我明天下午三点交报告。', occurredAt: now });
+    kernel.commitments.compile({ projectId, now: now + 1_000 });
+    const entry = kernel.commitments.list({ projectId, now: now + 1_000 })[0]!;
+    kernel.commitments.surfaceDue({ projectId, now: entry.dueAt! });
+    say({ projectId, text: '我做完了。', occurredAt: entry.dueAt! + 60_000 });
+    kernel.commitments.compile({ projectId, now: entry.dueAt! + 120_000 });
+    expect(kernel.commitments.list({ projectId, now: entry.dueAt! + 120_000 })[0]!.status).toBe('completed');
+  });
+
+  test('the same words with two surfaced promises close neither', () => {
+    const projectId = 'commitment-bare-done-ambiguous';
+    const now = Date.UTC(2026, 11, 14, 1);
+    for (const text of ['我明天下午三点交报告。', '我明天下午四点交房租。']) say({ projectId, text, occurredAt: now });
+    kernel.commitments.compile({ projectId, now: now + 1_000 });
+    const entries = kernel.commitments.list({ projectId, now: now + 1_000 });
+    for (const entry of entries) kernel.commitments.surfaceDue({ projectId, now: entry.dueAt! });
+    say({ projectId, text: '做完了。', occurredAt: now + 2 * 86400000 });
+    kernel.commitments.compile({ projectId, now: now + 2 * 86400000 + 1_000 });
+    expect(kernel.commitments.list({ projectId, now: now + 2 * 86400000 + 2_000 }).every((entry) => entry.status !== 'completed')).toBe(true);
+  });
+});

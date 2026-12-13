@@ -308,7 +308,7 @@ describe('the run-budget switch (#542)', () => {
     try {
       expect(second.config.runBudgetEnabled).toBe(false);
       const receipt = await second.runCommand('status');
-      expect(receipt.text).toContain('运行预算笼：关');
+      expect(receipt.text).toContain('运行预算笼已关');
     } finally {
       await second.stop();
     }

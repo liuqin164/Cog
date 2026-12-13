@@ -1,14 +1,6 @@
-/**
- * F1/F2/F6 probes: what the kernel's exported surface can and cannot do for a resident companion.
- *
- * Each probe drives the exported API and records the concrete absence it hit. Nothing here calls an
- * internal module or a private field; the point is to describe the public surface a host actually has.
- */
 import * as cogmem from 'cogmem';
 import type { KernelAgentMemoryBackend, MemoryKernel } from 'cogmem';
-
 export type GapDisposition = 'amend-f-ticket' | 'new-ticket';
-
 export interface GapProbe {
   id: string;
   title: string;
@@ -17,12 +9,10 @@ export interface GapProbe {
   kernelMissing: string[];
   proposal: string;
 }
-
 export interface GapProbeResult {
   generatedAt: string;
   probes: GapProbe[];
 }
-
 export interface GapProbeInput {
   kernel: MemoryKernel;
   backend: KernelAgentMemoryBackend;
@@ -30,13 +20,10 @@ export interface GapProbeInput {
   agentId: string;
   sessionId: string;
 }
-
 export async function runGapProbes(input: GapProbeInput): Promise<GapProbeResult> {
   const { kernel, backend, projectId, agentId, sessionId } = input;
   const probes: GapProbe[] = [];
   const publicApi = cogmem as unknown as Record<string, unknown>;
-
-  // ── F1: a read-only event stream with a cursor, push or pull ────────────────
   const evidenceEvent = kernel.recordRawEvent({
     projectId,
     threadId: `probe-${Date.now()}`,
@@ -66,8 +53,6 @@ export async function runGapProbes(input: GapProbeInput): Promise<GapProbeResult
     ],
     proposal: 'F1 keeps its shape and adds the acceptance that the surface is exported from public.ts, not reachable only through kernel.eventStore.',
   });
-
-  // ── F2: time context, wake-intent registration and due-time *events* ───────
   const dueAt = Date.now() - 1_000;
   kernel.recordRawEvent({
     projectId,
@@ -120,8 +105,6 @@ export async function runGapProbes(input: GapProbeInput): Promise<GapProbeResult
       proposal: 'Amend F2: the intent and the context block are kernel public surface; the shell must not compute silence from the clock in its own plugin.',
     });
   }
-
-  // ── F6: an emergence candidate surface with reason/confidence/sensitivity ──
   await backend.rememberTurnWithResult({
     agentId,
     projectId,
@@ -153,13 +136,8 @@ export async function runGapProbes(input: GapProbeInput): Promise<GapProbeResult
     ],
     proposal: 'Amend F6: the candidate surface must be a kernel call, not a recall-with-a-query the shell constructs; the sensitivity grade travels on the candidate.',
   });
-
-  // F-MCP (no public host-mode MCP transport or profile table) was withdrawn by #200 R2: the shell
-  // no longer serves an outward MCP face, so a public transport factory is not a gap for it.
-
   return { generatedAt: new Date().toISOString(), probes };
 }
-
 export function renderGapsMarkdown(result: GapProbeResult): string {
   const lines = [
     `## #165 stage-one gap probes (${result.generatedAt})`,

@@ -1,5 +1,4 @@
 import { createHash } from 'crypto';
-
 import { isOperationalNoiseText } from '../recall/RecallGovernance.js';
 import type { DeepWriteCandidateInput, DeepWriteCandidateRecord } from '../store/DeepWriteCandidateStore.js';
 import type { DeepWriteCandidateStore } from '../store/DeepWriteCandidateStore.js';
@@ -28,7 +27,6 @@ import {
   type PriorContextSlice,
   type PriorContextSourceRef,
 } from './PriorContext.js';
-
 export interface DreamCuratorRunOptions {
   projectId?: string;
   limit?: number;
@@ -49,7 +47,6 @@ export interface DreamCuratorRunOptions {
   attemptGeneration?: number;
   priorContextProvider?: PriorContextProvider;
 }
-
 export interface DreamCuratorRunResult {
   runId?: string;
   projectId?: string;
@@ -66,7 +63,6 @@ export interface DreamCuratorRunResult {
   semanticProcessorReason?: string;
   semanticProcessorError?: string;
 }
-
 export interface DreamCuratorWorkerDeps {
   taxonomy?: MemoryTaxonomy;
   eventStore: EventStore;
@@ -78,7 +74,6 @@ export interface DreamCuratorWorkerDeps {
   memoryFrameStore?: MemoryFrameStore;
   semanticProcessor?: StructuredSemanticProcessor;
 }
-
 interface DreamEvidence {
   eventId: string;
   role?: string;
@@ -105,16 +100,13 @@ interface DreamEvidence {
     orderingConfidence?: string;
   };
 }
-
 const PREFERENCE_PATTERN = /((?:以后|今后)[^。！？.!?\n]{0,40}(?:别|不要|不再)|请以后|以后请|我(?:更|不)?(?:喜欢|偏好|讨厌)|i (?:prefer|like|hate|dislike)\b)/iu;
 const CORRECTION_PATTERN = /((?:^|[。！？.!?\s])不[，,]|(?<!对)不对|(?<!是)不是|纠正|更正|应该是|推翻|修正|actually|correction|instead)/iu;
 const LEADING_CORRECTION_PATTERN = /^\s*不[，,]/u;
 const CURATOR_EPISODE_CHAR_BUDGET = 24000;
 const CURATOR_MIN_EVENT_CHARS = 200;
-
 export class DreamCuratorWorker {
   constructor(private readonly deps: DreamCuratorWorkerDeps) {}
-
   async run(options: DreamCuratorRunOptions = {}): Promise<DreamCuratorRunResult> {
     const before = this.deps.dreamLedgerStore.getStatus(options.projectId);
     const explicitEpisodeRun = Array.isArray(options.eventIds);
@@ -141,7 +133,6 @@ export class DreamCuratorWorker {
         candidates: [],
       };
     }
-
     const now = options.now ?? Date.now();
     const frameIds: string[] = [];
     let semanticProcessorUnavailable = false;
@@ -281,7 +272,6 @@ export class DreamCuratorWorker {
     const status = explicitEpisodeRun
       ? before
       : this.deps.dreamLedgerStore.markDreamed(options.projectId, maxGlobalSeq, now);
-
     return {
       runId: run.runId,
       projectId: options.projectId,
@@ -301,7 +291,6 @@ export class DreamCuratorWorker {
       semanticProcessorError,
     };
   }
-
   private async buildCandidates(
     events: MemoryEvent[],
     options: DreamCuratorRunOptions,
@@ -311,7 +300,6 @@ export class DreamCuratorWorker {
     const status = options.mode === 'shadow' ? 'shadow' : 'candidate';
     const candidates: Array<Omit<DeepWriteCandidateInput, 'runId'>> = [];
     const userEvents = events.filter((event) => event.role === 'user');
-
     if (userEvents.length > 0) {
       candidates.push({
         candidateType: 'summary',
@@ -336,7 +324,6 @@ export class DreamCuratorWorker {
         createdAt: now,
       });
     }
-
     for (const event of userEvents) {
       const text = eventText(event);
       if (PREFERENCE_PATTERN.test(text)) {
@@ -395,7 +382,6 @@ export class DreamCuratorWorker {
         });
       }
     }
-
     if (options.episodeType === 'decision' || options.semanticSummary?.candidateTypes.includes('decision')) {
       const decisionEvidence = userEvents.length ? userEvents : events;
       candidates.push({
@@ -418,7 +404,6 @@ export class DreamCuratorWorker {
         createdAt: now,
       });
     }
-
     const relationByEvent = new Map((options.episodeRelations || []).map((item) => [item.eventId, item.relation]));
     for (let index = 0; index < events.length; index += 1) {
       const confirmation = events[index];
@@ -454,7 +439,6 @@ export class DreamCuratorWorker {
         });
       }
     }
-
     for (const event of events) {
       if (event.rawEventType === 'tool_result' && event.parentEventId) {
         candidates.push({
@@ -475,15 +459,11 @@ export class DreamCuratorWorker {
         });
       }
     }
-
     candidates.push(...this.buildSemanticOrganizationCandidates(events, now, status, options));
-
     const providerCandidates = await this.buildProviderCandidates(events, options, now, status);
     candidates.push(...providerCandidates);
-
     return candidates;
   }
-
   private async buildProviderCandidates(
     events: MemoryEvent[],
     options: DreamCuratorRunOptions,
@@ -492,7 +472,6 @@ export class DreamCuratorWorker {
   ): Promise<Array<Omit<DeepWriteCandidateInput, 'runId'>>> {
     const generate = this.resolveGenerateText(options);
     if (!generate) return [];
-
     const systemPrompt = [
       'You are the Cogmem Memory Curator / Dream Worker.',
       'You inspect raw chronological ledger events and propose memory governance candidates only.',
@@ -526,7 +505,6 @@ export class DreamCuratorWorker {
       '- normal: perform bounded deduplication and conflict hints inside the supplied episode and prior context; when a prior value differs, emit one update naming the old and the new value.',
       '- deep: inspect consistency across all supplied raw events, but never invent or scan evidence outside them.',
     ].join('\n');
-
     const priorContext = this.buildPriorContext(events, options);
     const userPrompt = JSON.stringify({
       task: 'Generate candidate-only memory curation output.',
@@ -598,7 +576,6 @@ export class DreamCuratorWorker {
         ],
       },
     });
-
     let raw = '';
     try {
       raw = await generate(systemPrompt, userPrompt);
@@ -624,7 +601,6 @@ export class DreamCuratorWorker {
       priorContext?.items.flatMap((item) => item.sourceRefs) ?? [],
     );
   }
-
   private flattenProviderCandidates(
     parsed: Record<string, unknown>,
     events: MemoryEvent[],
@@ -656,29 +632,24 @@ export class DreamCuratorWorker {
     const bucketsRecord = !hasTopLevelBuckets && parsed.candidates && typeof parsed.candidates === 'object' && !Array.isArray(parsed.candidates)
       ? parsed.candidates as Record<string, unknown>
       : parsed;
-
     for (const [bucket, candidateType, promotionTargetType] of buckets) {
       const values = Array.isArray(bucketsRecord[bucket]) ? bucketsRecord[bucket] as unknown[] : [];
       for (const value of values) {
         if (!value || typeof value !== 'object') continue;
-
         const record = value as Record<string, unknown>;
         const rawEvidenceIds = Array.isArray(record.evidenceEventIds)
           ? record.evidenceEventIds.map((id) => String(id)).filter(Boolean)
           : [];
-
         if (requireExactEvidence && (
           rawEvidenceIds.length === 0
           || rawEvidenceIds.includes('all')
           || rawEvidenceIds.some((id) => !validEventIds.has(id))
         )) continue;
-
         if (isUserOwnedDurableProviderBucket(bucket)) {
           if (rawEvidenceIds.length === 0) continue;
           if (rawEvidenceIds.includes('all')) continue;
           if (rawEvidenceIds.some((id) => !validEventIds.has(id))) continue;
         }
-
         if (bucket === 'conflictCandidates') {
           if (!hasPairedConflictClaims(record)) continue;
           const distinctEvidenceIds = new Set(rawEvidenceIds);
@@ -690,14 +661,11 @@ export class DreamCuratorWorker {
             continue;
           }
         }
-
         const evidence = this.providerEvidenceFor(record, events);
         if (evidence.length === 0) continue;
-
         if (isUserOwnedDurableProviderBucket(bucket) && !evidence.some((item) => item.role === 'user')) {
           continue;
         }
-
         const requiresReview = isUserOwnedDurableProviderBucket(bucket) && status !== 'shadow';
         candidates.push({
           candidateType,
@@ -724,7 +692,6 @@ export class DreamCuratorWorker {
     }
     return candidates;
   }
-
   private buildSemanticOrganizationCandidates(
     events: MemoryEvent[],
     now: number,
@@ -734,12 +701,10 @@ export class DreamCuratorWorker {
     const candidates: Array<Omit<DeepWriteCandidateInput, 'runId'>> = [];
     const readable = events.filter((event) => eventText(event).trim());
     if (readable.length === 0) return candidates;
-
     const combined = readable.map(eventText).join('\n');
     const topics = extractTopics(combined);
     const topicPath = inferTopicPath(combined, topics);
     const semanticTags = inferSemanticTags(combined, topics);
-
     if (semanticTags.length > 0) {
       candidates.push({
         candidateType: 'semantic_tags',
@@ -759,7 +724,6 @@ export class DreamCuratorWorker {
         createdAt: now,
       });
     }
-
     for (const event of readable) {
       const text = eventText(event);
       const eventTopics = extractTopics(text);
@@ -785,28 +749,23 @@ export class DreamCuratorWorker {
         createdAt: now,
       });
     }
-
     for (let index = 0; index < readable.length - 1; index += 1) {
       const current = readable[index];
       const next = readable[index + 1];
-
       if (!current.sessionId || !next.sessionId || current.sessionId !== next.sessionId) continue;
       if (current.threadId && next.threadId && current.threadId !== next.threadId) continue;
       if (current.orderingConfidence === 'low' || next.orderingConfidence === 'low') continue;
       const nextRelation = options.episodeRelations?.find((item) => item.eventId === next.eventId)?.relation;
       if (nextRelation && ['hard_topic_switch', 'ambiguous_shift', 'starts_new_topic', 'switches_topic'].includes(nextRelation)) continue;
-
       const relation = current.role === 'user' && next.role === 'assistant'
         ? 'answered_by'
         : next.parentEventId === current.eventId
           ? next.causalityType || 'caused'
           : 'chronologically_followed_by';
-
       const relationSummary = [
         `${current.role || current.rawEventType || 'event'}: ${truncate(eventText(current), 140)}`,
         `${next.role || next.rawEventType || 'event'}: ${truncate(eventText(next), 140)}`,
       ].join('\n');
-
       candidates.push({
         candidateType: 'semantic_relation',
         status,
@@ -826,7 +785,6 @@ export class DreamCuratorWorker {
         createdAt: now,
       });
     }
-
     if (readable.length >= 2 && semanticTags.length > 0) {
       candidates.push({
         candidateType: 'edge_adjustment',
@@ -846,10 +804,8 @@ export class DreamCuratorWorker {
         createdAt: now,
       });
     }
-
     return candidates;
   }
-
   private providerEvidenceFor(record: Record<string, unknown>, events: MemoryEvent[]): DreamEvidence[] {
     const rawIds = Array.isArray(record.evidenceEventIds) ? record.evidenceEventIds : [];
     const ids = rawIds.map((id) => String(id)).filter(Boolean);
@@ -858,7 +814,6 @@ export class DreamCuratorWorker {
       : events.filter((event) => ids.includes(event.eventId));
     return selected.map((event) => this.toEvidence(event));
   }
-
   private providerDiagnosticCandidate(
     events: MemoryEvent[],
     now: number,
@@ -888,7 +843,6 @@ export class DreamCuratorWorker {
         && content.detail === detailText;
     });
     if (existing) return undefined;
-
     return {
       candidateType: 'diagnostic_conclusion',
       status: 'rejected',
@@ -919,7 +873,6 @@ export class DreamCuratorWorker {
       createdAt: now,
     };
   }
-
   private supersedeProviderWarnings(projectId: string | undefined): void {
     const warnings = this.deps.candidateStore.listCandidates({
       projectId,
@@ -938,7 +891,6 @@ export class DreamCuratorWorker {
       });
     }
   }
-
   private buildPriorContext(events: MemoryEvent[], options: DreamCuratorRunOptions): PriorContextSlice | undefined {
     const keys = priorContextKeys(events);
     if (keys.length === 0) return undefined;
@@ -952,20 +904,17 @@ export class DreamCuratorWorker {
     });
     return slice.items.length > 0 ? slice : undefined;
   }
-
   private resolveGenerateText(options: DreamCuratorRunOptions): TextGenerateFn | undefined {
     if (options.generateText) return options.generateText;
     if (!this.deps.modelRegistry || this.deps.modelRegistry.isRuleOnly('memory')) return undefined;
     return this.deps.modelRegistry.getTextGenerator('memory');
   }
-
   private resolveProviderConfig(options: DreamCuratorRunOptions): { provider: string; modelName?: string } {
     if (options.generateText) return { provider: 'explicit_generateText', modelName: 'custom' };
     if (!this.deps.modelRegistry) return { provider: 'rule_only' };
     const role = this.deps.modelRegistry.getRoleConfig('memory');
     return { provider: role.provider, modelName: role.modelName };
   }
-
   private isDreamableEvent(event: MemoryEvent): boolean {
     const text = eventText(event);
     if (!text.trim()) return false;
@@ -978,7 +927,6 @@ export class DreamCuratorWorker {
     }
     return true;
   }
-
   private toEvidence(event: MemoryEvent): DreamEvidence {
     return {
       eventId: event.eventId,
@@ -1007,43 +955,36 @@ export class DreamCuratorWorker {
       },
     };
   }
-
   private singleSessionId(events: MemoryEvent[]): string | undefined {
     const sessionIds = new Set(events.map((event) => event.sessionId).filter((id): id is string => Boolean(id)));
     return sessionIds.size === 1 ? [...sessionIds][0] : undefined;
   }
 }
-
 function hasPairedConflictClaims(record: Record<string, unknown>): boolean {
   const incoming = String(record.newStatement || record.newValue || record.claim || '').trim();
   const prior = String(record.possiblySupersededStatement || record.priorStatement || record.previousValue || '').trim();
   return incoming.length > 0 && prior.length > 0 && incoming !== prior;
 }
-
 function isExplicitCorrectionCandidate(text: string): boolean {
   if (!CORRECTION_PATTERN.test(text)) return false;
   if (LEADING_CORRECTION_PATTERN.test(text)) return true;
   return !/[?？]\s*$/u.test(text);
 }
-
 function eventText(event: MemoryEvent): string {
   return eventTextForMemory(event);
 }
-
 function isToolOrTaskEvent(event: MemoryEvent): boolean {
   return event.role === 'tool'
     || event.rawEventType === 'tool_call'
     || event.rawEventType === 'tool_result'
     || event.rawEventType === 'task_event';
 }
-
 function curatorRoleTextLimit(event: MemoryEvent): number {
   if (isToolOrTaskEvent(event)) return 1200;
   if (event.role === 'user') return 8000;
   if (event.role === 'assistant') return 3000;
   return 1200;
 }
-
 function sliceCuratorText(text: string, limit: number): { text: string; truncated: boolean } {
   if (text.length <= limit) return { text, truncated: false };
   const head = Math.ceil(limit / 2);
@@ -1054,7 +995,6 @@ function sliceCuratorText(text: string, limit: number): { text: string; truncate
     truncated: true,
   };
 }
-
 function curatorPromptRows(events: MemoryEvent[]): Array<{ event: MemoryEvent; text: string; limit: number }> {
   const rows = events.map((event) => {
     const text = eventText(event);
@@ -1078,7 +1018,6 @@ function curatorPromptRows(events: MemoryEvent[]): Array<{ event: MemoryEvent; t
   }
   return rows;
 }
-
 function framePromptEvents(events: MemoryEvent[]): Array<{ eventId: string; role?: string; occurredAt: number; text: string }> {
   return curatorPromptRows(events).map((row) => ({
     eventId: row.event.eventId,
@@ -1087,28 +1026,24 @@ function framePromptEvents(events: MemoryEvent[]): Array<{ eventId: string; role
     text: sliceCuratorText(row.text, row.limit).text,
   }));
 }
-
 function summarizeEvents(events: MemoryEvent[]): string {
   return events
     .slice(0, 12)
     .map((event) => `${event.role || event.rawEventType || 'event'}: ${truncate(eventText(event), 180)}`)
     .join('\n');
 }
-
 function preferencePredicate(text: string): string {
   if (/不要|别|never|do not|don't|边界|boundary/iu.test(text)) return 'constraint';
   if (/长期目标|目标是|goal/iu.test(text)) return 'goal';
   if (/必须|一定要|本地优先|must|local-first/iu.test(text)) return 'operating_constraint';
   return 'preference';
 }
-
 function preferenceCategory(text: string): string {
   if (/不要|别|never|do not|don't|边界|boundary/iu.test(text)) return 'project_constraint';
   if (/长期目标|目标是|goal/iu.test(text)) return 'long_term_goal';
   if (/必须|一定要|本地优先|must|local-first/iu.test(text)) return 'operating_preference';
   return 'user_preference';
 }
-
 function preferenceTags(text: string): string[] {
   const tags = ['source:rule_extraction'];
   if (/记忆内核|CogMem|cogmem|OpenClaw|Hermes|Obsidian|wiki/iu.test(text)) tags.push('scope:project');
@@ -1117,7 +1052,6 @@ function preferenceTags(text: string): string[] {
   if (/长期目标|目标是|goal/iu.test(text)) tags.push('kind:goal');
   return tags;
 }
-
 function extractTopics(text: string): string[] {
   const topics: string[] = [];
   for (const topic of ['CogMem', 'cogmem', 'OpenClaw', 'Hermes', 'Obsidian', 'wiki', '记忆内核', '记忆黑盒', '上下文噪声', 'source locator', 'raw ledger', 'local-first']) {
@@ -1125,7 +1059,6 @@ function extractTopics(text: string): string[] {
   }
   return [...new Set(topics)];
 }
-
 function priorContextKeys(events: MemoryEvent[]): string[] {
   const claimKeys = new ClaimKeyGenerator();
   const keys = new Set<string>();
@@ -1147,7 +1080,6 @@ function priorContextKeys(events: MemoryEvent[]): string[] {
   }
   return [...keys];
 }
-
 function inferTopicPath(text: string, topics: string[]): string {
   if (/记忆黑盒|黑盒|上下文噪声|source locator|raw ledger|原话|sourceContext/iu.test(text)) {
     return 'memory/auditability';
@@ -1164,7 +1096,6 @@ function inferTopicPath(text: string, topics: string[]): string {
   if (topics.includes('CogMem') || topics.includes('记忆内核')) return 'memory/kernel';
   return 'memory/session';
 }
-
 function inferSemanticTags(text: string, topics: string[]): string[] {
   const tags = new Set<string>();
   for (const topic of topics) tags.add(`topic:${topic}`);
@@ -1177,7 +1108,6 @@ function inferSemanticTags(text: string, topics: string[]): string[] {
   if (/失败|问题|原因|root cause|diagnostic|诊断/iu.test(text)) tags.add('kind:diagnostic');
   return [...tags];
 }
-
 function memoryIndexImportance(text: string, event: MemoryEvent): { shouldEmbed: boolean; storeAs: string; reason: string } {
   if (/请以后|长期目标|必须|不要|禁止|边界|偏好|重要|always|never|must|preference|goal/iu.test(text)) {
     return {
@@ -1206,7 +1136,6 @@ function memoryIndexImportance(text: string, event: MemoryEvent): { shouldEmbed:
     reason: 'low_signal_event_preserve_raw_without_hot_vector',
   };
 }
-
 function isUserOwnedDurableProviderBucket(bucket: string): boolean {
   return [
     'userPreferenceCandidates',
@@ -1215,27 +1144,22 @@ function isUserOwnedDurableProviderBucket(bucket: string): boolean {
     'failureLessonCandidates',
   ].includes(bucket);
 }
-
 function minDefined(values: Array<number | undefined>): number | undefined {
   const defined = values.filter((value): value is number => Number.isFinite(value));
   return defined.length ? Math.min(...defined) : undefined;
 }
-
 function maxDefined(values: Array<number | undefined>): number | undefined {
   const defined = values.filter((value): value is number => Number.isFinite(value));
   return defined.length ? Math.max(...defined) : undefined;
 }
-
 function objectRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
     : { value };
 }
-
 function hash(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
-
 function parseJsonObjectFromModel(raw: string): Record<string, unknown> | null {
   const text = String(raw || '').trim();
   if (!text) return null;
@@ -1262,7 +1186,6 @@ function parseJsonObjectFromModel(raw: string): Record<string, unknown> | null {
     return null;
   }
 }
-
 function clampConfidence(value: unknown, fallback: number): number {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return fallback;

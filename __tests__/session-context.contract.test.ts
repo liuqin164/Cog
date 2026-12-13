@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { KernelAgentMemoryBackend } from '../src/agent/AgentMemoryBackend.js';
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
@@ -26,13 +24,11 @@ import { makeTempDir } from './helpers/tmp.js';
 
 /**
  * The F14 session-context contract (#191): the digest, the session recall and the budget
- * controller, asserted against the document they claim to implement.
+ * controller.
  *
- * The document's frozen tables are read back and compared with the code's lists, so a lane or a
- * refusal renamed in one place and not the other is red. The behaviour tests are the ticket's
- * discriminators: a long session's early decision stays verbatim, the assembly stays inside its
- * target, every downgrade is traceable, the stable prefix survives a re-assembly, and a killed
- * session wakes up with its open loops.
+ * The behaviour tests are the ticket's discriminators: a long session's early decision stays
+ * verbatim, the assembly stays inside its target, every downgrade is traceable, the stable prefix
+ * survives a re-assembly, and a killed session wakes up with its open loops.
  */
 
 const scratch = makeTempDir('cogmem-session-context-');
@@ -76,46 +72,61 @@ afterAll(() => {
   kernel.close();
 });
 
-const markdown = readFileSync(fileURLToPath(new URL('../docs/session-context.md', import.meta.url)), 'utf8');
-
-function sectionAfter(heading: string): string {
-  return markdown.split(heading)[1]?.split(/\n#{2,3} /)[0] ?? '';
-}
-
-function backtickedFirstColumn(section: string): string[] {
-  return [...section.matchAll(/^\|\s*`([A-Za-z][A-Za-z0-9_-]*)`/gmu)].map((match) => match[1]!);
-}
-
-function laneRows(section: string): Array<{ lane: string; priority: number; stable: boolean }> {
-  return [...section.matchAll(/^\|\s*`([a-z_]+)`\s*\|\s*(\d+)\s*\|\s*(yes|no)\s*\|/gmu)].map((match) => ({
-    lane: match[1]!,
-    priority: Number(match[2]),
-    stable: match[3] === 'yes',
-  }));
-}
-
-describe('the contract document and the frozen lists agree', () => {
-  test('the lane table is exactly SESSION_CONTEXT_LANES, with the frozen priority and stability', () => {
-    const rows = laneRows(sectionAfter('## Lanes (frozen)'));
-    expect(rows.map((row) => row.lane)).toEqual([...SESSION_CONTEXT_LANES]);
-    for (const row of rows) expect(row.priority).toBe(SESSION_CONTEXT_LANE_PRIORITY[row.lane as never]);
-    expect(rows.filter((row) => row.stable).map((row) => row.lane)).toEqual([...SESSION_CONTEXT_STABLE_LANES]);
+describe('the frozen lists carry their defined values', () => {
+  test('SESSION_CONTEXT_LANES, its priority and stable lanes are frozen', () => {
+    expect([...SESSION_CONTEXT_LANES]).toEqual(['pinned', 'profile', 'digest', 'working_set', 'tail', 'recall']);
+    expect(SESSION_CONTEXT_LANE_PRIORITY).toEqual({
+      pinned: 60,
+      profile: 50,
+      digest: 10,
+      working_set: 20,
+      tail: 40,
+      recall: 45,
+    });
+    expect([...SESSION_CONTEXT_STABLE_LANES]).toEqual(['pinned', 'profile']);
   });
 
-  test('the digest-field table is exactly SESSION_DIGEST_ENTRY_FIELDS, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Digest entry fields (frozen)'))).toEqual([...SESSION_DIGEST_ENTRY_FIELDS]);
+  test('SESSION_DIGEST_ENTRY_FIELDS is the frozen field set, in order', () => {
+    expect([...SESSION_DIGEST_ENTRY_FIELDS]).toEqual([
+      'entryId',
+      'kind',
+      'sessionId',
+      'occurredAt',
+      'speaker',
+      'text',
+      'sourceRefs',
+      'anchor',
+    ]);
   });
 
-  test('the recall-mode table is exactly SESSION_RECALL_MODES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Recall modes (frozen)'))).toEqual([...SESSION_RECALL_MODES]);
+  test('SESSION_RECALL_MODES is the frozen list, in order', () => {
+    expect([...SESSION_RECALL_MODES]).toEqual(['time', 'topic', 'keyword']);
   });
 
-  test('the decision-trace table is exactly SESSION_CONTEXT_DECISION_FIELDS, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Decision trace fields (frozen)'))).toEqual([...SESSION_CONTEXT_DECISION_FIELDS]);
+  test('SESSION_CONTEXT_DECISION_FIELDS is the frozen field set, in order', () => {
+    expect([...SESSION_CONTEXT_DECISION_FIELDS]).toEqual([
+      'lane',
+      'action',
+      'reason',
+      'tokensBefore',
+      'tokensAfter',
+      'omittedItems',
+      'browseIds',
+    ]);
   });
 
-  test('the error table is exactly SESSION_CONTEXT_ERROR_CODES, in order', () => {
-    expect(backtickedFirstColumn(sectionAfter('## Errors (frozen)'))).toEqual([...SESSION_CONTEXT_ERROR_CODES]);
+  test('SESSION_CONTEXT_ERROR_CODES is the frozen list, in order', () => {
+    expect([...SESSION_CONTEXT_ERROR_CODES]).toEqual([
+      'project_id_required',
+      'agent_id_required',
+      'session_id_required',
+      'invalid_recall_mode',
+      'recall_query_required',
+      'invalid_limit',
+      'invalid_cursor',
+      'invalid_target_tokens',
+      'invalid_tail_turns',
+    ]);
   });
 
   test('the version constant is 1', () => {

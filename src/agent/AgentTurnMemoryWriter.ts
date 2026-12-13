@@ -15,14 +15,11 @@ import type {
   AgentTurnMemory,
   AgentTurnMemoryResult,
 } from './AgentMemoryTypes.js';
-
 export class AgentTurnMemoryWriter {
   constructor(private readonly kernel: MemoryKernel) {}
-
   async rememberTurn(turn: AgentTurnMemory): Promise<void> {
     await this.rememberTurnWithResult(turn);
   }
-
   async rememberTurnWithResult(turn: AgentTurnMemory): Promise<AgentTurnMemoryResult> {
     this.kernel.health.assertWritable();
     if (turn.prewritten) return this.finalizePrewrittenTurn(turn);
@@ -147,7 +144,6 @@ export class AgentTurnMemoryWriter {
       occurredAt,
     }));
   }
-
   private finalizePrewrittenTurn(turn: AgentTurnMemory): AgentTurnMemoryResult {
     const prewritten = turn.prewritten!;
     const userEvent = this.kernel.eventStore.getEvent(prewritten.userEventId);
@@ -183,7 +179,6 @@ export class AgentTurnMemoryWriter {
       occurredAt,
     }));
   }
-
   private receiptFor(input: {
     userEvent: MemoryEvent;
     assistantEvent?: MemoryEvent;
@@ -210,7 +205,6 @@ export class AgentTurnMemoryWriter {
       sourceEventId: input.assistantEvent?.eventId ?? input.userEvent.eventId,
     });
   }
-
   private finalizeTurn(input: {
     turn: AgentTurnMemory;
     userEvent: MemoryEvent;
@@ -251,7 +245,6 @@ export class AgentTurnMemoryWriter {
         details: { eventIds: [userEvent.eventId, ...assistantEvents.map((event) => event.eventId)], sessionId: turn.sessionId },
       });
     }
-
     const sourceRefs = [userEvent, ...assistantEvents].map((event) => ({
       eventId: event.eventId,
       eventType: 'message',
@@ -282,7 +275,6 @@ export class AgentTurnMemoryWriter {
         ...named,
       };
     }
-
     const neuron = this.kernel.compileMemory({
       content: userText,
       projectId: turn.projectId,
@@ -296,7 +288,6 @@ export class AgentTurnMemoryWriter {
         ...collectionTags(turn.collection),
       ],
     }, userEvent.eventId);
-
     return {
       mode,
       reason: decision.reason,
@@ -306,7 +297,6 @@ export class AgentTurnMemoryWriter {
       ...named,
     };
   }
-
   async ingestToolCall(call: AgentToolCallMemory): Promise<MemoryEvent> {
     const threadId = call.threadId || call.sessionId;
     const event = this.kernel.recordToolCall({
@@ -328,7 +318,6 @@ export class AgentTurnMemoryWriter {
     this.tryAppendAuxiliaryEvent(event, call.projectId, call.sessionId, call.agentId);
     return event;
   }
-
   async ingestToolObservation(observation: AgentToolObservationMemory): Promise<MemoryEvent> {
     const threadId = observation.threadId || observation.sessionId;
     const sourceId = `${observation.agentId}:${observation.sessionId}`;
@@ -349,10 +338,8 @@ export class AgentTurnMemoryWriter {
       metadata: observation.metadata,
     });
     this.tryAppendAuxiliaryEvent(event, observation.projectId, observation.sessionId, observation.agentId);
-
     return event;
   }
-
   async ingestTaskEvent(task: AgentTaskEventMemory): Promise<MemoryEvent> {
     const threadId = task.threadId || task.sessionId;
     const sourceId = `${task.agentId}:${task.sessionId}`;
@@ -373,10 +360,8 @@ export class AgentTurnMemoryWriter {
       metadata: task.metadata,
     });
     this.tryAppendAuxiliaryEvent(event, task.projectId, task.sessionId, task.agentId);
-
     return event;
   }
-
   private tryAppendAuxiliaryEvent(event: MemoryEvent, projectId: string, sessionId: string, agentId: string): void {
     try {
       this.kernel.appendRawEventToEpisode(event, { projectId, sessionId, sourceAgent: agentId, now: event.occurredAt });
@@ -388,7 +373,6 @@ export class AgentTurnMemoryWriter {
       });
     }
   }
-
   private shouldCompileTurn(
     mode: AgentTurnIngestMode,
     content: string,
@@ -399,7 +383,6 @@ export class AgentTurnMemoryWriter {
     if (this.hasDurableTurnSignal(content) || hasLongTermMemorySignal(content)) return { compile: true, reason: 'durable_signal_detected' };
     return { compile: false, reason: 'low_signal_turn' };
   }
-
   private hasDurableTurnSignal(content: string): boolean {
     const normalized = content.toLowerCase();
     const durableSignals = [

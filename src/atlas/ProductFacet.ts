@@ -1,5 +1,5 @@
 /**
- * The six ways a person locates a memory (GLOSSARY.md). A stored entrance may
+ * The six ways a person locates a memory. A stored entrance may
  * stand for one of these; an internal entrance stands for none.
  */
 export type ProductFacet = 'time' | 'person' | 'place' | 'event' | 'topic' | 'state';

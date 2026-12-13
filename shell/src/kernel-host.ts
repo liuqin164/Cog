@@ -11,7 +11,13 @@ import {
   type MemoryKernel,
 } from 'cogmem';
 import { readMemoryUsage } from './memory.ts';
-
+export interface HttpGoalFace {
+  list(projectId: string): unknown[];
+  open(input: { projectId: string; objective: string; criteria: string }): unknown;
+  progress(input: { projectId: string; goalId: string; note: string }): unknown;
+  status(input: { projectId: string; goalId: string; status: 'active' | 'paused' }): unknown;
+  done(input: { projectId: string; goalId: string }): unknown;
+}
 function productVersion(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let depth = 0; depth < 4; depth += 1) {
@@ -19,13 +25,11 @@ function productVersion(): string {
       const version = (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { version?: unknown }).version;
       if (typeof version === 'string' && version !== '') return version;
     } catch {
-      // Keep walking: src and dist sit at different depths.
     }
     dir = dirname(dir);
   }
   return 'unknown';
 }
-
 export interface HttpFaceOptions {
   port: number;
   hostname: string;
@@ -37,12 +41,12 @@ export interface HttpFaceOptions {
   channels?: HttpChannelFace;
   companionName?: () => string;
   companionAvatar?: () => string;
+  goal?: HttpGoalFace;
   webChannel?: () => {
     handle(request: Request, remoteAddress?: string): Promise<Response | null>;
     uiContribution?(): { id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' };
   } | undefined;
 }
-
 export interface HttpCredentialFace {
   pending(): Array<{ id: string; service: string; purpose: string; fields: Array<{ name: string; label?: string; secret?: boolean }>; requestedBy: string; createdAt: number; allowedOrigins?: string[] }>;
   refs(): Array<{ ref: string; service: string; createdAt: number; allowedOrigins?: string[] }>;
@@ -50,7 +54,6 @@ export interface HttpCredentialFace {
   cancel(id: string, surface: string): boolean;
   revoke(ref: string): boolean;
 }
-
 export interface HttpChannelCard {
   id: string;
   name: string;
@@ -60,21 +63,18 @@ export interface HttpChannelCard {
   config: Array<{ name: string; label?: string; secret?: boolean }>;
   connectable: boolean;
 }
-
 export interface HttpChannelFace {
   list(): HttpChannelCard[];
   begin(id: string): { ok: boolean; requestId?: string; error?: string };
   start(id: string, ref: string): { ok: boolean; channel?: HttpChannelCard; error?: string };
   disconnect(id: string): { ok: boolean; channel?: HttpChannelCard; error?: string };
 }
-
 export interface HttpFaceHandle {
   baseUrl: string;
   healthUrl: string;
   port: number;
   stop(): void;
 }
-
 async function openObservatory(
   kernel: unknown,
   dbPath: string | undefined,
@@ -82,10 +82,12 @@ async function openObservatory(
   tracePath?: string,
   credentials?: HttpCredentialFace,
   channels?: HttpChannelFace,
+  goal?: HttpGoalFace,
   ui?: { slots: () => Array<{ id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' }>; name: () => string; avatar: () => string },
 ): Promise<{ db: Database; handle: (request: Request, remoteAddress?: string) => Promise<Response | null> } | undefined> {
   if (!dbPath || dbPath === ':memory:' || dbPath.startsWith('file:')) return undefined;
   const db = new Database(dbPath, { readonly: true });
+  const resident = kernel as MemoryKernel;
   const atlas = (kernel as { memoryAtlasService?: { node(...args: unknown[]): any } }).memoryAtlasService;
   const events = (kernel as { events?: unknown }).events as Parameters<typeof createObservatoryRoutes>[1];
   const soul = (kernel as { soul?: unknown }).soul as Parameters<typeof createObservatoryRoutes>[2];
@@ -93,6 +95,7 @@ async function openObservatory(
     db,
     nodeDetail: atlas ? (nodeId: string, projectId: string) => atlas.node(nodeId, { projectId, includeEvidence: true, evidenceLimit: 8, refresh: false, staleOk: true }) : undefined,
     connectedAgents,
+    books: (projectId: string) => ({ commitments: resident.commitments.list({ projectId, limit: 100 }), intentions: resident.intentions.list({ projectId, limit: 100 }) }),
     tracePath: tracePath ?? (dbPath ? join(dirname(dbPath), 'shell-events.jsonl') : undefined),
   });
   return {
@@ -102,6 +105,7 @@ async function openObservatory(
       dataDir: dirname(dbPath),
       credentials,
       channels,
+      goal,
       candidates: createObservatoryCandidateFace(kernel as MemoryKernel),
       uiSlots: ui?.slots,
       companionName: ui?.name,
@@ -109,7 +113,6 @@ async function openObservatory(
     }),
   };
 }
-
 export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOptions): Promise<HttpFaceHandle> {
   const kernelHealth = (): Record<string, unknown> => {
     try {
@@ -120,8 +123,7 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
       return { status: 'error', message: error instanceof Error ? error.message : String(error) };
     }
   };
-
-  const observatory = await openObservatory(kernel, kernelHealth().dbPath as string | undefined, options.connectedAgents, options.tracePath, options.credentials, options.channels, {
+  const observatory = await openObservatory(kernel, kernelHealth().dbPath as string | undefined, options.connectedAgents, options.tracePath, options.credentials, options.channels, options.goal, {
     slots: () => {
       const slots = [];
       const web = options.webChannel?.()?.uiContribution?.();
@@ -132,7 +134,6 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
     name: () => options.companionName?.() ?? 'Cog',
     avatar: () => options.companionAvatar?.() ?? 'C',
   });
-
   const httpServer = Bun.serve({
     port: options.port,
     hostname: options.hostname,
@@ -149,8 +150,6 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
           kernel,
           storage,
           backlog,
-          // The process's own RSS and the unit's ceiling (#226): the doctor reads them here rather
-          // than asking systemd, so the same number is visible with no service manager.
           memory: readMemoryUsage(),
           ...options.health?.(),
         });
@@ -164,7 +163,7 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
         const response = await observatory.handle(request, server.requestIP(request)?.address ?? undefined);
         if (response) return response;
       }
-      return new Response('not_found', { status: 404 });
+      return new Response('not_found', { status: 404, headers: { 'cache-control': 'no-store' } });
     },
   });
   const actualPort = httpServer.port ?? options.port;
@@ -178,13 +177,10 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
     },
   };
 }
-
 export class SecretRedactor {
   redact<T>(value: T): { value: T; count: number; chars: number } {
     return redactValue(value);
   }
-
-  /** The ledger mark. `total` is what the kernel's own suppression checks read. */
   mark<T>(value: T): { value: T; metadata: Record<string, unknown> } {
     const result = this.redact(value);
     if (result.count === 0) return { value: result.value, metadata: {} };
@@ -194,7 +190,6 @@ export class SecretRedactor {
     };
   }
 }
-
 function redactValue<T>(value: T): { value: T; count: number; chars: number } {
   if (typeof value === 'string') {
     const result = redactSecretText(value);

@@ -1,9 +1,7 @@
 import type { Neuron } from './index.js';
-
 export interface ILLMClarifier {
   clarify(prompt: string, evidence: { rawEvidence: Neuron[] }): Promise<{ finalAnswer: string } | string>;
 }
-
 export interface SkillCandidateLike {
   skillId: string;
   skillVersion?: string;
@@ -15,11 +13,9 @@ export interface SkillCandidateLike {
   relevanceScore?: number;
   confidence?: number;
 }
-
 export interface ISkillDiscovery {
   findCandidates(query: string, projectId?: string, topK?: number): SkillCandidateLike[];
 }
-
 export interface ISkillMemoryStore {
   recordExecution(skillId: string, success: boolean, failureReason?: string): void;
   listAll(): Neuron[];
@@ -28,7 +24,6 @@ export interface ISkillMemoryStore {
     options?: { projectId?: string; before?: number; after?: number }
   ): Record<string, { samples: number; successRate: number }>;
 }
-
 export interface IAuditLedger {
   getPendingVerificationEntries(projectId: string): Array<{
     proposalId: string;
@@ -39,18 +34,15 @@ export interface IAuditLedger {
   updateVerificationResult(proposalId: string, result: unknown): void;
   predictionStats?(intentTag: string): { accuracy: number; verifiedCount?: number; total?: number; verified?: number };
 }
-
 export interface IProceduralBridge {
   scan(projectId: string): Promise<unknown> | unknown;
 }
-
 export interface AutonomyContext {
   readonly taskId?: string;
   readonly workspaceId?: string;
   readonly authorityId?: string;
   readonly autonomyMode?: 'observe' | 'safe_edit' | 'autonomous_local' | 'supervised';
 }
-
 export interface ChatSessionLike {
   getRecentTurns(limit?: number): Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }>;
   getRelevantTurns?(input: {
@@ -60,15 +52,12 @@ export interface ChatSessionLike {
   }): Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }>;
   getContextForLLM?(): string;
 }
-
 export interface QueryManagerLike {
   query(input: unknown): Promise<unknown> | unknown;
 }
-
 export interface ManagerRegistryLike {
   dispatch(intent: string, params?: Record<string, unknown>): Promise<unknown> | unknown;
 }
-
 export interface RuntimeSelfManifestLike {
   manifestId: string;
   generatedAt: number;
@@ -77,7 +66,6 @@ export interface RuntimeSelfManifestLike {
   fileAssets: { indexedAssetCount: number };
   constraints: Array<{ id: string }>;
 }
-
 export interface GraphEdgeRecordLike {
   fromNodeId?: string;
   toNodeId?: string;
@@ -91,7 +79,6 @@ export interface GraphEdgeRecordLike {
   weight?: number;
   status?: string;
 }
-
 export interface GraphEdgeStoreLike {
   getDatabase(): import('bun:sqlite').default;
   list?(options?: unknown): GraphEdgeRecordLike[];
@@ -99,4 +86,3 @@ export interface GraphEdgeStoreLike {
   appendEdge(input: unknown): GraphEdgeRecordLike;
   invalidateEdge(edgeRecordId: string, metadata?: Record<string, unknown>): boolean;
 }
-

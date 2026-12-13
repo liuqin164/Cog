@@ -44,6 +44,8 @@ const state = {
   soul: null,
   soulLoading: false,
   soulError: null,
+  goals: null,
+  goalActive: null,
   candidates: null,
   candidatesLoading: false,
   candidatesError: null,
@@ -1456,7 +1458,7 @@ function renderClassification() {
   const audit = el('div', { class: 'audit' });
   audit.append(el('div', { class: 'audit-head' }, [
     el('h2', { text: '分类审计' }),
-    el('p', { class: 'dim', text: `六类角色与类型映射的只读对照。本视图 ${num(state.snapshot.nodes.length)} 个节点，来自水位线 #${num(state.snapshot.watermark)}。` }),
+    el('p', { class: 'dim', text: `六类角色与记忆类型的只读对照。本视图共 ${num(state.snapshot.nodes.length)} 个节点，数据截至事件 #${num(state.snapshot.watermark)}。` }),
   ]));
   const grid = el('div', { class: 'role-grid' });
   for (const role of STAR_ROLES) {
@@ -1475,9 +1477,11 @@ function renderClassification() {
     card.append(topTypes.length
       ? el('div', { class: 'role-types' }, topTypes.map(([type, count]) => el('span', { text: `${type} ${num(count)}` })))
       : el('p', { class: 'hint', text: '本视图没有这一类的节点。' }));
-    card.append(el('button', {
-      class: 'chip', type: 'button', text: '在星图中只看这类', onclick: () => filterRole(role.id),
-    }));
+    if (roleCount > 0) {
+      card.append(el('button', {
+        class: 'chip', type: 'button', text: '在星图中只看这类', onclick: () => filterRole(role.id),
+      }));
+    }
     grid.append(card);
   }
   audit.append(grid);
@@ -1608,9 +1612,9 @@ function renderPanel(options = {}) {
 }
 
 function renderSoulPanel(panel) {
-  panel.append(panelHeader('Soul', '内核 soul_versions 表：按智能体、逐版本保存。'));
+  panel.append(panelHeader('灵魂', '每个智能体各自保存；每次保存追加一个版本。'));
   if (!state.agent) {
-    panel.append(el('p', { class: 'dim', text: '先在范围栏选择一个智能体。Soul 没有合并视图。' }));
+    panel.append(el('p', { class: 'dim', text: '先在范围里选择一个智能体；「全部」只合并记忆，不合并灵魂。' }));
     return;
   }
   panel.append(el('p', { class: 'dim', text: `当前智能体：${state.agent}` }));
@@ -1632,7 +1636,10 @@ function renderSoul() {
     return;
   }
   if (!state.agent) {
-    root.append(emptyState('先选择一个智能体', 'Soul 按智能体分行。范围栏的「全部」是合并视图，没有合并 soul。'));
+    const hasAgents = (state.snapshot?.agents ?? []).length > 0;
+    root.append(hasAgents
+      ? emptyState('先选择一个智能体', '灵魂按智能体分开保存；「全部」只合并记忆，不合并灵魂。')
+      : emptyState('还没有灵魂记录', '同伴第一次保存灵魂后，这里会出现按智能体分开的版本。'));
     return;
   }
   if (state.soulLoading || !state.soul || state.soul.agentId !== state.agent) {
@@ -2143,7 +2150,7 @@ async function rollbackSoul(version) {
 function renderOverviewPanel(panel) {
   const snapshot = state.snapshot;
   if (!snapshot) { panel.append(loadingPanel()); return; }
-  panel.append(panelHeader('快照', `这份快照读的是水位线 ${num(snapshot.watermark)} 那一刻的库。`));
+  panel.append(panelHeader('快照', `这份快照读的是事件 #${num(snapshot.watermark)} 那一刻的库。`));
   const counts = el('div', { class: 'section' });
   counts.append(el('h2', { class: 'head', text: '规模' }));
   counts.append(el('dl', { class: 'kv' }, [
@@ -2329,7 +2336,7 @@ function renderRoundPanel(panel) {
   const scope = el('div', { class: 'section' });
   scope.append(el('dl', { class: 'kv' }, [
     el('dt', { text: '视图节点' }), el('dd', { text: num(state.snapshot.nodes.length) }),
-    el('dt', { text: '水位线' }), el('dd', { text: `#${num(state.snapshot.watermark)}` }),
+    el('dt', { text: '数据截至' }), el('dd', { text: `#${num(state.snapshot.watermark)}` }),
     el('dt', { text: '范围' }), el('dd', { text: state.agent ?? '全部' }),
   ]));
   panel.append(scope);
@@ -2438,8 +2445,8 @@ function renderHeader() {
   badge.className = `badge ${demo ? 'badge-demo' : 'badge-live'}`;
   $('source-label').textContent = demo ? 'demo · 虚构' : 'live';
   $('waterline').innerHTML = demo
-    ? '演示数据 · <b>无水位线</b>'
-    : `水位线 <b>#${num(snapshot?.watermark ?? 0)}</b> · 生成 <b>${stamp(snapshot?.generatedAt)}</b> · 范围 <b>${state.agent ? escapeHtml(state.agent) : '全部'}</b>`;
+    ? '演示数据 · <b>无真实数据</b>'
+    : `数据截至 <b>#${num(snapshot?.watermark ?? 0)}</b> · 生成 <b>${stamp(snapshot?.generatedAt)}</b> · 范围 <b>${state.agent ? escapeHtml(state.agent) : '全部'}</b>`;
   const scope = $('legend-scope');
   if (scope) scope.textContent = state.agent ? `范围 ${state.agent}` : '全部';
 }
@@ -2590,6 +2597,7 @@ function applyLoaded() {
   if (state.view === 'credentials') void loadCredentials();
   if (state.view === 'health') void loadHealth();
   renderPanel();
+  void loadGoals();
   applyHashTarget();
 }
 
@@ -2616,6 +2624,95 @@ async function reload() {
   state.recalls = recalls;
   if (!state.projectId) state.projectId = snapshot.projectId || null;
   applyLoaded();
+}
+
+const I18N = {
+  zh: {
+    title: 'Cog 记忆观测台', project: '项目', language: '语言', goal: '目标', memory: '记忆', settings: '设置',
+    classification: '分类审计', soul: '灵魂', timeline: '时间线', recalls: '召回检查', round: '本轮记忆',
+    credentials: '凭据', health: '健康', viewNote: '对话、星图、审计与灵魂，在一个外壳里切换',
+    inspectorTitle: '记忆星图 · 缩略', inspectorNote: '点开进完整星图。亮起的星，是同伴此刻正用着的记忆。',
+    goalNew: '设目标', goalProgress: '进展', goalDone: '完成', goalNone: '（无目标）', statusActive: '进行中', statusPaused: '已暂停', statusDone: '已完成',
+  },
+  ja: {
+    title: 'Cog 記憶観測所', project: 'プロジェクト', language: '言語', goal: '目標', memory: '記憶', settings: '設定',
+    classification: '分類監査', soul: '魂', timeline: 'タイムライン', recalls: '想起検査', round: '今回の記憶',
+    credentials: '認証情報', health: '健全性', viewNote: '会話・星図・監査・魂を一つの画面で切り替えます',
+    inspectorTitle: '記憶星図 · 縮図', inspectorNote: '開くと完全な星図です。光る星は、相棒が今使っている記憶です。',
+    goalNew: '目標を設定', goalProgress: '進捗', goalDone: '完了', goalNone: '（目標なし）', statusActive: '進行中', statusPaused: '一時停止', statusDone: '完了',
+  },
+  en: {
+    title: 'Cog Memory Observatory', project: 'Project', language: 'Language', goal: 'Goal', memory: 'Memory', settings: 'Settings',
+    classification: 'Classification audit', soul: 'Soul', timeline: 'Timeline', recalls: 'Recall check', round: 'This turn',
+    credentials: 'Credentials', health: 'Health', viewNote: 'Chat, starmap, audit and soul in one shell',
+    inspectorTitle: 'Memory starmap · mini', inspectorNote: 'Open the full starmap. Lit stars are the memories the companion is using now.',
+    goalNew: 'Set goal', goalProgress: 'Progress', goalDone: 'Done', goalNone: '(no goal)', statusActive: 'Active', statusPaused: 'Paused', statusDone: 'Done',
+  },
+};
+const LANG_KEY = 'cog-observatory-lang';
+const storedLang = localStorage.getItem(LANG_KEY);
+let lang = ['zh', 'ja', 'en'].includes(storedLang) ? storedLang : 'zh';
+if (storedLang !== null && storedLang !== lang) localStorage.setItem(LANG_KEY, lang);
+function t(key) { return (I18N[lang] || I18N.zh)[key] || I18N.zh[key] || key; }
+function applyLanguage() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+  document.title = t('title');
+  for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
+  const select = $('language-select');
+  if (select) select.value = lang;
+  const goalSelect = $('goal-select');
+  if (goalSelect && state.goalActive === null) goalSelect.innerHTML = '';
+}
+
+function renderGoals() {
+  const select = $('goal-select');
+  if (!select) return;
+  select.innerHTML = '';
+  if (!state.goals?.length) {
+    select.append(el('option', { value: '', text: t('goalNone') }));
+    state.goalActive = null;
+    const status = $('goal-status');
+    if (status) status.textContent = '';
+    return;
+  }
+  const active = state.goals.find((goal) => goal.status !== 'done');
+  state.goalActive = active?.goalId ?? null;
+  for (const goal of state.goals) {
+    select.append(el('option', {
+      value: goal.goalId,
+      selected: goal.goalId === state.goalActive,
+      text: `${goal.status === 'done' ? '✓ ' : goal.status === 'paused' ? '❚❚ ' : ''}${goal.objective}`,
+    }));
+  }
+  if (state.goalActive) select.value = state.goalActive;
+  const status = $('goal-status');
+  if (status) {
+    const current = state.goals.find((goal) => goal.goalId === state.goalActive);
+    status.textContent = current ? `${t('goal')}: ${current.status === 'active' ? t('statusActive') : current.status === 'paused' ? t('statusPaused') : t('statusDone')}` : '';
+  }
+}
+
+async function loadGoals() {
+  try {
+    const data = await api('goal', { project: state.projectId });
+    state.goals = data.goals ?? [];
+    state.goalActive = data.active?.goalId ?? null;
+    renderGoals();
+  } catch {
+    state.goals = [];
+    state.goalActive = null;
+    renderGoals();
+  }
+}
+
+async function goalAction(action, body = {}) {
+  try {
+    const data = await postJson('goal', { projectId: state.projectId, goalId: $('goal-select').value || undefined, action, ...body });
+    await loadGoals();
+    if (data.goal) renderPanel();
+  } catch (error) {
+    window.alert(error.message);
+  }
 }
 
 async function boot() {
@@ -2645,7 +2742,23 @@ new ResizeObserver(() => drawMiniMap()).observe($('mini-canvas'));
 renderCompanion();
 showView(state.view);
 $('scope-all').addEventListener('click', () => { state.agent = null; reload(); });
-$('project-select').addEventListener('change', (event) => { state.projectId = event.target.value; reload(); });
+$('project-select').addEventListener('change', (event) => { state.projectId = event.target.value; reload(); void loadGoals(); });
+$('language-select').addEventListener('change', (event) => { lang = event.target.value; localStorage.setItem(LANG_KEY, lang); applyLanguage(); renderGoals(); });
+$('goal-select').addEventListener('change', (event) => { state.goalActive = event.target.value || null; });
+$('goal-new').addEventListener('click', () => {
+  const objective = window.prompt(t('goalNew'));
+  if (!objective) return;
+  const criteria = window.prompt(t('goalDone')) || '主人确认完成';
+  void goalAction('set', { objective, criteria });
+});
+$('goal-progress').addEventListener('click', () => {
+  const note = window.prompt(t('goalProgress'));
+  if (note) void goalAction('progress', { note });
+});
+$('goal-done').addEventListener('click', () => {
+  if (window.confirm(t('goalDone'))) void goalAction('done');
+});
+applyLanguage();
 for (const button of document.querySelectorAll('.lod-row button')) {
   button.addEventListener('click', () => {
     state.lodCap = Number(button.dataset.lod);

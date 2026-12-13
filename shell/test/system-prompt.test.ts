@@ -142,3 +142,18 @@ describe('system prompt sections: a stable pinned zone and a variable tail', () 
     }
   }, 30_000);
 });
+
+describe('the conversational tail', () => {
+  test('asks for a reply in the owner language', async () => {
+    const provider = new ScriptedProvider([{ text: '好。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('prompt-language-'), provider);
+    await shell.start();
+    try {
+      await shell.submit('你好');
+      const messages = (provider.calls[0]!.messages ?? []).map((message) => String(message.content)).join('\n');
+      expect(messages).toContain('in the language the owner used');
+    } finally {
+      await shell.stop();
+    }
+  }, 20_000);
+});

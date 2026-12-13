@@ -17,7 +17,7 @@
  *   and the merged side's value stays in that history;
  * - an attachment that was wrong is deleted, so the correction is visible on the next read.
  *
- * The written contract is `docs/person-entities.md`, held by
+ * The written contract is held by
  * `__tests__/person-entities.contract.test.ts`.
  */
 import type { EntityAttributeRecord, EntityMentionRecord, EntityRecord, EntityRelationRecord, EntityStore } from '../store/EntityStore.js';

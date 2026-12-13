@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { KernelAgentMemoryBackend } from '../src/agent/AgentMemoryBackend.js';
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
@@ -33,13 +31,12 @@ import type { MemoryRawEventType } from '../src/types/index.js';
 import { makeTempDir } from './helpers/tmp.js';
 
 /**
- * The F6 surfacing-candidate contract (#160), asserted against the document it claims to implement.
+ * The F6 surfacing-candidate contract (#160).
  *
- * The document test reads the frozen tables out of `docs/surfacing-candidates.md` and compares them
- * with the code's lists, the way the F1–F5 contracts do. The behaviour tests are the ticket's
- * acceptance: a high candidate never appears in the proactive channel and does appear when asked;
- * a private one is withheld from proactive by default; a birthday is daily; a keychain mark is high
- * and hard-withheld; every reason reconciles with its trace; and each landed source produces one.
+ * The behaviour tests are the ticket's acceptance: a high candidate never appears in the proactive
+ * channel and does appear when asked; a private one is withheld from proactive by default; a
+ * birthday is daily; a keychain mark is high and hard-withheld; every reason reconciles with its
+ * trace; and each landed source produces one.
  */
 
 const scratch = makeTempDir('cogmem-surfacing-contract-');
@@ -61,26 +58,6 @@ beforeAll(() => {
 afterAll(() => {
   kernel.close();
 });
-
-const markdown = readFileSync(fileURLToPath(new URL('../docs/surfacing-candidates.md', import.meta.url)), 'utf8');
-
-/** The text of one heading's section, stopping at the next heading of the same or a higher level. */
-function sectionAfter(heading: string): string {
-  return markdown.split(heading)[1]?.split(/\n#{2,3} /)[0] ?? '';
-}
-
-/** The backticked first column of every table row in a section, in order. */
-function firstColumn(section: string): string[] {
-  return [...section.matchAll(/^\|\s*`([^`]+)`\s*\|/gmu)].map((match) => match[1]!);
-}
-
-/** The first cell and remaining cells of every backticked-first-column table row. */
-function tableRows(section: string): Array<{ first: string; cells: string[] }> {
-  return [...section.matchAll(/^\|\s*`([^`]+)`\s*\|(.*)\|\s*$/gmu)].map((match) => ({
-    first: match[1]!,
-    cells: match[2]!.split('|').map((cell) => cell.trim().replace(/`/g, '')),
-  }));
-}
 
 let seq = 0;
 function writeTurn(
@@ -143,66 +120,161 @@ function reasonFrom(steps: Array<{ rule: string; outcome: string; detail: Record
   }).join('; ');
 }
 
-describe('the contract document and the frozen lists agree', () => {
-  test('the channel table is exactly SURFACING_CHANNELS, in order', () => {
-    expect(firstColumn(sectionAfter('## Channels (frozen)'))).toEqual([...SURFACING_CHANNELS]);
+describe('the frozen lists carry their defined values', () => {
+  test('SURFACING_CHANNELS and SURFACING_SOURCES are the frozen lists, in order', () => {
+    expect([...SURFACING_CHANNELS]).toEqual(['proactive', 'asked']);
+    expect([...SURFACING_SOURCES]).toEqual([
+      'wake-intention',
+      'prospective-memory',
+      'profile',
+      'procedure',
+      'commitment',
+      'ledger',
+    ]);
   });
 
-  test('the source table is exactly SURFACING_SOURCES, in order', () => {
-    expect(firstColumn(sectionAfter('## Sources (frozen)'))).toEqual([...SURFACING_SOURCES]);
+  test('the candidate, result, withheld and freshness field sets are frozen, in order', () => {
+    expect([...SURFACING_CANDIDATE_FIELDS]).toEqual([
+      'candidateId',
+      'source',
+      'channel',
+      'occasion',
+      'content',
+      'sourceRefs',
+      'reason',
+      'confidence',
+      'freshness',
+      'sensitivity',
+      'decisionTrace',
+    ]);
+    expect([...SURFACING_RESULT_FIELDS]).toEqual([
+      'projectId',
+      'channel',
+      'occasion',
+      'now',
+      'candidates',
+      'withheld',
+    ]);
+    expect([...SURFACING_WITHHELD_FIELDS]).toEqual([
+      'candidateId',
+      'source',
+      'channel',
+      'occasion',
+      'sensitivity',
+      'reason',
+      'decisionTrace',
+    ]);
+    expect([...SURFACING_FRESHNESS_FIELDS]).toEqual(['observedAt', 'ageMs', 'expiresAt', 'expired']);
   });
 
-  test('the candidate-field table is exactly SURFACING_CANDIDATE_FIELDS, in order', () => {
-    expect(firstColumn(sectionAfter('## Candidate fields (frozen)'))).toEqual([...SURFACING_CANDIDATE_FIELDS]);
+  test('SENSITIVITY_TIERS and SURFACING_CHANNEL_POLICY are frozen', () => {
+    expect([...SENSITIVITY_TIERS]).toEqual(['daily', 'private', 'high']);
+    expect(SURFACING_CHANNEL_POLICY).toEqual({
+      daily: { proactive: true, asked: true },
+      private: { proactive: false, asked: true },
+      high: { proactive: false, asked: true },
+    });
   });
 
-  test('the result-field table is exactly SURFACING_RESULT_FIELDS, in order', () => {
-    expect(firstColumn(sectionAfter('## Result fields (frozen)'))).toEqual([...SURFACING_RESULT_FIELDS]);
+  test('the classifier marker lists are frozen, in order', () => {
+    expect([...SENSITIVITY_HIGH_MARKERS]).toEqual([
+      '病历',
+      '诊断',
+      '处方',
+      '手术',
+      '住院',
+      '疾病',
+      '癌症',
+      '肿瘤',
+      '高血压',
+      '糖尿病',
+      '心脏病',
+      '哮喘',
+      '抑郁',
+      '焦虑症',
+      '精神科',
+      '心理治疗',
+      '自杀',
+      '自残',
+      '家暴',
+      '性侵',
+      '艾滋病',
+      '身份证号',
+      '银行卡号',
+      '信用卡号',
+      '密码',
+      '私钥',
+      'medical record',
+      'diagnosis',
+      'prescription',
+      'surgery',
+      'hospitalized',
+      'cancer',
+      'depression',
+      'therapy',
+      'suicide',
+      'self-harm',
+      'domestic violence',
+      'sexual assault',
+      'social security',
+      'bank card',
+      'credit card',
+      'password',
+      'private key',
+      'hiv',
+      'aids',
+    ]);
+    expect([...SENSITIVITY_PRIVATE_MARKERS]).toEqual([
+      '工资',
+      '薪资',
+      '收入',
+      '存款',
+      '债务',
+      '贷款',
+      '房贷',
+      '房租',
+      '离婚',
+      '吵架',
+      '家庭矛盾',
+      '体重',
+      '过敏',
+      '怀孕',
+      '医院',
+      '体检',
+      '复查',
+      'salary',
+      'income',
+      'debt',
+      'mortgage',
+      'divorce',
+      'argument',
+      'weight',
+      'allergy',
+      'pregnant',
+    ]);
+    expect([...SOURCE_TYPE_PRIVATE_VALUES]).toEqual(['tool_call', 'tool_result', 'action_result']);
   });
 
-  test('the withheld-field table is exactly SURFACING_WITHHELD_FIELDS, in order', () => {
-    expect(firstColumn(sectionAfter('## Withheld fields (frozen)'))).toEqual([...SURFACING_WITHHELD_FIELDS]);
+  test('the decision-trace and step field sets are frozen, in order', () => {
+    expect([...SURFACING_DECISION_TRACE_FIELDS]).toEqual(['version', 'reason', 'steps']);
+    expect([...SURFACING_DECISION_STEP_FIELDS]).toEqual(['rule', 'outcome', 'detail']);
   });
 
-  test('the freshness-field table is exactly SURFACING_FRESHNESS_FIELDS, in order', () => {
-    expect(firstColumn(sectionAfter('## Freshness fields (frozen)'))).toEqual([...SURFACING_FRESHNESS_FIELDS]);
+  test('the sensitive-tag field sets are frozen, in order', () => {
+    expect([...SENSITIVE_TAG_FIELDS]).toEqual(['source', 'tier', 'reason', 'eventIds']);
+    expect([...SENSITIVE_TAG_QUERY_FIELDS]).toEqual(['projectId', 'eventIds', 'text', 'sourceType', 'metadata']);
   });
 
-  test('the tier table is exactly SENSITIVITY_TIERS, in order', () => {
-    expect(firstColumn(sectionAfter('## Sensitivity tiers (frozen)'))).toEqual([...SENSITIVITY_TIERS]);
-  });
-
-  test('the channel-policy table is exactly SURFACING_CHANNEL_POLICY', () => {
-    const rows = tableRows(sectionAfter('### Channel policy (frozen)'));
-    expect(rows.map((row) => row.first)).toEqual([...SENSITIVITY_TIERS]);
-    for (const row of rows) {
-      const policy = SURFACING_CHANNEL_POLICY[row.first as keyof typeof SURFACING_CHANNEL_POLICY];
-      expect(row.cells).toEqual(SURFACING_CHANNELS.map((channel) => (policy[channel] ? 'allowed' : 'withheld')));
-    }
-  });
-
-  test('the classifier marker tables are exactly their frozen lists', () => {
-    expect(firstColumn(sectionAfter('### High markers (frozen)'))).toEqual([...SENSITIVITY_HIGH_MARKERS]);
-    expect(firstColumn(sectionAfter('### Private markers (frozen)'))).toEqual([...SENSITIVITY_PRIVATE_MARKERS]);
-    expect(firstColumn(sectionAfter('### Private raw event types (frozen)'))).toEqual([...SOURCE_TYPE_PRIVATE_VALUES]);
-  });
-
-  test('the decision-trace and step tables are exactly their frozen lists', () => {
-    expect(firstColumn(sectionAfter('## Decision trace (frozen)'))).toEqual([...SURFACING_DECISION_TRACE_FIELDS]);
-    expect(firstColumn(sectionAfter('### Step fields (frozen)'))).toEqual([...SURFACING_DECISION_STEP_FIELDS]);
-  });
-
-  test('the sensitive-tag tables are exactly their frozen lists', () => {
-    expect(firstColumn(sectionAfter('### Tag fields (frozen)'))).toEqual([...SENSITIVE_TAG_FIELDS]);
-    expect(firstColumn(sectionAfter('### Query fields (frozen)'))).toEqual([...SENSITIVE_TAG_QUERY_FIELDS]);
-  });
-
-  test('the error table is exactly SURFACING_ERROR_CODES, in order', () => {
-    expect(firstColumn(sectionAfter('## Errors (frozen)'))).toEqual([...SURFACING_ERROR_CODES]);
-  });
-
-  test('the API table is exactly SURFACING_API_METHODS, in order', () => {
-    expect(firstColumn(sectionAfter('## API (frozen)'))).toEqual([...SURFACING_API_METHODS]);
+  test('SURFACING_ERROR_CODES and SURFACING_API_METHODS are the frozen lists, in order', () => {
+    expect([...SURFACING_ERROR_CODES]).toEqual([
+      'project_id_required',
+      'invalid_surfacing_channel',
+      'invalid_surfacing_query',
+      'invalid_surfacing_occasion',
+      'invalid_limit',
+      'invalid_surfacing_now',
+    ]);
+    expect([...SURFACING_API_METHODS]).toEqual(['candidates', 'classify']);
     expect(SURFACING_CONTRACT_VERSION).toBe(2);
   });
 });
@@ -232,11 +304,20 @@ describe('the computed shapes have exactly the frozen fields', () => {
 });
 
 describe('the classifier is deterministic and passes the acceptance sample set', () => {
-  test('every documented sample grades to its documented tier', () => {
-    const samples = tableRows(sectionAfter('### Acceptance samples'));
-    expect(samples.length).toBeGreaterThanOrEqual(9);
+  test('every acceptance sample grades to its expected tier', () => {
+    const samples = [
+      { text: '医生给我开了处方，诊断是高血压。', tier: 'high' },
+      { text: '我的病历放在医院档案里。', tier: 'high' },
+      { text: '我的银行卡号是 6222 0000 0000 0000。', tier: 'high' },
+      { text: '我的生日是五月一日。', tier: 'daily' },
+      { text: '我们的结婚纪念日快到了。', tier: 'daily' },
+      { text: '今天下午喝了一杯咖啡。', tier: 'daily' },
+      { text: '我的工资这个月晚发了。', tier: 'private' },
+      { text: '我对花生过敏。', tier: 'private' },
+      { text: '明天去医院复查。', tier: 'private' },
+    ] as const;
     for (const sample of samples) {
-      expect(classifySensitivity({ text: sample.first }).tier).toBe(sample.cells[0]);
+      expect(classifySensitivity({ text: sample.text }).tier).toBe(sample.tier);
     }
   });
 

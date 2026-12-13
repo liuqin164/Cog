@@ -1,11 +1,9 @@
 import { PROPOSABLE_COMMANDS, type CommandProposals } from '../proposals.ts';
 import type { NativePlugin, ToolOutcome } from './host.ts';
-
 function field(args: unknown, key: string): string {
   const value = (args as Record<string, unknown> | undefined)?.[key];
   return typeof value === 'string' ? value : '';
 }
-
 export function proposalPlugin(): NativePlugin {
   return {
     name: 'command-proposals',

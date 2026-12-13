@@ -99,7 +99,7 @@ describe('context continuity', () => {
       expect(third).toContain('第二轮：部署窗口是周二');
       expect(third).toContain('收到二。');
       // Ruling on #249 (comment 6910745618): with tailTurns=2 the first turn leaves the verbatim
-      // tail and lands in the digest. docs/session-context.md freezes the digest entry's `text` as
+      // tail and lands in the digest. The session-context contract test freezes the digest entry's `text` as
       // the ledger row's exact text, never a summary, so the cut is carried verbatim instead of
       // silently disappearing. The old assertion ("the whole request excludes round 1") had encoded
       // the stopgap's silent loss as the contract; A1's real guarantee is that the tail stays

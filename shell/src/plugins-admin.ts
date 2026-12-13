@@ -10,25 +10,9 @@ import { checkPluginSpec } from './plugins/load.ts';
 import { isOfficialPluginSpec, pluginsConfigPath, readPluginRegistry, writePluginRegistry } from './plugins/registry.ts';
 import { compilePluginDossier, latestAuditForSpec, pluginWorkspaceDir } from './plugins/self-install.ts';
 import { readInstallState, shellDirOfTree, treeOfThisProcess } from './upgrade/paths.ts';
-
-/**
- * The plugin restart's grace. The reply to `/plugins add` (and its trace) must reach the attach
- * socket and the log before systemd's SIGTERM takes the process down, or the user sees a command
- * that neither answered nor left a record. Same spirit as the upgrade's handoff grace, sized for one
- * socket write rather than a whole announcement.
- */
 const PLUGIN_RESTART_GRACE_MS = 300;
-
 export class PluginsAdmin {
   constructor(private readonly shell: CompanionShell) {}
-
-  // ---- The native plugin registry (#223, converted in #224) -----------------------------------
-
-  /**
-   * `/plugins`: the registered list plus this process's load results. The registry file is re-read
-   * so a spec added since boot shows as "restart pending" instead of vanishing until the next start.
-   * The load status is the trace's own outcome, not the model's account of it.
-   */
   pluginReport(): CommandReply {
     const report = this.pluginState();
     const lines = [
@@ -50,7 +34,6 @@ export class PluginsAdmin {
     }
     return { text: lines.join('\n'), receipt: true, data: { companion_plugins: report } };
   }
-
   pluginState(): {
     registered: string[];
     results: Array<{ spec: string; status: string; version?: string; reason?: string; tools: string[]; commands: string[] }>;
@@ -67,8 +50,6 @@ export class PluginsAdmin {
       })),
     };
   }
-
-  /** What `/health` reports: the registry this process started with, and every load's outcome. */
   pluginHealth(): {
     registered: string[];
     results: Array<{ spec: string; status: string; version?: string; reason?: string; tools: string[]; commands: string[] }>;
@@ -85,13 +66,6 @@ export class PluginsAdmin {
       })),
     };
   }
-
-  /**
-   * `/plugins add <spec>`: append to the registry, trace the registration with its source, then
-   * restart through the service manager that already owns this process. A manually typed command is
-   * the owner's own action; a proposal-origin install only reaches here after the attach card's
-   * confirmation.
-   */
   async installPlugin(rawSpec: string, origin?: { proposalId: string; pluginName: string; provided?: string[]; sourceSha256?: string }): Promise<CommandReply> {
     const spec = rawSpec.trim();
     if (spec === '' || /[\r\n]/u.test(spec)) {
@@ -153,7 +127,6 @@ export class PluginsAdmin {
       data: { plugin_install: { ok: true, spec } },
     };
   }
-
   async installProposal(id: string): Promise<{ ok: boolean; reply: CommandReply }> {
     const proposal = this.shell.pluginProposals.get(id);
     if (!proposal || proposal.approvedAt === undefined) {
@@ -190,7 +163,6 @@ export class PluginsAdmin {
     const ok = (reply.data?.plugin_install as { ok?: boolean } | undefined)?.ok === true;
     return { ok, reply };
   }
-
   async verifySelfInstalledPlugins(): Promise<void> {
     const pending = new Map<string, Record<string, unknown>>();
     for (const record of this.shell.trace.read()) {
@@ -248,7 +220,6 @@ export class PluginsAdmin {
       }
     }
   }
-
   async removePlugin(
     rawSpec: string,
     reason = 'command',
@@ -291,12 +262,6 @@ export class PluginsAdmin {
       data: { plugin_remove: { spec, sourceRemoved } },
     };
   }
-
-  /**
-   * The existing restart path: a unit/plist on disk means a manager owns this process, so
-   * `restartService` stops and starts it. The reply must reach the socket first, hence the grace.
-   * Without a manager nothing here invents one — the receipt says the restart is the owner's.
-   */
   private schedulePluginRestart(spec: string): { ok: boolean; detail: string } {
     const target = this.serviceRestartTarget();
     if (!target) {
@@ -323,8 +288,6 @@ export class PluginsAdmin {
     (timer as { unref?: () => void }).unref?.();
     return { ok: true, detail: `${target.platform === 'linux' ? 'systemctl --user restart' : 'launchctl kickstart -k'} ${target.spec.serviceName}` };
   }
-
-  /** The spec the installer's unit was rendered from, rebuilt from the state it recorded. */
   private serviceRestartTarget(): { spec: ServiceSpec; platform: Platform } | undefined {
     const choices = readInstallState(this.shell.config.dataDir)?.choices ?? {};
     const platform = choices.platform ?? process.platform;
@@ -345,21 +308,12 @@ export class PluginsAdmin {
     };
     const unitPath = servicePath(spec, platform);
     if (!existsSync(unitPath)) return undefined;
-    // The manager owns *this* process only if the unit it would restart names this data dir. A unit
-    // for another install on the same machine is not this process's manager: restarting it would
-    // take down a resident that never asked. (Found by the suite restarting the dev service from a
-    // temp data dir — the guard is the fix, not a test-only setting.)
     try {
       return readFileSync(unitPath, 'utf8').includes(spec.dataDir) ? { spec, platform } : undefined;
     } catch {
       return undefined;
     }
   }
-
-  /**
-   * The one automatic continuation: a restart this surface asked for. The flag is cleared before the
-   * run, so a run that dies does not restart into another resume. A kill never sets it.
-   */
   resumeAfterRequestedRestart(): void {
     const request = this.shell.machine.runtime.resumeAfterRestart;
     if (!request) return;
@@ -376,7 +330,6 @@ export class PluginsAdmin {
       );
     }, 0);
   }
-
   private async resumeAssignment(assignmentId: string): Promise<void> {
     const assignment = this.shell.machine.runtime.openAssignment;
     if (!assignment || assignment.id !== assignmentId) return;
@@ -396,14 +349,6 @@ export class PluginsAdmin {
     }
     await this.shell.runLoop.executeRun(assignment.text, 'message_received', 'assignment_resume');
   }
-
-  /**
-   * `/why`: read back the newest recall decision. This goes through the kernel's own `TraceStore`
-   * read face — `trace_events` is written by `RecallDecisionTrace` for every recall, and the
-   * emergence decision point calls the same recall lane, so both a recall and a surfacing have a row
-   * here. It is a read of what was decided, not a re-run (which would write a fresh row); no row is
-   * an answer the receipt gives plainly instead of guessing at one.
-   */
   whyReport(): string {
     const emergence = this.shell.trace.read().filter((record) => record.kind === 'emergence_decision').pop();
     try {
@@ -416,8 +361,6 @@ export class PluginsAdmin {
       }
       const last = trace.decision;
       if (!last) return emergence ? this.emergenceWhyReport(emergence) : '本会话尚无召回决策痕迹。不编造。';
-      // Whichever decision is newer is the one the receipt answers with: an asked recall after a
-      // surfaced candidate is the recall; the emergence step is shown until something newer lands.
       if (emergence && Number(emergence.now ?? emergence.at ?? 0) >= last.timestamp) {
         return this.emergenceWhyReport(emergence);
       }
@@ -436,19 +379,11 @@ export class PluginsAdmin {
       lines.push(`来源链：${trace.chain.length <= 1 ? '无父事件' : trace.chain.join(' ← ')}`);
       return lines.join('\n');
     } catch (error) {
-      // A read that failed is not "no trace": the receipt says which it was, or a broken database
-      // would read as an empty history.
       this.shell.trace.append('why_read_failed', { message: error instanceof Error ? error.message : String(error) });
       if (emergence) return this.emergenceWhyReport(emergence);
       return '读决策痕迹失败（内核读取报错）；没有可展示的内容。';
     }
   }
-
-  /**
-   * The emergence decision's own trace: the F10 grade, the F8 occasion gate and the F7 modulation
-   * step, in the order F6 evaluated them. The shell only reports what the kernel decided; a
-   * missing step is named rather than guessed.
-   */
   private emergenceWhyReport(record: Record<string, unknown>): string {
     const at = typeof record.now === 'number' ? record.now : Number(record.at ?? 0);
     const candidates = Array.isArray(record.candidates) ? record.candidates as Array<Record<string, unknown>> : [];
@@ -481,7 +416,6 @@ export class PluginsAdmin {
     lines.push(`步骤：${steps.map((step) => `${String(step.rule)}=${String(step.outcome)}`).join('; ')}`);
     return lines.join('\n');
   }
-
   lastDreamProduct(): { localDate: string; eventCount: number; summary: string } | undefined {
     const records = this.shell.trace.read().filter((record) => record.kind === 'dream_complete');
     const last = records[records.length - 1];
@@ -492,6 +426,4 @@ export class PluginsAdmin {
     const summary = (product?.payload as { text?: unknown } | undefined)?.text;
     return { localDate, eventCount: Number(last.eventCount ?? 0), summary: typeof summary === 'string' ? summary : `夜间整合 ${localDate}` };
   }
-
-
 }

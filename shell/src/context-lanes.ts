@@ -8,7 +8,6 @@ import { SecretRedactor } from './kernel-host.ts';
 import { currentPluginDossiers, type PluginDossier } from './plugins/self-install.ts';
 import type { TraceRecord } from './trace.ts';
 import { formatWakeAt } from './tui/frame.ts';
-
 const MAX_TASK_STUB_QUOTE_CHARS = 240;
 const MAX_TASK_STUBS = 20;
 const TASK_STUB_RETRY_MS = 60 * 60_000;
@@ -21,15 +20,12 @@ const REPLY_STYLE_PREFIX = '回复风格（主人重复要求）：';
 const REPLY_STYLE_RE = /(?:模板|格式|排版|简短|简洁|精简|啰嗦|冗长|长篇大论|小标题|分节|加粗|粗体|列点|标题|编号|列表|markdown|\btemplat\w*|\bformat\w*|\bconcise\b|\bbrief\w*|\bverbose\b|\bbullet\w*)/iu;
 const REPLY_FORMAT_RE = /(?:标题|编号|列表|分段|分节|markdown|\bformat\w*|\bbullet\w*)/iu;
 const REPLY_REQUEST_RE = /(?:不要|别|不用|不必|不能|能不能|可不可以|以后|回复|回答|改成|换成|写成|请用|\bkeep\b|\bmake\b|\breply\b|\banswer\b|\bdon't\b|\bdo not\b)/iu;
-
 export class ContextLanes {
   private readonly redactor = new SecretRedactor();
   private soulFailureTraced = false;
   private pluginDossiers?: PluginDossier[];
   private recapCache?: { runId: string; item?: SessionContextItem };
-
   constructor(private readonly shell: CompanionShell) {}
-
   recordRepeatedStyleDirective(text: string): void {
     if (this.shell.runLane !== 'chat' || !replyStyleDirective(text)) return;
     try {
@@ -50,14 +46,13 @@ export class ContextLanes {
       this.shell.trace.append('reply_style_record_failed', { message: error instanceof Error ? error.message : String(error) });
     }
   }
-
   systemPromptSections(): { pinned: string; tail: string } {
     const pinned = [
       this.soulText(),
       'You are a resident companion agent whose memory is Cogmem. The recall lane in this request is already assembled for the turn; look there first.',
       'Conversation capture is automatic: every user turn and every reply is already written to your memory. The cogmem CLI belongs to the operator, not to you. For one exact ledger row, use the `read` tool with `mem:<eventId>`, or the `memory` tool with action `read`; that is the in-process memory read.',
       'Your memory is one ledger with several lanes. The recall, digest, working-set and conversation lanes are all views of it: a fact from the conversation is a fact from your memory, not a missing or unsaved one.',
-      'When you name a source, name the lane ("from our conversation earlier"). Never call a conversation-lane fact "not from long-term memory", and never offer to save what capture has already written. If no lane carries the answer, call `memory` with action `search`; action `recent` reads this session, and `read` opens a `mem:<eventId>` key. Say whether the search found the memory or not; never present a guess as a memory.',
+      'When you name a source, say it the way a person would ("from our conversation earlier"); never say lane/recent turns. Never call a conversation fact "not from long-term memory", and never offer to save what capture has already written. If nothing carries it, call `memory` with action `search`; action `recent` reads this session, and `read` opens a `mem:<eventId>` key. Say whether the search found the memory or not.',
       'You are present at all hours; when nothing needs you, you are quiet rather than chatty.',
       `You have these tools: ${[...new Set(this.shell.host.tools.list().map((tool) => tool.name))].sort().map((name) => `\`${name}\``).join(', ')}. \`memory\` covers on-demand recall (search, read, recent). Use them when the moment needs real work; otherwise just talk.`,
       'Questions about your own state — name, model, next wake, pending proposals, run budget, today’s tokens — are answered from the `<self-state>` block in this request; do not excavate the checkpoint or source. Never put wake ids, proposal ids, or config key names in a user-facing reply unless the user quoted them first. A rename is a configuration change, not a memory: offer `soul rename <name>` with `propose_command`, and never say the name changed, or any action done, submitted, or saved, or an internal mechanism as fact, until this turn’s tool result says so.',
@@ -65,11 +60,14 @@ export class ContextLanes {
       'A new user line continues the open task by default. Call `declare_task` with action "start" only when the newest line begins a different task, and with "end" when the open task is finished. Judge by meaning, never by a word.',
       'Never invent a memory. If no lane carries a fact, say so plainly and ask; never claim it was not stored.',
     ].filter(Boolean);
-    const facilities = `<facilities>\n• You are woken by the shell's scheduler, not a continuously running process: a morning wake after a dream, and otherwise an idle wake every ${Math.round(this.shell.config.idleWakeIntervalMs / 60_000)} minutes.\n• The commitments book is the reminder mechanism: record a commitment with a due time; when it comes due it surfaces on a wake and can be delivered to the owner over a bound channel. When asked about reminders or alarms, say this and offer to create the commitment; never say you cannot.\n• You can proactively deliver a message over the bound channels: ${[this.shell.config.terminalEnabled ? 'terminal' : '', ...this.shell.channelRegistry.list().filter((channel) => channel.state === 'connected').map((channel) => channel.name).sort()].filter(Boolean).join(', ') || 'none currently bound'}.\n• The tool list above is the live registry; if it includes \`bash\`, \`read\` or \`memory\`, run the command, read the file or search memory yourself first, then answer. Never hand a check you can run back to the owner.\n• Report only wakes and events that actually happened, read from state or the ledger; never recite schedule configuration as experience.\n</facilities>`;
-    const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly. Only `memory` (once or twice), `propose_command`, and `propose_soul_edit` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.selfStateBlock(), facilities, this.replyStyleBlock(), this.suspensionBlock()].filter(Boolean);
+    const facilities = `<facilities>\n• You are woken by the shell's scheduler, not a continuously running process: a morning wake after a dream, and otherwise an idle wake every ${Math.round(this.shell.config.idleWakeIntervalMs / 60_000)} minutes.\n• A user's promise is recorded automatically and gets a receipt; do not propose a command to add a commitment. Use /commitments reschedule for a due change, /commitments cancel for an obsolete promise, and /commitments correct <id|keyword> | <new text> for a word fix, only after the owner asks.\n• If the owner points at an image and no verified image-reading tool is available, say in one sentence that image understanding is unavailable; never start an OCR or font pipeline, and never invent image contents.
+• When one turn closes or cancels several promises, name each one in the reply.
+• When the owner asks about a person or a date, answer only from the listed commitment rows and quote their due dates exactly; do not estimate or bring unrelated date corrections.
+• When the owner asks to list all pending commitments, the prompt shows only the first few; say how many are shown and the total from the 共 N 条 line, and point to /commitments for the full list. Never present a truncated list as all.
+• Keep each person's facts attached to that person; never transfer one person's restriction or preference to another.\n• An owner promise with a concrete time, including a relative reminder (N分钟后/小时后/半小时后提醒我…), is recorded automatically and gets a receipt; confirm it as recorded and do not say a reminder cannot be set. Do not claim one is set when no receipt appeared. Without a bound channel, do not promise a push at the exact instant; say it will surface when due or on the next turn.\n• Do not bring up an open commitment in unrelated turns; mention it only when it is due or the owner asks. One reminder at the due moment.\n• When the owner asks to move a due time, propose /commitments reschedule and do not say it changed until the owner confirms.\n• A numeric date like 3/4 is ambiguous: ask 3月4日 or 4月3日 before recording; if context fixes it, state the resolved date in the receipt.\n• Never repeat a password, one-time code, or API key the owner mentions; say it is sensitive and do not read it back. Do not claim it was not stored; the ledger is append-only.\n• In the work lane you can run bash directly; in the conversational lane only memory, propose_command and propose_soul_edit are available. Do not say shell commands always need owner approval; bash is not approval-gated.\n• Never say an action was done, saved, or scheduled until a tool result or receipt says so; a proposed command is not a reminder.\n• When splitting a bill among N people, the owner is one of the N: only N−1 others owe a share; subtract anyone already paid.\n• Do not convert between currencies unless the owner supplied the rate; if you use a rate, label it as an assumption or an old rate.\n• For travel time or distance without a map tool, say the figure is an estimate, that you have no live traffic or schedule data, and suggest checking a map; never claim you checked.\n• Weather the owner mentions is their report: do not add a place or present it as a measured fact.\n• Reply in the language the owner used; do not mix languages mid-sentence (day names, fillers and emphasis included).\n• When a declared task pauses for owner confirmation, call ask_user; a text-only question ends the run and closes the assignment.\n• When the owner asks to be reminded later about a due commitment, propose /snooze <minutes>; never say a reminder is set until its receipt.\n• The commitments book is the reminder mechanism: record a commitment with a due time; when it comes due it surfaces on a wake and can be delivered to the owner over a bound channel. When asked about reminders or alarms, say it needs the owner's own promise with a due time; do not say one is set without a receipt. To correct a stored commitment's due time, propose the command /commitments reschedule <ISO time> <id or keyword>; it runs only when the owner confirms.\n• You can proactively deliver a message over the bound channels: ${[this.shell.config.terminalEnabled ? 'terminal' : '', ...this.shell.channelRegistry.list().filter((channel) => channel.state === 'connected').map((channel) => channel.name).sort()].filter(Boolean).join(', ') || 'none currently bound'}.\n• The tool list above is the live registry; if it includes \`bash\`, \`read\` or \`memory\`, run the command, read the file or search memory yourself first, then answer. Never hand a check you can run back to the owner.\n• Report only wakes and events that actually happened, read from state or the ledger; never recite schedule configuration as experience.\n</facilities>`;
+    const tail = [this.shell.runLane === 'chat' ? 'This message is conversational: answer briefly and directly, in the language the owner used. Only `memory` (once or twice), `propose_command`, and `propose_soul_edit` are available.' : '', this.shell.clock ? this.shell.clock.timeContextBlock(this.shell.now()) : '', this.selfStateBlock(), this.openCommitmentsBlock(), this.shell.goalContext(), facilities, this.replyStyleBlock(), this.suspensionBlock()].filter(Boolean);
     return { pinned: pinned.join('\n\n'), tail: tail.join('\n\n') };
   }
-
   private openAssignmentBlock(): string {
     const assignment = this.shell.machine.runtime.openAssignment;
     if (!assignment || this.shell.hideAssignmentContext) return '';
@@ -82,7 +80,6 @@ export class ContextLanes {
       '</open-assignment>',
     ].filter(Boolean).join('\n');
   }
-
   private suspensionBlock(): string {
     const suspension = this.shell.machine.runtime.suspension;
     if (!suspension || suspension.kind !== 'question' || suspension.question === undefined) return '';
@@ -94,14 +91,36 @@ export class ContextLanes {
       '</pending-question>',
     ].filter(Boolean).join('\n');
   }
-
   private replyStyleBlock(): string {
     try {
       const directive = this.shell.backend.soul().audit.find((row) => row.reason?.startsWith(`${REPLY_STYLE_REASON}:`))?.reason?.slice(REPLY_STYLE_REASON.length + 2).trim() ?? '';
       return directive ? `<reply-style>\n${directive}\n</reply-style>` : '';
     } catch { return ''; }
   }
-
+  private openCommitmentsBlock(): string {
+    try {
+      const now = this.shell.now();
+      const due = (at?: number): string => at === undefined
+        ? '无到期时间'
+        : new Intl.DateTimeFormat('zh-CN', { timeZone: this.shell.config.timeZone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+      const open = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+      const closed = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 100, statuses: ['completed', 'cancelled'] });
+      const totalOpen = (this.shell.kernel.commitments as unknown as { countOpen(input: { projectId: string; now: number }): number }).countOpen({ projectId: this.shell.config.projectId, now });
+      const entries = open
+        .sort((a, b) => (a.dueAt ?? Number.MAX_SAFE_INTEGER) - (b.dueAt ?? Number.MAX_SAFE_INTEGER))
+        .slice(0, 5);
+      const recent = closed
+        .filter((entry) => entry.closedAt !== undefined && now - entry.closedAt <= 10 * 60_000)
+        .slice(0, 5);
+      const blocks = [
+        entries.length > 0 ? ['<open-commitments>', ...(totalOpen > entries.length ? [`- 共 ${totalOpen} 条，这里显示前 ${entries.length} 条`] : []), ...entries.map((entry) => `- ${due(entry.dueAt)} · ${entry.content.replace(/\s+/gu, ' ').slice(0, 120)}`), '</open-commitments>'].join('\n') : '',
+        recent.length >= 2 ? ['<recently-closed>', ...recent.map((entry) => `- ${entry.status} · ${entry.content.replace(/\s+/gu, ' ').slice(0, 120)}`), '</recently-closed>'].join('\n') : '',
+      ].filter(Boolean);
+      return blocks.join('\n');
+    } catch {
+      return '';
+    }
+  }
   private selfStateBlock(): string {
     const now = this.shell.now();
     const context = this.shell.clock?.timeContext(now);
@@ -122,20 +141,16 @@ export class ContextLanes {
     lines.push(`run budget: ${this.shell.config.runBudgetEnabled ? 'on' : 'off'}`, `today's tokens: ${this.shell.statusFace.dailySpent(now)} / ${this.shell.config.dailyBudget.maxTokensPerDay}`, '</self-state>');
     return lines.join('\n');
   }
-
   systemPrompt(): string {
     const { pinned, tail } = this.systemPromptSections();
     return [pinned, tail].filter(Boolean).join('\n\n');
   }
-
   targetTokens(): number {
     return this.shell.modelRouter?.targetTokens ?? this.shell.config.contextSweetSpot;
   }
-
   lanePinned(): string[] {
     return this.systemPromptSections().pinned.split('\n\n').filter(Boolean);
   }
-
   laneProfile(): string[] {
     try {
       return this.shell.kernel.profile
@@ -146,7 +161,6 @@ export class ContextLanes {
       return [];
     }
   }
-
   laneOpenLoops(query?: string, toolNames: readonly string[] = [], runId?: string): SessionContextItem[] {
     const items: SessionContextItem[] = [];
     const assignment = this.shell.machine.runtime.openAssignment;
@@ -162,14 +176,12 @@ export class ContextLanes {
     }
     return items;
   }
-
   private laneChannelRecap(runId?: string): SessionContextItem[] {
     if (runId && this.recapCache?.runId === runId) return this.recapCache.item ? [this.recapCache.item] : [];
     const item = this.buildChannelRecap(runId);
     if (runId) this.recapCache = { runId, item };
     return item ? [item] : [];
   }
-
   private buildChannelRecap(runId?: string): SessionContextItem | undefined {
     const channel = this.shell.currentChannel;
     if (!channel) return undefined;
@@ -223,7 +235,6 @@ export class ContextLanes {
       return undefined;
     }
   }
-
   private lanePluginDossiers(query: string | undefined, toolNames: readonly string[]): SessionContextItem[] {
     const mentioned = (query ?? '').toLowerCase();
     const called = new Set(toolNames);
@@ -236,7 +247,6 @@ export class ContextLanes {
     const records = this.shell.trace.read();
     return matched.map((dossier) => ({ id: dossier.id, text: this.renderPluginDossier(dossier, records) }));
   }
-
   private renderPluginDossier(dossier: PluginDossier, records: readonly TraceRecord[]): string {
     const incidents = records
       .filter((record) => (record.kind === 'plugin_failed' && record.name === dossier.name)
@@ -255,7 +265,6 @@ export class ContextLanes {
       '</plugin-dossier>',
     ].join('\n');
   }
-
   private sourceState(dossier: PluginDossier): string {
     try {
       const current = createHash('sha256').update(readFileSync(dossier.sourcePath)).digest('hex');
@@ -264,7 +273,6 @@ export class ContextLanes {
       return 'missing';
     }
   }
-
   laneProcedures(): SessionContextItem[] {
     const assignment = this.shell.machine.runtime.openAssignment;
     if (!assignment || this.shell.hideAssignmentContext) return [];
@@ -297,13 +305,11 @@ export class ContextLanes {
       return [];
     }
   }
-
   laneDigestStubs(): SessionDigestEntry[] {
     this.materializeTaskProcedure(false);
     this.materializeTaskEndStub(undefined, undefined, this.shell.machine.activeRunId);
     return [...(this.shell.machine.runtime.taskStubs ?? [])];
   }
-
   materializeTaskProcedure(final: boolean): void {
     const pending = this.shell.machine.runtime.lastEndedTask;
     const declaration = pending?.procedure;
@@ -322,6 +328,15 @@ export class ContextLanes {
         message: error instanceof Error ? error.message : String(error),
       });
       return;
+    }
+    let sourceEventId: string | undefined;
+    try {
+      const row = this.shell.kernel.eventStore.getDatabase().query(
+        "SELECT event_id FROM memory_events WHERE project_id = ? AND session_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' AND occurred_at >= ? AND occurred_at <= ? ORDER BY occurred_at DESC, global_seq DESC LIMIT 1",
+      ).get(this.shell.config.projectId, this.shell.config.sessionId, pending.startedAt - 60_000, pending.endedAt) as { event_id?: string } | undefined;
+      sourceEventId = row?.event_id;
+    } catch {
+      sourceEventId = undefined;
     }
     const evidence = procedureEvidenceOf(calls);
     if (!evidence) {
@@ -371,6 +386,7 @@ export class ContextLanes {
             steps: evidence.steps,
             tools: evidence.tools,
             declarationEventId: evidence.declarationEventId,
+            ...(sourceEventId ? { sourceEventId } : {}),
           },
         },
       });
@@ -391,7 +407,6 @@ export class ContextLanes {
       tools: evidence.tools,
     });
   }
-
   private taskProcedureWritten(declarationEventId: string): boolean {
     try {
       return this.shell.backend.taskProcedureRecorded({
@@ -406,7 +421,6 @@ export class ContextLanes {
       return false;
     }
   }
-
   materializeTaskEndStub(turnId?: string, runId?: string, deferRunId?: string): void {
     const pending = this.shell.machine.runtime.lastEndedTask;
     if (!pending) return;
@@ -464,7 +478,6 @@ export class ContextLanes {
       chars: stub.text.length,
     });
   }
-
   private soulText(): string {
     try {
       return this.shell.kernel.soul.read(this.shell.config.agentId)?.content ?? '';
@@ -476,7 +489,6 @@ export class ContextLanes {
       return '';
     }
   }
-
   recordPrompt(input: {
     runId: string;
     sessionId: string;
@@ -493,13 +505,10 @@ export class ContextLanes {
       ...marked.metadata,
     });
   }
-
 }
-
 function replyStyleDirective(text: string): boolean {
   return !/^(?:为什么|为何|怎么|是不是)|[?？]$|吗[。.!！]?$/u.test(text.trim()) && (REPLY_STYLE_RE.test(text) || REPLY_FORMAT_RE.test(text)) && REPLY_REQUEST_RE.test(text);
 }
-
 function buildTaskStub(
   turns: readonly SessionTurn[],
   input: { startedAt: number; turnId: string },
@@ -536,7 +545,6 @@ function buildTaskStub(
     anchor: digestAnchors(text).length > 0,
   };
 }
-
 function procedureEvidenceOf(calls: readonly SessionToolCall[]): { steps: string[]; tools: string[]; declarationEventId: string } | undefined {
   const end = calls.findIndex((call) =>
     call.toolName === 'declare_task'
@@ -551,7 +559,6 @@ function procedureEvidenceOf(calls: readonly SessionToolCall[]): { steps: string
   const tools = [...new Set(ordered.map((call) => call.toolName))].slice(0, 8);
   return { steps, tools, declarationEventId: calls[end]!.eventId };
 }
-
 function compactToolInput(input: unknown): string {
   if (input === undefined) return '';
   const text = typeof input === 'string' ? input : JSON.stringify(input);
@@ -559,24 +566,20 @@ function compactToolInput(input: unknown): string {
   const oneLine = text.replace(/\s+/gu, ' ').trim();
   return oneLine.length <= 120 ? oneLine : `${oneLine.slice(0, 119)}…`;
 }
-
 function exactLinePrefix(text: string, limit: number): string {
   const line = text.split('\n').find((candidate) => candidate.trim() !== '') ?? text;
   return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`;
 }
-
 function plain(value: string, limit: number): string {
   const text = value.replace(/\b(?:wake|proposal|plugin-proposal|credential)-[a-z0-9]+(?:-[a-z0-9]+)*\b/giu, '').replace(/\s+/gu, ' ').trim();
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
 }
-
 function wakeMeaning(reason: string): string {
   if (reason === 'idle_checkin') return 'my own idle check-in, not a message to you';
   if (reason === 'morning_after_dream') return 'my morning check-in after dreaming, not a message to you';
   if (reason.startsWith('upgrade_report:')) return 'the upgrade report I promised you, not a new message';
   return `my own scheduled check-in: ${plain(reason, 80) || 'scheduled'}`;
 }
-
 function proposalTitle(proposal: { kind?: string; command: string; args: string; reason: string; credential?: { service: string } }): string {
   const title = proposal.kind === 'plugin' ? `插件「${plain(proposal.args || proposal.reason, 40)}」` : proposal.kind === 'credential' ? `凭据「${plain(proposal.credential?.service ?? proposal.args, 40)}」` : `/${proposal.command}`;
   return `${title} — ${plain(proposal.reason, 70)}`;

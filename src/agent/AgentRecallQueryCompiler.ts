@@ -2,17 +2,13 @@ import { extractEntityCues, inferOperationalActionCue } from '../utils/EntityCue
 import { escapeRegExp } from '../utils/Values.js';
 import type { MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
 import { contentCues } from './AgentRecallText.js';
-
 export type AgentRecallIntent = 'memory_recall' | 'previous_session_summary' | 'forensic_quote' | 'historical_discussion' | 'action_history';
-
 export interface AgentRecallQueryCompileInput {
   query: string;
   intent?: AgentRecallIntent;
   anchorText?: string;
-  /** The project's action vocabulary, so the cue phrases carry the project's labels rather than the shipped ones (#182). */
   taxonomy?: MemoryTaxonomy;
 }
-
 export interface AgentRecallQueryPlan {
   originalQuery: string;
   intent: AgentRecallIntent;
@@ -23,7 +19,6 @@ export interface AgentRecallQueryPlan {
   temporalHints: string[];
   anchorUsed: boolean;
 }
-
 const PROTECTED_PHRASES = [
   'CogMem Memory Context',
   'Memory Context',
@@ -53,20 +48,10 @@ const PROTECTED_PHRASES = [
   '工具',
   '操作',
 ];
-
-/**
- * Short Latin words that name something rather than pad a sentence.
- *
- * The three-character minimum exists to drop articles and prepositions, but it
- * caught the project's own nouns too: CI, pi, git, DSH. These are kept however
- * short they are, because a question about "pi" is about pi and about nothing
- * else once that word is gone.
- */
 const SHORT_SUBJECT_TERMS = new Set([
   'ci', 'cd', 'pi', 'dsh', 'git', 'pr', 'id', 'ui', 'ux', 'db', 'os', 'ai', 'ml',
   'mcp', 'npm', 'api', 'sdk', 'cli', 'url', 'http', 'sql', 'ts', 'js', 'go', 'py',
 ]);
-
 const QUERY_FILLERS = [
   '我现在不是问你泛泛解释',
   '不是问你泛泛解释',
@@ -96,9 +81,7 @@ const QUERY_FILLERS = [
   'an',
   'please',
 ];
-
 const QUOTE_TERMS = new Set(['原话', 'exact', 'quote', 'verbatim']);
-
 export function compileAgentRecallQuery(input: AgentRecallQueryCompileInput): AgentRecallQueryPlan {
   const originalQuery = normalizeWhitespace(input.query);
   const intent = input.intent ?? inferAgentRecallIntent(originalQuery);
@@ -123,7 +106,6 @@ export function compileAgentRecallQuery(input: AgentRecallQueryCompileInput): Ag
     residual && keywords.length === 0 ? residual : '',
     anchorResidual && keywords.length === 0 ? anchorResidual : '',
   ]).filter((candidate) => !containsFiller(candidate));
-
   return {
     originalQuery,
     intent,
@@ -135,7 +117,6 @@ export function compileAgentRecallQuery(input: AgentRecallQueryCompileInput): Ag
     anchorUsed: anchorKeywords.length > 0,
   };
 }
-
 export function inferAgentRecallIntent(query: string): AgentRecallIntent {
   const text = query.toLowerCase();
   if (/(上一个|上个|上一|上次).{0,12}(会话|session)|previous session|last session/.test(text)) {
@@ -156,7 +137,6 @@ export function inferAgentRecallIntent(query: string): AgentRecallIntent {
   }
   return 'memory_recall';
 }
-
 export function extractRecallKeywords(text: string): string[] {
   const normalized = normalizeWhitespace(text);
   if (!normalized) return [];
@@ -177,15 +157,9 @@ export function extractRecallKeywords(text: string): string[] {
       }
     }
   }
-
   for (const token of normalized.split(/[^\p{L}\p{N}_-]+/u)) {
     const cleaned = token.trim();
     if (!cleaned) continue;
-    // A short word is not a meaningless one. The project's own nouns are short —
-    // CI, pi, git, DSH — and dropping every token under three characters removed
-    // the subject of the question: "CI 为什么不在 4.0 分支上跑" became "不在
-    // 分支上跑". What makes a word worth skipping is being a filler, not being
-    // brief, so only the article-like Latin words are excluded here.
     if (cleaned.length < 3 && !SHORT_SUBJECT_TERMS.has(cleaned.toLowerCase())) continue;
     if (/^[\u4e00-\u9fff]+$/u.test(cleaned)) continue;
     if (lower.includes('cogmem memory context') && /^(cogmem|memory|context)$/i.test(cleaned)) continue;
@@ -198,21 +172,14 @@ export function extractRecallKeywords(text: string): string[] {
   ))));
   return mergeKeywords(found);
 }
-
 function isVagueForensicFollowup(query: string): boolean {
   const withoutFillers = stripFillers(query);
   const keywords = extractRecallKeywords(withoutFillers).filter((keyword) => !QUOTE_TERMS.has(keyword.toLowerCase()));
   return /原话|exact quote|verbatim/.test(query.toLowerCase()) && keywords.length === 0;
 }
-
 function stripFillers(value: string): string {
   let output = normalizeWhitespace(value);
   for (const filler of QUERY_FILLERS) {
-    // A filler is a word, not a letter pattern. Replacing "a" wherever it occurs
-    // turns "quarterly revenue forecast" into "qu rterly revenue forec st" — the
-    // search then asks for words the memory never contains. Latin fillers are
-    // therefore matched only as whole words; CJK fillers have no word boundaries
-    // and stay substring matches.
     const pattern = /^[a-z][a-z\s]*$/iu.test(filler)
       ? `(?<![\\p{L}\\p{N}])${escapeRegExp(filler)}(?![\\p{L}\\p{N}])`
       : escapeRegExp(filler);
@@ -220,29 +187,18 @@ function stripFillers(value: string): string {
   }
   return normalizeWhitespace(output.replace(/[，。？！、；：,.?!;:]/g, ' '));
 }
-
 function containsFiller(value: string): boolean {
-  // Substring matching, deliberately, and it is not free: the Latin article "a"
-  // occurs inside "quarterly", so every English candidate is rejected here and the
-  // caller falls back to the raw query — the compiled candidates and the semantic
-  // cue phrases are dropped. Measured, correcting this to whole-word matching drops
-  // the evaluation floor from 6 to 5, so whatever the fallback compensates for is
-  // worth more than the candidates add. Fixing this means fixing both together;
-  // changing it alone is a regression that looks like a correction.
   return QUERY_FILLERS.some((filler) => value.toLowerCase().includes(filler.toLowerCase()));
 }
-
 function joinKeywords(keywords: string[]): string {
   return mergeKeywords(keywords).join(' ');
 }
-
 function buildSemanticCuePhrases(keywords: string[], query: string, anchorText: string, taxonomy?: MemoryTaxonomy): string[] {
   const merged = mergeKeywords(keywords);
   const text = `${query}\n${anchorText}`;
   const out: string[] = [];
   const hasMemory = merged.includes('记忆') || /memory|CogMem|记忆/u.test(text);
   const hasBlackBox = merged.includes('黑盒') || /黑盒|black\s*box/iu.test(text);
-
   if (hasMemory && hasBlackBox) {
     out.push('记忆 黑盒');
     out.push('记忆黑盒');
@@ -262,7 +218,6 @@ function buildSemanticCuePhrases(keywords: string[], query: string, anchorText: 
     out.push('黑盒');
     out.push('存档 黑盒');
   }
-
   if (/原话|exact quote|verbatim/iu.test(text) && hasBlackBox) {
     out.push('黑盒 原话');
   }
@@ -282,10 +237,8 @@ function buildSemanticCuePhrases(keywords: string[], query: string, anchorText: 
     out.push(`${entity.label} 操作`);
     if (action) out.push(`${action.label} ${entity.label}`);
   }
-
   return uniqueNonEmpty(out);
 }
-
 function extractTemporalHints(query: string): string[] {
   const hints: string[] = [];
   if (/之前|以前|过去|几个月前|半年前|上个月|前几天|昨天|上次|上个|还记得|previous|before|last/i.test(query)) {
@@ -295,7 +248,6 @@ function extractTemporalHints(query: string): string[] {
   if (/上一个|上个|上次|previous|last/i.test(query)) hints.push('previous');
   return uniqueNonEmpty(hints);
 }
-
 function mergeKeywords(...groups: string[][]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -310,7 +262,6 @@ function mergeKeywords(...groups: string[][]): string[] {
   }
   return out;
 }
-
 const CJK_QUERY_STOP_PHRASES = [
   ...QUERY_FILLERS,
   '我们',
@@ -341,9 +292,7 @@ const CJK_QUERY_STOP_PHRASES = [
   '了',
   '过',
 ];
-
 const CJK_SINGLE_STOPS = new Set(CJK_QUERY_STOP_PHRASES.filter((filler) => filler.length === 1));
-
 function extractCjkCueTerms(text: string): string[] {
   const candidates: string[] = [];
   for (const match of text.matchAll(/[\u3040-\u30ff\u3400-\u9fff]+/gu)) {
@@ -369,7 +318,6 @@ function extractCjkCueTerms(text: string): string[] {
   }
   return candidates;
 }
-
 function uniqueNonEmpty(values: string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -380,7 +328,6 @@ function uniqueNonEmpty(values: string[]): string[] {
   }
   return out;
 }
-
 function normalizeWhitespace(value: string): string {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }

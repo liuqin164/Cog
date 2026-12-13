@@ -1,5 +1,4 @@
 import { serializeUntrustedMemory } from './UntrustedMemorySerializer.js';
-
 export interface SessionWorkingState {
   sessionId: string;
   updatedAt: number;
@@ -10,7 +9,6 @@ export interface SessionWorkingState {
   maxChars: number;
   compileAllowed: false;
 }
-
 export interface UpdateSessionWorkingStateInput {
   sessionId: string;
   userText: string;
@@ -18,7 +16,6 @@ export interface UpdateSessionWorkingStateInput {
   maxChars?: number;
   updatedAt?: number;
 }
-
 export function updateSessionWorkingState(
   previous: SessionWorkingState | undefined,
   input: UpdateSessionWorkingStateInput,
@@ -28,7 +25,6 @@ export function updateSessionWorkingState(
   const conclusion = compactSentence(input.assistantText, 180);
   const direction = inferDesignDirection(input.userText, input.assistantText);
   const openQuestion = inferOpenQuestion(input.userText);
-
   return {
     sessionId: input.sessionId,
     updatedAt: input.updatedAt ?? Date.now(),
@@ -40,7 +36,6 @@ export function updateSessionWorkingState(
     compileAllowed: false,
   };
 }
-
 export function formatSessionWorkingState(state: SessionWorkingState): string {
   const lines = [
     `<COGMEM_SESSION_STATE scope="current_session" compact="true" persistence="session_only" compile_allowed="false">`,
@@ -63,7 +58,6 @@ export function formatSessionWorkingState(state: SessionWorkingState): string {
   ];
   return clampBlock(lines.join('\n'), '</COGMEM_SESSION_STATE>', state.maxChars);
 }
-
 function inferTopic(userText: string): string | undefined {
   const text = String(userText || '').trim();
   if (!text) return undefined;
@@ -72,7 +66,6 @@ function inferTopic(userText: string): string | undefined {
   if (lower.includes('memory') || lower.includes('记忆')) return compactSentence(text, 90);
   return compactSentence(text, 90);
 }
-
 function inferDesignDirection(userText: string, assistantText: string): string | undefined {
   const joined = `${userText}\n${assistantText}`.toLowerCase();
   if (joined.includes('volatile recall') || joined.includes('context hygiene') || joined.includes('上下文卫生')) {
@@ -83,24 +76,20 @@ function inferDesignDirection(userText: string, assistantText: string): string |
   }
   return compactSentence(assistantText, 140);
 }
-
 function inferOpenQuestion(userText: string): string | undefined {
   const text = String(userText || '').trim();
   if (!/[?？]/.test(text)) return undefined;
   return compactSentence(text, 140);
 }
-
 function compactSentence(text: string, limit: number): string | undefined {
   const normalized = String(text || '').replace(/\s+/g, ' ').trim();
   if (!normalized) return undefined;
   const sentence = normalized.split(/(?<=[.!?。！？])\s+/)[0] || normalized;
   return sentence.length > limit ? `${sentence.slice(0, limit)}...` : sentence;
 }
-
 function listLines(values: string[]): string[] {
   return values.length > 0 ? values.map((value) => `- ${serializeUntrustedMemory(value, 260)}`) : ['- none'];
 }
-
 function appendBounded(existing: string[], additions: string[], limit: number): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -112,7 +101,6 @@ function appendBounded(existing: string[], additions: string[], limit: number): 
   }
   return out.slice(-limit);
 }
-
 function clampBlock(text: string, closingTag: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   const budget = Math.max(120, maxChars - closingTag.length - 36);

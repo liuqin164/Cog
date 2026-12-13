@@ -122,7 +122,7 @@ describe('key decoder', () => {
 describe('command palette (spec §7)', () => {
   test('the first batch is exactly the spec list', () => {
     const names = paletteCommands(new TuiView()).map((command) => command.name);
-    for (const required of ['soul', 'memory', 'commitments', 'status', 'context', 'sleep', 'dream', 'help', 'exit']) {
+    for (const required of ['soul', 'commitments', 'status', 'context', 'sleep', 'dream', 'help', 'exit']) {
       expect(names).toContain(required);
     }
     expect(names).not.toContain('model');

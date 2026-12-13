@@ -1,9 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { CommandProposal, CredentialField } from './proposals.ts';
-
 export type CredentialSurface = 'terminal' | 'web';
-
 export interface CredentialRequestInput {
   service: string;
   purpose: string;
@@ -11,14 +9,12 @@ export interface CredentialRequestInput {
   requestedBy?: string;
   allowedOrigins?: string[];
 }
-
 export interface CredentialRef {
   ref: string;
   service: string;
   createdAt: number;
   allowedOrigins: string[];
 }
-
 export interface CredentialPending {
   id: string;
   service: string;
@@ -28,20 +24,16 @@ export interface CredentialPending {
   createdAt: number;
   allowedOrigins: string[];
 }
-
 export type CredentialOutcome = { outcome: 'saved'; ref: string } | { outcome: 'cancelled' };
 export type CredentialSubmission = { ok: true; ref: string } | { ok: false; reason: string };
-
 export interface CredentialMask {
   ref: string;
   field: string;
   value: string;
 }
-
 function base64Url(value: string): string {
   return value.replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '');
 }
-
 function credentialVariants(value: string): string[] {
   const bytes = Buffer.from(value, 'utf8');
   const encoded = bytes.toString('base64');
@@ -60,7 +52,6 @@ function credentialVariants(value: string): string[] {
     ...base64.map(base64Url),
   ];
 }
-
 export function maskCredentialValues(
   text: string,
   masks: readonly CredentialMask[],
@@ -86,16 +77,13 @@ export function maskCredentialValues(
   }
   return { text: masked, hits, fields: [...fields] };
 }
-
 interface CredentialRecord extends CredentialRef {
   values: Record<string, string>;
 }
-
 interface CredentialFile {
   version: 1;
   entries: CredentialRecord[];
 }
-
 interface PendingCredential {
   id: string;
   input: Required<CredentialRequestInput>;
@@ -105,16 +93,13 @@ interface PendingCredential {
   signal?: AbortSignal;
   onAbort?: () => void;
 }
-
 const FIELD_NAME = /^[a-z][a-z0-9_]{0,31}$/iu;
 const MAX_FIELDS = 8;
-
 function text(value: unknown, field: string): string {
   const result = typeof value === 'string' ? value.trim() : '';
   if (result === '') throw new Error(`invalid_credential_request: ${field} must be a non-empty string`);
   return result;
 }
-
 function normalizeFields(input: unknown): CredentialField[] {
   if (!Array.isArray(input) || input.length === 0 || input.length > MAX_FIELDS) {
     throw new Error(`invalid_credential_request: fields must contain 1-${MAX_FIELDS} entries`);
@@ -130,7 +115,6 @@ function normalizeFields(input: unknown): CredentialField[] {
     return { name, label, secret: record.secret === true };
   });
 }
-
 function normalizeOrigins(input: unknown): string[] {
   if (input === undefined) return [];
   if (!Array.isArray(input)) throw new Error('invalid_credential_origin: allowed origins must be an array');
@@ -150,15 +134,12 @@ function normalizeOrigins(input: unknown): string[] {
   }
   return origins;
 }
-
 function slug(value: string, fallback: string): string {
   const result = value.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 24);
   return result === '' ? fallback : result;
 }
-
 export class CredentialVault {
   readonly path: string;
-
   constructor(
     dataDir: string,
     private readonly trace: { append(kind: string, record?: Record<string, unknown>, now?: number): void },
@@ -166,11 +147,9 @@ export class CredentialVault {
   ) {
     this.path = join(dataDir, 'credentials.json');
   }
-
   list(): CredentialRef[] {
     return this.load().map(({ ref, service, createdAt, allowedOrigins }) => ({ ref, service, createdAt, allowedOrigins: allowedOrigins ?? [] }));
   }
-
   save(service: string, fields: CredentialField[], values: Record<string, string>, allowedOrigins: string[]): CredentialRef {
     const entries = this.load();
     const base = slug(service, 'credential');
@@ -186,7 +165,6 @@ export class CredentialVault {
     this.store([...entries, record]);
     return { ref, service, createdAt: record.createdAt, allowedOrigins };
   }
-
   use(ref: string, caller: string, target?: { url?: string }): Record<string, string> {
     const record = this.load().find((entry) => entry.ref === ref);
     if (!record) {
@@ -213,7 +191,6 @@ export class CredentialVault {
     this.trace.append('credential_used', { ref, service: record.service, caller }, this.now());
     return { ...record.values };
   }
-
   revoke(ref: string): boolean {
     const entries = this.load();
     const record = entries.find((entry) => entry.ref === ref);
@@ -225,7 +202,6 @@ export class CredentialVault {
     this.trace.append('credential_revoked', { ref, service: record.service }, this.now());
     return true;
   }
-
   private load(): CredentialRecord[] {
     if (!existsSync(this.path)) return [];
     let parsed: unknown;
@@ -238,7 +214,6 @@ export class CredentialVault {
     if (!file || file.version !== 1 || !Array.isArray(file.entries)) throw new Error('credential_store_corrupt');
     return file.entries as CredentialRecord[];
   }
-
   private store(entries: CredentialRecord[]): void {
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
     const temp = `${this.path}.${process.pid}.tmp`;
@@ -248,13 +223,11 @@ export class CredentialVault {
     chmodSync(this.path, 0o600);
   }
 }
-
 export class CredentialService {
   private readonly vault: CredentialVault;
   private readonly waiting = new Map<string, PendingCredential>();
   private readonly masksByCall = new Map<string, CredentialMask[]>();
   private seq = 0;
-
   constructor(
     dataDir: string,
     private readonly trace: { append(kind: string, record?: Record<string, unknown>, now?: number): void },
@@ -264,15 +237,12 @@ export class CredentialService {
   ) {
     this.vault = new CredentialVault(dataDir, trace, now);
   }
-
   request(input: CredentialRequestInput, signal?: AbortSignal): Promise<CredentialOutcome> {
     return this.open(input, signal, this.canAsk());
   }
-
   requestForOwner(input: CredentialRequestInput): Promise<CredentialOutcome> {
     return this.open(input, undefined, true);
   }
-
   private open(input: CredentialRequestInput, signal: AbortSignal | undefined, allowed: boolean): Promise<CredentialOutcome> {
     const service = text(input.service, 'service');
     const purpose = text(input.purpose, 'purpose');
@@ -308,7 +278,6 @@ export class CredentialService {
     if (signal?.aborted) this.cancel(id, 'terminal');
     return promise;
   }
-
   submit(id: string, values: Record<string, string>, surface: string, allowedOrigins?: unknown): CredentialSubmission {
     if (surface !== 'terminal' && surface !== 'web') {
       this.trace.append('credential_submit_refused', { id, surface, reason: 'untrusted_surface' }, this.now());
@@ -358,7 +327,6 @@ export class CredentialService {
     this.settle(pending, { outcome: 'saved', ref });
     return { ok: true, ref };
   }
-
   cancel(id: string, surface: string = 'terminal'): boolean {
     if (surface !== 'terminal' && surface !== 'web') {
       this.trace.append('credential_cancel_refused', { id, surface, reason: 'untrusted_surface' }, this.now());
@@ -373,7 +341,6 @@ export class CredentialService {
     this.settle(pending, { outcome: 'cancelled' });
     return true;
   }
-
   pending(): CredentialPending[] {
     return [...this.waiting.values()].map(({ id, input, proposal }) => ({
       id,
@@ -385,23 +352,18 @@ export class CredentialService {
       allowedOrigins: input.allowedOrigins ?? [],
     }));
   }
-
   isPending(id: string): boolean {
     return this.waiting.has(id);
   }
-
   proposal(id: string): CommandProposal | undefined {
     return this.waiting.get(id)?.proposal;
   }
-
   refs(): CredentialRef[] {
     return this.vault.list();
   }
-
   revoke(ref: string): boolean {
     return this.vault.revoke(ref);
   }
-
   use(ref: string, caller: string, options?: { toolCallId?: string; url?: string }): Record<string, string> {
     const values = this.vault.use(ref, caller, options?.url === undefined ? undefined : { url: options.url });
     if (options?.toolCallId !== undefined) {
@@ -410,15 +372,12 @@ export class CredentialService {
     }
     return values;
   }
-
   masksFor(toolCallId: string): CredentialMask[] {
     return this.masksByCall.get(toolCallId) ?? [];
   }
-
   forgetMasks(toolCallId: string): void {
     this.masksByCall.delete(toolCallId);
   }
-
   private settle(pending: PendingCredential, outcome: CredentialOutcome): void {
     this.waiting.delete(pending.id);
     if (pending.signal && pending.onAbort) pending.signal.removeEventListener('abort', pending.onAbort);

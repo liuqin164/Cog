@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ChannelContract, createMemoryKernel, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
+import { ChannelContract, createMemoryKernel, GoalBook, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
 import { defaultShellConfig, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
+import { ensureWorkspaceDirectory } from './workspace.ts';
 import { StateMachine } from './state/machine.ts';
 import { CheckpointStore, type InFlightToolCall } from './state/checkpoint.ts';
 import { ShellStateLedger } from './state/state-ledger.ts';
@@ -31,6 +32,7 @@ import { dreamPlugin } from './plugins/dream.ts';
 import { emergencePlugin } from './plugins/emergence.ts';
 import { terminalPlugin, TerminalChannel, type ShellControl } from './channels/terminal.ts';
 import { webChannelPlugin } from './channels/web.ts';
+import { browserPlugin, readBrowserConfig, writeBrowserConfig, BROWSER_BACKENDS } from './plugins/browser.ts';
 import { telegramChannelPlugin } from './channels/telegram.ts';
 import { ChannelRegistry } from './channels/registry.ts';
 import { isOfficialPluginSpec } from './plugins/registry.ts';
@@ -57,9 +59,7 @@ import { SovereigntyCommands } from './sovereignty.ts';
 import { StatusFace } from './status-face.ts';
 import { ResidentTick } from './resident-tick.ts';
 import { SelfCare } from './self-care.ts';
-
 const SHUTDOWN_RUN_TIMEOUT_MS = 10_000;
-
 export interface CompanionShellOptions {
   config?: Partial<ShellConfig>;
   modelProvider?: ModelProvider;
@@ -75,18 +75,15 @@ export interface CompanionShellOptions {
   stageUpgrade?: (input: StageUpgradeInput) => StagedTree;
   restartResident?: () => void | Promise<void>;
 }
-
 export interface DefaultPluginConfig {
   builtin: BuiltinToolsConfig;
   memory: MemoryToolConfig;
   selfInstall: Parameters<typeof selfInstallPlugin>[0];
 }
-
 export interface DefaultPluginEntry {
   plugin: NativePlugin;
   hostConfig?: unknown;
 }
-
 export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[] {
   return [
     { plugin: builtinToolsPlugin(), hostConfig: config.builtin },
@@ -97,13 +94,12 @@ export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[
     { plugin: memoryToolPlugin(config.memory) },
     { plugin: soulEditPlugin() },
     { plugin: selfInstallPlugin(config.selfInstall) },
+    ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
   ];
 }
-
 class ShellModelRegistry extends ModelRegistry {
   embeddingReady = false;
   routeTarget?: () => ModelRoute | undefined;
-
   override getRoleConfig(role: ModelRoleName): ModelRoleConfig {
     const config = super.getRoleConfig(role);
     if (role === 'embedding') {
@@ -115,7 +111,6 @@ class ShellModelRegistry extends ModelRegistry {
       : config;
   }
 }
-
 export class CompanionShell implements ShellControl, AttachShell {
   readonly config: ShellConfig;
   readonly trace: TraceLog;
@@ -177,6 +172,8 @@ export class CompanionShell implements ShellControl, AttachShell {
   private drillsSinceAssembly = 0;
   compiledThroughEventId?: string;
   workLabel = '';
+  private goalBookStore?: GoalBook;
+  private goalSelectedId?: string;
   runTurns = 0;
   runTokens = 0;
   runTier: CageTier = 'autonomous';
@@ -213,20 +210,16 @@ export class CompanionShell implements ShellControl, AttachShell {
   readonly modelRegistry: ModelRegistry;
   readonly stateLedger: ShellStateLedger;
   memoryModelFailed = false;
-
   get sessionId(): string {
     return this.runSessionId ?? sessionLaneId(this.baseSessionId, this.now(), this.config.timeZone);
   }
-
   pinRunSession(): string {
     this.runSessionId = sessionLaneId(this.baseSessionId, this.now(), this.config.timeZone);
     return this.runSessionId;
   }
-
   releaseRunSession(): void {
     this.runSessionId = undefined;
   }
-
   noteMemoryModel(state: 'reachable' | 'unreachable' | 'degraded', reason?: string, at = this.now()): void {
     const previous = this.machine.runtime.memoryModel;
     this.memoryModelFailed = state !== 'reachable';
@@ -237,12 +230,10 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.machine.updateRuntime({ memoryModel: { state, ...(reason ? { reason } : {}), since, pendingBackfill } });
     this.trace.append('memory_model_state', { state, reason, previous: previous?.state, pendingBackfill });
   }
-
   private dreamBacklogEpisodes(): number {
     const status = this.kernel.getEpisodeDreamStatus(this.config.projectId);
     return status.pending + status.retryScheduled + status.failedRetryable;
   }
-
   clearBackfilledMemoryModel(at = this.now()): void {
     const previous = this.machine.runtime.memoryModel;
     if (previous?.pendingBackfill !== true || this.dreamBacklogEpisodes() > 0) return;
@@ -250,7 +241,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.trace.append('memory_model_state', { state: previous.state, reason: previous.reason, previous: previous.state, pendingBackfill: false });
   }
   private embeddingReadyAllowed = false;
-
   constructor(readonly options: CompanionShellOptions = {}) {
     this.config = defaultShellConfig(options.config);
     this.now = options.now ?? Date.now;
@@ -365,43 +355,33 @@ export class CompanionShell implements ShellControl, AttachShell {
       this.statusFace.emitStatus();
     });
   }
-
   get state(): string {
     return this.machine.state;
   }
-
   get attachedClients(): number {
     return this.attach?.clientCount ?? 0;
   }
-
   currentChannelId(): string {
     return this.channelContract.currentChannel() ?? 'web';
   }
-
   private currentOccasion(): Occasion {
     return this.currentChannel === 'terminal' || this.currentChannel === 'web' || this.currentChannel.startsWith('telegram:') ? 'private' : 'public';
   }
-
   isRunning(): boolean {
     return this.machine.state === 'RUNNING';
   }
-
   get capturePaused(): boolean {
     return this.machine.runtime.capturePaused === true;
   }
-
   get runtimeInstance(): AgentRuntime | undefined {
     return this.runtime;
   }
-
   get httpUrl(): string | undefined {
     return this.http?.baseUrl;
   }
-
   get nightModelBudget(): { spent: number; cap: number } {
     return { spent: this.nightSpent, cap: this.nightCap };
   }
-
   private buildModelRegistry(): ShellModelRegistry {
     const model = this.config.model;
     const registry = new ShellModelRegistry({
@@ -435,7 +415,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     registry.routeTarget = () => this.modelRouter?.activeRoute;
     return registry;
   }
-
   private beginDreamModelBudget(at: number): void {
     const day = this.statusFace.localDay(at);
     const spent = this.statusFace.dailySpent(at);
@@ -460,7 +439,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       dailyRemaining,
     });
   }
-
   private endDreamModelBudget(): void {
     if (!this.dreamModelActive) return;
     this.dreamModelActive = false;
@@ -468,7 +446,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.episodeId = undefined;
     this.trace.append('dream_model_spent', { day: this.nightDay, spent: this.nightSpent, cap: this.nightCap });
   }
-
   private beginDreamEpisode(episodeId: string, attempt: number, index: number, total: number): void {
     if (!this.dreamModelActive) return;
     const remainingCap = Math.max(0, this.nightCap - this.nightSpent);
@@ -485,7 +462,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       remainingJobs,
     });
   }
-
   private beforeDreamModelCall(): void {
     if (!this.dreamModelActive) return;
     if (this.statusFace.dailyBudgetExceeded()) {
@@ -508,7 +484,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       throw new Error(`dream_model_budget_exceeded: episode ${this.episodeId} ${episodeSpent} >= ${this.episodeCap}`);
     }
   }
-
   private chargeDreamModelUsage(usage: ModelTextUsage): void {
     if (!this.dreamModelActive) return;
     const tokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
@@ -524,9 +499,9 @@ export class CompanionShell implements ShellControl, AttachShell {
       cap: this.nightCap,
     });
   }
-
   async start(): Promise<void> {
     if (this.started) return;
+    ensureWorkspaceDirectory(this.config.workspaceRoot);
     this.startupPairingCode = ensureObservatoryPairingCode(this.config.dataDir);
     const lock = this.lock.acquire(process.pid, this.now());
     if (lock.recoveredStalePid) this.trace.append('stale_lock_recovered', { pid: lock.recoveredStalePid });
@@ -594,6 +569,13 @@ export class CompanionShell implements ShellControl, AttachShell {
         connectedAgents: () => [this.config.agentId],
         tracePath: join(this.config.dataDir, 'shell-events.jsonl'),
         credentials: this.credentials,
+        goal: {
+          list: (projectId: string) => this.goals().list(projectId),
+          open: (input: { projectId: string; objective: string; criteria: string }) => this.goals().open(input),
+          progress: (input: { projectId: string; goalId: string; note: string }) => this.goals().progress(input),
+          status: (input: { projectId: string; goalId: string; status: 'active' | 'paused' }) => this.goals().setStatus(input),
+          done: (input: { projectId: string; goalId: string }) => this.goals().confirmDone(input),
+        },
         companionName: () => readCompanionName(this.config.dataDir) ?? this.config.companionName,
         companionAvatar: () => companionAvatar(readCompanionName(this.config.dataDir) ?? this.config.companionName),
         channels: this.channelRegistry,
@@ -654,7 +636,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
     this.pluginsAdmin.resumeAfterRequestedRestart();
   }
-
   private embeddingStatus(): EmbeddingStatus | { state: 'absent'; modelId: string; dimensions: number; detail: string } {
     return this.embedding?.status() ?? {
       state: 'absent',
@@ -663,21 +644,17 @@ export class CompanionShell implements ShellControl, AttachShell {
       detail: 'embedding host not enabled for this process',
     };
   }
-
   private setEmbeddingReady(ready: boolean): void {
     if (this.shellRegistry) this.shellRegistry.embeddingReady = ready;
   }
-
   private onEmbeddingState(status: EmbeddingStatus): void {
     if (status.state === 'degraded') this.setEmbeddingReady(false);
     else if (status.state === 'active' && this.embeddingReadyAllowed) this.setEmbeddingReady(true);
   }
-
   private markEmbeddingReady(): void {
     this.embeddingReadyAllowed = true;
     this.setEmbeddingReady(true);
   }
-
   private async warmEmbedding(): Promise<void> {
     if (!this.embedding) return;
     try {
@@ -706,7 +683,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       console.error(`[companion-shell] embedding degraded: ${message}`);
     }
   }
-
   private writeCliConfig(): void {
     try {
       mkdirSync(this.config.dataDir, { recursive: true, mode: 0o700 });
@@ -718,7 +694,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       });
     }
   }
-
   private async startPlugins(): Promise<void> {
     const live = this;
     let provider = this.options.modelProvider ? providedModelPlugin(this.options.modelProvider) : undefined;
@@ -816,6 +791,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       onAssemblySuccess: () => {
         this.contextAssemblyConsecutive = 0;
       },
+      excludedRecallEventIds: (query?: string) => this.procedureSourceEventIds(query),
       recallLimit: 3,
     }));
     this.host.register(dreamPlugin({
@@ -936,20 +912,21 @@ export class CompanionShell implements ShellControl, AttachShell {
         void this.host.bus.emit('terminal_print', { text: `${event.message.content}\n` });
       }
     });
-    this.host.bus.on('commitment_receipt', (receipt: { text?: string }) => {
+    this.host.bus.on('commitment_receipt', (receipt: { text?: string; sourceEventId?: string; actions?: readonly string[] }) => {
       if (receipt?.text) void this.host.bus.emit('terminal_print', { text: `${receipt.text}\n` });
+      this.terminal?.rememberReceipt(receipt);
+      if (this.terminal && receipt?.actions?.length) {
+        void this.host.bus.emit('terminal_print', { text: '回复「对」确认；「只是打算，不用提醒」转为打算；「别记」不记这条。\n' });
+      }
     });
     this.terminal = this.host.hasService('terminal') ? this.host.getService<TerminalChannel>('terminal') : undefined;
   }
-
   private get captureService() {
     return this.host.hasService('capture') ? this.host.getService<CaptureService>('capture') : undefined;
   }
-
   private executableToolNames(): string[] {
     return this.host.tools.list().map((tool) => tool.name).sort();
   }
-
   private refuseRecoveryReplay(previous: string | undefined): void {
     const inFlight = this.machine.runtime.inFlightToolCalls ?? [];
     if (previous !== 'RUNNING' || inFlight.length === 0) return;
@@ -957,86 +934,168 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.trace.append('recovery_no_replay', { previous, inFlight: judged, refused: judged.filter((call) => call.replay === 'never').map((call) => call.toolName) });
     this.machine.updateRuntime({ inFlightToolCalls: [] });
   }
-
   private declaredToolMismatch(restored: string[] | undefined): { declared: string[]; executable: string[] } | undefined {
     if (!restored) return undefined;
     const executable = this.executableToolNames();
-    const missing = restored.filter((name) => !executable.includes(name));
+    const gated = new Set(['browser_fetch', 'browser_screenshot']);
+    const missing = restored.filter((name) => !executable.includes(name) && !gated.has(name));
     if (missing.length === 0) return undefined;
     return { declared: [...restored].sort(), executable };
   }
-
   systemPromptSections(): { pinned: string; tail: string } {
     return this.contextLanes.systemPromptSections();
   }
-
   systemPrompt(): string {
     return this.contextLanes.systemPrompt();
   }
-
   targetTokens(): number {
     return this.contextLanes.targetTokens();
   }
-
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
-    return this.runLoop.submit(text, channel, onRunStart);
+    const pending = this.currentProposals().filter((proposal) => proposal.status === 'pending' && (proposal.kind === undefined || proposal.kind === 'command'));
+    const normalized = text.trim().replace(/[。.!！,，\s]+$/u, '');
+    const confirmAll = /^(?:全部确认|都确认|全确认)$/u.test(normalized);
+    const confirm = confirmAll || /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|好的|可以|就这样|改吧|就这么办)(?:吧|啊)?$/u.test(normalized);
+    const cancel = /^\s*(?:算了|取消|不用了|别改了)\s*[。.!！]?\s*$/u.test(text);
+    if (!pending.length && (confirm || cancel) && this.machine.runtime.suspension?.kind !== 'question') {
+      const runId = `proposal-${Date.now().toString(36)}`;
+      const assistantText = cancel ? '现在没有待确认的提议。' : '现在没有待确认的提议，不需要确认。';
+      const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
+      await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
+      await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
+      if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
+      return summary;
+    }
+    const selective = /^(?:只)?确认\s*(.+)$/u.exec(normalized);
+    if (selective && pending.length > 0) {
+      const target = selective[1]!.replace(/那个|这条|提案/gu, '').trim();
+      const matches = pending.filter((proposal) => { const haystack = `${proposal.command} ${proposal.args} ${proposal.reason}`; return haystack.includes(target) || ((target.includes('会议') || target.includes('会')) && /[会議议]|开会/u.test(haystack)); });
+      if (matches.length === 1) {
+        const runId = `proposal-${Date.now().toString(36)}`;
+        onRunStart?.(runId);
+        try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
+        const stale = this.proposalStale(matches[0]!);
+        const result = stale ? { ok: false, reason: stale } : await this.proposalsHandlers.confirmProposal(matches[0]!.id);
+        const assistantText = result.ok ? result.reply?.text ?? `已执行：${matches[0]!.command} ${matches[0]!.args}` : `未执行：${result.reason ?? 'unknown'}`;
+        try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {}
+        const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
+        await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
+        await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
+        if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
+        return summary;
+      }
+      const assistantText = matches.length === 0 ? '没有匹配的待确认提议。' : '匹配到多条提议，请用更具体的说法指定。';
+      const runId = `proposal-${Date.now().toString(36)}`;
+      try {
+        this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 });
+        this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 });
+      } catch {}
+      const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
+      await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
+      await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
+      if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
+      return summary;
+    }
+    if (this.machine.runtime.suspension?.kind !== 'question' && pending.length > 0 && (confirm || cancel)) {
+      const runId = `proposal-${Date.now().toString(36)}`;
+      onRunStart?.(runId);
+      const commands = new Set(pending.map((proposal) => proposal.command));
+      if (confirm && !confirmAll && commands.size > 1) {
+        const groupLabel = commands.size === 2 ? '有两组' : `有 ${commands.size} 组`;
+        const assistantText = `${groupLabel}不同提议待确认：${pending.map((proposal) => `${proposal.command} ${proposal.args}`.trim()).join('；')}。请逐条确认，或说「全部确认」应用全部。`;
+        try {
+          this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 });
+          this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 });
+        } catch {}
+        const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
+        await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
+        await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
+        if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
+        return summary;
+      }
+      try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
+      const replies: string[] = [];
+      let ok = 0;
+      for (const proposal of pending) {
+        if (cancel) {
+          this.discardProposal(proposal.id);
+          replies.push(`已作废：${proposal.command} ${proposal.args}`.trim());
+        } else {
+          const stale = this.proposalStale(proposal);
+          const result = stale ? { ok: false, reason: stale } : await this.proposalsHandlers.confirmProposal(proposal.id);
+          if (result.ok) ok += 1;
+          replies.push(result.ok ? result.reply?.text ?? `已执行：${proposal.command} ${proposal.args}`.trim() : `未执行：${proposal.command} ${result.reason ?? 'unknown'}`);
+        }
+      }
+      const assistantText = replies.join('\n');
+      try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {}
+      const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
+      await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
+      await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
+      if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
+      return summary;
+    }
+    const summary = await this.runLoop.submit(text, channel, onRunStart);
+    if (!summary || !/(?:改成|改为|改到)/u.test(text) && !/^\s*第\s*[一二三1-3]\s*(?:条|个)\s*[。.!！]?\s*$/u.test(text)) return summary;
+    try {
+      const userEvent = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
+      const latest = this.kernel.commitments.audit({ projectId: this.config.projectId })
+        .filter((row) => row.eventType === 'COMMITMENT_UPDATED' && row.payload.evidenceEventId === userEvent?.event_id)
+        .at(-1);
+      const content = typeof latest?.payload.content === 'string' ? latest.payload.content : undefined;
+      if (content) {
+        const receipt = `已更正：${content}\n\n`;
+        const pending = /(确认|待|还没|尚未|等执行)/u;
+        const aboutCorrection = /(更正|改成|改字|医元|医院|修改)/u;
+        const clean = (text: string): string => text.split('\n').filter((line) => !(pending.test(line) && aboutCorrection.test(line))).join('\n').trim();
+        summary.assistantText = receipt + clean(summary.assistantText);
+        if (summary.lastAssistantText !== undefined) summary.lastAssistantText = receipt + clean(summary.lastAssistantText);
+      }
+    } catch {}
+    return summary;
   }
-
   resendFailedInbound(id?: string, onRunStart?: (runId: string) => void): CommandReply & { ok: boolean } {
     const result = this.runLoop.resendFailedInbound(id, onRunStart);
     return { text: result.text, receipt: true, ok: result.ok };
   }
-
   async wakeFromSleep(): Promise<void> {
     return this.runLoop.wake();
   }
-
   async tick(at = this.now()): Promise<void> {
     return this.residentTick.tick(at);
   }
-
   async runDream(at = this.now()): Promise<void> {
     return this.residentTick.runDream(at);
   }
-
   currentStatus(): StatusState {
     return this.statusFace.currentStatus();
   }
-
   currentWork(): WorkState {
     return this.statusFace.currentWork();
   }
-
   currentQueued(): string[] {
     return this.statusFace.currentQueued();
   }
-
   acknowledgeSurfacing(candidateId: string): void {
     for (const entry of this.backend.surfacingPending({ projectId: this.config.projectId })) {
       if (entry.candidateId === candidateId) this.residentTick.writeSurfacingFeedback(entry, 'engaged');
     }
   }
-
   withdrawSteering(): string | undefined {
     return this.statusFace.withdrawSteering();
   }
-
   interruptedRun(): { runId: string; text: string; chars: number } | undefined {
     return this.statusFace.interruptedRun();
   }
-
   async sleep(): Promise<void> {
     return this.statusFace.sleep();
   }
-
   awayReport(): PresenceReport {
     return this.statusFace.awayReport();
   }
-
   attachChanged(count: number): void {
     this.statusFace.attachChanged(count);
   }
-
   async probeRemember(text: string, turnId?: string): Promise<{ ok: boolean; text: string }> {
     try {
       const result = await this.backend.rememberTurnWithResult({
@@ -1051,7 +1110,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { ok: false, text: error instanceof Error ? error.message : String(error) };
     }
   }
-
   async probeRecall(query: string): Promise<{ ok: boolean; text: string }> {
     try {
       const result = this.backend.recall({ agentId: this.config.agentId, projectId: this.config.projectId, query, limit: 5 });
@@ -1060,7 +1118,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { ok: false, text: error instanceof Error ? error.message : String(error) };
     }
   }
-
   async probeEmbed(text: string): Promise<{ ok: boolean; text: string; dimensions?: number }> {
     if (!this.embeddingProvider) return { ok: false, text: 'embedding host not enabled for this process' };
     try {
@@ -1070,18 +1127,16 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { ok: false, text: error instanceof Error ? error.message : String(error) };
     }
   }
-
-  commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number }> {
+  commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number; dueAt?: number }> {
     try {
-      return this.kernel.prospectiveMemoryService
-        .list({ projectId: this.config.projectId, statuses: ['pending', 'confirmed', 'deferred', 'completed'], limit: 100 })
-        .map((record) => ({ candidateId: record.candidateId, title: record.title, status: record.status, updatedAt: record.updatedAt }));
+      return this.kernel.commitments.listPage({ projectId: this.config.projectId, offset: 0, limit: 5000, now: this.now() })
+        .filter((entry) => entry.status === 'pending' || entry.status === 'due_soon' || entry.status === 'overdue')
+        .map((entry) => ({ candidateId: entry.commitmentId, title: entry.content, status: entry.status, updatedAt: entry.openedAt, dueAt: entry.dueAt }));
     } catch (error) {
       this.trace.append('commitments_read_failed', { message: error instanceof Error ? error.message : String(error) });
       return [];
     }
   }
-
   candidateQueue(): ReturnType<CommandHost['candidateQueue']> {
     const projectId = this.config.projectId;
     return {
@@ -1100,7 +1155,6 @@ export class CompanionShell implements ShellControl, AttachShell {
         })),
     };
   }
-
   stopSurfacing(type?: string): CommandReply {
     const pending = this.backend.surfacingPending({ projectId: this.config.projectId });
     const entry = type === undefined ? pending.at(-1) : pending.filter((item) => item.type === type).at(-1);
@@ -1108,7 +1162,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.residentTick.writeSurfacingFeedback(entry, 'stopped');
     return { text: `已停下 ${entry.type} 的主动浮现；/surfacing resume <来源> 恢复。`, receipt: true };
   }
-
   resumeSurfacing(type: string): CommandReply {
     try {
       this.backend.resumeSurfacingType({ projectId: this.config.projectId, type: type as SurfacingSource, now: this.now() });
@@ -1117,7 +1170,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `恢复失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
     }
   }
-
   snooze(minutes: number, commitmentId?: string): CommandReply {
     const projectId = this.config.projectId;
     const now = this.now();
@@ -1143,7 +1195,37 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `顺延失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
     }
   }
-
+  rescheduleCommitment(dueAt: number, target: string): CommandReply {
+    const projectId = this.config.projectId;
+    const now = this.now();
+    const entries = this.backend.listCommitments({ projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+    const exact = entries.find((entry) => entry.commitmentId === target);
+    const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
+    if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
+    if (matches.length > 1) {
+      return {
+        text: [
+          `找到 ${matches.length} 条承诺，请用 id 指定：`,
+          ...matches.map((entry) => `- ${entry.commitmentId} · ${entry.content.slice(0, 60)}`),
+        ].join('\n'),
+        receipt: true,
+      };
+    }
+    if (matches[0]!.dueAt === dueAt) return { text: `「${matches[0]!.content}」已经是 ${new Date(dueAt).toISOString()}，没有重复改期。`, receipt: true };
+    try {
+      const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(projectId) as { event_id?: string } | undefined;
+      const updated = this.backend.rescheduleCommitment({
+        projectId, commitmentId: matches[0]!.commitmentId, dueAt, reason: 'owner_command', ...(evidence?.event_id ? { evidenceEventId: evidence.event_id } : {}), now,
+      });
+      return {
+        text: `已把「${updated.content}」的到期时间改为 ${new Date(dueAt).toISOString()}。`,
+        receipt: true,
+        data: { companion_reschedule: { commitmentId: updated.commitmentId, dueAt: updated.dueAt, status: updated.status } },
+      };
+    } catch (error) {
+      return { text: `改期失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
+    }
+  }
   reviewCommitmentReceipt(input: {
     projectId?: string;
     sourceEventId: string;
@@ -1168,7 +1250,6 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `回执处理失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
     }
   }
-
   wake(minutes: number, reason: string): CommandReply {
     const now = this.now();
     try {
@@ -1190,12 +1271,9 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `登记失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
     }
   }
-
-
   modelRoutes(): string[] {
     return this.modelRouter ? this.modelRouter.labels() : [this.modelLabel];
   }
-
   switchModelRoute(name: string): { ok: true; name: string; model: string } | { ok: false; message: string } {
     if (!this.modelRouter) return { ok: false, message: '本进程用的是注入的模型提供者，没有路线表可切。' };
     try {
@@ -1210,11 +1288,9 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
   }
-
   snapshotNote(): string | undefined {
     return `checkpoint seq ${this.machine.seq}`;
   }
-
   async runCommand(name: string, args = ''): Promise<CommandReply> {
     const core = coreCommandFor(name, 'resident');
     if (core) return this.runCommandGuarded(name, () => core.run(this.commandHost, args));
@@ -1223,7 +1299,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
     return unknownCommandReply(name);
   }
-
   private async runCommandGuarded(name: string, invoke: () => CommandReply | Promise<CommandReply>): Promise<CommandReply> {
     try {
       return await invoke();
@@ -1233,37 +1308,94 @@ export class CompanionShell implements ShellControl, AttachShell {
       return { text: `命令 /${name} 失败：${message}`, receipt: true };
     }
   }
-
+  private proposalStale(proposal: CommandProposal): string | undefined {
+    if (proposal.command !== 'commitments') return undefined;
+    let target = '';
+    if (proposal.args.startsWith('reschedule ')) target = proposal.args.replace(/^reschedule\s+\S+\s+/u, '').trim();
+    else if (proposal.args.startsWith('cancel ')) target = proposal.args.slice('cancel '.length).trim();
+    else if (proposal.args.startsWith('correct ')) target = proposal.args.slice('correct '.length).split('|')[0]!.trim();
+    else return undefined;
+    if (target === '') return undefined;
+    const entries = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+    const matches = entries.filter((entry) => entry.commitmentId === target || entry.content.includes(target));
+    if (matches.length === 0) return '提案已失效：目标已不在开放列表';
+    if (matches.length !== 1) return undefined;
+    const entry = matches[0]!;
+    const latest = this.kernel.commitments.audit({ projectId: this.config.projectId, commitmentId: entry.commitmentId })
+      .filter((row) => row.eventType === 'COMMITMENT_RESCHEDULED' || row.eventType === 'COMMITMENT_UPDATED' || row.eventType === 'COMMITMENT_CLOSED' || row.eventType === 'COMMITMENT_SKIPPED')
+      .at(-1);
+    if (latest && latest.occurredAt > proposal.createdAt) return `提案已失效：目标已变为「${entry.content}」${entry.dueAt ? ` ${new Date(entry.dueAt).toISOString()}` : ''}`;
+    return undefined;
+  }
   async confirmProposal(id: string): Promise<{ ok: boolean; proposal?: CommandProposal; reason?: string; reply?: CommandReply }> {
+    const pending = this.proposals.get(id);
+    const stale = pending ? this.proposalStale(pending) : undefined;
+    if (pending && stale) return { ok: false, proposal: pending, reason: stale };
     const result = await this.proposalsHandlers.confirmProposal(id);
     if (result.ok && result.reply?.text && result.proposal && result.proposal.kind !== 'plugin' && result.proposal.kind !== 'credential') this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${id}:0`, role: 'assistant', content: result.reply.text, eventOrdinal: 0 });
     return result;
   }
-
   discardProposal(id: string): CommandProposal | undefined {
     return this.proposalsHandlers.discardProposal(id);
   }
-
   currentProposals(): CommandProposal[] {
     return this.proposalsHandlers.currentProposals();
   }
-
   submitCredential(id: string, values: Record<string, string>, surface = 'terminal', allowedOrigins?: string[]): CredentialSubmission {
     return this.credentials.submit(id, values, surface, allowedOrigins);
   }
-
   cancelCredential(id: string, surface = 'terminal'): boolean {
     return this.credentials.cancel(id, surface);
   }
-
   askUser(input: { question: string; context?: string }): { ok: boolean; text: string } {
     return this.proposalsHandlers.askUser(input);
   }
-
   declareTask(input: { action?: string; runId?: string; domain?: string; key?: string; checklist?: boolean }): { ok: boolean; text: string } {
     return this.proposalsHandlers.declareTask(input);
   }
-
+  goalContext(): string {
+    try {
+      const all = this.goals().list(this.config.projectId);
+      const selected = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId) : undefined;
+      const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active');
+      if (!active) return '';
+      const last = active.progress.at(-1);
+      const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
+      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>';
+    } catch {
+      return '';
+    }
+  }
+  private goals(): GoalBook {
+    return this.goalBookStore ??= new GoalBook(this.kernel.eventStore);
+  }
+  private goalLine(): CommandReply {
+    const all = this.goals().list(this.config.projectId);
+    const active = this.selectedGoal();
+    if (!active) return { text: all.length === 0 ? '还没有目标。用 /goal set <目标> | <完成标准> 设一个。' : '当前没有进行中的目标。', receipt: true, data: { goals: all } };
+    const progress = active.progress.slice(-3).map((item) => `- ${new Date(item.at).toISOString()}: ${item.note}`).join('\n');
+    return {
+      text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, active.deadlineAt ? `截止：${new Date(active.deadlineAt).toISOString()}${active.deadlineAt < this.now() ? '（已过期）' : ''}` : '', progress ? `最近进展：\n${progress}` : '还没有进展记录。'].join('\n'),
+      receipt: true,
+      data: { goal: active },
+    };
+  }
+  private procedureSourceEventIds(query?: string): string[] {
+    const assignment = this.machine.runtime.openAssignment;
+    const task = assignment?.text ?? (this.runLane === 'work' ? (query ?? this.currentRunUserText) : '');
+    if (!task) return [];
+    try {
+      const assembly = this.backend.assembleTaskProcedures({ projectId: this.config.projectId, task });
+      return [...new Set(assembly.items.flatMap((item) => item.sourceRefs.map((ref) => ref.eventId)).filter((id): id is string => typeof id === 'string' && id !== ''))];
+    } catch {
+      return [];
+    }
+  }
+  private selectedGoal(): ReturnType<GoalBook['active']> {
+    const all = this.goals().list(this.config.projectId);
+    const chosen = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId && goal.status !== 'done') : undefined;
+    return chosen ?? all.find((goal) => goal.status !== 'done');
+  }
   private readonly commandHost: CommandHost = {
     config: () => this.config,
     lifecycle: () => ({ state: this.machine.state, seq: this.machine.seq, costDayTokens: this.machine.runtime.costDayTokens ?? 0, sandbox: this.statusFace.sandboxState(), failedInbound: this.statusFace.failedInbound(), selfCare: this.statusFace.selfCareStatus().line }),
@@ -1281,6 +1413,102 @@ export class CompanionShell implements ShellControl, AttachShell {
     stopSurfacing: (type: string | undefined) => this.stopSurfacing(type),
     resumeSurfacing: (type: string) => this.resumeSurfacing(type),
     snooze: (minutes: number, commitmentId: string | undefined) => this.snooze(minutes, commitmentId),
+    rescheduleCommitment: (dueAt: number, target: string) => this.rescheduleCommitment(dueAt, target),
+    holdAssignment: async () => {
+      const assignment = this.machine.runtime.openAssignment;
+      const suspension = this.machine.runtime.suspension;
+      if (!assignment || suspension?.kind !== 'question') return { text: '没有正在等待回答的任务。', receipt: true };
+      this.machine.updateRuntime({ suspension: undefined, openAssignment: { ...assignment, nextStep: 'resume after owner hold', lastRunId: undefined, stoppedAt: undefined } });
+      await this.machine.dispatch('recovered_run', { reason: 'owner_hold' });
+      this.trace.append('assignment_held', { assignmentId: assignment.id, suspensionId: suspension.id });
+      return { text: '任务已暂挂，问题先留着；你可以先聊别的，说「继续」再接上。', receipt: true };
+    },
+    correctCommitment: (target: string, content: string) => {
+      try {
+        const now = this.now();
+        const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+        const exact = entries.find((entry) => entry.commitmentId === target);
+        const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
+        if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
+        if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
+        const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
+        if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未更正。', receipt: true };
+        const updated = this.kernel.commitments.correctContent({ projectId: this.config.projectId, commitmentId: matches[0]!.commitmentId, content, evidenceEventId: evidence.event_id, now });
+        return { text: `已更正承诺：${updated.content}`, receipt: true, data: { commitment: updated } };
+      } catch (error) { return { text: `更正承诺失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    cancelCommitment: (target: string) => {
+      try {
+        const now = this.now();
+        const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+        const exact = entries.find((entry) => entry.commitmentId === target);
+        const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
+        if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
+        if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
+        const evidence = this.kernel.eventStore.getDatabase().query(
+          "SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1",
+        ).get(this.config.projectId) as { event_id?: string } | undefined;
+        if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未关闭。', receipt: true };
+        const closed = this.kernel.commitments.cancel({ projectId: this.config.projectId, commitmentId: matches[0]!.commitmentId, evidenceEventId: evidence.event_id, now });
+        return { text: `已关闭承诺：${closed.content}`, receipt: true, data: { commitment: closed } };
+      } catch (error) {
+        return { text: `关闭承诺失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
+      }
+    },
+    goalView: () => this.goalLine(),
+    goalList: () => {
+      const all = this.goals().list(this.config.projectId);
+      if (all.length === 0) return { text: '还没有目标。用 /goal set <目标> | <完成标准> 设一个。', receipt: true };
+      return { text: all.map((goal) => `${goal.status.padEnd(7)} ${goal.goalId.slice(0, 8)} ${goal.objective}`).join('\n'), receipt: true, data: { goals: all } };
+    },
+    goalSet: (objective: string, criteria: string, deadlineAt?: number | null) => {
+      try {
+        const goal = this.goals().open({ projectId: this.config.projectId, objective, criteria, ...(deadlineAt !== undefined ? { deadlineAt } : {}), now: this.now() });
+        return { text: `已设目标：${goal.objective}\n完成标准：${goal.criteria}${goal.deadlineAt ? `\n截止：${new Date(goal.deadlineAt).toISOString()}` : ''}`, receipt: true, data: { goal } };
+      } catch (error) { return { text: `设目标失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    goalUse: (target: string) => {
+      const goals = this.goals().list(this.config.projectId).filter((goal) => goal.status !== 'done');
+      const exact = goals.find((goal) => goal.goalId === target);
+      const prefixed = target.length >= 4 ? goals.filter((goal) => goal.goalId.startsWith(target)) : [];
+      const matches = exact ? [exact] : prefixed.length > 0 ? prefixed : goals.filter((goal) => goal.objective.includes(target));
+      if (matches.length === 0) return { text: `没找到目标：${target}`, receipt: true };
+      if (matches.length > 1) return { text: `匹配到 ${matches.length} 个目标，请用 id 指定。`, receipt: true, data: { goals: matches } };
+      this.goalSelectedId = matches[0]!.goalId;
+      return { text: `已选中目标：${matches[0]!.objective}`, receipt: true, data: { goal: matches[0] } };
+    },
+    goalProgress: (note: string) => {
+      try {
+        const active = this.selectedGoal();
+        if (!active) return { text: '没有进行中的目标。', receipt: true };
+        const goal = this.goals().progress({ projectId: this.config.projectId, goalId: active.goalId, note, now: this.now() });
+        return { text: `已记进展：${note}`, receipt: true, data: { goal } };
+      } catch (error) { return { text: `记进展失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    goalStatus: (status: 'active' | 'paused') => {
+      try {
+        const active = this.selectedGoal();
+        if (!active) return { text: '没有进行中的目标。', receipt: true };
+        const goal = this.goals().setStatus({ projectId: this.config.projectId, goalId: active.goalId, status, now: this.now() });
+        return { text: status === 'paused' ? '目标已暂停。' : '目标已继续。', receipt: true, data: { goal } };
+      } catch (error) { return { text: `目标状态失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    browserBackend: () => ({ backend: readBrowserConfig(this.config.dataDir).backend, available: [...BROWSER_BACKENDS] }),
+    setBrowserBackend: (backend: string) => {
+      if (!BROWSER_BACKENDS.includes(backend as never)) return { text: `不支持的浏览器后端：${backend}（可选 ${BROWSER_BACKENDS.join('|')}）`, receipt: true };
+      try {
+        const config = writeBrowserConfig(this.config.dataDir, backend as never);
+        return { text: `浏览器后端已设为 ${config.backend}（stealth 关）。重启同伴后生效。`, receipt: true };
+      } catch (error) { return { text: `保存浏览器配置失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    goalDone: () => {
+      try {
+        const active = this.selectedGoal();
+        if (!active) return { text: '没有进行中的目标。', receipt: true };
+        const goal = this.goals().confirmDone({ projectId: this.config.projectId, goalId: active.goalId, now: this.now() });
+        return { text: `目标已完成（主人确认）：${goal.objective}`, receipt: true, data: { goal } };
+      } catch (error) { return { text: `完成目标失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
     wake: (minutes: number, reason: string) => this.wake(minutes, reason),
     quietWindow: () => (this.config.quiet ? { ...this.config.quiet, active: this.clock!.quietWindowOpen() } : undefined),
     runBudgetEnabled: () => this.config.runBudgetEnabled,
@@ -1319,7 +1547,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     installPlugin: (spec: string) => this.installPlugin(spec),
     removePlugin: (spec: string) => this.pluginsAdmin.removePlugin(spec),
   };
-
   setRunBudgetEnabled(enabled: boolean): CommandReply {
     persistRunBudgetEnabled(this.config.dataDir, enabled);
     this.config.runBudgetEnabled = enabled;
@@ -1333,23 +1560,18 @@ export class CompanionShell implements ShellControl, AttachShell {
       receipt: true,
     };
   }
-
   pluginCommands(): Array<{ name: string; description?: string; argumentHint?: string }> {
     return this.host.commands.list().map(({ name, description, argumentHint }) => ({ name, description, argumentHint }));
   }
-
   installPlugin(spec: string): Promise<CommandReply> {
     return this.pluginsAdmin.installPlugin(spec);
   }
-
   whyReport(): string {
     return this.pluginsAdmin.whyReport();
   }
-
   upgrade(source: string): Promise<CommandReply> {
     return this.upgradeAdmin.upgrade(source);
   }
-
   async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
@@ -1381,4 +1603,3 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
   }
 }
-

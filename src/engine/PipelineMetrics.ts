@@ -1,12 +1,10 @@
 import type Database from 'bun:sqlite';
 import { projectScope } from '../topology/ProjectScope.js';
-
 export interface StepTiming {
   stepName: string;
   durationMs: number;
   completedAt: number;
 }
-
 export interface NonFatalPipelineEventInput {
   kind: string;
   projectId?: string;
@@ -14,12 +12,10 @@ export interface NonFatalPipelineEventInput {
   details?: Record<string, unknown>;
   occurredAt?: number;
 }
-
 export class PipelineMetrics {
   constructor(private readonly db: Database) {
     this.initSchema();
   }
-
   initSchema(): void {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS pipeline_runs (
@@ -28,20 +24,16 @@ export class PipelineMetrics {
         aborted INTEGER NOT NULL CHECK (aborted IN (0, 1)),
         completed_at INTEGER NOT NULL
       );
-
       CREATE TABLE IF NOT EXISTS pipeline_step_timings (
         run_id TEXT NOT NULL,
         step_name TEXT NOT NULL,
         duration_ms INTEGER NOT NULL,
         completed_at INTEGER NOT NULL
       );
-
       CREATE INDEX IF NOT EXISTS idx_pipeline_runs_completed_at
         ON pipeline_runs(completed_at DESC);
-
       CREATE INDEX IF NOT EXISTS idx_pipeline_step_name
         ON pipeline_step_timings(step_name, completed_at DESC);
-
       CREATE TABLE IF NOT EXISTS pipeline_nonfatal_events (
         event_id TEXT PRIMARY KEY,
         kind TEXT NOT NULL,
@@ -50,18 +42,15 @@ export class PipelineMetrics {
         details_json TEXT,
         occurred_at INTEGER NOT NULL
       );
-
       CREATE INDEX IF NOT EXISTS idx_pipeline_nonfatal_kind_project
         ON pipeline_nonfatal_events(kind, project_id, occurred_at DESC);
     `);
   }
-
   record(runId: string, steps: StepTiming[], totalMs: number, aborted: boolean): void {
     this.db.prepare(`
       INSERT OR REPLACE INTO pipeline_runs (run_id, total_ms, aborted, completed_at)
       VALUES (?, ?, ?, ?)
     `).run(runId, totalMs, aborted ? 1 : 0, Date.now());
-
     this.db.prepare(`DELETE FROM pipeline_step_timings WHERE run_id = ?`).run(runId);
     const insert = this.db.prepare(`
       INSERT INTO pipeline_step_timings (run_id, step_name, duration_ms, completed_at)
@@ -71,7 +60,6 @@ export class PipelineMetrics {
       insert.run(runId, step.stepName, step.durationMs, step.completedAt);
     }
   }
-
   getPipelineP99(recentN: number = 100): number {
     const rows = this.db.prepare(`
       SELECT total_ms FROM pipeline_runs
@@ -82,7 +70,6 @@ export class PipelineMetrics {
     const values = rows.map((row) => row.total_ms).sort((a, b) => a - b);
     return values[Math.max(0, Math.ceil(values.length * 0.99) - 1)];
   }
-
   getLastRun(): { completedAt: number; aborted: boolean; totalMs: number } | undefined {
     const row = this.db.prepare(`
       SELECT completed_at, aborted, total_ms
@@ -94,7 +81,6 @@ export class PipelineMetrics {
       ? { completedAt: row.completed_at, aborted: row.aborted === 1, totalMs: row.total_ms }
       : undefined;
   }
-
   getStepAverages(): Record<string, number> {
     const rows = this.db.prepare(`
       SELECT step_name, AVG(duration_ms) AS avg_ms
@@ -103,7 +89,6 @@ export class PipelineMetrics {
     `).all() as Array<{ step_name: string; avg_ms: number }>;
     return Object.fromEntries(rows.map((row) => [row.step_name, row.avg_ms]));
   }
-
   recordNonFatal(kind: string, input: Omit<NonFatalPipelineEventInput, 'kind'> = {}): void {
     const occurredAt = input.occurredAt ?? Date.now();
     const eventId = `${kind}-${occurredAt}-${Math.random().toString(36).slice(2)}`;
@@ -120,7 +105,6 @@ export class PipelineMetrics {
       occurredAt,
     );
   }
-
   getNonFatalCount(kind?: string, options: { projectId?: string } = {}): number {
     const clauses: string[] = [];
     const params: Array<string | number> = [];
@@ -140,7 +124,6 @@ export class PipelineMetrics {
     `).get(...params) as { count: number };
     return Number(row.count);
   }
-
   cleanup(retentionMs: number = 30 * 24 * 60 * 60 * 1000): void {
     const cutoff = Date.now() - retentionMs;
     const oldRuns = this.db.prepare(`

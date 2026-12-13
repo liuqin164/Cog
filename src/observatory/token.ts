@@ -1,10 +1,8 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
 export const OBSERVATORY_TOKEN_FILE = 'observatory-token';
 export const OBSERVATORY_TOKEN_HEADER = 'x-observatory-token';
-
 const PAIRING_FILE = 'pairing-code';
 const PAIRING_TTL_MS = 10 * 60_000;
 const PAIRING_MAX_FAILURES = 5;
@@ -38,9 +36,11 @@ function recordPairingFailure(dataDir: string, current: PairingRecord): undefine
 export function mintObservatoryPairingCode(dataDir: string, now = Date.now()): string {
   const code = randomBytes(4).toString('hex');
   writePairingFile(dataDir, { code, expiresAt: now + PAIRING_TTL_MS, failedAttempts: 0 });
+  ensureObservatoryToken(dataDir);
   return code;
 }
 export function ensureObservatoryPairingCode(dataDir: string, now = Date.now()): string | undefined {
+  ensureObservatoryToken(dataDir);
   const current = readPairingFile(dataDir);
   if (current && current.expiresAt > now && current.failedAttempts < PAIRING_MAX_FAILURES) return undefined;
   return mintObservatoryPairingCode(dataDir, now);
