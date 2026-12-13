@@ -36,7 +36,7 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
   let nextId = 1;
   let sessionId: string | undefined;
   let protocolVersion: number | undefined;
-  let text = '';
+  let text = ''; let tooLarge = false;
   let stopReason: string | undefined;
   const send = (message: JsonRpcMessage): void => { child.stdin.write(`${JSON.stringify(message)}\n`); child.stdin.flush(); };
   const request = (method: string, params: unknown): Promise<any> => new Promise((resolve, reject) => {
@@ -51,7 +51,7 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
     if (message.id !== undefined && message.method === undefined) { const waiter = pending.get(Number(message.id)); if (!waiter) return; pending.delete(Number(message.id)); if (message.error) waiter.reject(new Error(`acp_rpc_${message.error.code}: ${message.error.message}`)); else waiter.resolve(message.result); return; }
     if (message.method === 'session/update') {
       const update = message.params?.update;
-      if ((update?.sessionUpdate === 'agent_message_chunk' || update?.sessionUpdate === 'agentMessageChunk') && typeof update?.content?.text === 'string') text += update.content.text;
+      if ((update?.sessionUpdate === 'agent_message_chunk' || update?.sessionUpdate === 'agentMessageChunk') && typeof update?.content?.text === 'string') { if (text.length + update.content.text.length > 1_000_000) tooLarge = true; else text += update.content.text; }
       if (typeof update?.agent_message_chunk?.content?.text === 'string') text += update.agent_message_chunk.content.text;
       return;
     }
@@ -81,6 +81,7 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
     if (!sessionId) throw new Error('acp_session_missing');
     const prompt = JSON.stringify(envelope);
     const result = await Promise.race([request('session/prompt', { sessionId, prompt: [{ type: 'text', text: prompt }] }), timeout, aborted]);
+    if (tooLarge) throw new Error('acp_output_too_large');
     stopReason = typeof result?.stopReason === 'string' ? result.stopReason : undefined;
     return { agent: config.command, sessionId, text: text.trim(), stopReason, protocolVersion, elapsedMs: Date.now() - started };
   } finally {
@@ -120,9 +121,10 @@ export function acpPlugin(options: { dataDir: string }): NativePlugin {
               const result = await withSlot(options.dataDir, config.maxConcurrent, timeoutMs, () => runAcp(config.agents[name]!, envelope, timeoutMs, workdir, args?.allowPermissions === true, controller.signal)).finally(() => { if (cancelTimer) clearTimeout(cancelTimer); });
               const accepted = result.stopReason !== 'cancelled' && (result.text.length > 0 || result.stopReason === 'end_turn');
               if (!accepted) throw new Error(`acp_empty_or_cancelled: ${result.stopReason ?? 'empty'}`);
+              let evidence = ''; let gitStatus = ''; let gitOk = true;
+              try { if (workdir) { const status = Bun.spawnSync(['git', '-C', workdir, 'status', '--porcelain', '--', '.']); const diff = Bun.spawnSync(['git', '-C', workdir, 'diff', '--stat', '--', '.']); gitOk = status.exitCode === 0 && diff.exitCode === 0; gitStatus = status.stdout.toString().trim(); evidence = gitOk ? `\n\n[workdir ${workdir} git status]\n${gitStatus}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`; } } catch (error) { gitOk = false; evidence = `\n\n[workdir git evidence unavailable: ${error instanceof Error ? error.message : String(error)}]`; }
+              if (allowWrites && workdir) { if (!gitOk) return { output: `delegate_acp_rejected: git evidence unavailable\n${evidence}`, isError: true }; if (gitStatus === '') return { output: `delegate_acp_rejected: the write task produced no git-visible change inside ${workdir}\n${evidence}`, isError: true }; if (/(?:no changes|nothing changed|未修改|没有改动|无改动)/iu.test(result.text)) return { output: `delegate_acp_rejected: the result claims no changes but git shows modifications\n${evidence}`, isError: true }; }
               if (key) { mkdirSync(join(options.dataDir, 'acp-results'), { recursive: true }); writeFileSync(cachePath(options.dataDir, key), `${JSON.stringify(result)}\n`, { mode: 0o600 }); }
-              let evidence = '';
-              try { if (workdir) { const status = Bun.spawnSync(['git', '-C', workdir, 'status', '--porcelain', '--', '.']); const diff = Bun.spawnSync(['git', '-C', workdir, 'diff', '--stat', '--', '.']); evidence = status.exitCode === 0 && diff.exitCode === 0 ? `\n\n[workdir ${workdir} git status]\n${status.stdout.toString().trim()}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`; } } catch (error) { evidence = `\n\n[workdir git evidence unavailable: ${error instanceof Error ? error.message : String(error)}]`; }
               const scopeNote = workdir && allowWrites ? `\n\n[workdir evidence scope] only git changes inside ${workdir} are visible; workdir is not a sandbox and outside changes are not detected.` : '';
               return { output: `${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${accepted ? 'accepted' : 'rejected'}]${evidence}${scopeNote}`, isError: false };
             } catch (error) { last = error instanceof Error ? error : new Error(String(error)); if (last.message === 'acp_timeout' || last.message === 'acp_queue_timeout' || last.message === 'acp_cancelled') break; }

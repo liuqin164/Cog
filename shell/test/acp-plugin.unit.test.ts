@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acpPlugin } from '../src/plugins/acp.ts';
@@ -23,6 +23,23 @@ describe('acp delegation plugin', () => {
     let max = 0;
     for (const line of lines) { if (line === 'start') { active += 1; max = Math.max(max, active); } else active -= 1; }
     expect(max).toBe(1);
+  });
+
+  test('a write task with no git-visible change is rejected', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-write-'));
+    const work = join(dir, 'work');
+    mkdirSync(work);
+    Bun.spawnSync(['git', 'init', '-q', work]);
+    writeFileSync(join(work, 'a.txt'), 'a');
+    Bun.spawnSync(['git', '-C', work, 'add', '.']);
+    Bun.spawnSync(['git', '-C', work, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'i']);
+    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'done, no changes'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent] } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'write', workdir: work, allowWrites: true, timeoutMs: 10_000 } });
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain('produced no git-visible change');
   });
 
   test('a permission request is denied by default', async () => {
