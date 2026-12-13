@@ -11,7 +11,8 @@ interface AcpResult { agent: string; sessionId?: string; text: string; stopReaso
 export function readAcpConfig(dataDir: string): AcpConfig {
   const path = join(dataDir, 'acp.json');
   if (!existsSync(path)) return { agents: {}, maxConcurrent: 2 };
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AcpConfig>;
+  let parsed: Partial<AcpConfig>;
+  try { parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AcpConfig>; } catch { return { agents: {}, maxConcurrent: 2 }; }
   const agents = parsed.agents && typeof parsed.agents === 'object' ? parsed.agents : {};
   const clean: Record<string, AcpAgentConfig> = {};
   for (const [name, value] of Object.entries(agents as Record<string, Partial<AcpAgentConfig>>)) {
@@ -95,7 +96,7 @@ export function acpPlugin(options: { dataDir: string }): NativePlugin {
     apply(ctx) {
       ctx.registerTool({
         name: 'delegate_acp',
-        description: 'Delegate a bounded task to a configured external ACP agent over stdio. Read-only by default. Pass idempotencyKey to make retries safe.',
+        description: 'Delegate a heavy, bounded read-only analysis or an external-specialist task to a configured ACP agent over stdio. Do not use for trivial turns or writes without a workdir. Pass idempotencyKey to make retries safe.',
         parameters: { type: 'object', properties: { agent: { type: 'string' }, task: { type: 'string' }, goal: { type: 'string' }, fences: { type: 'array', items: { type: 'string' } }, deadlineAt: { type: 'string' }, resultFormat: { type: 'string' }, idempotencyKey: { type: 'string' }, allowWrites: { type: 'boolean' }, workdir: { type: 'string' }, allowPermissions: { type: 'boolean' }, timeoutMs: { type: 'number' } }, required: ['task'] },
         replay: 'safe',
         async execute({ args }) {
