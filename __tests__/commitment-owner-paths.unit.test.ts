@@ -624,6 +624,30 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('three-person joint loses one and keeps two', () => {
+    const k = kernel();
+    record(k, '明天下午三点我和王芳、李芳一起交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '王芳不做了。', occurredAt: NOW + 2, sourceId: 'test' });
+    expect(k.commitments.correctContentFromText({ projectId: PROJECT, text: '王芳不做了。', evidenceEventId: ev.eventId, now: NOW + 2 }).status).toBe('corrected');
+    const content = k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.content;
+    expect(content).not.toContain('王芳');
+    expect(content).toContain('李芳');
+    k.close();
+  });
+
+  test('a single promise adds a partner back', () => {
+    const k = kernel();
+    record(k, '明天下午三点我一个人交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '王芳也一起交。', occurredAt: NOW + 2, sourceId: 'test' });
+    expect(k.commitments.correctContentFromText({ projectId: PROJECT, text: '王芳也一起交。', evidenceEventId: ev.eventId, now: NOW + 2 }).status).toBe('corrected');
+    const content = k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.content;
+    expect(content).toContain('王芳');
+    expect(content).toContain('一起');
+    k.close();
+  });
+
   test('one person dropping out rewrites the content to single', () => {
     const k = kernel();
     record(k, '我和王芳周五一起交报告。', NOW);
