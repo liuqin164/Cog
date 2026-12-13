@@ -53,6 +53,27 @@ describe('the budget tiers (#222)', () => {
     }
   });
 
+  test('a task end during the last budgeted turn does not leave a stale suspension', async () => {
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider([
+      { text: 'finished', toolCalls: [{ toolCallId: 'c1', toolName: 'declare_task', input: { action: 'end', domain: 'test', key: 'done' } }], usage: { input: 100, output: 1 } },
+    ]);
+    const shell = makeShell(dir, provider, {
+      budgets: { maxTurnsPerRun: 1, maxTokensPerRun: 10_000, toolWhitelist: ['declare_task'] },
+      workBudget: { maxTurnsPerRun: 1, maxTokensPerRun: 10_000 },
+    });
+    await shell.start();
+    try {
+      seedOpenAssignment(shell, 'finish the task');
+      const summary = await shell.submit('finish the task');
+      expect(summary!.stopReason).toBe('budget_exceeded');
+      expect(shell.state).toBe('IDLE');
+      expect(shell.machine.runtime.suspension).toBeUndefined();
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('a pure autonomous run is still cut at 20k under the tight cage', async () => {
     const dir = makeTempDir();
     const provider = new ScriptedProvider([{ text: 'expensive idea', toolCalls: [], usage: { input: 25_000, output: 1 } }]);

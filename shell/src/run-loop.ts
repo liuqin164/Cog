@@ -514,6 +514,8 @@ export class RunLoop {
       return 'run_complete';
     }
     const findings = assignment ? this.captureFindings(summary, assignment) : undefined;
+    const endedThisRun = summary.toolCalls.some((call) => call.toolName === 'declare_task' && (call.input as { action?: unknown } | undefined)?.action === 'end');
+    if (!assignment && endedThisRun) { this.shell.machine.updateRuntime({ suspension: undefined, openAssignment: undefined }); this.shell.trace.append('run_budget_after_task_end', { runId: summary.runId, turns: summary.turns }); return 'run_complete'; }
     const progressed = summary.toolResults.some((result) => !result.isError);
     const attempts = trigger === 'emergence_due' && assignment && !progressed ? (assignment.attempts ?? 0) + 1 : 0;
     const nextResumeAt = attempts > 0 ? this.shell.now() + Math.min(RESUME_BACKOFF_BASE_MS * 2 ** (attempts - 1), RESUME_BACKOFF_CAP_MS) : undefined;
