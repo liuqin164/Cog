@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import type { NativePlugin } from './host.ts';
 
 export interface AcpAgentConfig { command: string; args?: string[]; cwd?: string; env?: Record<string, string> }
@@ -25,9 +25,9 @@ function cachePath(dataDir: string, key: string): string {
   return join(dataDir, 'acp-results', `${createHash('sha256').update(key).digest('hex')}.json`);
 }
 
-async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>, timeoutMs: number): Promise<AcpResult> {
+async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>, timeoutMs: number, workdir?: string, allowPermissions = false): Promise<AcpResult> {
   const started = Date.now();
-  const child = Bun.spawn({ cmd: [config.command, ...(config.args ?? [])], stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', ...(config.cwd ? { cwd: config.cwd } : {}), ...(config.env ? { env: { ...process.env, ...config.env } } : {}) });
+  const child = Bun.spawn({ cmd: [config.command, ...(config.args ?? [])], stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', ...(workdir ?? config.cwd ? { cwd: workdir ?? config.cwd } : {}), ...(config.env ? { env: { ...process.env, ...config.env } } : {}) });
   const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
   let nextId = 1;
   let sessionId: string | undefined;
@@ -53,7 +53,7 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
     }
     if (message.method === 'session/request_permission') {
       const options = Array.isArray(message.params?.options) ? message.params.options as Array<{ optionId: string; kind?: string }> : [];
-      const reject = options.find((option) => /reject|cancel|deny/u.test(option.kind ?? '') || /拒绝|取消/u.test(option.optionId));
+      const reject = allowPermissions ? options.find((option) => /allow/u.test(option.kind ?? '')) : options.find((option) => /reject|cancel|deny/u.test(option.kind ?? '') || /拒绝|取消/u.test(option.optionId));
       if (message.id !== undefined) send({ jsonrpc: '2.0', id: message.id, result: { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } } });
       return;
     }
@@ -71,7 +71,7 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
   try {
     const init = await Promise.race([request('initialize', { protocolVersion: 1, clientCapabilities: {} }), timeout, death]);
     protocolVersion = Number(init?.protocolVersion ?? 1);
-    const session = await Promise.race([request('session/new', { cwd: config.cwd ?? process.cwd(), mcpServers: [] }), timeout]);
+    const session = await Promise.race([request('session/new', { cwd: workdir ?? config.cwd ?? process.cwd(), mcpServers: [] }), timeout]);
     sessionId = String(session?.sessionId ?? '');
     if (!sessionId) throw new Error('acp_session_missing');
     const prompt = JSON.stringify(envelope);
@@ -93,7 +93,7 @@ export function acpPlugin(options: { dataDir: string }): NativePlugin {
       ctx.registerTool({
         name: 'delegate_acp',
         description: 'Delegate a bounded task to a configured external ACP agent over stdio. Read-only by default. Pass idempotencyKey to make retries safe.',
-        parameters: { type: 'object', properties: { agent: { type: 'string' }, task: { type: 'string' }, goal: { type: 'string' }, fences: { type: 'array', items: { type: 'string' } }, deadlineAt: { type: 'string' }, resultFormat: { type: 'string' }, idempotencyKey: { type: 'string' }, allowWrites: { type: 'boolean' }, timeoutMs: { type: 'number' } }, required: ['task'] },
+        parameters: { type: 'object', properties: { agent: { type: 'string' }, task: { type: 'string' }, goal: { type: 'string' }, fences: { type: 'array', items: { type: 'string' } }, deadlineAt: { type: 'string' }, resultFormat: { type: 'string' }, idempotencyKey: { type: 'string' }, allowWrites: { type: 'boolean' }, workdir: { type: 'string' }, allowPermissions: { type: 'boolean' }, timeoutMs: { type: 'number' } }, required: ['task'] },
         replay: 'safe',
         async execute({ args }) {
           const config = readAcpConfig(options.dataDir);
@@ -103,15 +103,21 @@ export function acpPlugin(options: { dataDir: string }): NativePlugin {
           const key = typeof args?.idempotencyKey === 'string' && args.idempotencyKey.trim() !== '' ? args.idempotencyKey.trim() : undefined;
           if (key) { const path = cachePath(options.dataDir, key); if (existsSync(path)) { const cached = JSON.parse(readFileSync(path, 'utf8')) as AcpResult; return { output: `${cached.text}\n\n[delegate_acp cached: ${key}]`, isError: false }; } }
           const timeoutMs = Math.max(1_000, Math.min(600_000, Number(args?.timeoutMs) > 0 ? Number(args.timeoutMs) : 120_000));
-          const envelope = { task: String(args?.task ?? ''), goal: typeof args?.goal === 'string' ? args.goal : String(args?.task ?? ''), fences: Array.isArray(args?.fences) ? args.fences.map(String) : ['read-only unless allowWrites is true', 'do not read or modify Cog memory, soul, credentials, or ledger', 'return evidence: files changed, tests run, commits'], allowWrites: args?.allowWrites === true, deadlineAt: typeof args?.deadlineAt === 'string' ? args.deadlineAt : new Date(Date.now() + timeoutMs).toISOString(), resultFormat: typeof args?.resultFormat === 'string' ? args.resultFormat : 'summary plus evidence' };
+          const allowWrites = args?.allowWrites === true;
+          const workdir = typeof args?.workdir === 'string' && args.workdir.trim() !== '' ? resolve(args.workdir.trim()) : undefined;
+          if ((allowWrites || args?.allowPermissions === true) && !workdir) return { output: 'delegate_acp_failed: workdir is required for a write task', isError: true };
+          if (workdir && (!existsSync(workdir) || !statSync(workdir).isDirectory())) return { output: `delegate_acp_failed: workdir is not a directory: ${workdir}`, isError: true };
+          const envelope = { task: String(args?.task ?? ''), goal: typeof args?.goal === 'string' ? args.goal : String(args?.task ?? ''), fences: Array.isArray(args?.fences) ? args.fences.map(String) : ['read-only unless allowWrites is true', 'do not read or modify Cog memory, soul, credentials, or ledger', 'return evidence: files changed, tests run, commits'], allowWrites, ...(workdir ? { workdir } : {}), allowPermissions: args?.allowPermissions === true, deadlineAt: typeof args?.deadlineAt === 'string' ? args.deadlineAt : new Date(Date.now() + timeoutMs).toISOString(), resultFormat: typeof args?.resultFormat === 'string' ? args.resultFormat : 'summary plus evidence' };
           let last: Error | undefined;
           for (let attempt = 0; attempt < 2; attempt += 1) {
             try {
-              const result = await runAcp(config.agents[name], envelope, timeoutMs);
+              const result = await runAcp(config.agents[name], envelope, timeoutMs, workdir, args?.allowPermissions === true);
               const accepted = result.stopReason !== 'cancelled' && (result.text.length > 0 || result.stopReason === 'end_turn');
               if (!accepted) throw new Error(`acp_empty_or_cancelled: ${result.stopReason ?? 'empty'}`);
               if (key) { mkdirSync(join(options.dataDir, 'acp-results'), { recursive: true }); writeFileSync(cachePath(options.dataDir, key), `${JSON.stringify(result)}\n`, { mode: 0o600 }); }
-              return { output: `${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${accepted ? 'accepted' : 'rejected'}]`, isError: false };
+              let evidence = '';
+              try { if (workdir) { const status = Bun.spawnSync(['git', '-C', workdir, 'status', '--porcelain', '--', '.']); const diff = Bun.spawnSync(['git', '-C', workdir, 'diff', '--stat', '--', '.']); evidence = status.exitCode === 0 && diff.exitCode === 0 ? `\n\n[workdir ${workdir} git status]\n${status.stdout.toString().trim()}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`; } } catch (error) { evidence = `\n\n[workdir git evidence unavailable: ${error instanceof Error ? error.message : String(error)}]`; }
+              return { output: `${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${accepted ? 'accepted' : 'rejected'}]${evidence}`, isError: false };
             } catch (error) { last = error instanceof Error ? error : new Error(String(error)); if (last.message === 'acp_timeout') break; }
           }
           return { output: `delegate_acp_failed: ${last?.message ?? 'unknown'}`, isError: true };

@@ -10,6 +10,19 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
 `;
 
 describe('acp delegation plugin', () => {
+  test('a permission request is denied by default', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-perm-'));
+    const permissionAgent = `
+const rl=require('node:readline').createInterface({input:process.stdin});let waiting=false;
+rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',id:99,method:'session/request_permission',params:{sessionId:'s1',options:[{optionId:'allow',kind:'allow_once'},{optionId:'reject',kind:'reject_once'}]}}));waiting=true;}else if(m.id===99){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'permission '+m.result.outcome.outcome+' '+m.result.outcome.optionId}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:3,result:{stopReason:'end_turn'}}));}});
+`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { perm: { command: process.execPath, args: ['-e', permissionAgent] } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const result = await tools[0]!.execute({ args: { agent: 'perm', task: 'x', timeoutMs: 10_000 } });
+    expect(result.output).toContain('permission selected reject');
+  });
+
   test('reports a child exit with its stderr instead of waiting for timeout', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-exit-'));
     writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { bad: { command: process.execPath, args: ['-e', "console.error('boom'); process.exit(7)"] } } }));
