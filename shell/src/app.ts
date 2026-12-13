@@ -501,6 +501,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       cap: this.nightCap,
     });
   }
+  webStatus(): { state: string; runTokens: number; contextTokens: number; contextSweetSpot: number; dayTokens: number; assignment?: { text: string; stoppedStep?: string; nextStep?: string } } { const a = this.machine.runtime.openAssignment; return { state: this.machine.state, runTokens: this.runTokens, contextTokens: this.contextTokenEstimate, contextSweetSpot: this.config.contextSweetSpot, dayTokens: this.machine.runtime.costDayTokens ?? 0, ...(a ? { assignment: { text: a.text, ...(a.stoppedStep ? { stoppedStep: a.stoppedStep } : {}), ...(a.nextStep ? { nextStep: a.nextStep } : {}) } } : {}) }; }
   async start(): Promise<void> {
     if (this.started) return;
     ensureWorkspaceDirectory(this.config.workspaceRoot);

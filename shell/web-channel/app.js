@@ -1,7 +1,7 @@
 const slot = document.getElementById('view-chat');
 if (slot && !document.getElementById('messages')) {
   slot.innerHTML = `
-    <div class="chat-status"><span id="state">未连接</span></div>
+    <div class="chat-status"><span id="state">未连接</span><span id="turn-tokens"></span><span id="context-use"></span><span id="assignment"></span></div>
     <main id="messages" aria-live="polite"><div class="daymark" id="daymark"></div></main>
     <div id="token-bar" class="hidden">
       <input id="token" type="password" placeholder="8 位配对码" autocomplete="off" spellcheck="false">
@@ -540,3 +540,22 @@ modelButton.addEventListener('click', () => {
   if (!modelMenu.hidden) void loadModels();
 });
 void loadModels();
+
+const turnTokens = document.getElementById('turn-tokens');
+const contextUse = document.getElementById('context-use');
+const assignmentLabel = document.getElementById('assignment');
+async function refreshStatus() {
+  try {
+    const response = await fetch('/channel/web/status', { headers: { accept: 'application/json' } });
+    const body = await response.json();
+    const status = body.status;
+    if (!status) return;
+    const word = { IDLE: 'idle', RUNNING: 'running', SUSPENDED: 'suspended', DORMANT: 'dormant', WAKING: 'waking', DREAMING: 'dreaming' }[status.state] || status.state.toLowerCase();
+    document.getElementById('state').textContent = word;
+    turnTokens.textContent = `本回合 ${status.runTokens} token · 今日 ${status.dayTokens}`;
+    contextUse.textContent = `上下文 ${status.contextTokens}/${status.contextSweetSpot}`;
+    assignmentLabel.textContent = status.assignment ? `任务：${String(status.assignment.text).slice(0, 40)}${status.assignment.nextStep ? ` · ${String(status.assignment.nextStep).slice(0, 40)}` : ''}` : '';
+  } catch {}
+}
+void refreshStatus();
+setInterval(refreshStatus, 3000);

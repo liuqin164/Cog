@@ -112,6 +112,11 @@ export class WebChannel {
       if (request.method !== 'POST') return this.methodNotAllowed('POST');
       return this.onSend(request);
     }
+    if (url.pathname === `${PREFIX}/status`) {
+      if (request.method !== 'GET' && request.method !== 'HEAD') return this.methodNotAllowed('GET');
+      const status = (this.options.shell as unknown as { webStatus?: () => unknown }).webStatus?.() ?? null;
+      return this.options.routes.jsonResponse({ status });
+    }
     if (url.pathname === `${PREFIX}/models`) {
       if (request.method === 'GET' || request.method === 'HEAD') { const reply = await this.options.shell.runCommand('model', ''); return this.options.routes.jsonResponse({ text: reply.text, data: (reply as { data?: unknown }).data ?? null }); }
       if (request.method !== 'POST') return this.methodNotAllowed('GET, POST');
