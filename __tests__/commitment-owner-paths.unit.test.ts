@@ -587,6 +587,23 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a one-off weekly move changes only that occurrence', () => {
+    const k = kernel();
+    record(k, '每周三下午三点交周报。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW })[0]!;
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '下周三改到周四，只这一次。', occurredAt: NOW + 1, sourceId: 'test' });
+    expect(k.commitments.changeRecurrenceFromText({ projectId: PROJECT, text: '下周三改到周四，只这一次。', evidenceEventId: ev.eventId, now: NOW + 1 }).status).toBe('rescheduled');
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2 }).filter((row) => row.content.includes('周报')).length).toBe(1);
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2 }).find((row) => row.commitmentId === entry.commitmentId)!.dueAt).toBe(Date.UTC(2026, 11, 17, 6));
+    const done = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '做完了。', occurredAt: NOW + 5, sourceId: 'test' });
+    k.commitments.complete({ projectId: PROJECT, commitmentId: entry.commitmentId, evidenceEventId: done.eventId, now: NOW + 5 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 6 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 6 }).find((row) => row.commitmentId === entry.commitmentId)!.dueAt).toBe(Date.UTC(2026, 11, 23, 6));
+    k.close();
+  });
+
   test('agent-owned promises still close from the agent turn', () => {
     const k = kernel();
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我明天下午三点把报告发你。', occurredAt: NOW, sourceId: 'test' });

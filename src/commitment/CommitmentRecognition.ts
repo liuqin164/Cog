@@ -361,7 +361,7 @@ export function recognizeCommitments(input: { text: string;
   timeZone?: string;
 }): CommitmentSignal[] { const out: CommitmentSignal[] = [];
   const text = normalizeAsrText(input.text);
-  const roleOwner = ownerFor(input.role);
+  const roleOwner = ownerFor(input.role); if (/改到/u.test(text) && /(?:只这一次|就这一次|那一次)/u.test(text)) return out;
   if (roleOwner === 'user' && /(?:不用|不要|别|无需)(?:再)?提醒(?:我)?\s*[。！!]?$/u.test(text.trim()) && !/(?:太早|提前|早了)/u.test(input.text)) return out;
   const clauses = clausesOf(text);
   let inheritedDay: string | undefined;
