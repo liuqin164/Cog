@@ -389,7 +389,7 @@ export function recognizeCommitments(input: { text: string;
       const previousDue = parseCommitmentDue(previousOwn === undefined && inheritedDay ? `${inheritedDay}${previous}` : previous, input.occurredAt, input.timeZone).dueAt;
       if (previousDue !== undefined) { const amount = lead[1] === '半' ? 30 : chineseNumber(lead[1]!);
         const offset = lead[1] === '半' ? 30 * 60_000 : /小时/u.test(lead[2]!) ? amount * 3_600_000 : amount * 60_000;
-        emit({ owner: 'user', content, dueAt: previousDue - offset, confidence: 'explicit', relativeMinutes: true, ...(lastSignalClause === index - 1 ? { leadFor: lastSignalIndex } : {}), leadMs: offset });
+        emit({ owner: 'user', content, ...(out[lastSignalIndex]?.dueAt === undefined ? {} : { dueAt: previousDue - offset }), confidence: 'explicit', relativeMinutes: true, ...(lastSignalClause === index - 1 ? { leadFor: lastSignalIndex } : {}), leadMs: offset });
       }
       continue;
     }

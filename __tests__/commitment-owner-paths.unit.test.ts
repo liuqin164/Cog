@@ -615,6 +615,24 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a tentative parent with a lead does not pin a fake child time', () => {
+    const k = kernel();
+    record(k, '元旦后第一个工作日交年度报告，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 2, limit: 10 });
+    const parent = rows.find((row) => row.content.includes('年度报告'))!;
+    const child = rows.find((row) => row.content.includes('提前十分钟'))!;
+    expect(parent.dueAt).toBeUndefined();
+    expect(child.dueAt).toBeUndefined();
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '确认，就1月5号下午5点。', occurredAt: NOW + 3, sourceId: 'test' });
+    k.commitments.reschedule({ projectId: PROJECT, commitmentId: parent.commitmentId, dueAt: Date.UTC(2027, 0, 5, 8), evidenceEventId: ev.eventId, now: NOW + 3 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 4 });
+    const after = k.commitments.list({ projectId: PROJECT, now: NOW + 5, limit: 10 });
+    expect(after.find((row) => row.commitmentId === parent.commitmentId)!.dueAt).toBe(Date.UTC(2027, 0, 5, 8));
+    expect(after.find((row) => row.commitmentId === child.commitmentId)!.dueAt).toBe(Date.UTC(2027, 0, 5, 7, 50));
+    k.close();
+  });
+
   test('a command receipt line is not captured as a new promise', () => {
     const k = kernel();
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '已更正承诺：我一个人周五交报告', occurredAt: NOW, sourceId: 'test' });
