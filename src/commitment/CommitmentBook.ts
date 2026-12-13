@@ -345,7 +345,7 @@ export class CommitmentBook { private readonly events: EventStore;
     return toEntry(state, now)!;
   }
   correctContentFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'corrected' | 'ambiguous' | 'none'; entry?: CommitmentEntry; from?: string; to?: string } { const projectId = requiredText(input.projectId, 'project_id_required');
-    const partial = /([^\s，。！？]{2,3})不做了[，,]\s*[^。！？]*(?:我一个人|我自己|我来)[^。！？]*/u.exec(input.text); if (partial) { const open = [...this.states(projectId).values()].filter((state) => state.base && !state.closed && state.base.content.includes(partial[1]!)); if (open.length === 1) { const next = open[0]!.base!.content.replace(new RegExp(`(?:和|跟|与)?${partial[1]}`), '').replace(/一起/gu, ''); return { status: 'corrected', entry: this.correctContent({ projectId, commitmentId: open[0]!.base!.commitmentId, content: next, evidenceEventId: input.evidenceEventId, now: input.now }) }; } }
+    const partial = /([\p{Script=Han}]{2,3})不做了(?![^。！？]*(?:取消|不用做|别做))/u.exec(input.text); if (partial) { const open = [...this.states(projectId).values()].filter((state) => state.base && !state.closed && state.base.content.includes(partial[1]!)); if (open.length === 1) { const next = open[0]!.base!.content.replace(new RegExp(`(?:和|跟|与)?${partial[1]}`), '').replace(/一起/gu, ''); return { status: 'corrected', entry: this.correctContent({ projectId, commitmentId: open[0]!.base!.commitmentId, content: next, evidenceEventId: input.evidenceEventId, now: input.now }) }; } }
     if (/(?:时间|日期).{0,10}(?:改成|改为|改到)/u.test(input.text)) return { status: 'none' };
     const match = /([^\s，。！？]{1,20}?)(?:改成|改为|改到)([^\s，。！？]{1,40})/u.exec(input.text);
     if (!match) return { status: 'none' };
@@ -546,11 +546,7 @@ export class CommitmentBook { private readonly events: EventStore;
             matchedCompletion = true;
           } else if (!promise.closed) { promise.ambiguousEvidenceEventId = event.eventId;
           } } }
-      if (!matchedCompletion && BARE_COMPLETION.test(text.trim())) { const candidates = event.role === 'user' ? derived.filter((promise) => !promise.closed
-          && ownerMatches(promise.owner, event)
-          && stored.get(promise.commitmentId)?.surfacedAt !== undefined
-          && event.occurredAt - stored.get(promise.commitmentId)!.surfacedAt! >= 0
-          && event.occurredAt - stored.get(promise.commitmentId)!.surfacedAt! <= 24 * 60 * 60 * 1000) : [];
+      if (!matchedCompletion && BARE_COMPLETION.test(text.trim())) { const bareOwned = event.role === 'user' ? derived.filter((promise) => !promise.closed && ownerMatches(promise.owner, event)) : []; const candidates = bareOwned.filter((promise) => { const surfacedAt = stored.get(promise.commitmentId)?.surfacedAt; return surfacedAt !== undefined && event.occurredAt >= surfacedAt && event.occurredAt - surfacedAt <= 24 * 60 * 60 * 1000; }); if (candidates.length === 0 && bareOwned.length === 1) candidates.push(bareOwned[0]!);
         if (candidates.length === 1) { candidates[0]!.closed = { status: 'completed', at: event.occurredAt, sourceRefs: uniqRefs([...candidates[0]!.sourceRefs, refOf(event)]), };
         } }
       const completes = metadataOf(event).completesCommitment;

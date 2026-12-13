@@ -604,6 +604,26 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a bare owner completion closes the only open promise', () => {
+    const k = kernel();
+    record(k, '明天下午三点交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    record(k, '我已经交了。', NOW + 2);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 3 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.status).toBe('completed');
+    k.close();
+  });
+
+  test('one person dropping out without a continuation still rewrites', () => {
+    const k = kernel();
+    record(k, '我和王芳周五一起交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '王芳不做了。', occurredAt: NOW + 2, sourceId: 'test' });
+    expect(k.commitments.correctContentFromText({ projectId: PROJECT, text: '王芳不做了。', evidenceEventId: ev.eventId, now: NOW + 2 }).status).toBe('corrected');
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.content).not.toContain('王芳');
+    k.close();
+  });
+
   test('one person dropping out rewrites the content to single', () => {
     const k = kernel();
     record(k, '我和王芳周五一起交报告。', NOW);
