@@ -70,8 +70,12 @@ async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }
     if (!response.ok) throw new Error(`browser_http_${response.status}`);
     const declaredLength = Number(response.headers.get('content-length') ?? '');
     if (Number.isFinite(declaredLength) && declaredLength > MAX_BYTES) throw new Error('browser_page_too_large');
-    const html = await response.text();
-    if (Buffer.byteLength(html) > MAX_BYTES) throw new Error('browser_page_too_large');
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > MAX_BYTES) throw new Error('browser_page_too_large');
+    const charset = /charset\s*=\s*([^;\s]+)/iu.exec(response.headers.get('content-type') ?? '')?.[1]?.replace(/["']/gu, '').toLowerCase();
+    let html: string;
+    const declared = charset !== undefined && charset !== 'utf-8' && charset !== 'utf8';
+    try { html = new TextDecoder(declared ? charset : 'utf-8', { fatal: declared }).decode(buffer); } catch { throw new Error('browser_decode_failed'); }
     return { html, finalUrl: current.url.href };
   }
   throw new Error('browser_too_many_redirects');
@@ -98,9 +102,11 @@ function definitions(dataDir: string): ToolDefinition[] {
       let dom: { html: string; finalUrl: string };
       try { dom = await safeHtml(String(args?.url ?? '')); } catch (error) { return { output: `browser_fetch_failed: ${error instanceof Error ? error.message : String(error)}`, isError: true }; }
       const limit = Math.min(MAX_CHARS, Number(args?.maxChars) > 0 ? Number(args.maxChars) : MAX_CHARS);
-      const text = extract(dom.html).slice(0, limit);
+      const full = extract(dom.html);
+      const text = full.slice(0, limit);
       if (!text.trim()) return { output: 'browser_fetch_empty: the backend returned no readable text.', isError: true };
-      return { output: `source: ${dom.finalUrl}\n\n${text}`, isError: false };
+      const cut = full.length > text.length ? `\n\n[browser_fetch_truncated: read ${text.length} of ${full.length} characters]` : '';
+      return { output: `source: ${dom.finalUrl}\n\n${text}${cut}`, isError: false };
     },
   };
   const screenshot: ToolDefinition = {
