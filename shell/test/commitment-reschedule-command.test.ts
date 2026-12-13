@@ -32,6 +32,24 @@ describe('/commitments reschedule', () => {
     }
   });
 
+  test('complete and cancel keep distinct close statuses', async () => {
+    const dir = makeTempDir();
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'x', toolCalls: [] }]), {}, { now: () => NOW });
+    await shell.start();
+    try {
+      const projectId = shell.config.projectId;
+      for (const name of ['王芳', '李芳']) shell.kernel.recordRawEvent({ projectId, threadId: 't', role: 'user', content: `明天下午三点和${name}交报告`, occurredAt: NOW });
+      shell.kernel.commitments.compile({ projectId, now: NOW + 1_000 });
+      expect((await shell.runCommand('commitments', 'complete 王芳')).text).toContain('已完成');
+      expect((await shell.runCommand('commitments', 'cancel 李芳')).text).toContain('已关闭');
+      const rows = shell.kernel.commitments.list({ projectId, now: NOW + 2_000, limit: 10 });
+      expect(rows.find((row) => row.content.includes('王芳'))!.status).toBe('completed');
+      expect(rows.find((row) => row.content.includes('李芳'))!.status).toBe('cancelled');
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('a target shared by two promises is refused with their ids', async () => {
     const dir = makeTempDir();
     const shell = makeShell(dir, new ScriptedProvider([{ text: 'x', toolCalls: [] }]), {}, { now: () => NOW });
