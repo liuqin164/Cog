@@ -575,6 +575,18 @@ describe('owner commitment paths', () => {
     expect(at('元旦に初詣')?.dueAt).toBe(Date.UTC(2027, 0, 1, 9));
   });
 
+  test('a one-off weekly cancellation skips only the next occurrence', () => {
+    const k = kernel();
+    record(k, '每周三下午三点交周报。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW })[0]!;
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '下周三那次取消，之后照常。', occurredAt: NOW + 1, sourceId: 'test' });
+    const result = k.commitments.changeRecurrenceFromText({ projectId: PROJECT, text: '下周三那次取消，之后照常。', evidenceEventId: ev.eventId, now: NOW + 1 });
+    expect(result.status).toBe('skipped');
+    expect(k.commitments.audit({ projectId: PROJECT, commitmentId: entry.commitmentId }).some((row) => row.eventType === 'COMMITMENT_SKIPPED')).toBe(true);
+    k.close();
+  });
+
   test('agent-owned promises still close from the agent turn', () => {
     const k = kernel();
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我明天下午三点把报告发你。', occurredAt: NOW, sourceId: 'test' });

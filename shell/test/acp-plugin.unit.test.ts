@@ -25,6 +25,19 @@ describe('acp delegation plugin', () => {
     expect(max).toBe(1);
   });
 
+  test('three malformed frames fail fast with a protocol error', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-proto-'));
+    const agent = "process.stdin.on('data',()=>process.stdout.write('not json\\nnot json\\nnot json\\n'));";
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { bad: { command: process.execPath, args: ['-e', agent] } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const started = Date.now();
+    const result = await tools[0]!.execute({ args: { agent: 'bad', task: 'x', timeoutMs: 30_000 } });
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain('acp_protocol_error');
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
   test('a write task with no git-visible change is rejected', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-write-'));
     const work = join(dir, 'work');

@@ -36,7 +36,7 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
   let nextId = 1;
   let sessionId: string | undefined;
   let protocolVersion: number | undefined;
-  let text = ''; let tooLarge = false;
+  let text = ''; let tooLarge = false; let invalidFrames = 0;
   let stopReason: string | undefined;
   const send = (message: JsonRpcMessage): void => { child.stdin.write(`${JSON.stringify(message)}\n`); child.stdin.flush(); };
   const request = (method: string, params: unknown): Promise<any> => new Promise((resolve, reject) => {
@@ -47,7 +47,7 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
   const handle = (line: string): void => {
     if (line.trim() === '') return;
     let message: JsonRpcMessage;
-    try { message = JSON.parse(line) as JsonRpcMessage; } catch { return; }
+    try { message = JSON.parse(line) as JsonRpcMessage; } catch { invalidFrames += 1; if (invalidFrames >= 3) { const error = new Error('acp_protocol_error: invalid_json_frame'); for (const waiter of pending.values()) waiter.reject(error); pending.clear(); } return; } invalidFrames = 0;
     if (message.id !== undefined && message.method === undefined) { const waiter = pending.get(Number(message.id)); if (!waiter) return; pending.delete(Number(message.id)); if (message.error) waiter.reject(new Error(`acp_rpc_${message.error.code}: ${message.error.message}`)); else waiter.resolve(message.result); return; }
     if (message.method === 'session/update') {
       const update = message.params?.update;
