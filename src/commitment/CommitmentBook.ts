@@ -14,10 +14,8 @@ export const COMMITMENT_ERROR_CODES = [ 'project_id_required', 'commitment_id_re
 export type CommitmentErrorCode = (typeof COMMITMENT_ERROR_CODES)[number];
 export const COMMITMENT_DUE_SOON_MS = 24 * 60 * 60 * 1000; export const COMMITMENT_DEFAULT_LIMIT = 20; export const COMMITMENT_MAX_LIMIT = 100; export const COMMITMENT_MAX_SNOOZES = 3;
 export interface CommitmentEntry { commitmentId: string;
-  owner: CommitmentOwner; agentId?: string;
-  content: string; dueAt?: number;
-  dueCondition?: string; status: CommitmentStatus; confidence: CommitmentConfidence;
-  sourceRefs: MemorySourceRef[]; openedAt: number;
+  owner: CommitmentOwner; agentId?: string; content: string; dueAt?: number;
+  dueCondition?: string; status: CommitmentStatus; confidence: CommitmentConfidence; sourceRefs: MemorySourceRef[]; openedAt: number;
   surfacedAt?: number; resumeAt?: number;
   snoozeCount: number; askedAt?: number;
   closedAt?: number; version: number;
@@ -489,6 +487,7 @@ export class CommitmentBook { private readonly events: EventStore;
       this.appendMark(projectId, state.base!.commitmentId, 'COMMITMENT_UPDATED', { dueAt: next, occurrenceCompleted: true, completionAt: evidence.occurredAt, evidenceEventId: evidence.eventId, at: now }, now);
       state.lastCompletionAt = evidence.occurredAt;
       state.dueOverride = next; state.oneOffDue = undefined;
+      for (const child of this.states(projectId).values()) { const leadMs = child.base?.leadMs; if (!child.base || child.closed || child.base.parentCommitmentId !== state.base!.commitmentId || leadMs === undefined) continue; const childDue = next - leadMs; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at: now }, now); child.dueOverride = childDue; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; child.version += 1; }
       state.resumeAt = undefined;
       state.surfacedDueKey = undefined;
       state.dismissedDueKey = undefined;
@@ -516,6 +515,7 @@ export class CommitmentBook { private readonly events: EventStore;
     if (state.closed) return toEntry(state, now)!;
     this.appendClosed(projectId, state.base, { status, at: now, sourceRefs: uniqRefs([...state.base.sourceRefs, refOf(evidence)]), }, now);
     state.closed = { status, at: now, sourceRefs: uniqRefs([...state.base.sourceRefs, refOf(evidence)]) };
+    for (const child of this.states(projectId).values()) { if (!child.base || child.closed || child.base.parentCommitmentId !== commitmentId) continue; const closed = { status, at: now, sourceRefs: uniqRefs([...child.base.sourceRefs, refOf(evidence)]) }; this.appendClosed(projectId, child.base, closed, now); child.closed = closed; child.version += 1; }
     state.version += 1;
     return toEntry(state, now)!;
   }
