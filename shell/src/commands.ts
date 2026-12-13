@@ -191,7 +191,7 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         if (!target || !content) return { text: '用法：/commitments correct <id 或关键词> | <新内容>', receipt: true };
         return host.correctCommitment?.(target, content) ?? { text: '本进程没有接上承诺册。', receipt: true };
       }
-      if (verb === 'lead') { const [rawMinutes = '', ...words] = rest; const minutes = Number(rawMinutes); const target = words.join(' ').trim(); if (!Number.isInteger(minutes) || minutes <= 0 || target === '') return { text: '用法：/commitments lead <分钟> <承诺 id 或内容关键词>', receipt: true }; return host.changeLead?.(minutes, target) ?? { text: '本进程没有接上承诺册。', receipt: true }; }
+      if (verb === 'lead') { const [rawMinutes = '', ...words] = rest; const minutes = Number(rawMinutes); const target = words.join(' ').trim(); if (!Number.isInteger(minutes) || minutes <= 0 || minutes > 10080 || target === '') return { text: '用法：/commitments lead <1-10080 分钟> <承诺 id 或内容关键词>', receipt: true }; return host.changeLead?.(minutes, target) ?? { text: '本进程没有接上承诺册。', receipt: true }; }
       if (verb === 'complete') { const target = rest.join(' ').trim(); if (target === '') return { text: '用法：/commitments complete <承诺 id 或内容关键词>', receipt: true }; return host.completeCommitment?.(target) ?? { text: '本进程没有接上承诺册。', receipt: true }; }
       if (verb === 'cancel') {
         const target = rest.join(' ').trim();

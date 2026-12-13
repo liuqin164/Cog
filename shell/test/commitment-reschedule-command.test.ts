@@ -60,6 +60,7 @@ describe('/commitments reschedule', () => {
       shell.kernel.recordRawEvent({ projectId, threadId: 't', role: 'user', content: '元旦后第一个工作日交年度报告，提前十分钟提醒我。', occurredAt: NOW });
       shell.kernel.commitments.compile({ projectId, now: NOW + 1_000 });
       expect((await shell.runCommand('commitments', 'lead 60 年度报告')).text).toContain('60 分钟');
+      expect((await shell.runCommand('commitments', 'lead 100000 年度报告')).text).toContain('用法');
       const parent = shell.kernel.commitments.list({ projectId, now: NOW + 2_000 })[0]!;
       const child = shell.kernel.commitments.list({ projectId, now: NOW + 2_000, limit: 10 }).find((row) => row.content.includes('提前'))!;
       expect(child.dueAt).toBeUndefined();

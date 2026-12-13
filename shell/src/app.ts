@@ -976,6 +976,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       const target = selective[1]!.replace(/那个|这条|那条|提案|就|改成|改到|按|是/gu, '').trim();
       const monthDay = /(\d{1,2})月(\d{1,2})[日号]?/u.exec(target); const datePart = monthDay ? `-${String(monthDay[1]).padStart(2, '0')}-${String(monthDay[2]).padStart(2, '0')}` : undefined;
       const matches = pending.filter((proposal) => { const haystack = `${proposal.command} ${proposal.args} ${proposal.reason}`; return haystack.includes(target) || (datePart !== undefined && haystack.includes(datePart)) || ((target.includes('会议') || target.includes('会')) && /[会議议]|开会/u.test(haystack)); });
+      const preferred = datePart === undefined ? [] : matches.filter((proposal) => !/(?:提前|提醒我)/u.test(`${proposal.args} ${proposal.reason}`)); if (preferred.length === 1) matches.splice(0, matches.length, preferred[0]!);
       if (matches.length === 1) {
         const runId = `proposal-${Date.now().toString(36)}`;
         onRunStart?.(runId);
@@ -1483,7 +1484,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       try {
         const now = this.now();
         const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
-        const matches = entries.filter((entry) => entry.content.includes(target));
+        const exact = entries.find((entry) => entry.commitmentId === target); const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
         if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
         if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
         const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
