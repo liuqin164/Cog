@@ -592,6 +592,14 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a command receipt line is not captured as a new promise', () => {
+    const k = kernel();
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '已更正承诺：我一个人周五交报告', occurredAt: NOW, sourceId: 'test' });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 1, limit: 10 })).toHaveLength(0);
+    k.close();
+  });
+
   test('a one-off weekly cancellation skips only the next occurrence', () => {
     const k = kernel();
     record(k, '每周三下午三点交周报。', NOW);

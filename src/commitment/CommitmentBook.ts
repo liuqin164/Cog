@@ -531,7 +531,7 @@ export class CommitmentBook { private readonly events: EventStore;
       byId.set(state.base.commitmentId, state.base);
     }
     for (const event of this.messageEvents(projectId)) { const text = textOf(event).trim();
-      if (!text) continue;
+      if (!text || (event.role === 'assistant' && /^(?:已更正承诺|已关闭承诺|已完成承诺|没找到承诺|已把「)/u.test(text))) continue;
       let matchedCompletion = false;
       for (const clause of text.split(/[，,。;；]/u).map((part) => part.trim()).filter(Boolean)) { const completion = completionEvidence(clause);
         const cancellation = cancellationEvidence(clause);
