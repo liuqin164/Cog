@@ -1366,7 +1366,8 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (!active) return '';
       const last = active.progress.at(-1);
       const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
-      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>';
+      const paused = all.find((goal) => goal.status === 'paused' && goal.goalId !== active.goalId); const pausedBlock = paused ? `\n<paused-goal>\nobjective: ${paused.objective}\ncriteria: ${paused.criteria}\nstatus: paused\n${paused.deadlineAt === undefined ? '' : paused.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(paused.deadlineAt).toISOString()}\n` : `deadline: 还剩 ${Math.max(0, Math.round((paused.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${paused.progress.at(-1)?.note ?? 'none yet'}\n</paused-goal>\nonly mention this paused goal when the owner asks about goals.` : '';
+      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>' + pausedBlock;
     } catch {
       return '';
     }
