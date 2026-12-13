@@ -604,6 +604,21 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a one-off move carries its advance reminder', () => {
+    const k = kernel();
+    record(k, '每周三下午三点交周报，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const all = k.commitments.list({ projectId: PROJECT, now: NOW, limit: 10 });
+    const parent = all.find((row) => row.content.includes('周报'))!;
+    const child = all.find((row) => row.content.includes('提前十分钟'))!;
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '这周三那次挪到周五，只这一次。', occurredAt: NOW + 1, sourceId: 'test' });
+    k.commitments.changeRecurrenceFromText({ projectId: PROJECT, text: '这周三那次挪到周五，只这一次。', evidenceEventId: ev.eventId, now: NOW + 1 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2, limit: 10 }).find((row) => row.commitmentId === parent.commitmentId)!.dueAt).toBe(Date.UTC(2026, 11, 18, 6));
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2, limit: 10 }).find((row) => row.commitmentId === child.commitmentId)!.dueAt).toBe(Date.UTC(2026, 11, 18, 5, 50));
+    k.close();
+  });
+
   test('agent-owned promises still close from the agent turn', () => {
     const k = kernel();
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我明天下午三点把报告发你。', occurredAt: NOW, sourceId: 'test' });
