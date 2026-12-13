@@ -2379,7 +2379,7 @@ function renderSidebarBooks() {
     const count = counts[role.id] ?? (state.snapshot?.nodes ?? []).filter((node) => roleOf(node) === role.id).length;
     const button = el('button', { type: 'button', onclick: () => filterRole(role.id) }, [
       (() => { const dot = el('span', { class: 'chip-dot' }); dot.style.color = role.color; return dot; })(),
-      `${role.label}册`,
+      t(`roleBook_${role.id}`),
       el('span', { class: 'n', text: num(count) }),
     ]);
     host.append(button);
@@ -2633,6 +2633,8 @@ const I18N = {
     credentials: '凭据', health: '健康', viewNote: '对话、星图、审计与灵魂，在一个外壳里切换',
     inspectorTitle: '记忆星图 · 缩略', inspectorNote: '点开进完整星图。亮起的星，是同伴此刻正用着的记忆。',
     goalNew: '设目标', goalProgress: '进展', goalDone: '完成', goalNone: '（无目标）', statusActive: '进行中', statusPaused: '已暂停', statusDone: '已完成', companionResident: '同伴 · 常驻', dataThrough: '数据截至', nodes: '节点', edges: '边', events: '事件',
+    starmapTitle: '记忆星图', books: '记忆册', scopeAll: '全部', scopeLabel: '范围', channelsTitle: '渠道',
+    roleBook_rule: '规矩册', roleBook_soul: '灵魂册', roleBook_promise: '承诺册', roleBook_intent: '意图册', roleBook_experience: '经历册', roleBook_ordinary: '普通册',
   },
   ja: {
     title: 'Cog 記憶観測所', project: 'プロジェクト', language: '言語', goal: '目標', memory: '記憶', settings: '設定',
@@ -2640,6 +2642,8 @@ const I18N = {
     credentials: '認証情報', health: '健全性', viewNote: '会話・星図・監査・魂を一つの画面で切り替えます',
     inspectorTitle: '記憶星図 · 縮図', inspectorNote: '開くと完全な星図です。光る星は、相棒が今使っている記憶です。',
     goalNew: '目標を設定', goalProgress: '進捗', goalDone: '完了', goalNone: '（目標なし）', statusActive: '進行中', statusPaused: '一時停止', statusDone: '完了', companionResident: '相棒 · 常駐', dataThrough: 'データ基準', nodes: 'ノード', edges: 'エッジ', events: 'イベント',
+    starmapTitle: '記憶星図', books: '記憶帳', scopeAll: 'すべて', scopeLabel: '範囲', channelsTitle: 'チャネル',
+    roleBook_rule: '規則帳', roleBook_soul: '魂帳', roleBook_promise: '約束帳', roleBook_intent: '意図帳', roleBook_experience: '経験帳', roleBook_ordinary: '通常帳',
   },
   en: {
     title: 'Cog Memory Observatory', project: 'Project', language: 'Language', goal: 'Goal', memory: 'Memory', settings: 'Settings',
@@ -2647,6 +2651,8 @@ const I18N = {
     credentials: 'Credentials', health: 'Health', viewNote: 'Chat, starmap, audit and soul in one shell',
     inspectorTitle: 'Memory starmap · mini', inspectorNote: 'Open the full starmap. Lit stars are the memories the companion is using now.',
     goalNew: 'Set goal', goalProgress: 'Progress', goalDone: 'Done', goalNone: '(no goal)', statusActive: 'Active', statusPaused: 'Paused', statusDone: 'Done', companionResident: 'Companion · resident', dataThrough: 'Data through', nodes: 'nodes', edges: 'edges', events: 'events',
+    starmapTitle: 'Memory starmap', books: 'Memory books', scopeAll: 'All', scopeLabel: 'Scope', channelsTitle: 'Channels',
+    roleBook_rule: 'Rules', roleBook_soul: 'Soul', roleBook_promise: 'Promises', roleBook_intent: 'Intentions', roleBook_experience: 'Experience', roleBook_ordinary: 'Ordinary',
   },
 };
 const LANG_KEY = 'cog-observatory-lang';

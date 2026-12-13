@@ -120,7 +120,8 @@ export function acpPlugin(options: { dataDir: string }): NativePlugin {
               if (key) { mkdirSync(join(options.dataDir, 'acp-results'), { recursive: true }); writeFileSync(cachePath(options.dataDir, key), `${JSON.stringify(result)}\n`, { mode: 0o600 }); }
               let evidence = '';
               try { if (workdir) { const status = Bun.spawnSync(['git', '-C', workdir, 'status', '--porcelain', '--', '.']); const diff = Bun.spawnSync(['git', '-C', workdir, 'diff', '--stat', '--', '.']); evidence = status.exitCode === 0 && diff.exitCode === 0 ? `\n\n[workdir ${workdir} git status]\n${status.stdout.toString().trim()}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`; } } catch (error) { evidence = `\n\n[workdir git evidence unavailable: ${error instanceof Error ? error.message : String(error)}]`; }
-              return { output: `${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${accepted ? 'accepted' : 'rejected'}]${evidence}`, isError: false };
+              const scopeNote = workdir && allowWrites ? `\n\n[workdir evidence scope] only git changes inside ${workdir} are visible; workdir is not a sandbox and outside changes are not detected.` : '';
+              return { output: `${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${accepted ? 'accepted' : 'rejected'}]${evidence}${scopeNote}`, isError: false };
             } catch (error) { last = error instanceof Error ? error : new Error(String(error)); if (last.message === 'acp_timeout' || last.message === 'acp_queue_timeout') break; }
           }
           return { output: `delegate_acp_failed: ${last?.message ?? 'unknown'}`, isError: true };
