@@ -4,13 +4,13 @@ import { join, resolve } from 'node:path';
 import type { NativePlugin } from './host.ts';
 
 export interface AcpAgentConfig { command: string; args?: string[]; cwd?: string; env?: Record<string, string> }
-interface AcpConfig { agents: Record<string, AcpAgentConfig> }
+interface AcpConfig { agents: Record<string, AcpAgentConfig>; maxConcurrent: number }
 interface JsonRpcMessage { jsonrpc?: '2.0'; id?: number | string; method?: string; params?: any; result?: any; error?: { code: number; message: string } }
 interface AcpResult { agent: string; sessionId?: string; text: string; stopReason?: string; protocolVersion?: number; elapsedMs: number; cached?: boolean }
 
 export function readAcpConfig(dataDir: string): AcpConfig {
   const path = join(dataDir, 'acp.json');
-  if (!existsSync(path)) return { agents: {} };
+  if (!existsSync(path)) return { agents: {}, maxConcurrent: 2 };
   const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AcpConfig>;
   const agents = parsed.agents && typeof parsed.agents === 'object' ? parsed.agents : {};
   const clean: Record<string, AcpAgentConfig> = {};
@@ -18,9 +18,12 @@ export function readAcpConfig(dataDir: string): AcpConfig {
     if (!value || typeof value.command !== 'string' || value.command.trim() === '') continue;
     clean[name] = { command: value.command.trim(), args: Array.isArray(value.args) ? value.args.map(String) : [], ...(typeof value.cwd === 'string' ? { cwd: value.cwd } : {}), ...(value.env && typeof value.env === 'object' ? { env: value.env as Record<string, string> } : {}) };
   }
-  return { agents: clean };
+  const limit = Number(parsed.maxConcurrent);
+  return { agents: clean, maxConcurrent: Number.isInteger(limit) && limit >= 1 && limit <= 8 ? limit : 2 };
 }
 
+const slots = new Map<string, { active: number; queue: Array<() => void> }>();
+async function withSlot<T>(key: string, limit: number, action: () => Promise<T>): Promise<T> { const slot = slots.get(key) ?? { active: 0, queue: [] }; slots.set(key, slot); if (slot.active >= limit) await new Promise<void>((resolve) => slot.queue.push(resolve)); slot.active += 1; try { return await action(); } finally { slot.active -= 1; slot.queue.shift()?.(); } }
 function cachePath(dataDir: string, key: string): string {
   return join(dataDir, 'acp-results', `${createHash('sha256').update(key).digest('hex')}.json`);
 }
@@ -111,7 +114,7 @@ export function acpPlugin(options: { dataDir: string }): NativePlugin {
           let last: Error | undefined;
           for (let attempt = 0; attempt < 2; attempt += 1) {
             try {
-              const result = await runAcp(config.agents[name], envelope, timeoutMs, workdir, args?.allowPermissions === true);
+              const result = await withSlot(options.dataDir, config.maxConcurrent, () => runAcp(config.agents[name]!, envelope, timeoutMs, workdir, args?.allowPermissions === true));
               const accepted = result.stopReason !== 'cancelled' && (result.text.length > 0 || result.stopReason === 'end_turn');
               if (!accepted) throw new Error(`acp_empty_or_cancelled: ${result.stopReason ?? 'empty'}`);
               if (key) { mkdirSync(join(options.dataDir, 'acp-results'), { recursive: true }); writeFileSync(cachePath(options.dataDir, key), `${JSON.stringify(result)}\n`, { mode: 0o600 }); }

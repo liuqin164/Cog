@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acpPlugin } from '../src/plugins/acp.ts';
@@ -10,6 +10,21 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
 `;
 
 describe('acp delegation plugin', () => {
+  test('maxConcurrent queues extra delegations', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-queue-'));
+    const log = join(dir, 'log');
+    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});const fs=require('node:fs');rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'start\\n');setTimeout(()=>{fs.appendFileSync(process.env.LOG,'end\\n');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'ok'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));},150);}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ maxConcurrent: 1, agents: { q: { command: process.execPath, args: ['-e', agent], env: { LOG: log } } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    await Promise.all([1, 2, 3].map((i) => tools[0]!.execute({ args: { agent: 'q', task: `t${i}`, timeoutMs: 5_000, idempotencyKey: `q${i}` } })));
+    const lines = readFileSync(log, 'utf8').trim().split('\n');
+    let active = 0;
+    let max = 0;
+    for (const line of lines) { if (line === 'start') { active += 1; max = Math.max(max, active); } else active -= 1; }
+    expect(max).toBe(1);
+  });
+
   test('a permission request is denied by default', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-perm-'));
     const permissionAgent = `
