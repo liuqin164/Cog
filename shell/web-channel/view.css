@@ -139,3 +139,9 @@
   #view-chat .proposal dl { grid-template-columns: 62px 1fr; }
   #view-chat .composer { padding: 0.625rem 0.75rem calc(0.625rem + env(safe-area-inset-bottom)); }
 }
+
+.model-route{position:absolute;right:46px;bottom:8px;font:12px/1.2 system-ui;color:var(--fg,#ddd);background:transparent;border:0;cursor:pointer;opacity:.8}
+.model-menu{position:absolute;right:8px;bottom:44px;z-index:20;min-width:180px;padding:4px;background:#1b1b1b;border:1px solid #444;border-radius:8px;box-shadow:0 8px 24px #0008}
+.model-menu button{display:block;width:100%;padding:7px 10px;text-align:left;background:transparent;border:0;color:#eee;cursor:pointer;border-radius:5px}
+.model-menu button:hover{background:#333}
+.composer-box{position:relative}

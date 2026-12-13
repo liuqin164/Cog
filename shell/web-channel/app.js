@@ -13,6 +13,8 @@ if (slot && !document.getElementById('messages')) {
       <div class="composer-inner">
         <div class="composer-box">
           <textarea id="text" rows="1" placeholder="跟同伴说话…（Enter 发送）" aria-label="输入消息"></textarea>
+          <button id="model-route" class="model-route" type="button" aria-haspopup="listbox">模型</button>
+          <div id="model-menu" class="model-menu" role="listbox" hidden></div>
           <button id="send" class="send-btn" type="button" aria-label="发送">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
           </button>
@@ -505,3 +507,36 @@ syncTokenMode();
 tokenInput.value = token;
 await loadHistory();
 connect();
+const modelButton = document.getElementById('model-route');
+const modelMenu = document.getElementById('model-menu');
+let modelRoutes = [];
+let modelActive = '';
+async function loadModels() {
+  try {
+    const response = await fetch('/channel/web/models', { headers: { accept: 'application/json' } });
+    const body = await response.json();
+    const data = body.data?.companion_model_routes;
+    modelRoutes = data?.routes ?? [];
+    modelActive = data?.active ?? '';
+    modelButton.textContent = modelActive || '模型';
+    modelMenu.innerHTML = '';
+    for (const label of modelRoutes) {
+      const name = label.split('/')[0];
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.textContent = name === modelActive ? `✓ ${label}` : label;
+      item.onclick = async () => {
+        const result = await fetch('/channel/web/models', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+        const out = await result.json();
+        modelMenu.hidden = true;
+        if (out.ok) { modelActive = out.data?.companion_model_routes?.active ?? name; modelButton.textContent = modelActive; }
+      };
+      modelMenu.append(item);
+    }
+  } catch { modelButton.textContent = '模型'; }
+}
+modelButton.addEventListener('click', () => {
+  modelMenu.hidden = !modelMenu.hidden;
+  if (!modelMenu.hidden) void loadModels();
+});
+void loadModels();
