@@ -23,7 +23,7 @@ export function readAcpConfig(dataDir: string): AcpConfig {
 }
 
 const slots = new Map<string, { active: number; queue: Array<() => void> }>();
-async function withSlot<T>(key: string, limit: number, action: () => Promise<T>): Promise<T> { const slot = slots.get(key) ?? { active: 0, queue: [] }; slots.set(key, slot); if (slot.active >= limit) await new Promise<void>((resolve) => slot.queue.push(resolve)); slot.active += 1; try { return await action(); } finally { slot.active -= 1; slot.queue.shift()?.(); } }
+async function withSlot<T>(key: string, limit: number, timeoutMs: number, action: () => Promise<T>): Promise<T> { const slot = slots.get(key) ?? { active: 0, queue: [] }; slots.set(key, slot); if (slot.active >= limit) await new Promise<void>((resolve, reject) => { let timer: ReturnType<typeof setTimeout> | undefined; const waiter = (): void => { if (timer) clearTimeout(timer); resolve(); }; timer = setTimeout(() => { const index = slot.queue.indexOf(waiter); if (index >= 0) slot.queue.splice(index, 1); reject(new Error('acp_queue_timeout')); }, timeoutMs); slot.queue.push(waiter); }); slot.active += 1; try { return await action(); } finally { slot.active -= 1; slot.queue.shift()?.(); } }
 function cachePath(dataDir: string, key: string): string {
   return join(dataDir, 'acp-results', `${createHash('sha256').update(key).digest('hex')}.json`);
 }
@@ -114,14 +114,14 @@ export function acpPlugin(options: { dataDir: string }): NativePlugin {
           let last: Error | undefined;
           for (let attempt = 0; attempt < 2; attempt += 1) {
             try {
-              const result = await withSlot(options.dataDir, config.maxConcurrent, () => runAcp(config.agents[name]!, envelope, timeoutMs, workdir, args?.allowPermissions === true));
+              const result = await withSlot(options.dataDir, config.maxConcurrent, timeoutMs, () => runAcp(config.agents[name]!, envelope, timeoutMs, workdir, args?.allowPermissions === true));
               const accepted = result.stopReason !== 'cancelled' && (result.text.length > 0 || result.stopReason === 'end_turn');
               if (!accepted) throw new Error(`acp_empty_or_cancelled: ${result.stopReason ?? 'empty'}`);
               if (key) { mkdirSync(join(options.dataDir, 'acp-results'), { recursive: true }); writeFileSync(cachePath(options.dataDir, key), `${JSON.stringify(result)}\n`, { mode: 0o600 }); }
               let evidence = '';
               try { if (workdir) { const status = Bun.spawnSync(['git', '-C', workdir, 'status', '--porcelain', '--', '.']); const diff = Bun.spawnSync(['git', '-C', workdir, 'diff', '--stat', '--', '.']); evidence = status.exitCode === 0 && diff.exitCode === 0 ? `\n\n[workdir ${workdir} git status]\n${status.stdout.toString().trim()}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`; } } catch (error) { evidence = `\n\n[workdir git evidence unavailable: ${error instanceof Error ? error.message : String(error)}]`; }
               return { output: `${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${accepted ? 'accepted' : 'rejected'}]${evidence}`, isError: false };
-            } catch (error) { last = error instanceof Error ? error : new Error(String(error)); if (last.message === 'acp_timeout') break; }
+            } catch (error) { last = error instanceof Error ? error : new Error(String(error)); if (last.message === 'acp_timeout' || last.message === 'acp_queue_timeout') break; }
           }
           return { output: `delegate_acp_failed: ${last?.message ?? 'unknown'}`, isError: true };
         },
