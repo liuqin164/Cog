@@ -165,7 +165,8 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     argumentHint: 'reschedule … | cancel … | correct <id|关键词> | <新内容>',
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
-      const [verb = '', ...rest] = (args ?? '').trim().split(/\s+/u).filter(Boolean);
+      const [verb = '', ...rest] = (args ?? '').trim().split(/\s+/u).filter(Boolean); const shorthandWhen = verb !== '' && Number.isFinite(Date.parse(verb)) ? Date.parse(verb) : undefined;
+      if (shorthandWhen !== undefined && rest.length > 0) return host.rescheduleCommitment?.(shorthandWhen, rest.join(' ')) ?? { text: '本进程没有接上承诺册。', receipt: true };
       if (verb === 'snooze') {
         const [rawMinutes = '', id] = rest;
         const minutes = Number(rawMinutes);

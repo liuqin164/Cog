@@ -971,10 +971,11 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
       return summary;
     }
-    const selective = /^(?:只)?确认\s*(.+)$/u.exec(normalized);
-    if (selective && pending.length > 0) {
-      const target = selective[1]!.replace(/那个|这条|提案/gu, '').trim();
-      const matches = pending.filter((proposal) => { const haystack = `${proposal.command} ${proposal.args} ${proposal.reason}`; return haystack.includes(target) || ((target.includes('会议') || target.includes('会')) && /[会議议]|开会/u.test(haystack)); });
+    const selective = /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|就是|就按|按|改成|改到|就)\s*[，,：:]?\s*(.+)$/u.exec(normalized);
+    if (selective && !confirm && pending.length > 0) {
+      const target = selective[1]!.replace(/那个|这条|那条|提案|就|改成|改到|按|是/gu, '').trim();
+      const monthDay = /(\d{1,2})月(\d{1,2})[日号]?/u.exec(target); const datePart = monthDay ? `-${String(monthDay[1]).padStart(2, '0')}-${String(monthDay[2]).padStart(2, '0')}` : undefined;
+      const matches = pending.filter((proposal) => { const haystack = `${proposal.command} ${proposal.args} ${proposal.reason}`; return haystack.includes(target) || (datePart !== undefined && haystack.includes(datePart)) || ((target.includes('会议') || target.includes('会')) && /[会議议]|开会/u.test(haystack)); });
       if (matches.length === 1) {
         const runId = `proposal-${Date.now().toString(36)}`;
         onRunStart?.(runId);
@@ -1366,8 +1367,8 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (!active) return '';
       const last = active.progress.at(-1);
       const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
-      const paused = all.find((goal) => goal.status === 'paused' && goal.goalId !== active.goalId); const pausedBlock = paused ? `\n<paused-goal>\nobjective: ${paused.objective}\ncriteria: ${paused.criteria}\nstatus: paused\n${paused.deadlineAt === undefined ? '' : paused.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(paused.deadlineAt).toISOString()}\n` : `deadline: 还剩 ${Math.max(0, Math.round((paused.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${paused.progress.at(-1)?.note ?? 'none yet'}\n</paused-goal>\nonly mention this paused goal when the owner asks about goals.` : '';
-      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>' + pausedBlock;
+      const other = all.find((goal) => goal.goalId !== active.goalId && goal.status !== 'done'); const otherBlock = other ? `\n<other-goal>\nobjective: ${other.objective}\ncriteria: ${other.criteria}\nstatus: ${other.status}\n${other.deadlineAt === undefined ? '' : other.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(other.deadlineAt).toISOString()}\n` : `deadline: 还剩 ${Math.max(0, Math.round((other.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${other.progress.at(-1)?.note ?? 'none yet'}\n</other-goal>\nonly mention this other goal when the owner asks about goals.` : '';
+      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>' + otherBlock;
     } catch {
       return '';
     }

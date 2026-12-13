@@ -575,6 +575,23 @@ describe('owner commitment paths', () => {
     expect(at('元旦に初詣')?.dueAt).toBe(Date.UTC(2027, 0, 1, 9));
   });
 
+  test('rescheduling a tentative holiday promise pins the date and clears the condition', () => {
+    const k = kernel();
+    record(k, '元旦后第一个工作日交年度报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW })[0]!;
+    expect(entry.dueAt).toBeUndefined();
+    expect(entry.dueCondition).toBeTruthy();
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '确认，就1月5号。', occurredAt: NOW + 1, sourceId: 'test' });
+    k.commitments.reschedule({ projectId: PROJECT, commitmentId: entry.commitmentId, dueAt: Date.UTC(2027, 0, 5), evidenceEventId: ev.eventId, now: NOW + 1 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    const updated = k.commitments.list({ projectId: PROJECT, now: NOW + 2 })[0]!;
+    expect(updated.dueAt).toBe(Date.UTC(2027, 0, 5));
+    expect(updated.dueCondition).toBeUndefined();
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2 }).length).toBe(1);
+    k.close();
+  });
+
   test('a one-off weekly cancellation skips only the next occurrence', () => {
     const k = kernel();
     record(k, '每周三下午三点交周报。', NOW);

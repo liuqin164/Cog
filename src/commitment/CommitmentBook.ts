@@ -74,7 +74,7 @@ interface BasePromise { commitmentId: string;
 interface StoredCommitment { base?: BasePromise;
   closed?: { status: 'completed' | 'cancelled'; at: number; sourceRefs: MemorySourceRef[] };
   dueOverride?: number; oneOffDue?: number;
-  contentOverride?: string;
+  contentOverride?: string; dueConditionOverride?: string | null;
   lastCompletionAt?: number;
   surfacedDueKey?: number;
   surfacedAt?: number;
@@ -189,7 +189,7 @@ function statusOf(state: StoredCommitment, now: number): CommitmentStatus | null
 function toEntry(state: StoredCommitment, now: number): CommitmentEntry | null { const base = state.base;
   const status = statusOf(state, now);
   if (!base || !status) return null;
-  return { commitmentId: base.commitmentId, owner: base.owner, agentId: base.agentId, content: state.contentOverride ?? base.content, dueAt: dueAtOf(state), dueCondition: base.dueCondition, status, confidence: base.confidence, sourceRefs: [...(state.closed?.sourceRefs ?? base.sourceRefs)], openedAt: base.openedAt, surfacedAt: state.surfacedAt, resumeAt: state.resumeAt, snoozeCount: state.snoozeCount, askedAt: state.askedAt, closedAt: state.closed?.at, version: state.version, };
+  return { commitmentId: base.commitmentId, owner: base.owner, agentId: base.agentId, content: state.contentOverride ?? base.content, dueAt: dueAtOf(state), dueCondition: state.dueConditionOverride === null ? undefined : state.dueConditionOverride ?? base.dueCondition, status, confidence: base.confidence, sourceRefs: [...(state.closed?.sourceRefs ?? base.sourceRefs)], openedAt: base.openedAt, surfacedAt: state.surfacedAt, resumeAt: state.resumeAt, snoozeCount: state.snoozeCount, askedAt: state.askedAt, closedAt: state.closed?.at, version: state.version, };
 }
 function ownerMatches(owner: CommitmentOwner, event: MemoryEvent): boolean { const role = event.role;
   if (owner === 'user') return role === 'user';
@@ -453,8 +453,8 @@ export class CommitmentBook { private readonly events: EventStore;
     if (!Number.isFinite(input.dueAt) || input.dueAt <= 0) { throw commitmentError('invalid_commitment_due', String(input.dueAt));
     }
     const version = state.version + 1;
-    this.appendMark(projectId, commitmentId, 'COMMITMENT_RESCHEDULED', { dueAt: input.dueAt, ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}), ...(input.evidenceEventId ? { evidenceEventId: input.evidenceEventId } : {}), at: now, version, }, now);
-    state.dueOverride = input.dueAt;
+    this.appendMark(projectId, commitmentId, 'COMMITMENT_RESCHEDULED', { dueAt: input.dueAt, dueCondition: null, ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}), ...(input.evidenceEventId ? { evidenceEventId: input.evidenceEventId } : {}), at: now, version, }, now);
+    state.dueOverride = input.dueAt; state.dueConditionOverride = null;
     state.resumeAt = undefined;
     state.surfacedDueKey = undefined;
     state.dismissedDueKey = undefined;
@@ -606,7 +606,7 @@ export class CommitmentBook { private readonly events: EventStore;
         if (row.payload.completionAt !== undefined) state.lastCompletionAt = Number(row.payload.completionAt);
         if (row.payload.dueAt !== undefined) { state.resumeAt = undefined; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; }
         state.version = Number(row.payload.version ?? state.version + 1);
-      } else if (eventType === 'COMMITMENT_RESCHEDULED') { state.dueOverride = Number(row.payload.dueAt);
+      } else if (eventType === 'COMMITMENT_RESCHEDULED') { state.dueOverride = Number(row.payload.dueAt); if (row.payload.dueCondition === null) state.dueConditionOverride = null;
         state.resumeAt = undefined;
         state.surfacedDueKey = undefined;
         state.dismissedDueKey = undefined;
