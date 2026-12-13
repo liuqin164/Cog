@@ -23,13 +23,19 @@ export async function spawnUpgradeSupervisor(
   requestPath: string,
   deps: SpawnSupervisorDeps,
 ): Promise<SpawnSupervisorResult> {
-  if (request.platform !== 'linux') {
-    const label = request.platform === 'darwin' ? 'macOS' : request.platform;
-    return { ok: false, detail: `平台 ${label} 不受支持：Cogmem 5.0 只支持 Linux，升级已拒绝，服务未动。` };
+  if (request.platform !== 'linux' && request.platform !== 'darwin') {
+    const label = request.platform;
+    return { ok: false, detail: `平台 ${label} 不受支持：Cogmem 5.0 支持 Linux 与 macOS，升级已拒绝，服务未动。` };
   }
   const entry = supervisorEntryPath(request.fromTree);
   const command = [request.bunPath, entry, '--request', requestPath];
   const env = { ...process.env, ...parseEnvFile(request.envFile) } as Record<string, string>;
+  if (request.platform === 'darwin') {
+    const pid = (deps.spawnDetached ?? spawnDetached)(command, { cwd: request.workspaceRoot, env });
+    return pid === undefined
+      ? { ok: false, detail: `could not spawn ${command.join(' ')}` }
+      : { ok: true, detail: `detached pid ${pid}`, pid };
+  }
   if (request.serviceMode) {
     const unit = upgradeUnitName(request.id);
     const result = await deps.run(

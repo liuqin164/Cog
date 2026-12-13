@@ -239,7 +239,7 @@ describe('install.sh installs the package it was asked for', () => {
       .toEqual(['add --omit=optional cogmem@3.6.5']);
   });
 
-  test('macOS is refused before bun or the package manager runs', () => {
+  test('macOS is accepted and runs the package manager', () => {
     const scratch = makeTempDir('cogmem-installer-darwin-');
     const stubDir = join(scratch, 'stub');
     const installHome = join(scratch, 'pkg');
@@ -269,11 +269,9 @@ describe('install.sh installs the package it was asked for', () => {
       stderr: 'pipe',
     });
 
-    expect(proc.exitCode).toBe(1);
     const output = proc.stdout.toString() + proc.stderr.toString();
-    expect(output).toContain('macOS is not supported');
-    expect(output).toContain('Linux');
-    expect(existsSync(logPath)).toBe(false);
+    expect(output).not.toContain('macOS is not supported');
+    expect(existsSync(logPath)).toBe(true);
     expect(existsSync(join(installHome, 'node_modules'))).toBe(false);
   });
 });

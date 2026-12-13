@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_SOUL, readSoul, writeDefaultSoul } from '../src/install/soul.ts';
 import { probeModel } from '../src/install/model.ts';
-import { renderLaunchdPlist, renderSystemdUnit, residentArgs, launchdLabel, type Runner, type ServiceSpec } from '../src/install/service.ts';
+import { installService, renderLaunchdPlist, renderSystemdUnit, residentArgs, launchdLabel, type Runner, type ServiceSpec } from '../src/install/service.ts';
 import { createScriptedIO } from '../src/install/io.ts';
 import { Installer, parseEnvFile, parseInstallFlags, type InstallerHooks, type InstallFlags } from '../src/install/installer.ts';
 import { runDoctor } from '../src/install/doctor.ts';
@@ -189,6 +189,16 @@ describe('service units', () => {
     expect(unit).not.toContain('User=');
   });
 
+  test('darwin install bootstraps the launchd agent', async () => {
+    const dir = makeTempDir();
+    const spec = { ...serviceSpec(dir), homeDir: dir };
+    const calls: Array<{ command: string; args: string[] }> = [];
+    const result = await installService(async (command, args) => { calls.push({ command, args }); return { code: 0, stdout: '', stderr: '' }; }, spec, 'darwin');
+    expect(result.path).toContain('Library/LaunchAgents');
+    expect(existsSync(result.path)).toBe(true);
+    expect(calls.some((call) => call.command === 'launchctl' && call.args.includes('bootstrap'))).toBe(true);
+  });
+
   test('launchd agent: RunAtLoad, KeepAlive, env embedded', () => {
     const spec = serviceSpec('/Users/u');
     const plist = renderLaunchdPlist(spec);
@@ -292,14 +302,14 @@ describe('model probe diagnosis', () => {
 });
 
 describe('the six-step install', () => {
-  test('macOS is refused before any state write, plist or launchctl, even when install.json says preflight is done', async () => {
-    const harness = makeHarness({ probeOk: true, platform: 'darwin' });
+  test('Windows is refused before any state write, plist or launchctl, even when install.json says preflight is done', async () => {
+    const harness = makeHarness({ probeOk: true, platform: 'win32' });
     mkdirSync(harness.dataDir, { recursive: true });
     const statePath = join(harness.dataDir, 'install.json');
     const stateBefore = `${JSON.stringify({
       schema: 1,
       done: ['preflight', 'place', 'model', 'rhythm', 'resident', 'awake'],
-      choices: { platform: 'darwin', serviceName: 'cogmem-companion' },
+      choices: { platform: 'win32', serviceName: 'cogmem-companion' },
       updatedAt: 1,
     }, null, 2)}\n`;
     writeFileSync(statePath, stateBefore);
@@ -307,9 +317,9 @@ describe('the six-step install', () => {
     expect(await harness.installer.run()).toBe(1);
 
     const output = harness.io.lines.join('\n');
-    expect(output).toContain('平台：macOS');
-    expect(output).toContain('不支持的平台：macOS');
-    expect(output).toContain('只支持 Linux');
+    expect(output).toContain('平台：win32');
+    expect(output).toContain('不支持的平台：win32');
+    expect(output).toContain('Windows 不在支持范围');
     expect(harness.calls).toEqual([]);
     expect(readFileSync(statePath, 'utf8')).toBe(stateBefore);
     expect(existsSync(join(harness.dataDir, 'observatory-token'))).toBe(false);

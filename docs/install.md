@@ -217,7 +217,7 @@ is reported on the next attach. There is no automatic upgrade and no second comm
 
 ## 5. Platforms
 
-The resident is a user-level systemd service on Linux. It does not need root. macOS and Windows are
+The resident is a user-level systemd service on Linux and a launchd user agent on macOS. It does not need root. Windows is
 not supported in 5.0; `install.sh` and `cogmem install` refuse those platforms before any install
 step runs, rather than half-installing. The runtime is Bun; the package declares `engines.bun` and
 does not support Node for the resident.

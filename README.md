@@ -92,7 +92,7 @@ What you get is the companion, not a memory library. `cog` attaches to the resid
 | | Support |
 | --- | --- |
 | Linux | systemd user units. The installer sets `MemoryHigh` and `MemoryMax` on the unit and reports RSS against them. |
-| macOS | Not supported yet. `install.sh` and `cogmem install` refuse the platform before any install step runs. |
+| macOS | Supported as a launchd user service. Bash uses `sandbox-exec` when available and says `[sandbox: off]` otherwise. |
 | Windows | Not supported. `install.sh` and `cogmem install` refuse the platform before any install step runs. |
 | Runtime | Bun only. The package declares `engines.bun`; Node is not a supported runtime for the resident. |
 
