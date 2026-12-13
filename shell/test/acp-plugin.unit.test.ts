@@ -1,0 +1,37 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { acpPlugin } from '../src/plugins/acp.ts';
+
+const script = `
+const rl=require('node:readline').createInterface({input:process.stdin});
+rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'done from fake'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});
+`;
+
+describe('acp delegation plugin', () => {
+  test('reports a child exit with its stderr instead of waiting for timeout', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-exit-'));
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { bad: { command: process.execPath, args: ['-e', "console.error('boom'); process.exit(7)"] } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const started = Date.now();
+    const result = await tools[0]!.execute({ args: { agent: 'bad', task: 'x', timeoutMs: 10_000 } });
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain('acp_exited_7');
+    expect(result.output).toContain('boom');
+    expect(Date.now() - started).toBeLessThan(12_000);
+  }, 20_000);
+
+  test('delegates an envelope and caches by idempotency key', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-plugin-'));
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', script] } } }));
+    const tools: Array<{ name: string; execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const first = await tools[0]!.execute({ args: { agent: 'fake', task: 'say done', idempotencyKey: 'k1', timeoutMs: 10_000 } });
+    expect(first.isError).toBe(false);
+    expect(first.output).toContain('done from fake');
+    const second = await tools[0]!.execute({ args: { agent: 'fake', task: 'say done', idempotencyKey: 'k1', timeoutMs: 10_000 } });
+    expect(second.output).toContain('delegate_acp cached: k1');
+  });
+});

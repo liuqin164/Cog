@@ -1,0 +1,122 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { NativePlugin } from './host.ts';
+
+export interface AcpAgentConfig { command: string; args?: string[]; cwd?: string; env?: Record<string, string> }
+interface AcpConfig { agents: Record<string, AcpAgentConfig> }
+interface JsonRpcMessage { jsonrpc?: '2.0'; id?: number | string; method?: string; params?: any; result?: any; error?: { code: number; message: string } }
+interface AcpResult { agent: string; sessionId?: string; text: string; stopReason?: string; protocolVersion?: number; elapsedMs: number; cached?: boolean }
+
+export function readAcpConfig(dataDir: string): AcpConfig {
+  const path = join(dataDir, 'acp.json');
+  if (!existsSync(path)) return { agents: {} };
+  const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AcpConfig>;
+  const agents = parsed.agents && typeof parsed.agents === 'object' ? parsed.agents : {};
+  const clean: Record<string, AcpAgentConfig> = {};
+  for (const [name, value] of Object.entries(agents as Record<string, Partial<AcpAgentConfig>>)) {
+    if (!value || typeof value.command !== 'string' || value.command.trim() === '') continue;
+    clean[name] = { command: value.command.trim(), args: Array.isArray(value.args) ? value.args.map(String) : [], ...(typeof value.cwd === 'string' ? { cwd: value.cwd } : {}), ...(value.env && typeof value.env === 'object' ? { env: value.env as Record<string, string> } : {}) };
+  }
+  return { agents: clean };
+}
+
+function cachePath(dataDir: string, key: string): string {
+  return join(dataDir, 'acp-results', `${createHash('sha256').update(key).digest('hex')}.json`);
+}
+
+async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>, timeoutMs: number): Promise<AcpResult> {
+  const started = Date.now();
+  const child = Bun.spawn({ cmd: [config.command, ...(config.args ?? [])], stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', ...(config.cwd ? { cwd: config.cwd } : {}), ...(config.env ? { env: { ...process.env, ...config.env } } : {}) });
+  const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
+  let nextId = 1;
+  let sessionId: string | undefined;
+  let protocolVersion: number | undefined;
+  let text = '';
+  let stopReason: string | undefined;
+  const send = (message: JsonRpcMessage): void => { child.stdin.write(`${JSON.stringify(message)}\n`); child.stdin.flush(); };
+  const request = (method: string, params: unknown): Promise<any> => new Promise((resolve, reject) => {
+    const id = nextId; nextId += 1;
+    pending.set(id, { resolve, reject });
+    send({ jsonrpc: '2.0', id, method, params });
+  });
+  const handle = (line: string): void => {
+    if (line.trim() === '') return;
+    let message: JsonRpcMessage;
+    try { message = JSON.parse(line) as JsonRpcMessage; } catch { return; }
+    if (message.id !== undefined && message.method === undefined) { const waiter = pending.get(Number(message.id)); if (!waiter) return; pending.delete(Number(message.id)); if (message.error) waiter.reject(new Error(`acp_rpc_${message.error.code}: ${message.error.message}`)); else waiter.resolve(message.result); return; }
+    if (message.method === 'session/update') {
+      const update = message.params?.update;
+      if ((update?.sessionUpdate === 'agent_message_chunk' || update?.sessionUpdate === 'agentMessageChunk') && typeof update?.content?.text === 'string') text += update.content.text;
+      if (typeof update?.agent_message_chunk?.content?.text === 'string') text += update.agent_message_chunk.content.text;
+      return;
+    }
+    if (message.method === 'session/request_permission') {
+      const options = Array.isArray(message.params?.options) ? message.params.options as Array<{ optionId: string; kind?: string }> : [];
+      const reject = options.find((option) => /reject|cancel|deny/u.test(option.kind ?? '') || /拒绝|取消/u.test(option.optionId));
+      if (message.id !== undefined) send({ jsonrpc: '2.0', id: message.id, result: { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } } });
+      return;
+    }
+    if (message.id !== undefined && typeof message.method === 'string') send({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: `unsupported_client_method: ${message.method}` } });
+  };
+  const reader = (async () => {
+    const decoder = new TextDecoder(); let buffer = '';
+    for await (const chunk of child.stdout as unknown as AsyncIterable<Uint8Array>) { buffer += decoder.decode(chunk, { stream: true }); for (;;) { const index = buffer.indexOf('\n'); if (index < 0) break; handle(buffer.slice(0, index)); buffer = buffer.slice(index + 1); } }
+    if (buffer.trim() !== '') handle(buffer);
+  })();
+  const stderrText = new Response(child.stderr).text().catch(() => '');
+  const death = child.exited.then(async (exitCode) => { const stderr = await stderrText; const error = new Error(`acp_exited_${exitCode}: ${stderr.trim().slice(0, 300)}`); for (const waiter of pending.values()) waiter.reject(error); pending.clear(); throw error; });
+  death.catch(() => {});
+  let timeoutTimer: ReturnType<typeof setTimeout> | undefined; const timeout = new Promise<never>((_, reject) => { timeoutTimer = setTimeout(() => reject(new Error('acp_timeout')), timeoutMs); });
+  try {
+    const init = await Promise.race([request('initialize', { protocolVersion: 1, clientCapabilities: {} }), timeout, death]);
+    protocolVersion = Number(init?.protocolVersion ?? 1);
+    const session = await Promise.race([request('session/new', { cwd: config.cwd ?? process.cwd(), mcpServers: [] }), timeout]);
+    sessionId = String(session?.sessionId ?? '');
+    if (!sessionId) throw new Error('acp_session_missing');
+    const prompt = JSON.stringify(envelope);
+    const result = await Promise.race([request('session/prompt', { sessionId, prompt: [{ type: 'text', text: prompt }] }), timeout]);
+    stopReason = typeof result?.stopReason === 'string' ? result.stopReason : undefined;
+    return { agent: config.command, sessionId, text: text.trim(), stopReason, protocolVersion, elapsedMs: Date.now() - started };
+  } finally {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    try { if (sessionId) send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } }); } catch {}
+    child.kill();
+    await Promise.race([reader, new Promise((resolve) => setTimeout(resolve, 100))]);
+  }
+}
+
+export function acpPlugin(options: { dataDir: string }): NativePlugin {
+  return {
+    name: 'acp',
+    apply(ctx) {
+      ctx.registerTool({
+        name: 'delegate_acp',
+        description: 'Delegate a bounded task to a configured external ACP agent over stdio. Read-only by default. Pass idempotencyKey to make retries safe.',
+        parameters: { type: 'object', properties: { agent: { type: 'string' }, task: { type: 'string' }, goal: { type: 'string' }, fences: { type: 'array', items: { type: 'string' } }, deadlineAt: { type: 'string' }, resultFormat: { type: 'string' }, idempotencyKey: { type: 'string' }, allowWrites: { type: 'boolean' }, timeoutMs: { type: 'number' } }, required: ['task'] },
+        replay: 'safe',
+        async execute({ args }) {
+          const config = readAcpConfig(options.dataDir);
+          const names = Object.keys(config.agents);
+          const name = typeof args?.agent === 'string' && args.agent.trim() !== '' ? args.agent.trim() : names[0];
+          if (!name || !config.agents[name]) return { output: `delegate_acp_failed: no ACP agent configured${name ? `: ${name}` : ''}. Create <dataDir>/acp.json with {"agents":{"omp":{"command":"omp","args":["acp"]}}}.`, isError: true };
+          const key = typeof args?.idempotencyKey === 'string' && args.idempotencyKey.trim() !== '' ? args.idempotencyKey.trim() : undefined;
+          if (key) { const path = cachePath(options.dataDir, key); if (existsSync(path)) { const cached = JSON.parse(readFileSync(path, 'utf8')) as AcpResult; return { output: `${cached.text}\n\n[delegate_acp cached: ${key}]`, isError: false }; } }
+          const timeoutMs = Math.max(1_000, Math.min(600_000, Number(args?.timeoutMs) > 0 ? Number(args.timeoutMs) : 120_000));
+          const envelope = { task: String(args?.task ?? ''), goal: typeof args?.goal === 'string' ? args.goal : String(args?.task ?? ''), fences: Array.isArray(args?.fences) ? args.fences.map(String) : ['read-only unless allowWrites is true', 'do not read or modify Cog memory, soul, credentials, or ledger', 'return evidence: files changed, tests run, commits'], allowWrites: args?.allowWrites === true, deadlineAt: typeof args?.deadlineAt === 'string' ? args.deadlineAt : new Date(Date.now() + timeoutMs).toISOString(), resultFormat: typeof args?.resultFormat === 'string' ? args.resultFormat : 'summary plus evidence' };
+          let last: Error | undefined;
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            try {
+              const result = await runAcp(config.agents[name], envelope, timeoutMs);
+              const accepted = result.stopReason !== 'cancelled' && (result.text.length > 0 || result.stopReason === 'end_turn');
+              if (!accepted) throw new Error(`acp_empty_or_cancelled: ${result.stopReason ?? 'empty'}`);
+              if (key) { mkdirSync(join(options.dataDir, 'acp-results'), { recursive: true }); writeFileSync(cachePath(options.dataDir, key), `${JSON.stringify(result)}\n`, { mode: 0o600 }); }
+              return { output: `${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${accepted ? 'accepted' : 'rejected'}]`, isError: false };
+            } catch (error) { last = error instanceof Error ? error : new Error(String(error)); if (last.message === 'acp_timeout') break; }
+          }
+          return { output: `delegate_acp_failed: ${last?.message ?? 'unknown'}`, isError: true };
+        },
+      });
+    },
+  };
+}
