@@ -41,6 +41,7 @@ describe('/commitments reschedule', () => {
       for (const name of ['王芳', '李芳']) shell.kernel.recordRawEvent({ projectId, threadId: 't', role: 'user', content: `明天下午三点和${name}交报告`, occurredAt: NOW });
       shell.kernel.commitments.compile({ projectId, now: NOW + 1_000 });
       expect((await shell.runCommand('commitments', 'complete 王芳')).text).toContain('已完成');
+      expect((await shell.runCommand('commitments', 'complete 王芳')).text).toContain('已经完成');
       expect((await shell.runCommand('commitments', 'cancel 李芳')).text).toContain('已关闭');
       const rows = shell.kernel.commitments.list({ projectId, now: NOW + 2_000, limit: 10 });
       expect(rows.find((row) => row.content.includes('王芳'))!.status).toBe('completed');

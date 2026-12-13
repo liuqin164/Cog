@@ -982,7 +982,8 @@ export class CompanionShell implements ShellControl, AttachShell {
         try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
         const stale = this.proposalStale(matches[0]!);
         const result = stale ? { ok: false, reason: stale } : await this.proposalsHandlers.confirmProposal(matches[0]!.id);
-        const assistantText = result.ok ? result.reply?.text ?? `已执行：${matches[0]!.command} ${matches[0]!.args}` : `未执行：${result.reason ?? 'unknown'}`;
+        this.kernel.commitments.compile({ projectId: this.config.projectId, now: this.now() }); const targetArg = /(?:complete|cancel)\s+(.+)$/u.exec(matches[0]!.args)?.[1]; const closedNow = targetArg === undefined ? undefined : this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['completed', 'cancelled'] }).find((entry) => entry.content.includes(targetArg));
+        const assistantText = result.ok ? (closedNow !== undefined ? `已${closedNow.status === 'completed' ? '完成' : '取消'}承诺：${closedNow.content}` : result.reply?.text ?? `已执行：${matches[0]!.command} ${matches[0]!.args}`) : `未执行：${result.reason ?? 'unknown'}`;
         try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {}
         const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
         await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
@@ -1450,7 +1451,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
         const exact = entries.find((entry) => entry.commitmentId === target);
         const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
-        if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
+        if (matches.length === 0) { const closed = this.kernel.commitments.list({ projectId: this.config.projectId, now, limit: 100, statuses: ['completed', 'cancelled'] }).find((entry) => entry.content.includes(target)); return { text: closed ? `「${closed.content}」已经${closed.status === 'completed' ? '完成' : '取消'}，未重复关闭。` : `没找到承诺：${target}`, receipt: true }; }
         if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
         const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
         if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未关闭。', receipt: true };
