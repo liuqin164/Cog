@@ -15,8 +15,7 @@ export type CommitmentErrorCode = (typeof COMMITMENT_ERROR_CODES)[number];
 export const COMMITMENT_DUE_SOON_MS = 24 * 60 * 60 * 1000; export const COMMITMENT_DEFAULT_LIMIT = 20; export const COMMITMENT_MAX_LIMIT = 100; export const COMMITMENT_MAX_SNOOZES = 3;
 export interface CommitmentEntry { commitmentId: string;
   owner: CommitmentOwner; agentId?: string; content: string; dueAt?: number;
-  dueCondition?: string; status: CommitmentStatus; confidence: CommitmentConfidence; sourceRefs: MemorySourceRef[]; openedAt: number;
-  surfacedAt?: number; resumeAt?: number;
+  dueCondition?: string; status: CommitmentStatus; confidence: CommitmentConfidence; sourceRefs: MemorySourceRef[]; openedAt: number; surfacedAt?: number; resumeAt?: number;
   snoozeCount: number; askedAt?: number;
   closedAt?: number; version: number;
 }
@@ -346,6 +345,7 @@ export class CommitmentBook { private readonly events: EventStore;
     return toEntry(state, now)!;
   }
   correctContentFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'corrected' | 'ambiguous' | 'none'; entry?: CommitmentEntry; from?: string; to?: string } { const projectId = requiredText(input.projectId, 'project_id_required');
+    const partial = /([^\s，。！？]{2,3})不做了[，,]\s*[^。！？]*(?:我一个人|我自己|我来)[^。！？]*/u.exec(input.text); if (partial) { const open = [...this.states(projectId).values()].filter((state) => state.base && !state.closed && state.base.content.includes(partial[1]!)); if (open.length === 1) { const next = open[0]!.base!.content.replace(new RegExp(`(?:和|跟|与)?${partial[1]}`), '').replace(/一起/gu, ''); return { status: 'corrected', entry: this.correctContent({ projectId, commitmentId: open[0]!.base!.commitmentId, content: next, evidenceEventId: input.evidenceEventId, now: input.now }) }; } }
     if (/(?:时间|日期).{0,10}(?:改成|改为|改到)/u.test(input.text)) return { status: 'none' };
     const match = /([^\s，。！？]{1,20}?)(?:改成|改为|改到)([^\s，。！？]{1,40})/u.exec(input.text);
     if (!match) return { status: 'none' };
@@ -530,7 +530,7 @@ export class CommitmentBook { private readonly events: EventStore;
       byId.set(state.base.commitmentId, state.base);
     }
     for (const event of this.messageEvents(projectId)) { const text = textOf(event).trim();
-      if (!text || (event.role === 'assistant' && /^(?:已更正承诺|已关闭承诺|已完成承诺|没找到承诺|已把「|我会提醒|已帮你|已记下|我记下|请给我|你指的是|请问|需要我|要不要|你要|请确认)|[？?]\s*$/u.test(text))) continue;
+      if (!text || (event.role === 'assistant' && /^(?:已更正承诺|已关闭承诺|已完成承诺|没找到承诺|已把「|我会提醒|已帮你|已记下|我记下|请给我|你指的是|请问|需要我|要不要|你要|请确认|我已经)|[？?]\s*$/u.test(text))) continue;
       let matchedCompletion = false;
       for (const clause of text.split(/[，,。;；]/u).map((part) => part.trim()).filter(Boolean)) { const completion = completionEvidence(clause);
         const cancellation = cancellationEvidence(clause);

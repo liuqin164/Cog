@@ -598,8 +598,23 @@ describe('owner commitment paths', () => {
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '已帮你记下：周五交报告。', occurredAt: NOW, sourceId: 'test' });
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '请给我一个钟点。', occurredAt: NOW, sourceId: 'test' });
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '你指的是周五还是周六？', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我已经把改写这条记录的命令递给你。', occurredAt: NOW, sourceId: 'test' });
     k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
     expect(k.commitments.list({ projectId: PROJECT, now: NOW + 1, limit: 10 })).toHaveLength(0);
+    k.close();
+  });
+
+  test('one person dropping out rewrites the content to single', () => {
+    const k = kernel();
+    record(k, '我和王芳周五一起交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW + 2 })[0]!;
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '王芳不做了，我一个人交。', occurredAt: NOW + 3, sourceId: 'test' });
+    const result = k.commitments.correctContentFromText({ projectId: PROJECT, text: '王芳不做了，我一个人交。', evidenceEventId: ev.eventId, now: NOW + 3 });
+    expect(result.status).toBe('corrected');
+    const after = k.commitments.list({ projectId: PROJECT, now: NOW + 4 }).find((row) => row.commitmentId === entry.commitmentId)!;
+    expect(after.content).not.toContain('王芳');
+    expect(after.content).not.toContain('一起');
     k.close();
   });
 
