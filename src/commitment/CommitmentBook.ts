@@ -8,7 +8,7 @@ export const COMMITMENT_STATUSES = ['pending', 'due_soon', 'overdue', 'completed
 export type CommitmentStatus = (typeof COMMITMENT_STATUSES)[number];
 export const COMMITMENT_EVENT_TYPES = [ 'COMMITMENT_OPENED', 'COMMITMENT_CLOSED', 'COMMITMENT_SURFACED', 'COMMITMENT_ASKED', 'COMMITMENT_DISMISSED', 'COMMITMENT_SNOOZED', 'COMMITMENT_RESCHEDULED', 'COMMITMENT_UPDATED', 'COMMITMENT_SKIPPED', ] as const;
 export type CommitmentEventType = (typeof COMMITMENT_EVENT_TYPES)[number];
-export const COMMITMENT_API_METHODS = [ 'compile', 'list', 'surfaceDue', 'dueForAgent', 'askOnce', 'dismiss', 'snooze', 'reschedule', 'complete', 'cancel', 'correctContent', 'correctContentFromText', 'skipOccurrence', 'changeRecurrenceFromText', 'cancelMinuteFromText', 'completeBatchFromText', 'cancelBatchFromText', 'audit', ] as const;
+export const COMMITMENT_API_METHODS = [ 'compile', 'list', 'surfaceDue', 'dueForAgent', 'askOnce', 'dismiss', 'snooze', 'reschedule', 'complete', 'cancel', 'correctContent', 'correctContentFromText', 'skipOccurrence', 'changeRecurrenceFromText', 'cancelMinuteFromText', 'changeLead', 'completeBatchFromText', 'cancelBatchFromText', 'audit', ] as const;
 export const COMMITMENT_ENTRY_FIELDS = [ 'commitmentId', 'owner', 'agentId', 'content', 'dueAt', 'dueCondition', 'status', 'confidence', 'sourceRefs', 'openedAt', 'surfacedAt', 'resumeAt', 'snoozeCount', 'askedAt', 'closedAt', 'version', ] as const;
 export const COMMITMENT_ERROR_CODES = [ 'project_id_required', 'commitment_id_required', 'commitment_unknown', 'commitment_not_surfaced', 'commitment_snooze_limit', 'invalid_commitment_evidence', 'invalid_commitment_resume', 'invalid_commitment_due', 'invalid_limit', ] as const;
 export type CommitmentErrorCode = (typeof COMMITMENT_ERROR_CODES)[number];
@@ -74,11 +74,9 @@ interface BasePromise { commitmentId: string;
 interface StoredCommitment { base?: BasePromise;
   closed?: { status: 'completed' | 'cancelled'; at: number; sourceRefs: MemorySourceRef[] };
   dueOverride?: number; oneOffDue?: number;
-  contentOverride?: string; dueConditionOverride?: string | null;
-  lastCompletionAt?: number;
-  surfacedDueKey?: number;
-  surfacedAt?: number;
-  resumeAt?: number;
+  contentOverride?: string; leadOverride?: number; dueConditionOverride?: string | null;
+  lastCompletionAt?: number; surfacedDueKey?: number;
+  surfacedAt?: number; resumeAt?: number;
   snoozeCount: number;
   askedAt?: number;
   dismissedDueKey?: number;
@@ -385,6 +383,7 @@ export class CommitmentBook { private readonly events: EventStore;
     for (const state of open) this.cancel({ projectId, commitmentId: state.base!.commitmentId, evidenceEventId: input.evidenceEventId, now });
     return { status: 'cancelled' };
   }
+  changeLead(input: { projectId: string; parentCommitmentId: string; leadMs: number; content?: string; evidenceEventId: string; now?: number }): CommitmentEntry[] { const projectId = requiredText(input.projectId, 'project_id_required'); const parentId = requiredText(input.parentCommitmentId, 'commitment_id_required'); const evidence = this.events.getEvent(requiredText(input.evidenceEventId, 'invalid_commitment_evidence')); if (!evidence || (evidence.projectId ?? '') !== projectId) throw commitmentError('invalid_commitment_evidence', input.evidenceEventId); const parent = this.states(projectId).get(parentId); if (!parent?.base) throw commitmentError('commitment_unknown', parentId); const now = input.now ?? Date.now(); const due = dueAtOf(parent); const updated: CommitmentEntry[] = []; for (const child of this.states(projectId).values()) { if (!child.base || child.closed || child.base.parentCommitmentId !== parentId) continue; const childDue = due === undefined ? undefined : due - input.leadMs; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { ...(childDue === undefined ? {} : { dueAt: childDue }), leadMs: input.leadMs, ...(input.content === undefined ? {} : { content: input.content }), evidenceEventId: evidence.eventId, at: now }, now); child.leadOverride = input.leadMs; if (input.content !== undefined) child.contentOverride = input.content; if (childDue !== undefined) { child.dueOverride = childDue; child.oneOffDue = undefined; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; } child.version += 1; updated.push(toEntry(child, now)!); } return updated; }
   skipOccurrence(input: { projectId: string; commitmentId: string; evidenceEventId: string; now?: number }): CommitmentEntry { const projectId = requiredText(input.projectId, 'project_id_required');
     const commitmentId = requiredText(input.commitmentId, 'commitment_id_required');
     const now = input.now ?? Date.now();
@@ -402,7 +401,7 @@ export class CommitmentBook { private readonly events: EventStore;
     const next = nextRecurrence((state.oneOffDue !== undefined ? (state.dueOverride ?? state.base?.dueAt) : entry.dueAt) ?? now, days, months, state.base?.recurrenceYears, state.base?.recurrenceMonth, state.base?.recurrenceDay, now, resolveTimeZone(this.events.getProjectTimeZone()));
     this.appendMark(projectId, commitmentId, 'COMMITMENT_SKIPPED', { dueKey, dueAt: next, evidenceEventId: evidence.eventId, at: now }, now);
     state.dueOverride = next; state.oneOffDue = undefined;
-    for (const child of this.states(projectId).values()) { const leadMs = child.base?.leadMs; if (!child.base || child.closed || child.base.parentCommitmentId !== commitmentId || leadMs === undefined) continue; const childDue = next - leadMs; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at: now }, now); child.dueOverride = childDue; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; child.version += 1; }
+    for (const child of this.states(projectId).values()) { const leadMs = child.leadOverride ?? child.base?.leadMs; if (!child.base || child.closed || child.base.parentCommitmentId !== commitmentId || leadMs === undefined) continue; const childDue = next - leadMs; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at: now }, now); child.dueOverride = childDue; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; child.version += 1; }
     state.resumeAt = undefined;
     state.surfacedDueKey = undefined;
     state.dismissedDueKey = undefined;
@@ -411,7 +410,7 @@ export class CommitmentBook { private readonly events: EventStore;
   }
   changeRecurrenceFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'skipped' | 'rescheduled' | 'cancelled' | 'ambiguous' | 'none' } { const projectId = requiredText(input.projectId, 'project_id_required');
     const single = /(?:改到|挪到|移到)(?:下周|下星期|下礼拜)?(?:周|星期|礼拜)?([一二三四五六日天]).*(?:只这一次|就这一次|那一次|那次)/u.exec(input.text);
-    if (single) { const states = this.states(projectId); const recurring = [...states.values()].filter((state) => state.base && !state.closed && ((state.base.recurrenceDays ?? 0) > 0 || (state.base.recurrenceMonths ?? 0) > 0 || (state.base.recurrenceYears ?? 0) > 0)); const matches = recurring.filter((state) => sharesCommitmentContent(state.base!.content, input.text)); if (matches.length === 0 && recurring.length === 1) matches.push(recurring[0]!); if (matches.length === 1) { const state = matches[0]!; const due = dueAtOf(state) ?? input.now ?? Date.now(); const zone = resolveTimeZone(this.events.getProjectTimeZone()); const [year, month, day] = localDateFor(due, zone).split('-').map(Number) as [number, number, number]; const targetWeekday = ({ 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 } as Record<string, number>)[single[1]!]!; const currentWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay() || 7; const delta = (targetWeekday - currentWeekday + 7) % 7 || 7; const oneOffDue = zonedTime(year, month, day + delta, 0, 0, zone) + (due - zonedTime(year, month, day, 0, 0, zone)); const at = input.now ?? Date.now(); this.appendMark(projectId, state.base!.commitmentId, 'COMMITMENT_UPDATED', { oneOffDue, evidenceEventId: input.evidenceEventId, at }, at); state.oneOffDue = oneOffDue; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; for (const child of states.values()) { const leadMs = child.base?.leadMs; if (!child.base || child.closed || child.base.parentCommitmentId !== state.base!.commitmentId || leadMs === undefined) continue; const childDue = oneOffDue - leadMs; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at }, at); child.dueOverride = childDue; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; child.version += 1; } state.version += 1; return { status: 'rescheduled' }; } }
+    if (single) { const states = this.states(projectId); const recurring = [...states.values()].filter((state) => state.base && !state.closed && ((state.base.recurrenceDays ?? 0) > 0 || (state.base.recurrenceMonths ?? 0) > 0 || (state.base.recurrenceYears ?? 0) > 0)); const matches = recurring.filter((state) => sharesCommitmentContent(state.base!.content, input.text)); if (matches.length === 0 && recurring.length === 1) matches.push(recurring[0]!); if (matches.length === 1) { const state = matches[0]!; const due = dueAtOf(state) ?? input.now ?? Date.now(); const zone = resolveTimeZone(this.events.getProjectTimeZone()); const [year, month, day] = localDateFor(due, zone).split('-').map(Number) as [number, number, number]; const targetWeekday = ({ 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 } as Record<string, number>)[single[1]!]!; const currentWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay() || 7; const delta = (targetWeekday - currentWeekday + 7) % 7 || 7; const oneOffDue = zonedTime(year, month, day + delta, 0, 0, zone) + (due - zonedTime(year, month, day, 0, 0, zone)); const at = input.now ?? Date.now(); this.appendMark(projectId, state.base!.commitmentId, 'COMMITMENT_UPDATED', { oneOffDue, evidenceEventId: input.evidenceEventId, at }, at); state.oneOffDue = oneOffDue; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; for (const child of states.values()) { const leadMs = child.leadOverride ?? child.base?.leadMs; if (!child.base || child.closed || child.base.parentCommitmentId !== state.base!.commitmentId || leadMs === undefined) continue; const childDue = oneOffDue - leadMs; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at }, at); child.dueOverride = childDue; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; child.version += 1; } state.version += 1; return { status: 'rescheduled' }; } }
     if (!/(取消|不开了|不进行|停办|停掉|别开了|不交了|不付了|不再交|不再付|不续了)/u.test(input.text)) return { status: 'none' };
     const states = this.states(projectId);
     const recurring = [...states.values()].filter((state) => state.base && !state.closed && ((state.base.recurrenceDays ?? 0) > 0 || (state.base.recurrenceMonths ?? 0) > 0 || (state.base.recurrenceYears ?? 0) > 0));
@@ -459,7 +458,7 @@ export class CommitmentBook { private readonly events: EventStore;
     state.surfacedDueKey = undefined;
     state.dismissedDueKey = undefined;
     state.version = version;
-    for (const child of this.states(projectId).values()) { const leadMs = child.base?.leadMs;
+    for (const child of this.states(projectId).values()) { const leadMs = child.leadOverride ?? child.base?.leadMs;
       if (!child.base || child.closed || child.base.parentCommitmentId !== commitmentId || leadMs === undefined) continue;
       const childDue = input.dueAt - leadMs;
       this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at: now }, now);
@@ -486,7 +485,7 @@ export class CommitmentBook { private readonly events: EventStore;
       this.appendMark(projectId, state.base!.commitmentId, 'COMMITMENT_UPDATED', { dueAt: next, occurrenceCompleted: true, completionAt: evidence.occurredAt, evidenceEventId: evidence.eventId, at: now }, now);
       state.lastCompletionAt = evidence.occurredAt;
       state.dueOverride = next; state.oneOffDue = undefined;
-      for (const child of this.states(projectId).values()) { const leadMs = child.base?.leadMs; if (!child.base || child.closed || child.base.parentCommitmentId !== state.base!.commitmentId || leadMs === undefined) continue; const childDue = next - leadMs; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at: now }, now); child.dueOverride = childDue; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; child.version += 1; }
+      for (const child of this.states(projectId).values()) { const leadMs = child.leadOverride ?? child.base?.leadMs; if (!child.base || child.closed || child.base.parentCommitmentId !== state.base!.commitmentId || leadMs === undefined) continue; const childDue = next - leadMs; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at: now }, now); child.dueOverride = childDue; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; child.version += 1; }
       state.resumeAt = undefined;
       state.surfacedDueKey = undefined;
       state.dismissedDueKey = undefined;
@@ -604,6 +603,7 @@ export class CommitmentBook { private readonly events: EventStore;
         if (row.payload.oneOffDue !== undefined) state.oneOffDue = Number(row.payload.oneOffDue);
         if (row.payload.dueAt !== undefined) { state.dueOverride = Number(row.payload.dueAt); state.oneOffDue = undefined; }
         if (row.payload.completionAt !== undefined) state.lastCompletionAt = Number(row.payload.completionAt);
+        if (row.payload.leadMs !== undefined) state.leadOverride = Number(row.payload.leadMs);
         if (row.payload.dueAt !== undefined) { state.resumeAt = undefined; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; }
         state.version = Number(row.payload.version ?? state.version + 1);
       } else if (eventType === 'COMMITMENT_RESCHEDULED') { state.dueOverride = Number(row.payload.dueAt); if (row.payload.dueCondition === null) state.dueConditionOverride = null;

@@ -1219,6 +1219,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       };
     }
     const leadState = (this.kernel.commitments as unknown as { states(projectId: string): Map<string, { base?: { parentCommitmentId?: string; leadMs?: number } }> }).states(projectId).get(matches[0]!.commitmentId); const parentId = leadState?.base?.parentCommitmentId; const leadMs = leadState?.base?.leadMs; const targetEntry = parentId !== undefined && leadMs !== undefined ? entries.find((entry) => entry.commitmentId === parentId) ?? matches[0]! : matches[0]!; const targetDue = parentId !== undefined && leadMs !== undefined ? dueAt + leadMs : dueAt;
+    if (targetDue < now - 86_400_000) return { text: `日期 ${new Date(targetDue).toISOString()} 已经过去，请确认完整年月日后再改。`, receipt: true };
     if (targetEntry.dueAt === targetDue) return { text: `「${targetEntry.content}」已经是 ${new Date(targetDue).toISOString()}，没有重复改期。`, receipt: true };
     try {
       const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(projectId) as { event_id?: string } | undefined;
@@ -1477,6 +1478,20 @@ export class CompanionShell implements ShellControl, AttachShell {
       } catch (error) {
         return { text: `关闭承诺失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
       }
+    },
+    changeLead: (minutes: number, target: string) => {
+      try {
+        const now = this.now();
+        const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+        const matches = entries.filter((entry) => entry.content.includes(target));
+        if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
+        if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
+        const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
+        if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未改动。', receipt: true };
+        const content = `提前${minutes >= 60 ? `${minutes / 60}小时` : `${minutes}分钟`}提醒我`;
+        const changed = this.kernel.commitments.changeLead({ projectId: this.config.projectId, parentCommitmentId: matches[0]!.commitmentId, leadMs: minutes * 60_000, content, evidenceEventId: evidence.event_id, now });
+        return { text: changed.length === 0 ? '这条承诺没有提前提醒。' : `已把提前提醒改为 ${minutes} 分钟。`, receipt: true, data: { commitments: changed } };
+      } catch (error) { return { text: `修改提前量失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
     },
     goalView: () => this.goalLine(),
     goalList: () => {

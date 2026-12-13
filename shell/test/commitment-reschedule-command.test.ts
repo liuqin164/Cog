@@ -51,6 +51,27 @@ describe('/commitments reschedule', () => {
     }
   });
 
+  test('lead changes the child and follows a parent reschedule', async () => {
+    const dir = makeTempDir();
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'x', toolCalls: [] }]), {}, { now: () => NOW });
+    await shell.start();
+    try {
+      const projectId = shell.config.projectId;
+      shell.kernel.recordRawEvent({ projectId, threadId: 't', role: 'user', content: '元旦后第一个工作日交年度报告，提前十分钟提醒我。', occurredAt: NOW });
+      shell.kernel.commitments.compile({ projectId, now: NOW + 1_000 });
+      expect((await shell.runCommand('commitments', 'lead 60 年度报告')).text).toContain('60 分钟');
+      const parent = shell.kernel.commitments.list({ projectId, now: NOW + 2_000 })[0]!;
+      const child = shell.kernel.commitments.list({ projectId, now: NOW + 2_000, limit: 10 }).find((row) => row.content.includes('提前'))!;
+      expect(child.dueAt).toBeUndefined();
+      const ev = shell.kernel.recordRawEvent({ projectId, threadId: 't', role: 'user', content: '确认，就1月5号下午5点。', occurredAt: NOW + 3_000 });
+      shell.kernel.commitments.reschedule({ projectId, commitmentId: parent.commitmentId, dueAt: Date.UTC(2027, 0, 5, 8), evidenceEventId: ev.eventId, now: NOW + 3_000 });
+      shell.kernel.commitments.compile({ projectId, now: NOW + 4_000 });
+      expect(shell.kernel.commitments.list({ projectId, now: NOW + 5_000, limit: 10 }).find((row) => row.commitmentId === child.commitmentId)!.dueAt).toBe(Date.UTC(2027, 0, 5, 7));
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('a target shared by two promises is refused with their ids', async () => {
     const dir = makeTempDir();
     const shell = makeShell(dir, new ScriptedProvider([{ text: 'x', toolCalls: [] }]), {}, { now: () => NOW });
