@@ -1218,14 +1218,15 @@ export class CompanionShell implements ShellControl, AttachShell {
         receipt: true,
       };
     }
-    if (matches[0]!.dueAt === dueAt) return { text: `「${matches[0]!.content}」已经是 ${new Date(dueAt).toISOString()}，没有重复改期。`, receipt: true };
+    const leadState = (this.kernel.commitments as unknown as { states(projectId: string): Map<string, { base?: { parentCommitmentId?: string; leadMs?: number } }> }).states(projectId).get(matches[0]!.commitmentId); const parentId = leadState?.base?.parentCommitmentId; const leadMs = leadState?.base?.leadMs; const targetEntry = parentId !== undefined && leadMs !== undefined ? entries.find((entry) => entry.commitmentId === parentId) ?? matches[0]! : matches[0]!; const targetDue = parentId !== undefined && leadMs !== undefined ? dueAt + leadMs : dueAt;
+    if (targetEntry.dueAt === targetDue) return { text: `「${targetEntry.content}」已经是 ${new Date(targetDue).toISOString()}，没有重复改期。`, receipt: true };
     try {
       const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(projectId) as { event_id?: string } | undefined;
       const updated = this.backend.rescheduleCommitment({
-        projectId, commitmentId: matches[0]!.commitmentId, dueAt, reason: 'owner_command', ...(evidence?.event_id ? { evidenceEventId: evidence.event_id } : {}), now,
+        projectId, commitmentId: targetEntry.commitmentId, dueAt: targetDue, reason: 'owner_command', ...(evidence?.event_id ? { evidenceEventId: evidence.event_id } : {}), now,
       });
       return {
-        text: `已把「${updated.content}」的到期时间改为 ${new Date(dueAt).toISOString()}。`,
+        text: `已把「${updated.content}」的到期时间改为 ${new Date(targetDue).toISOString()}。`,
         receipt: true,
         data: { companion_reschedule: { commitmentId: updated.commitmentId, dueAt: updated.dueAt, status: updated.status } },
       };
