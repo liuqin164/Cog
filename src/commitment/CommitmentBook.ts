@@ -14,10 +14,8 @@ export const COMMITMENT_ERROR_CODES = [ 'project_id_required', 'commitment_id_re
 export type CommitmentErrorCode = (typeof COMMITMENT_ERROR_CODES)[number];
 export const COMMITMENT_DUE_SOON_MS = 24 * 60 * 60 * 1000; export const COMMITMENT_DEFAULT_LIMIT = 20; export const COMMITMENT_MAX_LIMIT = 100; export const COMMITMENT_MAX_SNOOZES = 3;
 export interface CommitmentEntry { commitmentId: string;
-  owner: CommitmentOwner;
-  agentId?: string;
-  content: string;
-  dueAt?: number;
+  owner: CommitmentOwner; agentId?: string;
+  content: string; dueAt?: number;
   dueCondition?: string;
   status: CommitmentStatus;
   confidence: CommitmentConfidence;

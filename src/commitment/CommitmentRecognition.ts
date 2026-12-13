@@ -150,6 +150,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   const clock = (value: number): { dueAt: number } => ({ dueAt: value });
   const today = localDay(now, zone);
   const at = (days: number, hour = 18, minute = 0): { dueAt: number } => clock(localClock(today, days, hour, zone, minute));
+  if (/大晦日|元旦|(?<![\d一二三四五六七八九十百千万亿两几多数半])年内|年明け|仕事納め|来年早々/u.test(text)) { if (/大晦日/u.test(text)) { const year = /再来年の?大晦日/u.test(text) ? today.year + 2 : /来年の?大晦日/u.test(text) ? today.year + 1 : today.year; const due = zonedTime(year, 12, 31, 18, 0, zone); return { dueAt: due > now ? due : zonedTime(year + 1, 12, 31, 18, 0, zone) }; } if (/元旦/u.test(text)) { const year = /再来年の?元旦/u.test(text) ? today.year + 2 : /来年の?元旦/u.test(text) ? today.year + 1 : today.year; const due = zonedTime(year, 1, 1, 18, 0, zone); return { dueAt: due > now ? due : zonedTime(year + 1, 1, 1, 18, 0, zone) }; } if (/(?<![\d一二三四五六七八九十百千万亿两几多数半])年内/u.test(text)) return { dueCondition: '年内' }; if (/仕事納め/u.test(text)) return { dueCondition: '仕事納め' }; return { dueCondition: '年明け' }; }
   const yearly = /(?:每年)\s*([\d一二三四五六七八九十两]{1,2})\s*月\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(text);
   if (yearly) { const month = chineseNumber(yearly[1]!);
     const day = chineseNumber(yearly[2]!);
@@ -383,6 +384,7 @@ export function recognizeCommitments(input: { text: string;
     if (isRefused(screened)) continue;
     const lead = /提前\s*(半|[\d一二三四五六七八九十两]+)\s*个?\s*(小时|分钟|分)(?:提醒|叫我|通知)/u.exec(prose);
     const emit = (signal: CommitmentSignal): void => { out.push(signal); lastSignalIndex = out.length - 1; lastSignalClause = index; };
+    if (!(/(?:去年|昨年|一昨年|前年|行った|見た|観た|食べた|飲んだ|過ごした|手伝った|帰った|終わった|楽しかった)/u.test(prose) && !FUTURE.test(prose)) && roleOwner === 'user' && /大晦日|元旦|(?<![\d一二三四五六七八九十百千万亿两几多数半])年内|年明け|仕事納め|来年早々/u.test(prose) && (ACTION.test(prose) || /大晦日|元旦|仕事納め|年明け/u.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: due.dueAt !== undefined ? 'explicit' : 'tentative' }); continue; }
     if (roleOwner === 'user' && lead && previous) { const previousOwn = /(大后天|后天|明天|今天|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|下个?月|月底|每天|每日|每周|每月|每年)/u.exec(previous)?.[1];
       const previousDue = parseCommitmentDue(previousOwn === undefined && inheritedDay ? `${inheritedDay}${previous}` : previous, input.occurredAt, input.timeZone).dueAt;
       if (previousDue !== undefined) { const amount = lead[1] === '半' ? 30 : chineseNumber(lead[1]!);
