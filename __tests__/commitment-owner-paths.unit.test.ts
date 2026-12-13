@@ -633,6 +633,29 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('two tentative parents keep their own lead children', () => {
+    const k = kernel();
+    record(k, '元旦后第一个工作日交年度报告，提前十分钟提醒我。', NOW);
+    record(k, '春节前交年度报告，提前一小时提醒我。', NOW + 1);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 3, limit: 10 });
+    const parents = rows.filter((row) => row.content.includes('年度报告'));
+    const minutes = rows.find((row) => row.content.includes('提前十分钟'))!;
+    const hour = rows.find((row) => row.content.includes('提前一小时'))!;
+    expect(parents).toHaveLength(2);
+    expect(minutes.dueAt).toBeUndefined();
+    expect(hour.dueAt).toBeUndefined();
+    const first = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '确认，就1月5号下午5点。', occurredAt: NOW + 4, sourceId: 'test' });
+    k.commitments.reschedule({ projectId: PROJECT, commitmentId: parents.find((row) => row.content.includes('元旦后'))!.commitmentId, dueAt: Date.UTC(2027, 0, 5, 8), evidenceEventId: first.eventId, now: NOW + 4 });
+    const second = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '确认，就2月10号下午5点。', occurredAt: NOW + 5, sourceId: 'test' });
+    k.commitments.reschedule({ projectId: PROJECT, commitmentId: parents.find((row) => row.content.includes('春节前'))!.commitmentId, dueAt: Date.UTC(2027, 1, 10, 8), evidenceEventId: second.eventId, now: NOW + 5 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 6 });
+    const after = k.commitments.list({ projectId: PROJECT, now: NOW + 7, limit: 10 });
+    expect(after.find((row) => row.commitmentId === minutes.commitmentId)!.dueAt).toBe(Date.UTC(2027, 0, 5, 7, 50));
+    expect(after.find((row) => row.commitmentId === hour.commitmentId)!.dueAt).toBe(Date.UTC(2027, 1, 10, 7));
+    k.close();
+  });
+
   test('a command receipt line is not captured as a new promise', () => {
     const k = kernel();
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '已更正承诺：我一个人周五交报告', occurredAt: NOW, sourceId: 'test' });
