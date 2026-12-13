@@ -19,13 +19,9 @@ log() {
 platform_guard() {
   case "$(uname -s)" in
     Linux) ;;
-    Darwin)
-      log "macOS is not supported by Cogmem 5.0. Nothing was installed."
-      log "Supported platform: Linux (systemd user service)."
-      exit 1
-      ;;
+    Darwin) ;;
     *)
-      log "Unsupported platform: $(uname -s). Cogmem 5.0 supports Linux only. Nothing was installed."
+      log "Unsupported platform: $(uname -s). Cogmem 5.0 supports Linux and macOS. Nothing was installed."
       exit 1
       ;;
   esac

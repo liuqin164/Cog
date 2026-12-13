@@ -256,7 +256,7 @@ export class Installer {
     if (this.flags.uninstall) return this.uninstall();
     this.io.say('Cogmem 自有智能体安装引导（F21）');
     this.io.say(`平台：${platformLabel(this.choices.platform)}`);
-    if (this.choices.platform !== 'linux') return this.refusePlatform();
+    if (this.choices.platform !== 'linux' && this.choices.platform !== 'darwin') return this.refusePlatform();
     if (this.flags.name !== undefined) this.saveState();
     if (this.flags.yes && !this.state.done.includes('model')) {
       const missing = this.missingYesRoute()
@@ -322,7 +322,7 @@ export class Installer {
   }
   private refusePlatform(): number {
     this.io.say(`不支持的平台：${platformLabel(this.choices.platform)}`);
-    this.io.say('Cogmem 5.0 只支持 Linux（systemd 用户服务）；macOS 与 Windows 都不在支持范围，未写入任何服务配置。');
+    this.io.say('Cogmem 5.0 支持 Linux（systemd 用户服务）与 macOS（launchd 用户服务）；Windows 不在支持范围，未写入任何服务配置。');
     return 1;
   }
   private async uninstall(): Promise<number> {
@@ -356,11 +356,13 @@ export class Installer {
       return { ok: false, message: `环境探测失败：uname 退出 ${uname.code}`, hint: uname.stderr.trim() };
     }
     this.io.say(`系统：${uname.stdout.trim()}`);
-    const sandbox = await this.runner('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--', '/bin/true'], { timeoutMs: 2_000 });
+    const sandbox = this.choices.platform === 'darwin'
+      ? await this.runner('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '--', '/bin/true'], { timeoutMs: 2_000 })
+      : await this.runner('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--', '/bin/true'], { timeoutMs: 2_000 });
     if (sandbox.code === 0) {
-      this.io.say('沙箱：bubblewrap 可用（bash 在隔离中运行）');
+      this.io.say(this.choices.platform === 'darwin' ? '沙箱：sandbox-exec 可用（bash 在隔离中运行）' : '沙箱：bubblewrap 可用（bash 在隔离中运行）');
     } else {
-      this.io.say('沙箱：bubblewrap 不可用——bash 将以无隔离方式运行，结果标注 [sandbox: off]，/status 显示为关。');
+      this.io.say(this.choices.platform === 'darwin' ? '沙箱：sandbox-exec 不可用——bash 将以无隔离方式运行，结果标注 [sandbox: off]。' : '沙箱：bubblewrap 不可用——bash 将以无隔离方式运行，结果标注 [sandbox: off]，/status 显示为关。');
       if (this.choices.platform === 'linux') this.io.say('  Linux 上装 bubblewrap 即恢复隔离（如 sudo apt install bubblewrap）。');
     }
     const bunVersion = await this.runner(this.bunPath, ['--version']);

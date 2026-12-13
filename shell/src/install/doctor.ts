@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { bwrapUsable } from '../plugins/builtin-tools.ts';
+import { bashSandboxUsable } from '../plugins/builtin-tools.ts';
 import { formatBytes } from '../memory.ts';
 import { embeddingRuntimePresent } from '../embedding/model.ts';
 import { serviceStatus, type Platform, type Runner, type ServiceSpec } from './service.ts';
@@ -213,14 +213,14 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
       detail: present ? '@huggingface/transformers resolvable' : 'local embedding runtime @huggingface/transformers missing: recall falls back to lexical; rerun cogmem install',
     });
   }
-  const sandbox = bwrapUsable();
+  const sandbox = bashSandboxUsable();
   checks.push({
     id: 'sandbox',
     ok: true,
     warn: !sandbox,
     detail: sandbox
       ? 'bubblewrap usable: bash runs isolated'
-      : 'bubblewrap unavailable: bash runs unsandboxed and says so; install bubblewrap on Linux to restore isolation',
+      : process.platform === 'darwin' ? 'sandbox-exec unavailable: bash runs unsandboxed and says so' : 'bubblewrap unavailable: bash runs unsandboxed and says so; install bubblewrap on Linux to restore isolation',
   });
   return {
     ok: checks.every((check) => check.ok || check.warn === true),

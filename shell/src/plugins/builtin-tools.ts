@@ -97,6 +97,9 @@ function refuseMemoryWrite(path: string, tool: 'write' | 'edit', trace?: TraceLo
   throw new Error(`read_only_memory_path: ${path} is a ledger event; read it with read mem:<eventId>`);
 }
 let bwrapProbe: boolean | undefined;
+let sandboxExecProbe: boolean | undefined;
+export function sandboxExecUsable(): boolean { if (sandboxExecProbe !== undefined) return sandboxExecProbe; sandboxExecProbe = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec'); return sandboxExecProbe; }
+export function bashSandboxUsable(): boolean { return process.platform === 'darwin' ? sandboxExecUsable() : bwrapUsable(); }
 export function bwrapUsable(): boolean {
   if (bwrapProbe !== undefined) return bwrapProbe;
   const probe = spawnSync('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-net', '--', '/bin/true'], {
@@ -148,6 +151,7 @@ function bashEnv(sandboxed: boolean, cliConfigPath?: string): NodeJS.ProcessEnv 
   return env;
 }
 function sandboxArgs(workspaceRoot: string, dataDir: string, command: string): string[] {
+  if (process.platform === 'darwin') { const workspace = realpathSync(workspaceRoot); const data = realpathSync(dataDir); const profile = `(version 1)(deny default)(allow process*)(allow file-read*)(allow file-write* (subpath "${workspace}") (subpath "${data}") (subpath "/tmp") (subpath "/private/tmp"))(allow network*)`; return ['-p', profile, '--', '/bin/bash', '-lc', command]; }
   const workspace = realpathSync(workspaceRoot);
   const data = realpathSync(dataDir);
   const args = ['--die-with-parent', '--unshare-net'];
@@ -167,7 +171,7 @@ function sandboxArgs(workspaceRoot: string, dataDir: string, command: string): s
   args.push('--chdir', workspace, '--', '/bin/bash', '-lc', command);
   return args;
 }
-const SANDBOX_DENIAL = /read-only file system|attempt to write a readonly database|sqlite_readonly|unable to open database file/i;
+const SANDBOX_DENIAL = /read-only file system|attempt to write a readonly database|sqlite_readonly|unable to open database file|Operation not permitted/i;
 function asString(args: unknown, key: string, required = true): string {
   const value = (args as Record<string, unknown> | undefined)?.[key];
   if (typeof value !== 'string' || (required && value.length === 0)) throw new Error(`invalid_arguments: "${key}" must be a non-empty string`);
@@ -411,7 +415,7 @@ function definitions(
         const env = bashEnv(sandbox !== undefined, cliConfigPath);
         return new Promise<ToolOutcome>((resolvePromise, rejectPromise) => {
           const child = sandbox
-            ? spawn('bwrap', sandboxArgs(workspaceRoot, sandbox.dataDir, command), { cwd: workspaceRoot, signal, stdio: ['ignore', 'pipe', 'pipe'], env })
+            ? spawn(process.platform === 'darwin' ? 'sandbox-exec' : 'bwrap', sandboxArgs(workspaceRoot, sandbox.dataDir, command), { cwd: workspaceRoot, signal, stdio: ['ignore', 'pipe', 'pipe'], env })
             : spawn('/bin/bash', ['-lc', command], { cwd: workspaceRoot, signal, stdio: ['ignore', 'pipe', 'pipe'], env });
           let output = '';
           let settled = false;
@@ -541,8 +545,8 @@ export function builtinToolsPlugin(): NativePlugin {
     provide: ['builtinTools'],
     apply(ctx, config) {
       const { workspaceRoot, dataDir, cliConfigPath, trace, kernel, projectId, occasion, onMemoryRead, credentials, http } = config as BuiltinToolsConfig;
-      const sandboxed = dataDir !== undefined && bwrapUsable();
-      if (dataDir !== undefined && !sandboxed) trace?.append('bash_sandbox_unavailable', { dataDir, reason: 'bwrap_not_usable' });
+      const sandboxed = dataDir !== undefined && bashSandboxUsable();
+      if (dataDir !== undefined && !sandboxed) trace?.append('bash_sandbox_unavailable', { dataDir, reason: process.platform === 'darwin' ? 'sandbox_exec_not_usable' : 'bwrap_not_usable' });
       if (sandboxed) trace?.append('bash_sandbox_network', { network: 'unshared' });
       for (const definition of definitions(workspaceRoot, dataDir, sandboxed, { kernel, trace, onMemoryRead }, cliConfigPath, credentials, { projectId, occasion }, http)) {
         ctx.registerTool(definition, { builtin: true });

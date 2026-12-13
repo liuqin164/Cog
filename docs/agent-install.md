@@ -34,7 +34,7 @@ CLI is right — stop and report the disagreement instead of improvising.
 - The installer needs Bun; if Bun is missing it installs Bun for the current
   user (`install.sh`, the `bun.sh/install` step). Check `command -v bun` first
   and say which case applied.
-- Supported machines are Linux (systemd user service) only. macOS and Windows
+- Supported machines are Linux (systemd user service) and macOS (launchd user service). Windows
   are not supported: stop and report it rather than trying to work around the
   refusal. The resident runtime is Bun, not Node.
 - The Quick Start install path below resolves `cogmem@latest` from npm.
