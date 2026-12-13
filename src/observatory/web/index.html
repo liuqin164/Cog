@@ -383,7 +383,7 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
     <div class="brand"><h1>星海</h1><div class="sub">OBSERVATORY</div></div>
     <div class="companion">
       <span class="avatar" data-companion-avatar>C</span>
-      <div><b data-companion-name>Cog</b><span>同伴 · 常驻</span></div>
+      <div><b data-companion-name>Cog</b><span data-i18n="companionResident">同伴 · 常驻</span></div>
     </div>
     <div class="side-controls">
       <label><span data-i18n="project">项目</span> <select id="project-select"></select></label>
@@ -401,16 +401,16 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
     <nav class="nav" aria-label="主导航">
       <div class="nav-group" data-group="chat"><!--ui:tabs:chat--></div>
       <div class="nav-group" data-group="memory"><span class="nav-group-label" data-i18n="memory">记忆</span><!--ui:tabs:memory-->
-        <button class="nav-item" id="tab-starmap" role="tab" aria-controls="view-starmap" aria-selected="false">记忆星图<span class="count">6 类</span></button>
+        <button class="nav-item" id="tab-starmap" role="tab" aria-controls="view-starmap" aria-selected="false" data-i18n="starmapTitle">记忆星图<span class="count">6 类</span></button>
         <button class="nav-item" id="tab-classification" role="tab" aria-controls="view-classification" aria-selected="false" data-i18n="classification">分类审计</button>
       </div>
       <div class="nav-group" data-group="settings"><span class="nav-group-label" data-i18n="settings">设置</span><!--ui:tabs:settings-->
         <button class="nav-item" id="tab-soul" role="tab" aria-controls="view-soul" aria-selected="false" data-i18n="soul">灵魂</button>
       </div>
     </nav>
-    <div class="sect">记忆册</div>
+    <div class="sect" data-i18n="books">记忆册</div>
     <div class="books" id="sidebar-books"></div>
-    <div class="sect">诊断</div>
+    <div class="sect" data-i18n="diagnostics">诊断</div>
     <nav class="nav" aria-label="诊断">
       <button class="nav-item" id="tab-timeline" role="tab" aria-controls="view-timeline" aria-selected="false" data-i18n="timeline">时间线</button>
       <button class="nav-item" id="tab-recalls" role="tab" aria-controls="view-recalls" aria-selected="false" data-i18n="recalls">召回检查</button>
@@ -420,10 +420,10 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
     </nav>
     <div class="foot">
       <div class="scope-row" id="scope-bar">
-        <button class="chip" id="scope-all" aria-pressed="true">全部<span class="count" id="scope-all-count"></span></button>
+        <button class="chip" id="scope-all" aria-pressed="true" data-i18n="scopeAll">全部<span class="count" id="scope-all-count"></span></button>
         <span id="roster"></span>
       </div>
-      <span>本机 · v5.0</span>
+      <span data-i18n="localHost">本机 · v5.0</span>
     </div>
   </aside>
   <div class="main">

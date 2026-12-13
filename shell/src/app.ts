@@ -33,6 +33,7 @@ import { emergencePlugin } from './plugins/emergence.ts';
 import { terminalPlugin, TerminalChannel, type ShellControl } from './channels/terminal.ts';
 import { webChannelPlugin } from './channels/web.ts';
 import { browserPlugin, readBrowserConfig, writeBrowserConfig, BROWSER_BACKENDS } from './plugins/browser.ts';
+import { acpPlugin, readAcpConfig } from './plugins/acp.ts';
 import { telegramChannelPlugin } from './channels/telegram.ts';
 import { ChannelRegistry } from './channels/registry.ts';
 import { isOfficialPluginSpec } from './plugins/registry.ts';
@@ -95,6 +96,7 @@ export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[
     { plugin: soulEditPlugin() },
     { plugin: selfInstallPlugin(config.selfInstall) },
     ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
+    ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
   ];
 }
 class ShellModelRegistry extends ModelRegistry {
@@ -499,6 +501,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       cap: this.nightCap,
     });
   }
+  webStatus(): { state: string; runTokens: number; contextTokens: number; contextSweetSpot: number; dayTokens: number; assignment?: { text: string; stoppedStep?: string; nextStep?: string } } { const a = this.machine.runtime.openAssignment; return { state: this.machine.state, runTokens: this.runTokens, contextTokens: this.contextTokenEstimate, contextSweetSpot: this.config.contextSweetSpot, dayTokens: this.machine.runtime.costDayTokens ?? 0, ...(a ? { assignment: { text: a.text, ...(a.stoppedStep ? { stoppedStep: a.stoppedStep } : {}), ...(a.nextStep ? { nextStep: a.nextStep } : {}) } } : {}) }; }
   async start(): Promise<void> {
     if (this.started) return;
     ensureWorkspaceDirectory(this.config.workspaceRoot);

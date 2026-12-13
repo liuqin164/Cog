@@ -1,0 +1,65 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { acpPlugin } from '../src/plugins/acp.ts';
+
+const script = `
+const rl=require('node:readline').createInterface({input:process.stdin});
+rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'done from fake'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});
+`;
+
+describe('acp delegation plugin', () => {
+  test('maxConcurrent queues extra delegations', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-queue-'));
+    const log = join(dir, 'log');
+    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});const fs=require('node:fs');rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'start\\n');setTimeout(()=>{fs.appendFileSync(process.env.LOG,'end\\n');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'ok'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));},150);}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ maxConcurrent: 1, agents: { q: { command: process.execPath, args: ['-e', agent], env: { LOG: log } } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    await Promise.all([1, 2, 3].map((i) => tools[0]!.execute({ args: { agent: 'q', task: `t${i}`, timeoutMs: 5_000, idempotencyKey: `q${i}` } })));
+    const lines = readFileSync(log, 'utf8').trim().split('\n');
+    let active = 0;
+    let max = 0;
+    for (const line of lines) { if (line === 'start') { active += 1; max = Math.max(max, active); } else active -= 1; }
+    expect(max).toBe(1);
+  });
+
+  test('a permission request is denied by default', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-perm-'));
+    const permissionAgent = `
+const rl=require('node:readline').createInterface({input:process.stdin});let waiting=false;
+rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',id:99,method:'session/request_permission',params:{sessionId:'s1',options:[{optionId:'allow',kind:'allow_once'},{optionId:'reject',kind:'reject_once'}]}}));waiting=true;}else if(m.id===99){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'permission '+m.result.outcome.outcome+' '+m.result.outcome.optionId}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:3,result:{stopReason:'end_turn'}}));}});
+`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { perm: { command: process.execPath, args: ['-e', permissionAgent] } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const result = await tools[0]!.execute({ args: { agent: 'perm', task: 'x', timeoutMs: 10_000 } });
+    expect(result.output).toContain('permission selected reject');
+  });
+
+  test('reports a child exit with its stderr instead of waiting for timeout', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-exit-'));
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { bad: { command: process.execPath, args: ['-e', "console.error('boom'); process.exit(7)"] } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const started = Date.now();
+    const result = await tools[0]!.execute({ args: { agent: 'bad', task: 'x', timeoutMs: 10_000 } });
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain('acp_exited_7');
+    expect(result.output).toContain('boom');
+    expect(Date.now() - started).toBeLessThan(12_000);
+  }, 20_000);
+
+  test('delegates an envelope and caches by idempotency key', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-plugin-'));
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', script] } } }));
+    const tools: Array<{ name: string; execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const first = await tools[0]!.execute({ args: { agent: 'fake', task: 'say done', idempotencyKey: 'k1', timeoutMs: 10_000 } });
+    expect(first.isError).toBe(false);
+    expect(first.output).toContain('done from fake');
+    const second = await tools[0]!.execute({ args: { agent: 'fake', task: 'say done', idempotencyKey: 'k1', timeoutMs: 10_000 } });
+    expect(second.output).toContain('delegate_acp cached: k1');
+  });
+});

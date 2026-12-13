@@ -963,7 +963,7 @@ function updateMapStats() {
   if (state.mobileDropped) caps.push(`移动端 L1 只画最活跃的 ${num(MOBILE_L1_LIMIT)} 个（省略 ${num(state.mobileDropped)}）`);
   if (snapshot.truncation) caps.push(`快照上限 ${num(snapshot.truncation.limit)}`);
   const mode = map.fallback ? '2D 降级' : '3D';
-  $('map-stats').textContent = `${mode} · ${num(shown)} / ${num(snapshot.nodes.length)} 节点 · ${num(map.edgeList.length)} / ${num(snapshot.counts.edgesTotal)} 边 · LOD ${bands.map((lod) => `L${lod}`).join('+') || '无'}`
+  $('map-stats').textContent = `${mode} · ${num(shown)} / ${num(snapshot.nodes.length)} ${t('nodes')} · ${num(map.edgeList.length)} / ${num(snapshot.counts.edgesTotal)} ${t('edges')} · LOD ${bands.map((lod) => `L${lod}`).join('+') || t('none')}`
     + (caps.length ? ` · ${caps.join(' · ')}` : '');
 }
 
@@ -2336,7 +2336,7 @@ function renderRoundPanel(panel) {
   const scope = el('div', { class: 'section' });
   scope.append(el('dl', { class: 'kv' }, [
     el('dt', { text: '视图节点' }), el('dd', { text: num(state.snapshot.nodes.length) }),
-    el('dt', { text: '数据截至' }), el('dd', { text: `#${num(state.snapshot.watermark)}` }),
+    el('dt', { text: t('dataThrough') }), el('dd', { text: `#${num(state.snapshot.watermark)}` }),
     el('dt', { text: '范围' }), el('dd', { text: state.agent ?? '全部' }),
   ]));
   panel.append(scope);
@@ -2379,7 +2379,7 @@ function renderSidebarBooks() {
     const count = counts[role.id] ?? (state.snapshot?.nodes ?? []).filter((node) => roleOf(node) === role.id).length;
     const button = el('button', { type: 'button', onclick: () => filterRole(role.id) }, [
       (() => { const dot = el('span', { class: 'chip-dot' }); dot.style.color = role.color; return dot; })(),
-      `${role.label}册`,
+      t(`roleBook_${role.id}`),
       el('span', { class: 'n', text: num(count) }),
     ]);
     host.append(button);
@@ -2427,7 +2427,7 @@ function renderMapCard(node, detail) {
     category.textContent = '记忆星图';
     category.style.color = 'var(--gold)';
     $('map-card-title').textContent = '点一颗星，看它的原文与出处';
-    $('map-card-body').textContent = `${num(state.snapshot?.nodes?.length ?? 0)} 个节点，按六类角色着色；拖拽旋转，滚轮缩放。`;
+    $('map-card-body').textContent = `${num(state.snapshot?.nodes?.length ?? 0)} ${t('nodes')}，按六类角色着色；拖拽旋转，滚轮缩放。`;
     $('map-card-meta').textContent = state.agent ? `范围 ${state.agent}` : '范围 全部';
     return;
   }
@@ -2446,7 +2446,7 @@ function renderHeader() {
   $('source-label').textContent = demo ? 'demo · 虚构' : 'live';
   $('waterline').innerHTML = demo
     ? '演示数据 · <b>无真实数据</b>'
-    : `数据截至 <b>#${num(snapshot?.watermark ?? 0)}</b> · 生成 <b>${stamp(snapshot?.generatedAt)}</b> · 范围 <b>${state.agent ? escapeHtml(state.agent) : '全部'}</b>`;
+    : `${t('dataThrough')} <b>#${num(snapshot?.watermark ?? 0)}</b> · 生成 <b>${stamp(snapshot?.generatedAt)}</b> · 范围 <b>${state.agent ? escapeHtml(state.agent) : '全部'}</b>`;
   const scope = $('legend-scope');
   if (scope) scope.textContent = state.agent ? `范围 ${state.agent}` : '全部';
 }
@@ -2575,7 +2575,7 @@ function applyLoaded() {
   if (map.edgeHighlight) map.edgeHighlight.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
   $('project-select').innerHTML = '';
   for (const project of state.snapshot.projects ?? []) {
-    $('project-select').append(el('option', { value: project.projectId, selected: project.projectId === state.projectId, text: `${project.projectId} · ${num(project.nodes)} 节点 / ${num(project.events)} 事件` }));
+    $('project-select').append(el('option', { value: project.projectId, selected: project.projectId === state.projectId, text: `${project.projectId} · ${num(project.nodes)} ${t('nodes')} / ${num(project.events)} ${t('events')}` }));
   }
   if (!state.snapshot.projects?.length) {
     $('project-select').append(el('option', { text: state.projectId || '（无项目）' }));
@@ -2632,21 +2632,27 @@ const I18N = {
     classification: '分类审计', soul: '灵魂', timeline: '时间线', recalls: '召回检查', round: '本轮记忆',
     credentials: '凭据', health: '健康', viewNote: '对话、星图、审计与灵魂，在一个外壳里切换',
     inspectorTitle: '记忆星图 · 缩略', inspectorNote: '点开进完整星图。亮起的星，是同伴此刻正用着的记忆。',
-    goalNew: '设目标', goalProgress: '进展', goalDone: '完成', goalNone: '（无目标）', statusActive: '进行中', statusPaused: '已暂停', statusDone: '已完成',
+    goalNew: '设目标', goalProgress: '进展', goalDone: '完成', goalNone: '（无目标）', statusActive: '进行中', statusPaused: '已暂停', statusDone: '已完成', companionResident: '同伴 · 常驻', dataThrough: '数据截至', nodes: '节点', edges: '边', events: '事件',
+    starmapTitle: '记忆星图', books: '记忆册', scopeAll: '全部', scopeLabel: '范围', channelsTitle: '渠道', diagnostics: '诊断', localHost: '本机 · v5.0',
+    roleBook_rule: '规矩册', roleBook_soul: '灵魂册', roleBook_promise: '承诺册', roleBook_intent: '意图册', roleBook_experience: '经历册', roleBook_ordinary: '普通册',
   },
   ja: {
     title: 'Cog 記憶観測所', project: 'プロジェクト', language: '言語', goal: '目標', memory: '記憶', settings: '設定',
     classification: '分類監査', soul: '魂', timeline: 'タイムライン', recalls: '想起検査', round: '今回の記憶',
     credentials: '認証情報', health: '健全性', viewNote: '会話・星図・監査・魂を一つの画面で切り替えます',
     inspectorTitle: '記憶星図 · 縮図', inspectorNote: '開くと完全な星図です。光る星は、相棒が今使っている記憶です。',
-    goalNew: '目標を設定', goalProgress: '進捗', goalDone: '完了', goalNone: '（目標なし）', statusActive: '進行中', statusPaused: '一時停止', statusDone: '完了',
+    goalNew: '目標を設定', goalProgress: '進捗', goalDone: '完了', goalNone: '（目標なし）', statusActive: '進行中', statusPaused: '一時停止', statusDone: '完了', companionResident: '相棒 · 常駐', dataThrough: 'データ基準', nodes: 'ノード', edges: 'エッジ', events: 'イベント',
+    starmapTitle: '記憶星図', books: '記憶帳', scopeAll: 'すべて', scopeLabel: '範囲', channelsTitle: 'チャネル', diagnostics: '診断', localHost: 'ローカル · v5.0',
+    roleBook_rule: '規則帳', roleBook_soul: '魂帳', roleBook_promise: '約束帳', roleBook_intent: '意図帳', roleBook_experience: '経験帳', roleBook_ordinary: '通常帳',
   },
   en: {
     title: 'Cog Memory Observatory', project: 'Project', language: 'Language', goal: 'Goal', memory: 'Memory', settings: 'Settings',
     classification: 'Classification audit', soul: 'Soul', timeline: 'Timeline', recalls: 'Recall check', round: 'This turn',
     credentials: 'Credentials', health: 'Health', viewNote: 'Chat, starmap, audit and soul in one shell',
     inspectorTitle: 'Memory starmap · mini', inspectorNote: 'Open the full starmap. Lit stars are the memories the companion is using now.',
-    goalNew: 'Set goal', goalProgress: 'Progress', goalDone: 'Done', goalNone: '(no goal)', statusActive: 'Active', statusPaused: 'Paused', statusDone: 'Done',
+    goalNew: 'Set goal', goalProgress: 'Progress', goalDone: 'Done', goalNone: '(no goal)', statusActive: 'Active', statusPaused: 'Paused', statusDone: 'Done', companionResident: 'Companion · resident', dataThrough: 'Data through', nodes: 'nodes', edges: 'edges', events: 'events',
+    starmapTitle: 'Memory starmap', books: 'Memory books', scopeAll: 'All', scopeLabel: 'Scope', channelsTitle: 'Channels', diagnostics: 'Diagnostics', localHost: 'Local · v5.0',
+    roleBook_rule: 'Rules', roleBook_soul: 'Soul', roleBook_promise: 'Promises', roleBook_intent: 'Intentions', roleBook_experience: 'Experience', roleBook_ordinary: 'Ordinary',
   },
 };
 const LANG_KEY = 'cog-observatory-lang';
@@ -2743,7 +2749,7 @@ renderCompanion();
 showView(state.view);
 $('scope-all').addEventListener('click', () => { state.agent = null; reload(); });
 $('project-select').addEventListener('change', (event) => { state.projectId = event.target.value; reload(); void loadGoals(); });
-$('language-select').addEventListener('change', (event) => { lang = event.target.value; localStorage.setItem(LANG_KEY, lang); applyLanguage(); renderGoals(); });
+$('language-select').addEventListener('change', (event) => { lang = event.target.value; localStorage.setItem(LANG_KEY, lang); applyLanguage(); renderGoals(); if (state.snapshot) applyLoaded(); });
 $('goal-select').addEventListener('change', (event) => { state.goalActive = event.target.value || null; });
 $('goal-new').addEventListener('click', () => {
   const objective = window.prompt(t('goalNew'));

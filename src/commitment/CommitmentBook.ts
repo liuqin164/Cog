@@ -14,10 +14,8 @@ export const COMMITMENT_ERROR_CODES = [ 'project_id_required', 'commitment_id_re
 export type CommitmentErrorCode = (typeof COMMITMENT_ERROR_CODES)[number];
 export const COMMITMENT_DUE_SOON_MS = 24 * 60 * 60 * 1000; export const COMMITMENT_DEFAULT_LIMIT = 20; export const COMMITMENT_MAX_LIMIT = 100; export const COMMITMENT_MAX_SNOOZES = 3;
 export interface CommitmentEntry { commitmentId: string;
-  owner: CommitmentOwner;
-  agentId?: string;
-  content: string;
-  dueAt?: number;
+  owner: CommitmentOwner; agentId?: string;
+  content: string; dueAt?: number;
   dueCondition?: string;
   status: CommitmentStatus;
   confidence: CommitmentConfidence;
@@ -353,9 +351,9 @@ export class CommitmentBook { private readonly events: EventStore;
     const state = this.states(projectId).get(commitmentId);
     const entry = state ? toEntry(state, now) : null;
     if (!state || !entry) throw commitmentError('commitment_unknown', commitmentId);
-    this.appendMark(projectId, commitmentId, 'COMMITMENT_UPDATED', { content, evidenceEventId: evidence.eventId, at: now }, now);
-    state.contentOverride = content;
-    state.version += 1;
+    const effective = state.contentOverride ?? state.base?.content ?? ''; const weekday = (text: string): string | undefined => /每(?:周|星期|礼拜)([一二三四五六日天])/u.exec(text)?.[1]; const nextWeekday = weekday(content); const shifted = (state.base?.recurrenceDays ?? 0) > 0 && nextWeekday !== undefined && nextWeekday !== weekday(effective) ? recognizeCommitments({ text: (content.split(/[，,。；;]/u).find((part) => /每(?:周|星期|礼拜)/u.test(part)) ?? content).replace(/^(?:以后|从今以后|往后)[，,]?/u, ''), role: 'user', occurredAt: now, timeZone: resolveTimeZone(this.events.getProjectTimeZone()) }).find((signal) => (signal.recurrenceDays ?? 0) > 0)?.dueAt : undefined;
+    this.appendMark(projectId, commitmentId, 'COMMITMENT_UPDATED', { content, evidenceEventId: evidence.eventId, ...(shifted !== undefined ? { dueAt: shifted } : {}), at: now }, now);
+    state.contentOverride = content; if (shifted !== undefined) { state.dueOverride = shifted; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; } state.version += 1;
     return toEntry(state, now)!;
   }
   correctContentFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'corrected' | 'ambiguous' | 'none'; entry?: CommitmentEntry; from?: string; to?: string } { const projectId = requiredText(input.projectId, 'project_id_required');

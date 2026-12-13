@@ -112,6 +112,19 @@ export class WebChannel {
       if (request.method !== 'POST') return this.methodNotAllowed('POST');
       return this.onSend(request);
     }
+    if (url.pathname === `${PREFIX}/status`) {
+      if (request.method !== 'GET' && request.method !== 'HEAD') return this.methodNotAllowed('GET');
+      const status = (this.options.shell as unknown as { webStatus?: () => unknown }).webStatus?.() ?? null;
+      return this.options.routes.jsonResponse({ status });
+    }
+    if (url.pathname === `${PREFIX}/models`) {
+      if (request.method === 'GET' || request.method === 'HEAD') { const reply = await this.options.shell.runCommand('model', ''); return this.options.routes.jsonResponse({ text: reply.text, data: (reply as { data?: unknown }).data ?? null }); }
+      if (request.method !== 'POST') return this.methodNotAllowed('GET, POST');
+      const body = await this.options.routes.readJsonBody(request);
+      if (!body || typeof body.name !== 'string' || body.name.trim() === '') return this.options.routes.jsonResponse({ error: 'invalid_model' }, 400);
+      const reply = await this.options.shell.runCommand('model', body.name.trim());
+      return this.options.routes.jsonResponse({ ok: !/^没有|unknown|不存在/u.test(reply.text), text: reply.text, data: (reply as { data?: unknown }).data ?? null });
+    }
     if (url.pathname === `${PREFIX}/proposal`) {
       if (request.method !== 'POST') return this.methodNotAllowed('POST');
       return this.onProposal(request);

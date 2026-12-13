@@ -11,7 +11,7 @@ export function assignmentPlugin(): NativePlugin {
       ctx.registerTool({
         name: 'declare_task',
         description:
-          'Declare a task boundary. Use "start" only when the newest line begins different work; use "end" when finished, with domain/key for the practice book (steps come from real tool calls). If you stop mid-task for owner confirmation, call ask_user; a plain text question ends the run and closes the assignment.',
+          'Declare a task boundary. Use "start" only when the newest line begins different work; use "end" when finished, with domain/key for the practice book (steps come from real tool calls). If you stop mid-task for owner confirmation, call ask_user; a plain text question ends the run and closes the assignment. Before the final reply of a user-assigned task, call end with domain/key; without it no practice entry is compiled.',
         replay: 'never',
         parameters: {
           type: 'object',

@@ -528,6 +528,53 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a recurring weekday correction moves the series without moving a content-only fix', () => {
+    const k = kernel();
+    const opened = record(k, '每周一交周报。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW })[0]!;
+    const corrected = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '以后改到周四交周报。', occurredAt: NOW + 1, sourceId: 'test' });
+    k.commitments.correctContent({ projectId: PROJECT, commitmentId: entry.commitmentId, content: '以后每周四交周报', evidenceEventId: corrected.eventId, now: NOW + 1 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2 })[0]!.dueAt).toBe(Date.UTC(2026, 11, 17, 9));
+    const plain = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '周报改成月报。', occurredAt: NOW + 3, sourceId: 'test' });
+    k.commitments.correctContent({ projectId: PROJECT, commitmentId: entry.commitmentId, content: '每周四交月报', evidenceEventId: plain.eventId, now: NOW + 3 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 4 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 4 })[0]!.dueAt).toBe(Date.UTC(2026, 11, 17, 9));
+    const mixed = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '明天先发一版，以后每周四交周报。', occurredAt: NOW + 5, sourceId: 'test' });
+    k.commitments.correctContent({ projectId: PROJECT, commitmentId: entry.commitmentId, content: '明天先发一版，以后每周四交周报', evidenceEventId: mixed.eventId, now: NOW + 5 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 6 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 6 }).find((row) => row.commitmentId === entry.commitmentId)!.dueAt).toBe(Date.UTC(2026, 11, 17, 9));
+    const done = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '做完了。', occurredAt: NOW + 7, sourceId: 'test' });
+    k.commitments.complete({ projectId: PROJECT, commitmentId: entry.commitmentId, evidenceEventId: done.eventId, now: NOW + 7 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 8 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 8 }).find((row) => row.commitmentId === entry.commitmentId)!.dueAt).toBe(Date.UTC(2026, 11, 24, 9));
+    expect(k.commitments.audit({ projectId: PROJECT, commitmentId: entry.commitmentId }).some((row) => row.eventType === 'COMMITMENT_OPENED' && String(row.payload.content).includes('每周一交周报'))).toBe(true);
+    k.close();
+  });
+
+  test('a mixed one-off and recurring correction chooses the recurring clause', () => {
+    const k = kernel();
+    record(k, '每周一交周报。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW })[0]!;
+    const mixed = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '明天先发一版，以后每周四交周报。', occurredAt: NOW + 1, sourceId: 'test' });
+    k.commitments.correctContent({ projectId: PROJECT, commitmentId: entry.commitmentId, content: '明天先发一版，以后每周四交周报', evidenceEventId: mixed.eventId, now: NOW + 1 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2 }).find((row) => row.commitmentId === entry.commitmentId)!.dueAt).toBe(Date.UTC(2026, 11, 17, 9));
+    k.close();
+  });
+
+  test('year-end terms are captured without inventing exact dates', () => {
+    const at = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })[0];
+    for (const text of ['年内把报告交掉', '来年早々に連絡する', '年明けに会おう', '仕事納めは12月28日']) { const due = at(text); expect(due).toBeDefined(); expect(due!.dueAt).toBeUndefined(); expect(due!.dueCondition).toBeTruthy(); }
+    expect(at('来年の大晦日に食事')?.dueAt).toBe(Date.UTC(2027, 11, 31, 9));
+    expect(at('我三年内把贷款还清')).toBeUndefined();
+    expect(at('大晦日に紅白を見た')).toBeUndefined();
+    expect(at('大晦日に家族と食事')?.dueAt).toBe(Date.UTC(2026, 11, 31, 9));
+    expect(at('元旦に初詣')?.dueAt).toBe(Date.UTC(2027, 0, 1, 9));
+  });
+
   test('agent-owned promises still close from the agent turn', () => {
     const k = kernel();
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我明天下午三点把报告发你。', occurredAt: NOW, sourceId: 'test' });
