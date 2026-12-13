@@ -72,7 +72,12 @@ async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }
     if (Number.isFinite(declaredLength) && declaredLength > MAX_BYTES) throw new Error('browser_page_too_large');
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength > MAX_BYTES) throw new Error('browser_page_too_large');
-    const charset = /charset\s*=\s*([^;\s]+)/iu.exec(response.headers.get('content-type') ?? '')?.[1]?.replace(/["']/gu, '').toLowerCase();
+    const contentType = response.headers.get('content-type') ?? '';
+    const mime = contentType.split(';')[0]!.trim().toLowerCase();
+    if (mime && !/^(?:text\/|application\/(?:xhtml\+xml|xml|json))/u.test(mime)) throw new Error(`browser_non_text_content: ${mime}`);
+    const headerCharset = /charset\s*=\s*([^;\s]+)/iu.exec(contentType)?.[1]?.replace(/["']/gu, '').toLowerCase();
+    const metaCharset = /<meta[^>]+charset\s*=\s*["']?([\w-]+)/iu.exec(new TextDecoder('latin1').decode(buffer.slice(0, 2048)))?.[1]?.toLowerCase();
+    const charset = headerCharset ?? metaCharset;
     let html: string;
     const declared = charset !== undefined && charset !== 'utf-8' && charset !== 'utf8';
     try { html = new TextDecoder(declared ? charset : 'utf-8', { fatal: declared }).decode(buffer); } catch { throw new Error('browser_decode_failed'); }
