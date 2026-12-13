@@ -1,3 +1,5 @@
+const uiLang = localStorage.getItem('cog-observatory-lang') || 'zh';
+const T = (zh, ja, en) => uiLang === 'ja' ? ja : uiLang === 'en' ? en : zh;
 const slot = document.getElementById('view-chat');
 if (slot && !document.getElementById('messages')) {
   slot.innerHTML = `
@@ -53,7 +55,7 @@ const modalFrame = document.getElementById('modal-frame');
 const daymark = document.getElementById('daymark');
 
 const now = new Date();
-daymark.textContent = `今天 · ${now.getMonth() + 1} 月 ${now.getDate()} 日 周${'日一二三四五六'[now.getDay()]}`;
+daymark.textContent = `${T('今天','今日','Today')} · ${now.getMonth() + 1} ${T('月','月','/')} ${now.getDate()} ${T('日','日','')} ${T('周','曜','')}${T('日一二三四五六','日月火水木金土','SMTWTFS')[now.getDay()]}`;
 
 function el(tag, className, textContent) {
   const node = document.createElement(tag);
@@ -94,9 +96,9 @@ function addMessage(role, textContent, prepend, at) {
     body.append(bubble);
     row.append(body);
   } else {
-    const who = el('div', 'who', `${role === 'assistant' ? companion.name : '你'}${at || !prepend ? ` · ${clock(at ?? Date.now())}` : ''}`);
+    const who = el('div', 'who', `${role === 'assistant' ? companion.name : T('你','あなた','You')}${at || !prepend ? ` · ${clock(at ?? Date.now())}` : ''}`);
     body.append(who, bubble);
-    const avatar = el('span', 'avatar', role === 'assistant' ? companion.avatar : '你');
+    const avatar = el('span', 'avatar', role === 'assistant' ? companion.avatar : T('你','你','Y'));
     row.append(...(role === 'user' ? [body, avatar] : [avatar, body]));
   }
   if (prepend) messages.insertBefore(row, daymark.nextSibling);
@@ -339,10 +341,10 @@ function closeModal() {
 function connect() {
   const stream = new EventSource('/channel/web/events');
   stream.addEventListener('open', () => {
-    showState('在线');
+    showState(T('在线','オンライン','Online'));
   });
   stream.addEventListener('error', () => {
-    state.textContent = '重连中';
+    state.textContent = T('重连中','再接続中','Reconnecting');
   });
   stream.addEventListener('user', (event) => {
     const payload = JSON.parse(event.data);
@@ -380,10 +382,10 @@ function connect() {
   stream.addEventListener('state', (event) => {
     const payload = JSON.parse(event.data);
     if (typeof payload.failed === 'number') failedInbound = payload.failed;
-    showState(payload.state === 'RUNNING' ? '思考中' : '在线');
+    showState(payload.state === 'RUNNING' ? T('思考中','考え中','Thinking') : T('在线','オンライン','Online'));
   });
   stream.addEventListener('bye', () => {
-    state.textContent = '渠道已停止';
+    state.textContent = T('渠道已停止','チャネル停止','Channel stopped');
     stream.close();
   });
 }
@@ -552,9 +554,9 @@ async function refreshStatus() {
     if (!status) return;
     const word = { IDLE: 'idle', RUNNING: 'running', SUSPENDED: 'suspended', DORMANT: 'dormant', WAKING: 'waking', DREAMING: 'dreaming' }[status.state] || status.state.toLowerCase();
     document.getElementById('state').textContent = word;
-    turnTokens.textContent = `本回合 ${status.runTokens} token · 今日 ${status.dayTokens}`;
-    contextUse.textContent = `上下文 ${status.contextTokens}/${status.contextSweetSpot}`;
-    assignmentLabel.textContent = status.assignment ? `任务：${String(status.assignment.text).slice(0, 40)}${status.assignment.nextStep ? ` · ${String(status.assignment.nextStep).slice(0, 40)}` : ''}` : '';
+    turnTokens.textContent = `${T('本回合','今回','This run')} ${status.runTokens} token · ${T('今日','今日','Today')} ${status.dayTokens}`;
+    contextUse.textContent = `${T('上下文','コンテキスト','Context')} ${status.contextTokens}/${status.contextSweetSpot}`;
+    assignmentLabel.textContent = status.assignment ? `${T('任务','タスク','Task')}：${String(status.assignment.text).slice(0, 40)}${status.assignment.nextStep ? ` · ${String(status.assignment.nextStep).slice(0, 40)}` : ''}` : '';
   } catch {}
 }
 void refreshStatus();
