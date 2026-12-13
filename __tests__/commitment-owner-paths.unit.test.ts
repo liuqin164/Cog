@@ -596,6 +596,8 @@ describe('owner commitment paths', () => {
     const k = kernel();
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我会提醒你明天带伞。', occurredAt: NOW, sourceId: 'test' });
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '已帮你记下：周五交报告。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '请给我一个钟点。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '你指的是周五还是周六？', occurredAt: NOW, sourceId: 'test' });
     k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
     expect(k.commitments.list({ projectId: PROJECT, now: NOW + 1, limit: 10 })).toHaveLength(0);
     k.close();
