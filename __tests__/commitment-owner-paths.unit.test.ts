@@ -624,6 +624,15 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a date-less joint promise is tentative, not invented', () => {
+    const at = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })[0];
+    const joint = at('我和王芳、李芳一起交报告。');
+    expect(joint?.owner).toBe('user');
+    expect(joint?.dueAt).toBeUndefined();
+    expect(joint?.confidence).toBe('tentative');
+    expect(at('我一个人交报告。')).toBeUndefined();
+  });
+
   test('three-person joint loses one and keeps two', () => {
     const k = kernel();
     record(k, '明天下午三点我和王芳、李芳一起交报告。', NOW);

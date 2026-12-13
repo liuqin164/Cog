@@ -411,6 +411,7 @@ export function recognizeCommitments(input: { text: string;
       emit({ owner: 'third-party', content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: 'tentative', });
       continue;
     }
+    const jointNoDate = /(?:^|[，,])\s*(?:我|我们)?\s*(?:和|跟|与)\s*[\p{Script=Han}]{1,4}(?:、[\p{Script=Han}]{1,4})*\s*(?:一起|共同)?\s*(?:交|做|参加|完成|去)/u.test(prose); if (roleOwner === 'user' && jointNoDate && ACTION.test(prose) && !THIRD_PARTY.test(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); if (due.dueAt === undefined && due.dueCondition === undefined) { emit({ owner: 'user', content, dueAt: undefined, confidence: 'tentative' }); continue; } }
     const subjectDroppedJapanese = roleOwner === 'user' && JA_FUTURE.test(prose) && JA_ACTION.test(prose);
     const subjectDroppedChinese = roleOwner === 'user' && ((SUBJECTLESS_TIME.test(prose) && FUTURE.test(prose) && ACTION.test(prose)) || (RELATIVE_DURATION.test(prose) && ACTION.test(prose)) || (/^(?:每|每个)(?:周|星期|天|日|月|年)/u.test(prose) && ACTION.test(prose)));
     const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose) || subjectDroppedJapanese || subjectDroppedChinese;
