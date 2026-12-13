@@ -540,7 +540,7 @@ export class CommitmentBook { private readonly events: EventStore;
       for (const clause of text.split(/[，,。;；]/u).map((part) => part.trim()).filter(Boolean)) { const completion = completionEvidence(clause);
         const cancellation = cancellationEvidence(clause);
         if (!completion && !cancellation) continue;
-        for (const promise of derived) { if (event.role !== 'user' && promise.owner !== 'agent') continue; const recurring = (promise.recurrenceDays ?? 0) > 0 || (promise.recurrenceMonths ?? 0) > 0 || (promise.recurrenceYears ?? 0) > 0;
+        for (const promise of derived) { if (event.role !== 'user' && promise.owner !== 'agent') continue; const firstPerson = /^\s*(?:今天|明天|昨天|刚才|刚刚)?\s*(?:我|我们|咱们)/u.test(clause) && !/(?:听说|据说)/u.test(clause); const nonOwnerReport = !firstPerson && /^\s*(?:今天|明天|昨天|刚才|刚刚)?\s*[\p{Script=Han}]{1,4}(?:说|讲|称)/u.test(clause); const hypothetical = /如果|假如|万一|倘若|假设(?!检验)|(?<![主只不])要是/u.test(clause); if ((promise.owner === 'user' && nonOwnerReport) || (promise.owner !== 'agent' && hypothetical)) continue; const recurring = (promise.recurrenceDays ?? 0) > 0 || (promise.recurrenceMonths ?? 0) > 0 || (promise.recurrenceYears ?? 0) > 0;
           if ((promise.closed && !recurring) || !ownerMatches(promise.owner, event)) continue;
           const shared = sharesCommitmentContent(promise.content, clause) || (/会议/u.test(clause) && /开会/u.test(promise.content)) || (/开会/u.test(clause) && /会议/u.test(promise.content));
           if (!shared) continue;

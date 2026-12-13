@@ -966,7 +966,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
       return summary;
     }
-    const selective = /^只确认\s*(.+)$/u.exec(normalized);
+    const selective = /^(?:只)?确认\s*(.+)$/u.exec(normalized);
     if (selective && pending.length > 0) {
       const target = selective[1]!.replace(/那个|这条|提案/gu, '').trim();
       const matches = pending.filter((proposal) => { const haystack = `${proposal.command} ${proposal.args} ${proposal.reason}`; return haystack.includes(target) || ((target.includes('会议') || target.includes('会')) && /[会議议]|开会/u.test(haystack)); });

@@ -483,6 +483,61 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('third-person and hypothetical completion reports do not close an owner promise', () => {
+    for (const text of ['如果你交了报告，就告诉我。', '王芳说她交了报告。', '她说报告已经交了。']) {
+      const k = kernel();
+      record(k, '明天下午三点交报告。', NOW);
+      k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: text, occurredAt: NOW + 1_000, sourceId: 'test' });
+      k.commitments.compile({ projectId: PROJECT, now: NOW + 2_000 });
+      expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2_000 })[0]!.status).not.toBe('completed');
+      k.close();
+    }
+    const k = kernel();
+    record(k, '明天下午三点交报告。', NOW);
+    record(k, '我交了报告。', NOW + 1_000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2_000 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2_000 })[0]!.status).toBe('completed');
+    k.close();
+  });
+
+  test('owner first-person reports and unlisted reporters resolve correctly', () => {
+    const close = (text: string) => {
+      const k = kernel();
+      record(k, '明天下午三点交报告。', NOW);
+      record(k, text, NOW + 1_000);
+      k.commitments.compile({ projectId: PROJECT, now: NOW + 2_000 });
+      const status = k.commitments.list({ projectId: PROJECT, now: NOW + 2_000 })[0]!.status;
+      k.close();
+      return status;
+    };
+    expect(close('我跟王芳说报告已经交了。')).toBe('completed');
+    expect(close('主要是我负责的报告已经交了。')).toBe('completed');
+    expect(close('刚才我跟王芳说报告已经交了。')).toBe('completed');
+    expect(close('我听说王芳说她交了报告。')).toBe('pending');
+    expect(close('张伟说报告已经交了。')).toBe('pending');
+  });
+
+  test('a third-party promise closes from the promiser report', () => {
+    const k = kernel();
+    record(k, '明天王芳交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW })[0]!;
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '王芳说她交了报告。', occurredAt: NOW + 1_000, sourceId: 'test' });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2_000 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2_000 }).find((row) => row.commitmentId === entry.commitmentId)!.status).toBe('completed');
+    k.close();
+  });
+
+  test('agent-owned promises still close from the agent turn', () => {
+    const k = kernel();
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我明天下午三点把报告发你。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '报告已经发你了。', occurredAt: NOW + 1_000, sourceId: 'test' });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2_000 });
+    const agent = k.commitments.list({ projectId: PROJECT, now: NOW + 2_000 }).find((entry) => entry.owner === 'agent');
+    expect(agent?.status).toBe('completed');
+    k.close();
+  });
+
   test('an assistant proposal note is not owner completion evidence', () => {
     const k = kernel();
     record(k, '明天下午三点和王芳开会。', NOW);
