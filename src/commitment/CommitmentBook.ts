@@ -531,7 +531,7 @@ export class CommitmentBook { private readonly events: EventStore;
       byId.set(state.base.commitmentId, state.base);
     }
     for (const event of this.messageEvents(projectId)) { const text = textOf(event).trim();
-      if (!text || (event.role === 'assistant' && /^(?:已更正承诺|已关闭承诺|已完成承诺|没找到承诺|已把「)/u.test(text))) continue;
+      if (!text || (event.role === 'assistant' && /^(?:已更正承诺|已关闭承诺|已完成承诺|没找到承诺|已把「|我会提醒|已帮你|已记下|我记下)/u.test(text))) continue;
       let matchedCompletion = false;
       for (const clause of text.split(/[，,。;；]/u).map((part) => part.trim()).filter(Boolean)) { const completion = completionEvidence(clause);
         const cancellation = cancellationEvidence(clause);
@@ -542,7 +542,7 @@ export class CommitmentBook { private readonly events: EventStore;
           const shared = sharesCommitmentContent(promise.content, clause) || (/会议/u.test(clause) && /开会/u.test(promise.content)) || (/开会/u.test(clause) && /会议/u.test(promise.content));
           if (!shared) continue;
           const seriesCancel = /(?:以后都不|以后不|再也不|全部取消|以后都别|永久取消|彻底取消|系列取消)/u.test(clause);
-          if (cancellation && (!recurring || seriesCancel)) { promise.closed = { status: 'cancelled', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
+          if (cancellation && !/(?:我(?:一个人|自己|来)|由我来|还是我)/u.test(text) && (!recurring || seriesCancel)) { promise.closed = { status: 'cancelled', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
           } else if (completion === 'completed') { promise.closed = { status: 'completed', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
             matchedCompletion = true;
           } else if (!promise.closed) { promise.ambiguousEvidenceEventId = event.eventId;

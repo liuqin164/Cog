@@ -1464,7 +1464,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         const now = this.now();
         const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
         const exact = entries.find((entry) => entry.commitmentId === target);
-        const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
+        const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target)); if (matches.length === 0 && entries.length === 1 && (/^(?:这条|这个|它|刚才那条|那条)$/u.test(target) || entries[0]!.content.includes(target.slice(0, 4)))) matches.push(entries[0]!);
         if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
         if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
         const evidence = this.kernel.eventStore.getDatabase().query(

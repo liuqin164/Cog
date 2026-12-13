@@ -592,6 +592,27 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('assistant narration is not captured as a promise', () => {
+    const k = kernel();
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我会提醒你明天带伞。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '已帮你记下：周五交报告。', occurredAt: NOW, sourceId: 'test' });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 1, limit: 10 })).toHaveLength(0);
+    k.close();
+  });
+
+  test('one person dropping out does not cancel the tentative joint promise', () => {
+    const k = kernel();
+    record(k, '元旦后第一个工作日我和王芳一起交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    record(k, '王芳不做了，我一个人交。', NOW + 2);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 3 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 3, limit: 10 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.status).toBe('pending');
+    k.close();
+  });
+
   test('a command receipt line is not captured as a new promise', () => {
     const k = kernel();
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '已更正承诺：我一个人周五交报告', occurredAt: NOW, sourceId: 'test' });
