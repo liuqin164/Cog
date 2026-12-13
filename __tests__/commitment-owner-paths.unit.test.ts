@@ -633,6 +633,35 @@ describe('owner commitment paths', () => {
     expect(at('我一个人交报告。')).toBeUndefined();
   });
 
+  test('two named exits from a three-person joint leave the owner alone', () => {
+    const k = kernel();
+    record(k, '明天下午三点我和王芳、李芳一起交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    for (const text of ['王芳不做了。', '李芳也不做了。']) {
+      const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: text, occurredAt: NOW + 2, sourceId: 'test' });
+      expect(k.commitments.correctContentFromText({ projectId: PROJECT, text, evidenceEventId: ev.eventId, now: NOW + 2 }).status).toBe('corrected');
+      k.commitments.compile({ projectId: PROJECT, now: NOW + 3 });
+    }
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 4 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.content).not.toContain('王芳');
+    expect(rows[0]!.content).not.toContain('李芳');
+    expect(rows[0]!.status).not.toBe('cancelled');
+    k.close();
+  });
+
+  test('a bare completion closes a parent and its lead child', () => {
+    const k = kernel();
+    record(k, '明天下午三点交报告，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    record(k, '我已经交了。', NOW + 2);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 3 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 4, limit: 10 });
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.status === 'completed')).toBe(true);
+    k.close();
+  });
+
   test('three-person joint loses one and keeps two', () => {
     const k = kernel();
     record(k, '明天下午三点我和王芳、李芳一起交报告。', NOW);
