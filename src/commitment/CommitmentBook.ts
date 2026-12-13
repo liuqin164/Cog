@@ -413,7 +413,7 @@ export class CommitmentBook { private readonly events: EventStore;
     return toEntry(state, now)!;
   }
   changeRecurrenceFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'skipped' | 'rescheduled' | 'cancelled' | 'ambiguous' | 'none' } { const projectId = requiredText(input.projectId, 'project_id_required');
-    const single = /改到(?:下周|下星期|下礼拜)?(?:周|星期|礼拜)?([一二三四五六日天]).*(?:只这一次|就这一次|那一次)/u.exec(input.text);
+    const single = /(?:改到|挪到|移到)(?:下周|下星期|下礼拜)?(?:周|星期|礼拜)?([一二三四五六日天]).*(?:只这一次|就这一次|那一次|那次)/u.exec(input.text);
     if (single) { const states = this.states(projectId); const recurring = [...states.values()].filter((state) => state.base && !state.closed && ((state.base.recurrenceDays ?? 0) > 0 || (state.base.recurrenceMonths ?? 0) > 0 || (state.base.recurrenceYears ?? 0) > 0)); const matches = recurring.filter((state) => sharesCommitmentContent(state.base!.content, input.text)); if (matches.length === 0 && recurring.length === 1) matches.push(recurring[0]!); if (matches.length === 1) { const state = matches[0]!; const due = dueAtOf(state) ?? input.now ?? Date.now(); const zone = resolveTimeZone(this.events.getProjectTimeZone()); const [year, month, day] = localDateFor(due, zone).split('-').map(Number) as [number, number, number]; const targetWeekday = ({ 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 } as Record<string, number>)[single[1]!]!; const currentWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay() || 7; const delta = (targetWeekday - currentWeekday + 7) % 7 || 7; const oneOffDue = zonedTime(year, month, day + delta, 0, 0, zone) + (due - zonedTime(year, month, day, 0, 0, zone)); const at = input.now ?? Date.now(); this.appendMark(projectId, state.base!.commitmentId, 'COMMITMENT_UPDATED', { oneOffDue, evidenceEventId: input.evidenceEventId, at }, at); state.oneOffDue = oneOffDue; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; state.version += 1; return { status: 'rescheduled' }; } }
     if (!/(取消|不开了|不进行|停办|停掉|别开了|不交了|不付了|不再交|不再付|不续了)/u.test(input.text)) return { status: 'none' };
     const states = this.states(projectId);
@@ -595,7 +595,7 @@ export class CommitmentBook { private readonly events: EventStore;
       } else if (eventType === 'COMMITMENT_DISMISSED') { state.dismissedDueKey = Number(row.payload.dueKey ?? 0);
       } else if (eventType === 'COMMITMENT_SNOOZED') { state.resumeAt = Number(row.payload.resumeAt ?? row.event.occurredAt);
         state.snoozeCount += 1;
-      } else if (eventType === 'COMMITMENT_SKIPPED') { state.dueOverride = Number(row.payload.dueAt);
+      } else if (eventType === 'COMMITMENT_SKIPPED') { state.dueOverride = Number(row.payload.dueAt); state.oneOffDue = undefined;
         state.resumeAt = undefined;
         state.surfacedDueKey = undefined;
         state.dismissedDueKey = undefined;
