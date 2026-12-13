@@ -80,6 +80,7 @@ export interface DefaultPluginConfig {
   builtin: BuiltinToolsConfig;
   memory: MemoryToolConfig;
   selfInstall: Parameters<typeof selfInstallPlugin>[0];
+  workspace?: string;
 }
 export interface DefaultPluginEntry {
   plugin: NativePlugin;
@@ -96,7 +97,7 @@ export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[
     { plugin: soulEditPlugin() },
     { plugin: selfInstallPlugin(config.selfInstall) },
     ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
-    ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
+    ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? ''), workspace: config.workspace }) }]),
   ];
 }
 class ShellModelRegistry extends ModelRegistry {
@@ -723,6 +724,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.host.register(provider, this.config.model);
     this.host.register(cagePlugin(this.config.budgets, this.trace, { ...this.config.workBudget, toolWhitelist: this.config.budgets.toolWhitelist }, this.config.runBudgetEnabled, () => ({ spent: this.statusFace.dailySpent(), limit: this.config.dailyBudget.maxTokensPerDay })));
     for (const { plugin, hostConfig } of defaultPlugins({
+      workspace: this.config.workspaceRoot,
       builtin: {
         workspaceRoot: this.config.workspaceRoot,
         dataDir: this.config.dataDir,
@@ -1360,7 +1362,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     try {
       const all = this.goals().list(this.config.projectId);
       const selected = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId) : undefined;
-      const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active');
+      const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active') ?? all.find((goal) => goal.status === 'paused');
       if (!active) return '';
       const last = active.progress.at(-1);
       const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;

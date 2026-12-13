@@ -567,7 +567,7 @@ describe('owner commitment paths', () => {
 
   test('year-end terms are captured without inventing exact dates', () => {
     const at = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })[0];
-    for (const text of ['年内把报告交掉', '来年早々に連絡する', '年明けに会おう', '仕事納めは12月28日']) { const due = at(text); expect(due).toBeDefined(); expect(due!.dueAt).toBeUndefined(); expect(due!.dueCondition).toBeTruthy(); }
+    for (const text of ['年内把报告交掉', '来年早々に連絡する', '年明けに会おう', '仕事納めは12月28日', '元旦后第一个工作日交年度报告', '春节前把方案弄完']) { const due = at(text); expect(due).toBeDefined(); expect(due!.dueAt).toBeUndefined(); expect(due!.dueCondition).toBeTruthy(); }
     expect(at('来年の大晦日に食事')?.dueAt).toBe(Date.UTC(2027, 11, 31, 9));
     expect(at('我三年内把贷款还清')).toBeUndefined();
     expect(at('大晦日に紅白を見た')).toBeUndefined();

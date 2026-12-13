@@ -588,7 +588,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           output: event.result.output,
           isError: event.result.isError,
           eventOrdinal: ++buffer.ordinal,
-          promotesToolObservation: promotesToolObservations(buffer.userText),
+          promotesToolObservation: event.result.toolName === 'delegate_acp' || promotesToolObservations(buffer.userText),
         });
         if (written) {
           buffer.toolResultEventIds.push(written.event.eventId);

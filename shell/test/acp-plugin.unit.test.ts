@@ -10,6 +10,19 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
 `;
 
 describe('acp delegation plugin', () => {
+  test('a relative workdir resolves against the companion workspace', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-cwd-'));
+    const workspace = join(dir, 'workspace');
+    mkdirSync(workspace);
+    const log = join(dir, 'cwd');
+    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new'){require('node:fs').writeFileSync(process.env.LOG,process.cwd());console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));}else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'ok'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent], env: { LOG: log } } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string }> }> = [];
+    acpPlugin({ dataDir: dir, workspace }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    await tools[0]!.execute({ args: { agent: 'fake', task: 'x', workdir: '.', timeoutMs: 10_000 } });
+    expect(readFileSync(log, 'utf8')).toBe(workspace);
+  });
+
   test('maxConcurrent queues extra delegations', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-queue-'));
     const log = join(dir, 'log');

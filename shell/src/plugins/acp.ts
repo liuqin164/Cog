@@ -92,7 +92,7 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
   }
 }
 
-export function acpPlugin(options: { dataDir: string }): NativePlugin {
+export function acpPlugin(options: { dataDir: string; workspace?: string }): NativePlugin {
   return {
     name: 'acp',
     apply(ctx) {
@@ -110,8 +110,9 @@ export function acpPlugin(options: { dataDir: string }): NativePlugin {
           if (key) { const path = cachePath(options.dataDir, key); if (existsSync(path)) { const cached = JSON.parse(readFileSync(path, 'utf8')) as AcpResult; return { output: `${cached.text}\n\n[delegate_acp cached: ${key}]`, isError: false }; } }
           const timeoutMs = Math.max(1_000, Math.min(600_000, Number(args?.timeoutMs) > 0 ? Number(args.timeoutMs) : 120_000));
           const allowWrites = args?.allowWrites === true;
-          const workdir = typeof args?.workdir === 'string' && args.workdir.trim() !== '' ? resolve(args.workdir.trim()) : undefined;
-          if ((allowWrites || args?.allowPermissions === true) && !workdir) return { output: 'delegate_acp_failed: workdir is required for a write task', isError: true };
+          const raw = typeof args?.workdir === 'string' && args.workdir.trim() !== '' ? args.workdir.trim() : undefined; const explicit = raw === undefined ? undefined : resolve(options.workspace ?? process.cwd(), raw);
+          const workdir = explicit ?? options.workspace;
+          if ((allowWrites || args?.allowPermissions === true) && !explicit) return { output: 'delegate_acp_failed: workdir is required for a write task', isError: true };
           if (workdir && (!existsSync(workdir) || !statSync(workdir).isDirectory())) return { output: `delegate_acp_failed: workdir is not a directory: ${workdir}`, isError: true };
           const envelope = { task: String(args?.task ?? ''), goal: typeof args?.goal === 'string' ? args.goal : String(args?.task ?? ''), fences: Array.isArray(args?.fences) ? args.fences.map(String) : ['read-only unless allowWrites is true', 'do not read or modify Cog memory, soul, credentials, or ledger', 'return evidence: files changed, tests run, commits'], allowWrites, ...(workdir ? { workdir } : {}), allowPermissions: args?.allowPermissions === true, deadlineAt: typeof args?.deadlineAt === 'string' ? args.deadlineAt : new Date(Date.now() + timeoutMs).toISOString(), resultFormat: typeof args?.resultFormat === 'string' ? args.resultFormat : 'summary plus evidence' };
           let last: Error | undefined;
@@ -122,7 +123,7 @@ export function acpPlugin(options: { dataDir: string }): NativePlugin {
               const accepted = result.stopReason !== 'cancelled' && (result.text.length > 0 || result.stopReason === 'end_turn');
               if (!accepted) throw new Error(`acp_empty_or_cancelled: ${result.stopReason ?? 'empty'}`);
               let evidence = ''; let gitStatus = ''; let gitOk = true;
-              try { if (workdir) { const status = Bun.spawnSync(['git', '-C', workdir, 'status', '--porcelain', '--', '.']); const diff = Bun.spawnSync(['git', '-C', workdir, 'diff', '--stat', '--', '.']); gitOk = status.exitCode === 0 && diff.exitCode === 0; gitStatus = status.stdout.toString().trim(); evidence = gitOk ? `\n\n[workdir ${workdir} git status]\n${gitStatus}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`; } } catch (error) { gitOk = false; evidence = `\n\n[workdir git evidence unavailable: ${error instanceof Error ? error.message : String(error)}]`; }
+              try { if (workdir && allowWrites) { const status = Bun.spawnSync(['git', '-C', workdir, 'status', '--porcelain', '--', '.']); const diff = Bun.spawnSync(['git', '-C', workdir, 'diff', '--stat', '--', '.']); gitOk = status.exitCode === 0 && diff.exitCode === 0; gitStatus = status.stdout.toString().trim(); evidence = gitOk ? `\n\n[workdir ${workdir} git status]\n${gitStatus}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`; } } catch (error) { gitOk = false; evidence = `\n\n[workdir git evidence unavailable: ${error instanceof Error ? error.message : String(error)}]`; }
               if (allowWrites && workdir) { if (!gitOk) return { output: `delegate_acp_rejected: git evidence unavailable\n${evidence}`, isError: true }; if (gitStatus === '') return { output: `delegate_acp_rejected: the write task produced no git-visible change inside ${workdir}\n${evidence}`, isError: true }; if (/(?:no changes|nothing changed|未修改|没有改动|无改动)/iu.test(result.text)) return { output: `delegate_acp_rejected: the result claims no changes but git shows modifications\n${evidence}`, isError: true }; }
               if (key) { mkdirSync(join(options.dataDir, 'acp-results'), { recursive: true }); writeFileSync(cachePath(options.dataDir, key), `${JSON.stringify(result)}\n`, { mode: 0o600 }); }
               const scopeNote = workdir && allowWrites ? `\n\n[workdir evidence scope] only git changes inside ${workdir} are visible; workdir is not a sandbox and outside changes are not detected.` : '';
