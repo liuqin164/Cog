@@ -16,17 +16,11 @@ export const COMMITMENT_DUE_SOON_MS = 24 * 60 * 60 * 1000; export const COMMITME
 export interface CommitmentEntry { commitmentId: string;
   owner: CommitmentOwner; agentId?: string;
   content: string; dueAt?: number;
-  dueCondition?: string;
-  status: CommitmentStatus;
-  confidence: CommitmentConfidence;
-  sourceRefs: MemorySourceRef[];
-  openedAt: number;
-  surfacedAt?: number;
-  resumeAt?: number;
-  snoozeCount: number;
-  askedAt?: number;
-  closedAt?: number;
-  version: number;
+  dueCondition?: string; status: CommitmentStatus; confidence: CommitmentConfidence;
+  sourceRefs: MemorySourceRef[]; openedAt: number;
+  surfacedAt?: number; resumeAt?: number;
+  snoozeCount: number; askedAt?: number;
+  closedAt?: number; version: number;
 }
 export interface CommitmentCompileInput { projectId: string;
   now?: number;
@@ -82,7 +76,7 @@ interface BasePromise { commitmentId: string;
 }
 interface StoredCommitment { base?: BasePromise;
   closed?: { status: 'completed' | 'cancelled'; at: number; sourceRefs: MemorySourceRef[] };
-  dueOverride?: number;
+  dueOverride?: number; oneOffDue?: number;
   contentOverride?: string;
   lastCompletionAt?: number;
   surfacedDueKey?: number;
@@ -184,7 +178,7 @@ function nextRecurrence(timestamp: number, days: number | undefined, months: num
 }
 function occurrenceKeyOf(state: StoredCommitment, dueAt: number | undefined): number { return state.resumeAt ?? dueAt ?? 0;
 }
-function dueAtOf(state: StoredCommitment): number | undefined { return state.dueOverride ?? state.base?.dueAt;
+function dueAtOf(state: StoredCommitment): number | undefined { return state.oneOffDue ?? state.dueOverride ?? state.base?.dueAt;
 }
 function statusOf(state: StoredCommitment, now: number): CommitmentStatus | null { const base = state.base;
   if (!base) return null;
@@ -408,19 +402,24 @@ export class CommitmentBook { private readonly events: EventStore;
     const years = state.base?.recurrenceYears;
     if (!days && !months && !years) return entry;
     const dueKey = occurrenceKeyOf(state, entry.dueAt);
-    const next = nextRecurrence(entry.dueAt ?? now, days, months, state.base?.recurrenceYears, state.base?.recurrenceMonth, state.base?.recurrenceDay, now, resolveTimeZone(this.events.getProjectTimeZone()));
+    const next = nextRecurrence((state.oneOffDue !== undefined ? (state.dueOverride ?? state.base?.dueAt) : entry.dueAt) ?? now, days, months, state.base?.recurrenceYears, state.base?.recurrenceMonth, state.base?.recurrenceDay, now, resolveTimeZone(this.events.getProjectTimeZone()));
     this.appendMark(projectId, commitmentId, 'COMMITMENT_SKIPPED', { dueKey, dueAt: next, evidenceEventId: evidence.eventId, at: now }, now);
-    state.dueOverride = next;
+    state.dueOverride = next; state.oneOffDue = undefined;
+    for (const child of this.states(projectId).values()) { const leadMs = child.base?.leadMs; if (!child.base || child.closed || child.base.parentCommitmentId !== commitmentId || leadMs === undefined) continue; const childDue = next - leadMs; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at: now }, now); child.dueOverride = childDue; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; child.version += 1; }
     state.resumeAt = undefined;
     state.surfacedDueKey = undefined;
     state.dismissedDueKey = undefined;
     state.version += 1;
     return toEntry(state, now)!;
   }
-  changeRecurrenceFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'skipped' | 'cancelled' | 'ambiguous' | 'none' } { const projectId = requiredText(input.projectId, 'project_id_required');
+  changeRecurrenceFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'skipped' | 'rescheduled' | 'cancelled' | 'ambiguous' | 'none' } { const projectId = requiredText(input.projectId, 'project_id_required');
+    const single = /(?:改到|挪到|移到)(?:下周|下星期|下礼拜)?(?:周|星期|礼拜)?([一二三四五六日天]).*(?:只这一次|就这一次|那一次|那次)/u.exec(input.text);
+    if (single) { const states = this.states(projectId); const recurring = [...states.values()].filter((state) => state.base && !state.closed && ((state.base.recurrenceDays ?? 0) > 0 || (state.base.recurrenceMonths ?? 0) > 0 || (state.base.recurrenceYears ?? 0) > 0)); const matches = recurring.filter((state) => sharesCommitmentContent(state.base!.content, input.text)); if (matches.length === 0 && recurring.length === 1) matches.push(recurring[0]!); if (matches.length === 1) { const state = matches[0]!; const due = dueAtOf(state) ?? input.now ?? Date.now(); const zone = resolveTimeZone(this.events.getProjectTimeZone()); const [year, month, day] = localDateFor(due, zone).split('-').map(Number) as [number, number, number]; const targetWeekday = ({ 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 } as Record<string, number>)[single[1]!]!; const currentWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay() || 7; const delta = (targetWeekday - currentWeekday + 7) % 7 || 7; const oneOffDue = zonedTime(year, month, day + delta, 0, 0, zone) + (due - zonedTime(year, month, day, 0, 0, zone)); const at = input.now ?? Date.now(); this.appendMark(projectId, state.base!.commitmentId, 'COMMITMENT_UPDATED', { oneOffDue, evidenceEventId: input.evidenceEventId, at }, at); state.oneOffDue = oneOffDue; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; for (const child of states.values()) { const leadMs = child.base?.leadMs; if (!child.base || child.closed || child.base.parentCommitmentId !== state.base!.commitmentId || leadMs === undefined) continue; const childDue = oneOffDue - leadMs; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: childDue, at }, at); child.dueOverride = childDue; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; child.version += 1; } state.version += 1; return { status: 'rescheduled' }; } }
     if (!/(取消|不开了|不进行|停办|停掉|别开了|不交了|不付了|不再交|不再付|不续了)/u.test(input.text)) return { status: 'none' };
     const states = this.states(projectId);
-    const matches = [...states.values()].filter((state) => state.base && !state.closed && ((state.base.recurrenceDays ?? 0) > 0 || (state.base.recurrenceMonths ?? 0) > 0 || (state.base.recurrenceYears ?? 0) > 0) && sharesCommitmentContent(state.base.content, input.text));
+    const recurring = [...states.values()].filter((state) => state.base && !state.closed && ((state.base.recurrenceDays ?? 0) > 0 || (state.base.recurrenceMonths ?? 0) > 0 || (state.base.recurrenceYears ?? 0) > 0));
+    const matches = recurring.filter((state) => sharesCommitmentContent(state.base!.content, input.text));
+    if (matches.length === 0 && /(那次|只这一次|之后照常)/u.test(input.text) && recurring.length === 1) matches.push(recurring[0]!);
     if (matches.length === 0) return { status: 'none' };
     if (matches.length > 1) return { status: 'ambiguous' };
     const commitmentId = matches[0]!.base!.commitmentId;
@@ -486,10 +485,10 @@ export class CommitmentBook { private readonly events: EventStore;
     const years = state.base?.recurrenceYears;
     if ((days && days > 0) || (months && months > 0) || (years && years > 0)) { const evidence = this.events.getEvent(input.evidenceEventId);
       if (!evidence || (evidence.projectId ?? '') !== projectId) throw commitmentError('invalid_commitment_evidence', input.evidenceEventId);
-      const next = nextRecurrence(dueAtOf(state) ?? now, days, months, state.base?.recurrenceYears, state.base?.recurrenceMonth, state.base?.recurrenceDay, now, resolveTimeZone(this.events.getProjectTimeZone()));
+      const next = nextRecurrence((state.oneOffDue !== undefined ? (state.dueOverride ?? state.base?.dueAt) : dueAtOf(state)) ?? now, days, months, state.base?.recurrenceYears, state.base?.recurrenceMonth, state.base?.recurrenceDay, now, resolveTimeZone(this.events.getProjectTimeZone()));
       this.appendMark(projectId, state.base!.commitmentId, 'COMMITMENT_UPDATED', { dueAt: next, occurrenceCompleted: true, completionAt: evidence.occurredAt, evidenceEventId: evidence.eventId, at: now }, now);
       state.lastCompletionAt = evidence.occurredAt;
-      state.dueOverride = next;
+      state.dueOverride = next; state.oneOffDue = undefined;
       state.resumeAt = undefined;
       state.surfacedDueKey = undefined;
       state.dismissedDueKey = undefined;
@@ -596,13 +595,14 @@ export class CommitmentBook { private readonly events: EventStore;
       } else if (eventType === 'COMMITMENT_DISMISSED') { state.dismissedDueKey = Number(row.payload.dueKey ?? 0);
       } else if (eventType === 'COMMITMENT_SNOOZED') { state.resumeAt = Number(row.payload.resumeAt ?? row.event.occurredAt);
         state.snoozeCount += 1;
-      } else if (eventType === 'COMMITMENT_SKIPPED') { state.dueOverride = Number(row.payload.dueAt);
+      } else if (eventType === 'COMMITMENT_SKIPPED') { state.dueOverride = Number(row.payload.dueAt); state.oneOffDue = undefined;
         state.resumeAt = undefined;
         state.surfacedDueKey = undefined;
         state.dismissedDueKey = undefined;
         state.version = Number(row.payload.version ?? state.version + 1);
       } else if (eventType === 'COMMITMENT_UPDATED') { if (typeof row.payload.content === 'string') state.contentOverride = row.payload.content;
-        if (row.payload.dueAt !== undefined) state.dueOverride = Number(row.payload.dueAt);
+        if (row.payload.oneOffDue !== undefined) state.oneOffDue = Number(row.payload.oneOffDue);
+        if (row.payload.dueAt !== undefined) { state.dueOverride = Number(row.payload.dueAt); state.oneOffDue = undefined; }
         if (row.payload.completionAt !== undefined) state.lastCompletionAt = Number(row.payload.completionAt);
         if (row.payload.dueAt !== undefined) { state.resumeAt = undefined; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; }
         state.version = Number(row.payload.version ?? state.version + 1);
