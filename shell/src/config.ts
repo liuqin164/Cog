@@ -242,7 +242,7 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
     },
     budgets: overrides.budgets ?? {
       ...autonomous,
-      toolWhitelist: ['read', 'write', 'edit', 'bash', 'http_request', 'browser_fetch', 'browser_screenshot', 'propose_command', 'request_credential', 'propose_soul_edit', 'propose_plugin', 'plugin_proposal_status', 'installed_plugins', 'ask_user', 'declare_task', 'memory'],
+      toolWhitelist: ['read', 'write', 'edit', 'bash', 'http_request', 'browser_fetch', 'browser_screenshot', 'delegate_acp', 'propose_command', 'request_credential', 'propose_soul_edit', 'propose_plugin', 'plugin_proposal_status', 'installed_plugins', 'ask_user', 'declare_task', 'memory'],
     },
     workBudget: overrides.workBudget ?? work,
     runBudgetEnabled: overrides.runBudgetEnabled ?? operating.runBudgetEnabled ?? true,
