@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ChannelContract, createMemoryKernel, GoalBook, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
+import { ProactivityFilter } from './proactivity.ts';
 import { defaultShellConfig, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
 import { ensureWorkspaceDirectory } from './workspace.ts';
 import { StateMachine } from './state/machine.ts';
@@ -136,6 +137,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   readonly runLoop: RunLoop;
   readonly progressWatchdog: ProgressWatchdog;
   readonly residentTick: ResidentTick;
+  readonly proactivity: ProactivityFilter;
   runtime?: AgentRuntime;
   cage?: RunCage;
   clock?: ClockService;
@@ -331,6 +333,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.runLoop = new RunLoop(this);
     this.progressWatchdog = new ProgressWatchdog(this);
     this.residentTick = new ResidentTick(this);
+    this.proactivity = new ProactivityFilter({ dataDir: this.config.dataDir, timeZone: this.config.timeZone, judge: async (candidate) => { if (!this.modelRouter || this.modelRouter.name === 'scripted') return { related: true, reason: 'test provider' }; try { const turn = await this.modelRouter.complete({ messages: [{ role: 'user', content: `候选主动消息：${candidate.text}\n来源：${candidate.source ?? 'unknown'}\n现在：${new Date(this.now()).toISOString()}\n只回答 JSON：{"related":true|false,"reason":"一句理由"}` }], tools: [], systemPrompt: '判断这条主动消息现在是否与主人有关；不确定就说不相关。', model: this.modelRouter.model, signal: AbortSignal.timeout(8_000) }); const match = /\{[\s\S]*\}/u.exec(turn.text); if (!match) return undefined; const parsed = JSON.parse(match[0]) as { related?: unknown; reason?: unknown }; return typeof parsed.related === 'boolean' ? { related: parsed.related, reason: typeof parsed.reason === 'string' ? parsed.reason : '' } : undefined; } catch { return undefined; } } });
     this.proposals = new CommandProposals(
       (command) =>
         isProposableCommand(command) &&
@@ -1442,6 +1445,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     commitments: () => this.commitments(),
     candidateQueue: () => this.candidateQueue(),
     surfacingFeedback: () => this.backend.surfacingFeedbackState({ projectId: this.config.projectId, now: this.now() }),
+    proactivityLog: () => ({ text: ['主动性账本（最近）:', ...this.proactivity.entries(20).map((entry) => `${new Date(entry.at).toISOString()} · ${entry.outcome} · ${entry.key}${entry.detail ? ` · ${entry.detail}` : ''}`)].join('\n'), receipt: true }),
     stopSurfacing: (type: string | undefined) => this.stopSurfacing(type),
     resumeSurfacing: (type: string) => this.resumeSurfacing(type),
     snooze: (minutes: number, commitmentId: string | undefined) => this.snooze(minutes, commitmentId),

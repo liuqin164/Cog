@@ -171,6 +171,7 @@ export class ResidentTick {
       const decision = allowed ? this.shell.emergence!.decide(at) : undefined;
       if (due) this.runKernelWakeTick(at);
       if (decision) {
+        if (decision.candidates.every((item) => item.source !== undefined)) { const gated = await this.shell.proactivity.admit(decision.candidates.map((item) => ({ id: item.id, text: item.text, reason: item.reason, source: item.source, urgent: true, observedAt: item.observedAt })), at); decision.candidates.splice(0, decision.candidates.length, ...(gated.admitted as typeof decision.candidates)); if (decision.candidates.length === 0) return; }
         const absent = this.shell.statusFace.shouldHoldForAbsence();
         const userState = quiet ? 'night-dnd' : absent ? 'idle' : 'in-conversation';
         const channel = { reachability: 'online' as const, interruptibility: quiet || absent ? 'low' as const : 'high' as const };
