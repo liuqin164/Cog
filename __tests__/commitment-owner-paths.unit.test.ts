@@ -624,6 +624,23 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('midnight and noon clock words keep their day', () => {
+    const at = (text: string) => {
+      const k = kernel();
+      record(k, '元旦后我交报告。', NOW);
+      k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+      const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: text, occurredAt: NOW + 2, sourceId: 'test' });
+      k.commitments.rescheduleFromText({ projectId: PROJECT, text, evidenceEventId: ev.eventId, now: NOW + 2 });
+      const due = k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.dueAt;
+      k.close();
+      return due;
+    };
+    expect(at('1月5号凌晨12点半')).toBe(Date.UTC(2027, 0, 4, 15, 30));
+    expect(at('1月5号晚上12点')).toBe(Date.UTC(2027, 0, 5, 15));
+    expect(at('1月5号中午12点')).toBe(Date.UTC(2027, 0, 5, 3));
+    expect(at('1月5号下午12点')).toBe(Date.UTC(2027, 0, 5, 3));
+  });
+
   test('a non-leap Feb 29 is not pinned', () => {
     const k = kernel();
     record(k, '元旦后我交报告。', NOW);
