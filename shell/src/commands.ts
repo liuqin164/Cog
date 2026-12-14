@@ -21,6 +21,9 @@ export interface CommandHost {
   commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number; dueAt?: number }>;
   rescheduleCommitment?(dueAt: number, target: string): CommandReply;
   cancelCommitment?(target: string): CommandReply;
+  completeCommitment?(target: string): CommandReply;
+  changeLead?(minutes: number, target: string): CommandReply;
+  resetCommitment?(target: string): CommandReply;
   correctCommitment?(target: string, content: string): CommandReply;
   holdAssignment?(): CommandReply | Promise<CommandReply>;
   goalView?(): CommandReply;
@@ -161,11 +164,12 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   },
   {
     name: 'commitments',
-    description: '承诺册概览；改期：reschedule <ISO 时间> <id 或关键词>；关闭：cancel <id 或关键词>',
+    description: '承诺册概览；改期：reschedule <ISO 时间> <id 或关键词>；完成：complete <id 或关键词>；改提前量：lead <分钟> <id 或关键词>；退回暂定：tentative <id 或关键词>；取消：cancel <id 或关键词>',
     argumentHint: 'reschedule … | cancel … | correct <id|关键词> | <新内容>',
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
-      const [verb = '', ...rest] = (args ?? '').trim().split(/\s+/u).filter(Boolean);
+      const [verb = '', ...rest] = (args ?? '').trim().split(/\s+/u).filter(Boolean); const shorthandWhen = verb !== '' && Number.isFinite(Date.parse(verb)) ? Date.parse(verb) : undefined;
+      if (shorthandWhen !== undefined && rest.length > 0) return host.rescheduleCommitment?.(shorthandWhen, rest.join(' ')) ?? { text: '本进程没有接上承诺册。', receipt: true };
       if (verb === 'snooze') {
         const [rawMinutes = '', id] = rest;
         const minutes = Number(rawMinutes);
@@ -188,6 +192,9 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         if (!target || !content) return { text: '用法：/commitments correct <id 或关键词> | <新内容>', receipt: true };
         return host.correctCommitment?.(target, content) ?? { text: '本进程没有接上承诺册。', receipt: true };
       }
+      if (verb === 'lead') { const [rawMinutes = '', ...words] = rest; const minutes = Number(rawMinutes); const target = words.join(' ').trim(); if (!Number.isInteger(minutes) || minutes <= 0 || minutes > 10080 || target === '') return { text: '用法：/commitments lead <1-10080 分钟> <承诺 id 或内容关键词>', receipt: true }; return host.changeLead?.(minutes, target) ?? { text: '本进程没有接上承诺册。', receipt: true }; }
+      if (verb === 'tentative') { const target = rest.join(' ').trim(); if (target === '') return { text: '用法：/commitments tentative <承诺 id 或内容关键词>', receipt: true }; return host.resetCommitment?.(target) ?? { text: '本进程没有接上承诺册。', receipt: true }; }
+      if (verb === 'complete') { const target = rest.join(' ').trim(); if (target === '') return { text: '用法：/commitments complete <承诺 id 或内容关键词>', receipt: true }; return host.completeCommitment?.(target) ?? { text: '本进程没有接上承诺册。', receipt: true }; }
       if (verb === 'cancel') {
         const target = rest.join(' ').trim();
         if (target === '') return { text: '用法：/commitments cancel <承诺 id 或内容关键词>', receipt: true };

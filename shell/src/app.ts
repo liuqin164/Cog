@@ -80,6 +80,7 @@ export interface DefaultPluginConfig {
   builtin: BuiltinToolsConfig;
   memory: MemoryToolConfig;
   selfInstall: Parameters<typeof selfInstallPlugin>[0];
+  workspace?: string;
 }
 export interface DefaultPluginEntry {
   plugin: NativePlugin;
@@ -96,7 +97,7 @@ export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[
     { plugin: soulEditPlugin() },
     { plugin: selfInstallPlugin(config.selfInstall) },
     ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
-    ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
+    ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? ''), workspace: config.workspace }) }]),
   ];
 }
 class ShellModelRegistry extends ModelRegistry {
@@ -176,6 +177,11 @@ export class CompanionShell implements ShellControl, AttachShell {
   workLabel = '';
   private goalBookStore?: GoalBook;
   private goalSelectedId?: string;
+  private pendingTentativeText?: string;
+  private pendingComplete?: { ids: string[]; contents: string[] };
+  private pendingTransfer?: { dueText: string; commitmentId: string };
+  private pendingCancel?: { ids: string[]; contents: string[] };
+  private pendingCancelConfirm?: { id: string; content: string };
   runTurns = 0;
   runTokens = 0;
   runTier: CageTier = 'autonomous';
@@ -723,6 +729,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.host.register(provider, this.config.model);
     this.host.register(cagePlugin(this.config.budgets, this.trace, { ...this.config.workBudget, toolWhitelist: this.config.budgets.toolWhitelist }, this.config.runBudgetEnabled, () => ({ spent: this.statusFace.dailySpent(), limit: this.config.dailyBudget.maxTokensPerDay })));
     for (const { plugin, hostConfig } of defaultPlugins({
+      workspace: this.config.workspaceRoot,
       builtin: {
         workspaceRoot: this.config.workspaceRoot,
         dataDir: this.config.dataDir,
@@ -959,8 +966,8 @@ export class CompanionShell implements ShellControl, AttachShell {
     const normalized = text.trim().replace(/[。.!！,，\s]+$/u, '');
     const confirmAll = /^(?:全部确认|都确认|全确认)$/u.test(normalized);
     const confirm = confirmAll || /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|好的|可以|就这样|改吧|就这么办)(?:吧|啊)?$/u.test(normalized);
-    const cancel = /^\s*(?:算了|取消|不用了|别改了)\s*[。.!！]?\s*$/u.test(text);
-    if (!pending.length && (confirm || cancel) && this.machine.runtime.suspension?.kind !== 'question') {
+    const cancel = /^\s*(?:算了[，, ]*取消|算了|取消|不要了|不用了|别改了)(?:吧|啊)?\s*[。.!！]?\s*$/u.test(text);
+    if (!pending.length && (confirm || cancel) && this.pendingCancelConfirm === undefined && this.machine.runtime.suspension?.kind !== 'question') {
       const runId = `proposal-${Date.now().toString(36)}`;
       const assistantText = cancel ? '现在没有待确认的提议。' : '现在没有待确认的提议，不需要确认。';
       const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
@@ -969,17 +976,20 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
       return summary;
     }
-    const selective = /^(?:只)?确认\s*(.+)$/u.exec(normalized);
-    if (selective && pending.length > 0) {
-      const target = selective[1]!.replace(/那个|这条|提案/gu, '').trim();
-      const matches = pending.filter((proposal) => { const haystack = `${proposal.command} ${proposal.args} ${proposal.reason}`; return haystack.includes(target) || ((target.includes('会议') || target.includes('会')) && /[会議议]|开会/u.test(haystack)); });
+    const selective = /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|就是|就按|按|改成|改到|就)\s*[，,：:]?\s*(.+)$/u.exec(normalized);
+    if (selective && !confirm && pending.length > 0) {
+      const target = selective[1]!.replace(/那个|这条|那条|提案|就|改成|改到|按|是/gu, '').trim();
+      const monthDay = /(\d{1,2})月(\d{1,2})[日号]?/u.exec(target); const datePart = monthDay ? `-${String(monthDay[1]).padStart(2, '0')}-${String(monthDay[2]).padStart(2, '0')}` : undefined;
+      const matches = pending.filter((proposal) => { const haystack = `${proposal.command} ${proposal.args} ${proposal.reason}`; return haystack.includes(target) || (datePart !== undefined && haystack.includes(datePart)) || ((target.includes('会议') || target.includes('会')) && /[会議议]|开会/u.test(haystack)); });
+      const preferred = datePart === undefined ? [] : matches.filter((proposal) => !/(?:提前|提醒我)/u.test(`${proposal.args} ${proposal.reason}`)); if (preferred.length === 1) matches.splice(0, matches.length, preferred[0]!);
       if (matches.length === 1) {
         const runId = `proposal-${Date.now().toString(36)}`;
         onRunStart?.(runId);
         try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
         const stale = this.proposalStale(matches[0]!);
         const result = stale ? { ok: false, reason: stale } : await this.proposalsHandlers.confirmProposal(matches[0]!.id);
-        const assistantText = result.ok ? result.reply?.text ?? `已执行：${matches[0]!.command} ${matches[0]!.args}` : `未执行：${result.reason ?? 'unknown'}`;
+        this.kernel.commitments.compile({ projectId: this.config.projectId, now: this.now() }); const targetArg = /(?:complete|cancel)\s+(.+)$/u.exec(matches[0]!.args)?.[1]; const closedRows = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['completed', 'cancelled'] }); const closedNow = (targetArg === undefined ? undefined : closedRows.find((entry) => entry.content.includes(targetArg))) ?? (closedRows.length === 1 ? closedRows[0] : undefined);
+        const assistantText = result.ok ? (closedNow !== undefined ? `已${closedNow.status === 'completed' ? '完成' : '取消'}承诺：${closedNow.content}` : result.reply?.text ?? `已执行：${matches[0]!.command} ${matches[0]!.args}`) : `未执行：${result.reason ?? 'unknown'}`;
         try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {}
         const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
         await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
@@ -1018,9 +1028,9 @@ export class CompanionShell implements ShellControl, AttachShell {
       }
       try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
       const replies: string[] = [];
-      let ok = 0;
+      let ok = 0; const cancelTarget = cancel ? pending.find((proposal) => `${proposal.command} ${proposal.args}`.includes('cancel')) : undefined;
       for (const proposal of pending) {
-        if (cancel) {
+        if (cancel && proposal.id !== cancelTarget?.id) {
           this.discardProposal(proposal.id);
           replies.push(`已作废：${proposal.command} ${proposal.args}`.trim());
         } else {
@@ -1038,6 +1048,22 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
       return summary;
     }
+    const bareCompletion = /^(?:我\s*)?(?:已经|早就|刚刚|终于)?\s*(?:做完了|搞定了|完成了|弄完了|好了|交了|发了|办好了)\s*[。.!！]?$/u.test(text.trim());
+    const topOpen = () => { const states = (this.kernel.commitments as unknown as { states(projectId: string): Map<string, { base?: { commitmentId: string; content: string; parentCommitmentId?: string }; closed?: unknown }> }).states(this.config.projectId); return [...states.values()].filter((state) => state.base && !state.closed && state.base.parentCommitmentId === undefined).map((state) => ({ id: state.base!.commitmentId, content: state.base!.content })); };
+    if (bareCompletion && topOpen().length > 1) { const open = topOpen(); this.pendingComplete = { ids: open.map((row) => row.id), contents: open.map((row) => row.content) }; const runId = `complete-${Date.now().toString(36)}`; const assistantText = `“交了”对应多条承诺，请指明是哪一条：\n${open.map((row, index) => `${index + 1}. ${row.content}`).join('\n')}`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; }
+    if (this.pendingComplete !== undefined) { const pending = this.pendingComplete; const runId = `complete-${Date.now().toString(36)}`; if (/(?:不是|先别关|不用关|先不关)/u.test(text)) { this.pendingComplete = undefined; const assistantText = '好，先不关，两条都保留。'; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } const ordinal = /(?:第\s*([一二三1-3])\s*条|后面那个|最后那个)/u.exec(text); const index = ordinal ? (/后面|最后/u.test(ordinal[0]) ? pending.ids.length - 1 : Math.max(0, '一二三'.indexOf(ordinal[1] ?? '1'))) : pending.contents.findIndex((content) => text.split(/[，,。！？\s]+/u).some((part) => part.length >= 2 && content.includes(part.replace(/那条|这条|这个|那个/gu, '')))); if (index >= 0 && index < pending.ids.length) { const ev = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined; if (ev?.event_id) { const closed = this.kernel.commitments.complete({ projectId: this.config.projectId, commitmentId: pending.ids[index]!, evidenceEventId: ev.event_id, now: this.now() }); this.pendingComplete = undefined; const assistantText = `已完成承诺：${closed.content}`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } } }
+    if (this.pendingTransfer !== undefined && /(?:不对|不是|错了)/u.test(text)) { const transfer = this.pendingTransfer; const tentative = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }).filter((entry) => entry.dueAt === undefined && entry.dueCondition !== undefined && entry.commitmentId !== transfer.commitmentId); const parts = text.split(/[，,。！？\s]+/u); const named = tentative.find((entry) => parts.some((part) => part.length >= 2 && entry.content.includes(part.replace(/那条|这条|这个|那个/gu, '').replace(/^(?:是|应该|改|不对)+/u, '')))); if (named) { const ev = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined; if (ev?.event_id) { const reset = this.kernel.commitments.resetDue({ projectId: this.config.projectId, commitmentId: transfer.commitmentId, evidenceEventId: ev.event_id, now: this.now() }); const pinned = this.kernel.commitments.rescheduleFromText({ projectId: this.config.projectId, text: transfer.dueText, evidenceEventId: ev.event_id, commitmentId: named.commitmentId, now: this.now() }); if (pinned) { this.pendingTransfer = { dueText: transfer.dueText, commitmentId: pinned.commitmentId }; const runId = `transfer-${Date.now().toString(36)}`; const assistantText = `已把「${reset.content}」退回暂定，并把「${pinned.content}」钉到 ${new Date(pinned.dueAt!).toISOString()}。`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } } } }
+    const topOpenNow = () => { const states = (this.kernel.commitments as unknown as { states(projectId: string): Map<string, { base?: { commitmentId: string; content: string; parentCommitmentId?: string }; closed?: unknown }> }).states(this.config.projectId); return [...states.values()].filter((state) => state.base && !state.closed && state.base.parentCommitmentId === undefined).map((state) => ({ id: state.base!.commitmentId, content: state.base!.content })); };
+    if (/(?:取消那个|取消这条|取消它|取消一下)/u.test(text) && topOpenNow().length > 1) { const open = topOpenNow(); this.pendingCancel = { ids: open.map((row) => row.id), contents: open.map((row) => row.content) }; const runId = `cancel-${Date.now().toString(36)}`; const assistantText = `要取消哪一条？\n${open.map((row, index) => `${index + 1}. ${row.content}`).join('\n')}`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; }
+    if (this.pendingCancelConfirm !== undefined) { const pending = this.pendingCancelConfirm; const runId = `cancel-${Date.now().toString(36)}`; if (/(?:不是|先留着|不取消|先别|算了)/u.test(text)) { this.pendingCancelConfirm = undefined; const assistantText = '好，先留着。'; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } if (/(?:确认|好的|可以|对|取消吧)/u.test(text)) { const ev = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined; if (ev?.event_id) { const closed = this.kernel.commitments.cancel({ projectId: this.config.projectId, commitmentId: pending.id, evidenceEventId: ev.event_id, now: this.now() }); this.pendingCancelConfirm = undefined; const assistantText = `已取消承诺：${closed.content}`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } } }
+    if (this.pendingCancel !== undefined) { const pending = this.pendingCancel; const runId = `cancel-${Date.now().toString(36)}`; if (/(?:不是|先留着|不取消|先别|算了)/u.test(text)) { const assistantText = '好，先留着，两条都不动。'; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } const ordinal = /(?:第\s*([一二三1-3])\s*条|后面那个|最后那个)/u.exec(text); const index = ordinal ? (/后面|最后/u.test(ordinal[0]) ? pending.ids.length - 1 : Math.max(0, '一二三'.indexOf(ordinal[1] ?? '1'))) : pending.contents.findIndex((content) => text.split(/[，,。！？\s]+/u).some((part) => part.length >= 2 && content.includes(part.replace(/那条|这条|这个|那个/gu, '').replace(/^(?:是|应该|改|不对)+/u, '')))); if (index >= 0 && index < pending.ids.length) { this.pendingCancelConfirm = { id: pending.ids[index]!, content: pending.contents[index]! }; this.pendingCancel = undefined; const assistantText = `要取消「${pending.contents[index]}」吗？说确认就取消。`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } }
+    if (/(?:退回暂定|先退回暂定|改成暂定|设为暂定)/u.test(text)) { const open = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }).filter((entry) => entry.dueAt !== undefined && entry.content.includes('周')); if (open.length === 1) { const ev = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined; if (ev?.event_id) { const reset = this.kernel.commitments.resetDue({ projectId: this.config.projectId, commitmentId: open[0]!.commitmentId, evidenceEventId: ev.event_id, now: this.now() }); const runId = `reset-${Date.now().toString(36)}`; const assistantText = `已把「${reset.content}」退回暂定。`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } } }
+    const namedDone = /([^，,。！？\s]{2,12})我已经(?:交|做|完成)了/u.exec(text);
+    if (namedDone) { const target = namedDone[1]!.replace(/那条|这条|这个|那个/gu, ''); const open = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }).filter((entry) => entry.content.includes(target)); if (open.length === 1) { const ev = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined; if (ev?.event_id) { const closed = this.kernel.commitments.complete({ projectId: this.config.projectId, commitmentId: open[0]!.commitmentId, evidenceEventId: ev.event_id, now: this.now() }); const runId = `complete-${Date.now().toString(36)}`; const assistantText = `已完成承诺：${closed.content}`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } } }
+    const dateText = /(?:\d{1,2}月\d{1,2}[日号]|\d{1,2}号)/u.test(text); const tentative = dateText ? this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }).filter((entry) => entry.dueAt === undefined && entry.dueCondition !== undefined) : []; const dateParts = text.split(/[，,。！？\s]+/u); const namedDate = tentative.length > 1 ? tentative.find((entry) => dateParts.some((part) => part.length >= 2 && entry.content.includes(part.replace(/那条|这条|这个|那个/gu, '')))) : undefined; if (namedDate !== undefined) { const ev = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined; const pinned = ev?.event_id ? this.kernel.commitments.rescheduleFromText({ projectId: this.config.projectId, text, evidenceEventId: ev.event_id, commitmentId: namedDate.commitmentId, now: this.now() }) : undefined; if (pinned) { this.pendingTentativeText = undefined; this.pendingTransfer = { dueText: text, commitmentId: pinned.commitmentId }; const runId = `tentative-${Date.now().toString(36)}`; const assistantText = `已把「${pinned.content}」钉到 ${new Date(pinned.dueAt!).toISOString()}。`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } }
+    if (this.pendingTentativeText !== undefined && /算了|先不定|先不设/u.test(text)) this.pendingTentativeText = undefined;
+    if (dateText) { if (tentative.length > 1 && namedDate === undefined) { this.pendingTentativeText = text; const runId = `tentative-${Date.now().toString(36)}`; const assistantText = `日期对应多条暂定承诺，请指明是哪一条：\n${tentative.map((entry) => `- ${entry.content}`).join('\n')}`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } }
+    if (this.pendingTentativeText !== undefined && !/(?:\d{1,2}月\d{1,2}[日号]|\d{1,2}号)/u.test(text)) { const storedText = this.pendingTentativeText; const tentative = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }).filter((entry) => entry.dueAt === undefined && entry.dueCondition !== undefined); const named = tentative.filter((entry) => text.split(/[，,。！？\s]+/u).some((part) => part.length >= 2 && entry.content.includes(part.replace(/那条|这条|这个|那个/gu, '')))); if (named.length === 1) { const runId = `tentative-${Date.now().toString(36)}`; const ev = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined; if (ev?.event_id) { const pinned = this.kernel.commitments.rescheduleFromText({ projectId: this.config.projectId, text: storedText, evidenceEventId: ev.event_id, commitmentId: named[0]!.commitmentId, now: this.now() }); if (pinned) { this.pendingTentativeText = undefined; const assistantText = `已把「${pinned.content}」钉到 ${new Date(pinned.dueAt!).toISOString()}。`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } } } }
     const summary = await this.runLoop.submit(text, channel, onRunStart);
     if (!summary || !/(?:改成|改为|改到)/u.test(text) && !/^\s*第\s*[一二三1-3]\s*(?:条|个)\s*[。.!！]?\s*$/u.test(text)) return summary;
     try {
@@ -1214,14 +1240,16 @@ export class CompanionShell implements ShellControl, AttachShell {
         receipt: true,
       };
     }
-    if (matches[0]!.dueAt === dueAt) return { text: `「${matches[0]!.content}」已经是 ${new Date(dueAt).toISOString()}，没有重复改期。`, receipt: true };
+    const leadState = (this.kernel.commitments as unknown as { states(projectId: string): Map<string, { base?: { parentCommitmentId?: string; leadMs?: number } }> }).states(projectId).get(matches[0]!.commitmentId); const parentId = leadState?.base?.parentCommitmentId; const leadMs = leadState?.base?.leadMs; const targetEntry = parentId !== undefined && leadMs !== undefined ? entries.find((entry) => entry.commitmentId === parentId) ?? matches[0]! : matches[0]!; const targetDue = parentId !== undefined && leadMs !== undefined ? dueAt + leadMs : dueAt;
+    if (targetDue < now - 86_400_000) return { text: `日期 ${new Date(targetDue).toISOString()} 已经过去，请确认完整年月日后再改。`, receipt: true };
+    if (targetEntry.dueAt === targetDue) return { text: `「${targetEntry.content}」已经是 ${new Date(targetDue).toISOString()}，没有重复改期。`, receipt: true };
     try {
       const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(projectId) as { event_id?: string } | undefined;
       const updated = this.backend.rescheduleCommitment({
-        projectId, commitmentId: matches[0]!.commitmentId, dueAt, reason: 'owner_command', ...(evidence?.event_id ? { evidenceEventId: evidence.event_id } : {}), now,
+        projectId, commitmentId: targetEntry.commitmentId, dueAt: targetDue, reason: 'owner_command', ...(evidence?.event_id ? { evidenceEventId: evidence.event_id } : {}), now,
       });
       return {
-        text: `已把「${updated.content}」的到期时间改为 ${new Date(dueAt).toISOString()}。`,
+        text: `已把「${updated.content}」的到期时间改为 ${new Date(targetDue).toISOString()}。`,
         receipt: true,
         data: { companion_reschedule: { commitmentId: updated.commitmentId, dueAt: updated.dueAt, status: updated.status } },
       };
@@ -1325,7 +1353,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     if (matches.length !== 1) return undefined;
     const entry = matches[0]!;
     const latest = this.kernel.commitments.audit({ projectId: this.config.projectId, commitmentId: entry.commitmentId })
-      .filter((row) => row.eventType === 'COMMITMENT_RESCHEDULED' || row.eventType === 'COMMITMENT_UPDATED' || row.eventType === 'COMMITMENT_CLOSED' || row.eventType === 'COMMITMENT_SKIPPED')
+      .filter((row) => row.eventType === 'COMMITMENT_RESCHEDULED' || (!proposal.args.startsWith('cancel ') && row.eventType === 'COMMITMENT_UPDATED') || row.eventType === 'COMMITMENT_CLOSED' || row.eventType === 'COMMITMENT_SKIPPED')
       .at(-1);
     if (latest && latest.occurredAt > proposal.createdAt) return `提案已失效：目标已变为「${entry.content}」${entry.dueAt ? ` ${new Date(entry.dueAt).toISOString()}` : ''}`;
     return undefined;
@@ -1360,11 +1388,12 @@ export class CompanionShell implements ShellControl, AttachShell {
     try {
       const all = this.goals().list(this.config.projectId);
       const selected = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId) : undefined;
-      const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active');
+      const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active') ?? all.find((goal) => goal.status === 'paused');
       if (!active) return '';
       const last = active.progress.at(-1);
       const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
-      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>';
+      const other = all.find((goal) => goal.goalId !== active.goalId && goal.status !== 'done'); const otherBlock = other ? `\n<other-goal>\nobjective: ${other.objective}\ncriteria: ${other.criteria}\nstatus: ${other.status}\n${other.deadlineAt === undefined ? '' : other.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(other.deadlineAt).toISOString()}\n` : `deadline: 还剩 ${Math.max(0, Math.round((other.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${other.progress.at(-1)?.note ?? 'none yet'}\n</other-goal>\nonly mention this other goal when the owner asks about goals.` : '';
+      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>' + otherBlock;
     } catch {
       return '';
     }
@@ -1440,12 +1469,26 @@ export class CompanionShell implements ShellControl, AttachShell {
         return { text: `已更正承诺：${updated.content}`, receipt: true, data: { commitment: updated } };
       } catch (error) { return { text: `更正承诺失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
     },
-    cancelCommitment: (target: string) => {
+    completeCommitment: (target: string) => {
       try {
         const now = this.now();
         const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
         const exact = entries.find((entry) => entry.commitmentId === target);
         const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
+        if (matches.length === 0) { const closedRows = this.kernel.commitments.list({ projectId: this.config.projectId, now, limit: 100, statuses: ['completed', 'cancelled'] }); const closed = closedRows.find((entry) => entry.content.includes(target)) ?? (closedRows.length === 1 ? closedRows[0] : undefined); return { text: closed ? `「${closed.content}」已经${closed.status === 'completed' ? '完成' : '取消'}，未重复关闭。` : `没找到承诺：${target}`, receipt: true }; }
+        if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
+        const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
+        if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未关闭。', receipt: true };
+        const closed = this.kernel.commitments.complete({ projectId: this.config.projectId, commitmentId: matches[0]!.commitmentId, evidenceEventId: evidence.event_id, now });
+        return { text: `已完成承诺：${closed.content}`, receipt: true, data: { commitment: closed } };
+      } catch (error) { return { text: `完成承诺失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    cancelCommitment: (target: string) => {
+      try {
+        const now = this.now();
+        const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+        const exact = entries.find((entry) => entry.commitmentId === target);
+        const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target)); if (matches.length === 0 && entries.length === 1 && (/^(?:这条|这个|它|刚才那条|那条)$/u.test(target) || entries[0]!.content.includes(target.slice(0, 4)))) matches.push(entries[0]!);
         if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
         if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
         const evidence = this.kernel.eventStore.getDatabase().query(
@@ -1457,6 +1500,33 @@ export class CompanionShell implements ShellControl, AttachShell {
       } catch (error) {
         return { text: `关闭承诺失败：${error instanceof Error ? error.message : String(error)}`, receipt: true };
       }
+    },
+    changeLead: (minutes: number, target: string) => {
+      try {
+        const now = this.now();
+        const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+        const exact = entries.find((entry) => entry.commitmentId === target); const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
+        if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
+        if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
+        const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
+        if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未改动。', receipt: true };
+        const content = `提前${minutes >= 60 ? `${minutes / 60}小时` : `${minutes}分钟`}提醒我`;
+        const changed = this.kernel.commitments.changeLead({ projectId: this.config.projectId, parentCommitmentId: matches[0]!.commitmentId, leadMs: minutes * 60_000, content, evidenceEventId: evidence.event_id, now });
+        return { text: changed.length === 0 ? '这条承诺没有提前提醒。' : `已把提前提醒改为 ${minutes} 分钟。`, receipt: true, data: { commitments: changed } };
+      } catch (error) { return { text: `修改提前量失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
+    resetCommitment: (target: string) => {
+      try {
+        const now = this.now();
+        const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+        const exact = entries.find((entry) => entry.commitmentId === target); const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
+        if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
+        if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
+        const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
+        if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未改动。', receipt: true };
+        const reset = this.kernel.commitments.resetDue({ projectId: this.config.projectId, commitmentId: matches[0]!.commitmentId, evidenceEventId: evidence.event_id, now });
+        return { text: `已把「${reset.content}」退回暂定。`, receipt: true, data: { commitment: reset } };
+      } catch (error) { return { text: `退回暂定失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
     },
     goalView: () => this.goalLine(),
     goalList: () => {

@@ -524,6 +524,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
                 pendingCorrection = correction.status === 'ambiguous' && correction.from && correction.to ? { projectId: config.projectId, from: correction.from, to: correction.to } : undefined;
               }
               kernel.commitments.changeRecurrenceFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              kernel.commitments.rescheduleFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
               kernel.commitments.completeBatchFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
               kernel.commitments.cancelBatchFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
               kernel.commitments.cancelMinuteFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
@@ -588,7 +589,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           output: event.result.output,
           isError: event.result.isError,
           eventOrdinal: ++buffer.ordinal,
-          promotesToolObservation: promotesToolObservations(buffer.userText),
+          promotesToolObservation: event.result.toolName === 'delegate_acp' || promotesToolObservations(buffer.userText),
         });
         if (written) {
           buffer.toolResultEventIds.push(written.event.eventId);

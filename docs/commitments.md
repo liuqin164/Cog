@@ -150,7 +150,10 @@ guarantees is deterministic:
 | `correctContentFromText` | an `UPDATED` row | Apply a plain-chat wording correction when exactly one open promise matches; ambiguous targets are left alone. |
 | `skipOccurrence` | a `SKIPPED` row | Skip one occurrence of a recurring promise and advance to the next; the series stays open. |
 | `changeRecurrenceFromText` | a `SKIPPED` or `CLOSED` row | Apply a plain-chat recurring skip or series cancellation when exactly one series matches. |
+| `rescheduleFromText` | a `RESCHEDULED` row | Pin the one tentative promise that has a lead child when the owner gives a concrete date. |
 | `cancelMinuteFromText` | a `CLOSED` row | Cancel the one open relative-minute reminder when the owner says not to remind; ambiguous sets are left alone. |
+| `changeLead` | an `UPDATED` row per child | Replace an advance reminder's lead on the owner's explicit instruction; the parent keeps its due and the child moves to parent minus lead. |
+| `resetDue` | an `UPDATED` row per parent and child | Return a promise and its lead to the tentative condition on the owner's instruction. |
 | `completeBatchFromText` | `CLOSED` rows | Close two open promises on a batch completion; three or more is refused as ambiguous. |
 | `cancelBatchFromText` | `CLOSED` rows | Close two open promises on a batch cancellation; three or more is refused as ambiguous. |
 | `audit` | — | Every commitment row for the project, oldest first. |

@@ -567,12 +567,326 @@ describe('owner commitment paths', () => {
 
   test('year-end terms are captured without inventing exact dates', () => {
     const at = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })[0];
-    for (const text of ['年内把报告交掉', '来年早々に連絡する', '年明けに会おう', '仕事納めは12月28日']) { const due = at(text); expect(due).toBeDefined(); expect(due!.dueAt).toBeUndefined(); expect(due!.dueCondition).toBeTruthy(); }
+    for (const text of ['年内把报告交掉', '来年早々に連絡する', '年明けに会おう', '仕事納めは12月28日', '元旦后第一个工作日交年度报告', '春节前把方案弄完']) { const due = at(text); expect(due).toBeDefined(); expect(due!.dueAt).toBeUndefined(); expect(due!.dueCondition).toBeTruthy(); }
     expect(at('来年の大晦日に食事')?.dueAt).toBe(Date.UTC(2027, 11, 31, 9));
     expect(at('我三年内把贷款还清')).toBeUndefined();
     expect(at('大晦日に紅白を見た')).toBeUndefined();
     expect(at('大晦日に家族と食事')?.dueAt).toBe(Date.UTC(2026, 11, 31, 9));
     expect(at('元旦に初詣')?.dueAt).toBe(Date.UTC(2027, 0, 1, 9));
+  });
+
+  test('rescheduling a tentative holiday promise pins the date and clears the condition', () => {
+    const k = kernel();
+    record(k, '元旦后第一个工作日交年度报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW })[0]!;
+    expect(entry.dueAt).toBeUndefined();
+    expect(entry.dueCondition).toBeTruthy();
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '确认，就1月5号。', occurredAt: NOW + 1, sourceId: 'test' });
+    k.commitments.reschedule({ projectId: PROJECT, commitmentId: entry.commitmentId, dueAt: Date.UTC(2027, 0, 5), evidenceEventId: ev.eventId, now: NOW + 1 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    const updated = k.commitments.list({ projectId: PROJECT, now: NOW + 2 })[0]!;
+    expect(updated.dueAt).toBe(Date.UTC(2027, 0, 5));
+    expect(updated.dueCondition).toBeUndefined();
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2 }).length).toBe(1);
+    k.close();
+  });
+
+  test('assistant narration is not captured as a promise', () => {
+    const k = kernel();
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我会提醒你明天带伞。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '已帮你记下：周五交报告。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '请给我一个钟点。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '你指的是周五还是周六？', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我已经把改写这条记录的命令递给你。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '你说了之后，我会把取消命令提给你确认。', occurredAt: NOW, sourceId: 'test' });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 1, limit: 10 })).toHaveLength(0);
+    k.close();
+  });
+
+  test('a bare owner completion closes the only open promise', () => {
+    const k = kernel();
+    record(k, '明天下午三点交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    record(k, '我已经交了。', NOW + 2);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 3 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.status).toBe('completed');
+    k.close();
+  });
+
+  test('one person dropping out without a continuation still rewrites', () => {
+    const k = kernel();
+    record(k, '我和王芳周五一起交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '王芳不做了。', occurredAt: NOW + 2, sourceId: 'test' });
+    expect(k.commitments.correctContentFromText({ projectId: PROJECT, text: '王芳不做了。', evidenceEventId: ev.eventId, now: NOW + 2 }).status).toBe('corrected');
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.content).not.toContain('王芳');
+    k.close();
+  });
+
+  test('each parent keeps its own identical lead child', () => {
+    const k = kernel();
+    record(k, '明天下午三点交报告，提前十分钟提醒我。', NOW);
+    record(k, '明天下午三点交水电费，提前十分钟提醒我。', NOW + 1);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 3, limit: 10 });
+    expect(rows.filter((row) => row.content.includes('提前十分钟'))).toHaveLength(2);
+    k.close();
+  });
+
+  test('resetDue returns the parent and child to tentative', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const parent = k.commitments.list({ projectId: PROJECT, now: NOW + 2 }).find((row) => row.content.includes('交报告'))!;
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '改到1月5号下午5点。', occurredAt: NOW + 3, sourceId: 'test' });
+    k.commitments.rescheduleFromText({ projectId: PROJECT, text: '1月5号下午5点', evidenceEventId: ev.eventId, now: NOW + 3 });
+    k.commitments.resetDue({ projectId: PROJECT, commitmentId: parent.commitmentId, evidenceEventId: ev.eventId, now: NOW + 4 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 5, limit: 10 });
+    expect(rows.every((row) => row.dueAt === undefined)).toBe(true);
+    expect(rows.find((row) => row.commitmentId === parent.commitmentId)!.dueCondition).toBeTruthy();
+    k.close();
+  });
+
+  test('resetting an already tentative promise is idempotent', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const parent = k.commitments.list({ projectId: PROJECT, now: NOW + 2 }).find((row) => row.content.includes('交报告'))!;
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '退回暂定。', occurredAt: NOW + 3, sourceId: 'test' });
+    k.commitments.resetDue({ projectId: PROJECT, commitmentId: parent.commitmentId, evidenceEventId: ev.eventId, now: NOW + 3 });
+    k.commitments.resetDue({ projectId: PROJECT, commitmentId: parent.commitmentId, evidenceEventId: ev.eventId, now: NOW + 4 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 5, limit: 10 });
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.commitmentId === parent.commitmentId)!.dueCondition).toBeTruthy();
+    k.close();
+  });
+
+  test('a midnight promise without a lead surfaces once', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '1月5号晚上12点', occurredAt: NOW + 2, sourceId: 'test' });
+    k.commitments.rescheduleFromText({ projectId: PROJECT, text: '1月5号晚上12点', evidenceEventId: ev.eventId, now: NOW + 2 });
+    const due = Date.UTC(2027, 0, 5, 15);
+    expect(k.commitments.surfaceDue({ projectId: PROJECT, owner: 'user', now: due }).length).toBe(1);
+    expect(k.commitments.surfaceDue({ projectId: PROJECT, owner: 'user', now: due + 1_000 }).length).toBe(0);
+    k.close();
+  });
+
+  test('a midnight parent moves its lead to the previous day', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '1月5号晚上12点', occurredAt: NOW + 2, sourceId: 'test' });
+    k.commitments.rescheduleFromText({ projectId: PROJECT, text: '1月5号晚上12点', evidenceEventId: ev.eventId, now: NOW + 2 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 3, limit: 10 });
+    const parent = rows.find((row) => row.content.includes('交报告'))!;
+    const child = rows.find((row) => row.content.includes('提前十分钟'))!;
+    expect(parent.dueAt).toBe(Date.UTC(2027, 0, 5, 15));
+    expect(child.dueAt).toBe(Date.UTC(2027, 0, 5, 14, 50));
+    k.close();
+  });
+
+  test('midnight and noon clock words keep their day', () => {
+    const at = (text: string) => {
+      const k = kernel();
+      record(k, '元旦后我交报告。', NOW);
+      k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+      const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: text, occurredAt: NOW + 2, sourceId: 'test' });
+      k.commitments.rescheduleFromText({ projectId: PROJECT, text, evidenceEventId: ev.eventId, now: NOW + 2 });
+      const due = k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.dueAt;
+      k.close();
+      return due;
+    };
+    expect(at('1月5号凌晨12点半')).toBe(Date.UTC(2027, 0, 4, 15, 30));
+    expect(at('1月5号晚上12点')).toBe(Date.UTC(2027, 0, 5, 15));
+    expect(at('1月5号中午12点')).toBe(Date.UTC(2027, 0, 5, 3));
+    expect(at('1月5号下午12点')).toBe(Date.UTC(2027, 0, 5, 3));
+  });
+
+  test('a non-leap Feb 29 is not pinned', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '2月29号上午9点吧。', occurredAt: NOW + 2, sourceId: 'test' });
+    expect(k.commitments.rescheduleFromText({ projectId: PROJECT, text: '2月29号上午9点吧。', evidenceEventId: ev.eventId, now: NOW + 2 })).toBeUndefined();
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.dueAt).toBeUndefined();
+    k.close();
+  });
+
+  test('a conditional single promise pins with a month-day and clock', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '就1月5号下午5点吧。', occurredAt: NOW + 2, sourceId: 'test' });
+    expect(k.commitments.rescheduleFromText({ projectId: PROJECT, text: '就1月5号下午5点吧。', evidenceEventId: ev.eventId, now: NOW + 2 })).toBeDefined();
+    const row = k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!;
+    expect(row.dueAt).toBe(Date.UTC(2027, 0, 5, 8));
+    k.close();
+  });
+
+  test('a conditional joint promise is tentative, not a nominal date', () => {
+    const at = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })[0];
+    const joint = at('元旦后我和王芳、李芳一起交报告。');
+    expect(joint?.dueAt).toBeUndefined();
+    expect(joint?.dueCondition).toBeTruthy();
+    expect(joint?.confidence).toBe('tentative');
+    const single = at('元旦后我交报告。');
+    expect(single?.dueAt).toBeUndefined();
+    expect(single?.dueCondition).toBeTruthy();
+  });
+
+  test('a date-less joint promise is tentative, not invented', () => {
+    const at = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })[0];
+    const joint = at('我和王芳、李芳一起交报告。');
+    expect(joint?.owner).toBe('user');
+    expect(joint?.dueAt).toBeUndefined();
+    expect(joint?.confidence).toBe('tentative');
+    expect(at('我一个人交报告。')).toBeUndefined();
+  });
+
+  test('two named exits from a three-person joint leave the owner alone', () => {
+    const k = kernel();
+    record(k, '明天下午三点我和王芳、李芳一起交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    for (const text of ['王芳不做了。', '李芳也不做了。']) {
+      const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: text, occurredAt: NOW + 2, sourceId: 'test' });
+      expect(k.commitments.correctContentFromText({ projectId: PROJECT, text, evidenceEventId: ev.eventId, now: NOW + 2 }).status).toBe('corrected');
+      k.commitments.compile({ projectId: PROJECT, now: NOW + 3 });
+    }
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 4 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.content).not.toContain('王芳');
+    expect(rows[0]!.content).not.toContain('李芳');
+    expect(rows[0]!.status).not.toBe('cancelled');
+    k.close();
+  });
+
+  test('a bare completion closes a parent and its lead child', () => {
+    const k = kernel();
+    record(k, '明天下午三点交报告，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    record(k, '我已经交了。', NOW + 2);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 3 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 4, limit: 10 });
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.status === 'completed')).toBe(true);
+    k.close();
+  });
+
+  test('three-person joint loses one and keeps two', () => {
+    const k = kernel();
+    record(k, '明天下午三点我和王芳、李芳一起交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '王芳不做了。', occurredAt: NOW + 2, sourceId: 'test' });
+    expect(k.commitments.correctContentFromText({ projectId: PROJECT, text: '王芳不做了。', evidenceEventId: ev.eventId, now: NOW + 2 }).status).toBe('corrected');
+    const content = k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.content;
+    expect(content).not.toContain('王芳');
+    expect(content).toContain('李芳');
+    k.close();
+  });
+
+  test('a partner added back can leave again', () => {
+    const k = kernel();
+    record(k, '明天下午三点我一个人交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    for (const text of ['王芳也一起交。', '王芳不做了。']) {
+      const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: text, occurredAt: NOW + 2, sourceId: 'test' });
+      expect(k.commitments.correctContentFromText({ projectId: PROJECT, text, evidenceEventId: ev.eventId, now: NOW + 2 }).status).toBe('corrected');
+    }
+    const content = k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.content;
+    expect(content).not.toContain('王芳');
+    expect(content).toContain('我');
+    k.close();
+  });
+
+  test('a single promise adds a partner back', () => {
+    const k = kernel();
+    record(k, '明天下午三点我一个人交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '王芳也一起交。', occurredAt: NOW + 2, sourceId: 'test' });
+    expect(k.commitments.correctContentFromText({ projectId: PROJECT, text: '王芳也一起交。', evidenceEventId: ev.eventId, now: NOW + 2 }).status).toBe('corrected');
+    const content = k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.content;
+    expect(content).toContain('王芳');
+    expect(content).toContain('一起');
+    k.close();
+  });
+
+  test('one person dropping out rewrites the content to single', () => {
+    const k = kernel();
+    record(k, '我和王芳周五一起交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW + 2 })[0]!;
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '王芳不做了，我一个人交。', occurredAt: NOW + 3, sourceId: 'test' });
+    const result = k.commitments.correctContentFromText({ projectId: PROJECT, text: '王芳不做了，我一个人交。', evidenceEventId: ev.eventId, now: NOW + 3 });
+    expect(result.status).toBe('corrected');
+    const after = k.commitments.list({ projectId: PROJECT, now: NOW + 4 }).find((row) => row.commitmentId === entry.commitmentId)!;
+    expect(after.content).not.toContain('王芳');
+    expect(after.content).not.toContain('一起');
+    k.close();
+  });
+
+  test('one person dropping out does not cancel the tentative joint promise', () => {
+    const k = kernel();
+    record(k, '元旦后第一个工作日我和王芳一起交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    record(k, '王芳不做了，我一个人交。', NOW + 2);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 3 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 3, limit: 10 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.status).toBe('pending');
+    k.close();
+  });
+
+  test('a tentative parent with a lead does not pin a fake child time', () => {
+    const k = kernel();
+    record(k, '元旦后第一个工作日交年度报告，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 2, limit: 10 });
+    const parent = rows.find((row) => row.content.includes('年度报告'))!;
+    const child = rows.find((row) => row.content.includes('提前十分钟'))!;
+    expect(parent.dueAt).toBeUndefined();
+    expect(child.dueAt).toBeUndefined();
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '确认，就1月5号下午5点。', occurredAt: NOW + 3, sourceId: 'test' });
+    k.commitments.reschedule({ projectId: PROJECT, commitmentId: parent.commitmentId, dueAt: Date.UTC(2027, 0, 5, 8), evidenceEventId: ev.eventId, now: NOW + 3 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 4 });
+    const after = k.commitments.list({ projectId: PROJECT, now: NOW + 5, limit: 10 });
+    expect(after.find((row) => row.commitmentId === parent.commitmentId)!.dueAt).toBe(Date.UTC(2027, 0, 5, 8));
+    expect(after.find((row) => row.commitmentId === child.commitmentId)!.dueAt).toBe(Date.UTC(2027, 0, 5, 7, 50));
+    k.close();
+  });
+
+  test('two tentative parents keep their own lead children', () => {
+    const k = kernel();
+    record(k, '元旦后第一个工作日交年度报告，提前十分钟提醒我。', NOW);
+    record(k, '春节前交年度报告，提前一小时提醒我。', NOW + 1);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 3, limit: 10 });
+    const parents = rows.filter((row) => row.content.includes('年度报告'));
+    const minutes = rows.find((row) => row.content.includes('提前十分钟'))!;
+    const hour = rows.find((row) => row.content.includes('提前一小时'))!;
+    expect(parents).toHaveLength(2);
+    expect(minutes.dueAt).toBeUndefined();
+    expect(hour.dueAt).toBeUndefined();
+    const first = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '确认，就1月5号下午5点。', occurredAt: NOW + 4, sourceId: 'test' });
+    k.commitments.reschedule({ projectId: PROJECT, commitmentId: parents.find((row) => row.content.includes('元旦后'))!.commitmentId, dueAt: Date.UTC(2027, 0, 5, 8), evidenceEventId: first.eventId, now: NOW + 4 });
+    const second = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '确认，就2月10号下午5点。', occurredAt: NOW + 5, sourceId: 'test' });
+    k.commitments.reschedule({ projectId: PROJECT, commitmentId: parents.find((row) => row.content.includes('春节前'))!.commitmentId, dueAt: Date.UTC(2027, 1, 10, 8), evidenceEventId: second.eventId, now: NOW + 5 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 6 });
+    const after = k.commitments.list({ projectId: PROJECT, now: NOW + 7, limit: 10 });
+    expect(after.find((row) => row.commitmentId === minutes.commitmentId)!.dueAt).toBe(Date.UTC(2027, 0, 5, 7, 50));
+    expect(after.find((row) => row.commitmentId === hour.commitmentId)!.dueAt).toBe(Date.UTC(2027, 1, 10, 7));
+    k.close();
+  });
+
+  test('a command receipt line is not captured as a new promise', () => {
+    const k = kernel();
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '已更正承诺：我一个人周五交报告', occurredAt: NOW, sourceId: 'test' });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 1, limit: 10 })).toHaveLength(0);
+    k.close();
   });
 
   test('a one-off weekly cancellation skips only the next occurrence', () => {
@@ -616,6 +930,24 @@ describe('owner commitment paths', () => {
     k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
     expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2, limit: 10 }).find((row) => row.commitmentId === parent.commitmentId)!.dueAt).toBe(Date.UTC(2026, 11, 18, 6));
     expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2, limit: 10 }).find((row) => row.commitmentId === child.commitmentId)!.dueAt).toBe(Date.UTC(2026, 11, 18, 5, 50));
+    k.close();
+  });
+
+  test('parent completion moves the lead and parent cancellation closes it', () => {
+    const k = kernel();
+    record(k, '每周三下午三点交周报，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const all = k.commitments.list({ projectId: PROJECT, now: NOW, limit: 10 });
+    const parent = all.find((row) => row.content.includes('周报'))!;
+    const child = all.find((row) => row.content.includes('提前十分钟'))!;
+    const done = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '做完了。', occurredAt: NOW + 1, sourceId: 'test' });
+    k.commitments.complete({ projectId: PROJECT, commitmentId: parent.commitmentId, evidenceEventId: done.eventId, now: NOW + 1 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2, limit: 10 }).find((row) => row.commitmentId === child.commitmentId)!.dueAt).toBe(Date.UTC(2026, 11, 23, 5, 50));
+    const cancel = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '取消。', occurredAt: NOW + 3, sourceId: 'test' });
+    k.commitments.cancel({ projectId: PROJECT, commitmentId: parent.commitmentId, evidenceEventId: cancel.eventId, now: NOW + 3 });
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 4 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 4, limit: 10 }).find((row) => row.commitmentId === child.commitmentId)!.status).toBe('cancelled');
     k.close();
   });
 

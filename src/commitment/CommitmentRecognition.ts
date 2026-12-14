@@ -384,12 +384,12 @@ export function recognizeCommitments(input: { text: string;
     if (isRefused(screened)) continue;
     const lead = /提前\s*(半|[\d一二三四五六七八九十两]+)\s*个?\s*(小时|分钟|分)(?:提醒|叫我|通知)/u.exec(prose);
     const emit = (signal: CommitmentSignal): void => { out.push(signal); lastSignalIndex = out.length - 1; lastSignalClause = index; };
-    if (!(/(?:去年|昨年|一昨年|前年|行った|見た|観た|食べた|飲んだ|過ごした|手伝った|帰った|終わった|楽しかった)/u.test(prose) && !FUTURE.test(prose)) && roleOwner === 'user' && /大晦日|元旦|(?<![\d一二三四五六七八九十百千万亿两几多数半])年内|年明け|仕事納め|来年早々/u.test(prose) && (ACTION.test(prose) || /大晦日|元旦|仕事納め|年明け/u.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: due.dueAt !== undefined ? 'explicit' : 'tentative' }); continue; }
+    if (!(/(?:去年|昨年|一昨年|前年|行った|見た|観た|食べた|飲んだ|過ごした|手伝った|帰った|終わった|楽しかった)/u.test(prose) && !FUTURE.test(prose)) && roleOwner === 'user' && /大晦日|元旦|春节|(?<![\d一二三四五六七八九十百千万亿两几多数半])年内|年明け|仕事納め|来年早々/u.test(prose) && (ACTION.test(prose) || /大晦日|元旦|春节|仕事納め|年明け/u.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, dueAt: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) ? undefined : due.dueAt, dueCondition: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) ? 'holiday-relative' : due.dueCondition, confidence: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) || due.dueAt === undefined ? 'tentative' : 'explicit' }); continue; }
     if (roleOwner === 'user' && lead && previous) { const previousOwn = /(大后天|后天|明天|今天|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|下个?月|月底|每天|每日|每周|每月|每年)/u.exec(previous)?.[1];
       const previousDue = parseCommitmentDue(previousOwn === undefined && inheritedDay ? `${inheritedDay}${previous}` : previous, input.occurredAt, input.timeZone).dueAt;
-      if (previousDue !== undefined) { const amount = lead[1] === '半' ? 30 : chineseNumber(lead[1]!);
+      if (previousDue !== undefined || out[lastSignalIndex] !== undefined) { const amount = lead[1] === '半' ? 30 : chineseNumber(lead[1]!);
         const offset = lead[1] === '半' ? 30 * 60_000 : /小时/u.test(lead[2]!) ? amount * 3_600_000 : amount * 60_000;
-        emit({ owner: 'user', content, dueAt: previousDue - offset, confidence: 'explicit', relativeMinutes: true, ...(lastSignalClause === index - 1 ? { leadFor: lastSignalIndex } : {}), leadMs: offset });
+        emit({ owner: 'user', content, ...(out[lastSignalIndex]?.dueAt === undefined ? {} : { dueAt: previousDue! - offset }), confidence: 'explicit', relativeMinutes: true, ...(lastSignalClause === index - 1 ? { leadFor: lastSignalIndex } : {}), leadMs: offset });
       }
       continue;
     }
@@ -411,6 +411,7 @@ export function recognizeCommitments(input: { text: string;
       emit({ owner: 'third-party', content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: 'tentative', });
       continue;
     }
+    const jointNoDate = /(?:^|[，,])\s*(?:我|我们)?\s*(?:和|跟|与)\s*[\p{Script=Han}]{1,4}(?:、[\p{Script=Han}]{1,4})*\s*(?:一起|共同)?\s*(?:交|做|参加|完成|去)/u.test(prose); if (roleOwner === 'user' && jointNoDate && ACTION.test(prose) && !THIRD_PARTY.test(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); if (due.dueAt === undefined && due.dueCondition === undefined) { emit({ owner: 'user', content, dueAt: undefined, confidence: 'tentative' }); continue; } }
     const subjectDroppedJapanese = roleOwner === 'user' && JA_FUTURE.test(prose) && JA_ACTION.test(prose);
     const subjectDroppedChinese = roleOwner === 'user' && ((SUBJECTLESS_TIME.test(prose) && FUTURE.test(prose) && ACTION.test(prose)) || (RELATIVE_DURATION.test(prose) && ACTION.test(prose)) || (/^(?:每|每个)(?:周|星期|天|日|月|年)/u.test(prose) && ACTION.test(prose)));
     const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose) || subjectDroppedJapanese || subjectDroppedChinese;
