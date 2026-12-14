@@ -249,7 +249,7 @@ export class CommitmentBook { private readonly events: EventStore;
     const candidates: Array<{ commitmentId: string; state: StoredCommitment; entry: CommitmentEntry & { status: 'due_soon' | 'overdue' }; dueKey: number }> = [];
     for (const [commitmentId, state] of this.states(projectId)) { const entry = toEntry(state, now);
       if (!entry || !isOpenStatus(entry.status)) continue;
-      if (entry.status !== 'due_soon' && entry.status !== 'overdue') continue;
+      if (entry.status !== 'due_soon' && entry.status !== 'overdue') continue; const hasLead = [...this.states(projectId).values()].some((child) => child.base?.parentCommitmentId === commitmentId && !child.closed); if (hasLead && now < entry.dueAt!) continue;
       if (input.owner !== undefined && entry.owner !== input.owner) continue;
       if (state.resumeAt !== undefined && now < state.resumeAt) continue;
       if (state.base?.relativeMinutes && now < entry.dueAt!) continue;
