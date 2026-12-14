@@ -38,6 +38,8 @@ export class ProactivityFilter {
     this.ledgerPath = join(options.dataDir, 'proactivity.json');
   }
 
+  dailyCount(now: number): number { const ledger = this.read(); return ledger.day === this.localDay(now) ? ledger.count : 0; }
+
   entries(limit = 50): Ledger['entries'] {
     return this.read().entries.slice(-limit).reverse();
   }
@@ -62,7 +64,7 @@ export class ProactivityFilter {
     }
     if (outcomes.some((entry) => entry.outcome === 'budget')) {
       const summaryCandidate = { id: `proactivity-summary:${day}`, text: `今天还有 ${outcomes.length} 条事项想告诉你。`, reason: '合并摘要', source: 'proactivity-summary' as const };
-      if (!ledger.said[this.keyOf(summaryCandidate)]) { ledger.said[this.keyOf(summaryCandidate)] = now; ledger.count += 1; admitted.push(summaryCandidate); ledger.entries.push({ at: now, key: this.keyOf(summaryCandidate), outcome: 'delivered', detail: 'merged summary' }); }
+      if (!ledger.said[this.keyOf(summaryCandidate)]) { ledger.said[this.keyOf(summaryCandidate)] = now; admitted.push(summaryCandidate); ledger.entries.push({ at: now, key: this.keyOf(summaryCandidate), outcome: 'delivered', detail: 'merged summary' }); }
     }
     ledger.entries = ledger.entries.slice(-LEDGER_MAX);
     this.write(ledger);

@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ProactivityFilter } from '../src/proactivity.ts';
+import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
 const NOON = Date.UTC(2026, 11, 14, 3);
 const NIGHT = Date.UTC(2026, 11, 14, 15);
@@ -27,6 +28,7 @@ describe('proactivity filter', () => {
     const result = await filter.admit(four, NOON);
     expect(result.admitted).toHaveLength(4);
     expect(result.admitted.at(-1)!.source).toBe('proactivity-summary');
+    expect(filter.dailyCount(NOON)).toBe(3);
   });
 
   test('an unavailable judge is fail-closed', async () => {
@@ -35,3 +37,31 @@ describe('proactivity filter', () => {
     expect((await filter.admit([{ id: 'j2', text: 'j2', reason: 'r', source: 'ledger' }], NOON)).outcomes[0]!.outcome).toBe('judge_unavailable');
   });
 });
+
+
+test('night shell drops an ordinary candidate and delivers an urgent one', async () => {
+  const first = makeShellForNight();
+  await first.shell.start();
+  first.install();
+  try {
+    first.shell.host.bus.on('companion_emergence', (event: any) => first.events.push(event));
+    first.setCandidate('ledger');
+    await first.shell.tick(first.night);
+    expect(first.events).toHaveLength(0);
+    first.setCandidate('wake-intention');
+    await first.shell.tick(first.night + 1_000);
+    expect(first.events).toHaveLength(1);
+  } finally {
+    await first.shell.stop();
+  }
+});
+
+function makeShellForNight() {
+  const night = Date.UTC(2026, 11, 14, 23, 0);
+  const dir = makeTempDir('proactivity-night-');
+  const shell = makeShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]), {}, { now: () => night });
+  const events: any[] = [];
+  let source = 'ledger';
+  const install = () => { (shell as unknown as { emergence: unknown }).emergence = { decide: () => ({ candidates: [{ id: `night-${source}`, text: '夜里的事', reason: 'test', source, sourceRefs: [{ eventId: `evt-${source}` }] }], suppressed: [] }) }; };
+  return { shell, events, night, install, setCandidate: (next: string) => { source = next; } };
+}
