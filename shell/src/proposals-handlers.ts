@@ -190,8 +190,7 @@ export class ProposalsHandlers {
     this.shell.machine.updateRuntime({ suspension: undefined });
   }
   askUser(input: { question: string; context?: string }): { ok: boolean; text: string } {
-    const question = input.question.trim();
-    if (question === '') return { ok: false, text: 'invalid_arguments: "question" must be a non-empty string' };
+    const question = input.question.trim(); if (question === '') return { ok: false, text: 'invalid_arguments: "question" must be a non-empty string' };
     const key = question.replace(/\s+/gu, ''); if (this.shell.askedQuestionKeys.has(key)) return { ok: false, text: 'question_already_asked: 这个问题已经问过，按主人已给的回答继续，不要再问同一句。' }; this.shell.askedQuestionKeys.add(key);
     if (this.shell.runTier !== 'work' || this.shell.machine.state !== 'RUNNING') {
       this.shell.trace.append('question_refused_autonomous', { chars: question.length });
