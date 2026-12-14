@@ -56,6 +56,7 @@ export interface CommandHost {
     }>;
   };
   proactivityLog?(): { text: string; receipt: boolean };
+  lifeLog?(): { text: string; receipt: boolean };
   surfacingFeedback?(): {
     types: Array<{ type: string; level: number; stopped: boolean; cooldownUntil: number | null; ignoredCount: number }>;
   };
@@ -352,11 +353,12 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   {
     name: 'surfacing',
     description: '浮现反馈：查看降频，或让某个来源停下 / 恢复',
-    argumentHint: '[log | why | stop [来源] | resume <来源>]',
+    argumentHint: '[log | life | why | stop [来源] | resume <来源>]',
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
       const [verb = '', type] = args.trim().split(/\s+/u).filter(Boolean);
       if (verb === 'log') return host.proactivityLog?.() ?? { text: '本进程没有接上主动性账本。', receipt: true };
+      if (verb === 'life') return host.lifeLog?.() ?? { text: '本进程没有接上生活清单。', receipt: true };
       if (verb === 'why') return { text: host.whyReport(), receipt: true };
       if (verb === 'stop') return host.stopSurfacing?.(type) ?? { text: '本进程没有接上浮现反馈。', receipt: true };
       if (verb === 'resume' && type !== undefined) return host.resumeSurfacing?.(type) ?? { text: '本进程没有接上浮现反馈。', receipt: true };

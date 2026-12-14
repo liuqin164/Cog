@@ -1,3 +1,4 @@
+process.env.COG_LIFE_LOOP = 'off';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';

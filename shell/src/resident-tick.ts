@@ -132,6 +132,7 @@ export class ResidentTick {
     await this.backfillFreshness(at);
     await this.applyDueWakeIntent(at);
     this.shell.selfCare.tick(at);
+    await this.shell.lifeLoop.tick(at);
     const quiet = this.shell.clock!.quietWindowOpen(at);
     if (!quiet && this.shell.machine.state === 'IDLE') {
       const queue = [...(this.shell.machine.runtime.awayQueue ?? [])];
