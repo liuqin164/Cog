@@ -18,6 +18,7 @@ interface LifeState {
   entries: LifeEntry[];
   day: string;
   spent: number;
+  sourceIndex: number;
 }
 
 const ITEMS: LifeEntry['item'][] = ['diary', 'memory-review', 'notes', 'external'];
@@ -54,7 +55,7 @@ export class LifeLoop {
     if (!this.enabled() || this.shell.machine.state !== 'IDLE') return;
     const state = this.read();
     if (at - state.lastRunAt < RUN_EVERY_MS) return;
-    const quiet = this.shell.clock?.quietWindowOpen(at) ?? false;
+    const quiet = this.quiet(at);
     const day = localDateFor(at, this.shell.config.timeZone);
     if (state.day !== day) { state.day = day; state.spent = 0; }
     const item = (quiet ? QUIET_ITEMS : ITEMS)[state.cursor % (quiet ? QUIET_ITEMS.length : ITEMS.length)]!;
@@ -124,18 +125,38 @@ export class LifeLoop {
     const path = join(this.shell.config.dataDir, 'life-sources.json');
     if (!existsSync(path)) { state.entries.push({ at, item: 'external', summary: '生活记录：还没有接外部内容源。', tokens: 8 }); return; }
     const sources = JSON.parse(readFileSync(path, 'utf8')) as Array<{ name?: string; url?: string }>;
-    const first = sources[0];
-    const url = first?.url ? publicUrl(first.url) : undefined;
-    if (!url) { state.entries.push({ at, item: 'external', summary: '生活记录：外部内容源为空或地址不公开。', tokens: 8 }); return; }
-    try { const response = await fetch(url, { signal: AbortSignal.timeout(2_000), redirect: 'error' }); const html = (await response.text()).slice(0, 100_000); const text = html.replace(/<script[\s\S]*?<\/script>/giu, ' ').replace(/<style[\s\S]*?<\/style>/giu, ' ').replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 200); state.entries.push({ at, item: 'external', summary: `生活记录：看了 ${first.name ?? url.href}：${text.slice(0, 80)}`, source: url.href, tokens: Math.ceil(text.length / 2) }); } catch { state.entries.push({ at, item: 'external', summary: `生活记录：${first.name ?? url.href} 没连上。`, source: url.href, tokens: 8 }); }
+    const usable = sources.slice(0, 10).map((source) => ({ ...source, url: source.url ? publicUrl(source.url) : undefined }));
+    if (usable.length === 0) { state.entries.push({ at, item: 'external', summary: '生活记录：外部内容源为空。', tokens: 8 }); return; }
+    const failures: string[] = [];
+    for (let offset = 0; offset < usable.length; offset += 1) {
+      const index = (state.sourceIndex + offset) % usable.length;
+      const source = usable[index]!;
+      if (!source.url) { failures.push(source.name ?? source.url ?? '未知来源'); continue; }
+      try {
+        const response = await fetch(source.url, { signal: AbortSignal.timeout(2_000), redirect: 'error' });
+        const html = (await response.text()).slice(0, 100_000);
+        const text = html.replace(/<script[\s\S]*?<\/script>/giu, ' ').replace(/<style[\s\S]*?<\/style>/giu, ' ').replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 200);
+        state.sourceIndex = index + 1;
+        state.entries.push({ at, item: 'external', summary: `生活记录：看了 ${source.name ?? source.url.href}：${text.slice(0, 80)}`, source: source.url.href, tokens: Math.ceil(text.length / 2) });
+        return;
+      } catch { failures.push(source.name ?? source.url.href); }
+    }
+    state.entries.push({ at, item: 'external', summary: `生活记录：外部源都没连上（${failures.slice(0, 3).join('、')}）。`, tokens: 8 });
+  }
+
+  private quiet(at: number): boolean {
+    const configured = this.shell.config.quiet;
+    const window = configured && typeof configured === 'object' ? configured : { startHour: 22, endHour: 6 };
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: this.shell.config.timeZone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(at)));
+    return window.startHour < window.endHour ? hour >= window.startHour && hour < window.endHour : hour >= window.startHour || hour < window.endHour;
   }
 
   private read(): LifeState {
     try {
       const parsed = existsSync(this.path) ? JSON.parse(readFileSync(this.path, 'utf8')) as Partial<LifeState> : {};
-      return { lastRunAt: Number(parsed.lastRunAt ?? 0), cursor: Number(parsed.cursor ?? 0), entries: Array.isArray(parsed.entries) ? parsed.entries : [], day: String(parsed.day ?? ''), spent: Number(parsed.spent ?? 0) };
+      return { lastRunAt: Number(parsed.lastRunAt ?? 0), cursor: Number(parsed.cursor ?? 0), entries: Array.isArray(parsed.entries) ? parsed.entries : [], day: String(parsed.day ?? ''), spent: Number(parsed.spent ?? 0), sourceIndex: Number(parsed.sourceIndex ?? 0) };
     } catch {
-      return { lastRunAt: 0, cursor: 0, entries: [], day: '', spent: 0 };
+      return { lastRunAt: 0, cursor: 0, entries: [], day: '', spent: 0, sourceIndex: 0 };
     }
   }
 

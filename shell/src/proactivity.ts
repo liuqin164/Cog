@@ -21,6 +21,8 @@ export interface ProactivityDecision {
 interface Ledger {
   said: Record<string, number>;
   ignored: Record<string, number>;
+  ignoredSources: Record<string, number>;
+  saidSources: Record<string, number>;
   day: string;
   count: number;
   entries: Array<{ at: number; key: string; outcome: ProactivityOutcome; detail?: string }>;
@@ -38,7 +40,7 @@ export class ProactivityFilter {
     this.ledgerPath = join(options.dataDir, 'proactivity.json');
   }
 
-  markIgnored(candidateId: string): void { const ledger = this.read(); ledger.ignored[candidateId] = (ledger.ignored[candidateId] ?? 0) + 1; this.write(ledger); }
+  markIgnored(candidateId: string): void { const ledger = this.read(); ledger.ignored[candidateId] = (ledger.ignored[candidateId] ?? 0) + 1; const source = ledger.entries.find((entry) => entry.key.includes(`:${candidateId}@`))?.key.split(':')[0]; if (source) ledger.ignoredSources[source] = (ledger.ignoredSources[source] ?? 0) + 1; this.write(ledger); }
 
   dailyCount(now: number): number { const ledger = this.read(); return ledger.day === this.localDay(now) ? ledger.count : 0; }
 
@@ -58,6 +60,7 @@ export class ProactivityFilter {
       if (outcome.outcome === 'delivered') {
         if (ledger.count >= (this.options.limit ?? DAILY_LIMIT)) { outcomes.push({ candidate, outcome: 'budget', detail: 'daily proactive limit reached' }); continue; }
         ledger.said[key] = now;
+        ledger.saidSources[candidate.source ?? 'unknown'] = now;
         ledger.count += 1;
         admitted.push(candidate);
       }
@@ -75,10 +78,10 @@ export class ProactivityFilter {
 
   private async check(candidate: ProactivityCandidate, key: string, ledger: Ledger, now: number): Promise<{ outcome: ProactivityOutcome; detail?: string }> {
     if (candidate.source !== 'commitment' && ledger.said[key] !== undefined) return { outcome: 'duplicate' };
-    if ((ledger.ignored[candidate.id] ?? 0) >= 2) return { outcome: 'degraded' };
+    if (candidate.source !== 'wake-intention' && ((ledger.ignored[candidate.id] ?? 0) >= 2 || (ledger.ignoredSources[candidate.source ?? 'unknown'] ?? 0) >= 2)) return { outcome: 'degraded', detail: '同一来源已忽略两次' };
     if (!candidate.urgent && !this.inWindow(now)) return { outcome: 'quiet' };
-    const last = ledger.said[key];
-    if (candidate.source !== 'commitment' && last !== undefined && now - last < COOLDOWN_MS) return { outcome: 'cooldown' };
+    const last = ledger.saidSources[candidate.source ?? 'unknown'] ?? ledger.said[key];
+    if (!candidate.urgent && candidate.source !== 'wake-intention' && candidate.source !== 'commitment' && last !== undefined && now - last < COOLDOWN_MS) return { outcome: 'cooldown', detail: '同一来源 6 小时内已送达' };
     if (this.options.judge) {
       let verdict: { related: boolean; reason: string } | undefined;
       try { verdict = await this.options.judge(candidate); } catch { verdict = undefined; }
@@ -107,9 +110,9 @@ export class ProactivityFilter {
   private read(): Ledger {
     try {
       const parsed = existsSync(this.ledgerPath) ? JSON.parse(readFileSync(this.ledgerPath, 'utf8')) as Partial<Ledger> : {};
-      return { said: parsed.said ?? {}, ignored: parsed.ignored ?? {}, day: parsed.day ?? '', count: Number(parsed.count ?? 0), entries: Array.isArray(parsed.entries) ? parsed.entries : [] };
+      return { said: parsed.said ?? {}, ignored: parsed.ignored ?? {}, ignoredSources: parsed.ignoredSources ?? {}, saidSources: parsed.saidSources ?? {}, day: parsed.day ?? '', count: Number(parsed.count ?? 0), entries: Array.isArray(parsed.entries) ? parsed.entries : [] };
     } catch {
-      return { said: {}, ignored: {}, day: '', count: 0, entries: [] };
+      return { said: {}, ignored: {}, ignoredSources: {}, saidSources: {}, day: '', count: 0, entries: [] };
     }
   }
 

@@ -24,7 +24,7 @@ describe('proactivity filter', () => {
 
   test('the daily limit merges into one summary', async () => {
     const filter = new ProactivityFilter({ dataDir: mkdtempSync(join(tmpdir(), 'proactivity-')) });
-    const four = [1, 2, 3, 4].map((index) => ({ id: `c${index}`, text: `t${index}`, reason: 'r', source: 'ledger' }));
+    const four = [1, 2, 3, 4].map((index) => ({ id: `c${index}`, text: `t${index}`, reason: 'r', source: ['ledger', 'commitment', 'wake-intention', 'intention'][index - 1]! }));
     const result = await filter.admit(four, NOON);
     expect(result.admitted).toHaveLength(4);
     expect(result.admitted.at(-1)!.source).toBe('proactivity-summary');
@@ -37,6 +37,30 @@ describe('proactivity filter', () => {
     filter.markIgnored('ignored-id');
     filter.markIgnored('ignored-id');
     expect((await filter.admit([{ id: 'ignored-id', text: 'x', reason: 'r', source: 'ledger' }], NOON)).outcomes[0]!.outcome).toBe('degraded');
+  });
+
+  test('two ignores on different candidates degrade that source only', async () => {
+    const filter = new ProactivityFilter({ dataDir: mkdtempSync(join(tmpdir(), 'proactivity-')) });
+    const source = 'commitment';
+    await filter.admit([{ id: 'one', text: '一', reason: 'r', source, urgent: true }], NOON);
+    filter.markIgnored('one');
+    await filter.admit([{ id: 'two', text: '二', reason: 'r', source, urgent: true }], NOON);
+    filter.markIgnored('two');
+    const third = await filter.admit([{ id: 'three', text: '三', reason: 'r', source, urgent: true }], NOON);
+    expect(third.outcomes[0]).toMatchObject({ outcome: 'degraded', detail: '同一来源已忽略两次' });
+    const other = await filter.admit([{ id: 'other', text: '别', reason: 'r', source: 'ledger' }], NOON);
+    expect(other.outcomes[0]!.outcome).toBe('delivered');
+  });
+
+  test('a sent source cools down six hours but urgent messages pass', async () => {
+    const filter = new ProactivityFilter({ dataDir: mkdtempSync(join(tmpdir(), 'proactivity-')) });
+    await filter.admit([{ id: 'co1', text: '一', reason: 'r', source: 'ledger' }], NOON);
+    const cooled = await filter.admit([{ id: 'co2', text: '二', reason: 'r', source: 'ledger' }], NOON + 3_600_000);
+    expect(cooled.outcomes[0]).toMatchObject({ outcome: 'cooldown', detail: '同一来源 6 小时内已送达' });
+    const urgent = await filter.admit([{ id: 'co3', text: '急', reason: 'r', source: 'ledger', urgent: true }], NOON + 3_600_000);
+    expect(urgent.outcomes[0]!.outcome).toBe('delivered');
+    const later = await filter.admit([{ id: 'co4', text: '四', reason: 'r', source: 'ledger' }], NOON + 7 * 3_600_000);
+    expect(later.outcomes[0]!.outcome).toBe('delivered');
   });
 
   test('an unavailable judge is fail-closed', async () => {

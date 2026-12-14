@@ -39,6 +39,20 @@ expect(events).toHaveLength(1);
     }
   });
 
+  test('night rotates only diary and notes without clock config', async () => {
+    process.env.COG_LIFE_LOOP = 'on';
+    const dir = makeTempDir('life-night-');
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]), { timeZone: 'Asia/Tokyo' }, { now: () => Date.UTC(2026, 11, 14, 14) });
+    await shell.start();
+    try {
+      await shell.lifeLoop.tick(Date.UTC(2026, 11, 14, 14));
+      await shell.lifeLoop.tick(Date.UTC(2026, 11, 14, 14) + 6 * 60 * 60_000 + 1);
+      expect(shell.lifeLoop.entries(2).map((entry) => entry.item)).toEqual(['notes', 'diary']);
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('a spent daily budget skips the item and records the skip', async () => {
     process.env.COG_LIFE_LOOP = 'on';
     const dir = makeTempDir('life-budget-');
