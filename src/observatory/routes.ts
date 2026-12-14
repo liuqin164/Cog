@@ -28,6 +28,7 @@ export interface ObservatoryRouteOptions {
   companionName?: () => string;
   companionAvatar?: () => string;
   goal?: ObservatoryGoalFace;
+  life?: () => unknown;
 }
 export type ObservatoryUiGroup = 'chat' | 'memory' | 'settings';
 export interface ObservatoryUiSlot {
@@ -103,6 +104,7 @@ export interface ObservatoryChannelFace {
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/observatory/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/channels.js': { file: 'channels.js', type: 'text/javascript; charset=utf-8' },
+  '/observatory/life.js': { file: 'life.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/channels.css': { file: 'channels.css', type: 'text/css; charset=utf-8' },
   '/observatory/three.bundle.js': { file: 'three.bundle.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/three.LICENSE': { file: 'three.LICENSE', type: 'text/plain; charset=utf-8' },
@@ -406,6 +408,10 @@ export function createObservatoryRoutes(
       } catch (error) {
         return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500, acceptEncoding);
       }
+    }
+    if (url.pathname === '/observatory/life') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
+      return jsonResponse(options.life?.() ?? { entries: [] }, 200, acceptEncoding);
     }
     const candidateRead = url.pathname === '/observatory/candidates';
     const candidateBatch = url.pathname === '/observatory/candidates/batch';

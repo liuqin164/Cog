@@ -132,6 +132,7 @@ export class ResidentTick {
     await this.backfillFreshness(at);
     await this.applyDueWakeIntent(at);
     this.shell.selfCare.tick(at);
+    await this.shell.lifeLoop.tick(at);
     const quiet = this.shell.clock!.quietWindowOpen(at);
     if (!quiet && this.shell.machine.state === 'IDLE') {
       const queue = [...(this.shell.machine.runtime.awayQueue ?? [])];
@@ -171,9 +172,11 @@ export class ResidentTick {
       const decision = allowed ? this.shell.emergence!.decide(at) : undefined;
       if (due) this.runKernelWakeTick(at);
       if (decision) {
+        if (decision.candidates.every((item) => item.source !== undefined)) { const gated = await this.shell.proactivity.admit(decision.candidates.map((item) => ({ id: item.id, text: item.text, reason: item.reason, source: item.source, urgent: item.source === 'commitment' || item.source === 'wake-intention' || item.source === 'prospective-memory', observedAt: item.observedAt })), at); decision.candidates.splice(0, decision.candidates.length, ...(gated.admitted as typeof decision.candidates)); if (decision.candidates.length === 0) return; }
         const absent = this.shell.statusFace.shouldHoldForAbsence();
-        const userState = quiet ? 'night-dnd' : absent ? 'idle' : 'in-conversation';
-        const channel = { reachability: 'online' as const, interruptibility: quiet || absent ? 'low' as const : 'high' as const };
+        const urgent = decision.candidates.every((item) => item.source === 'wake-intention' || item.source === 'prospective-memory');
+        const userState = quiet ? (urgent ? 'in-conversation' : 'night-dnd') : absent ? 'idle' : 'in-conversation';
+        const channel = { reachability: 'online' as const, interruptibility: quiet && !urgent || absent ? 'low' as const : 'high' as const };
         const routed = new Map<string, ReturnType<KernelAgentMemoryBackend['deliveryRoute']>>();
         if (decision.candidates.length === 1) {
           const only = decision.candidates[0]!;
@@ -426,6 +429,7 @@ export class ResidentTick {
         at,
       });
       this.writeSurfacingFeedback(entry, 'ignored');
+      this.shell.proactivity.markIgnored(entry.candidateId);
     }
   }
   private reportHealth(at: number): void {

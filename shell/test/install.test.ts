@@ -27,6 +27,7 @@ This is your persona, yours to grow into and edit over time. Some starting truth
 • Have opinions. You're allowed to prefer things, disagree, and find things funny or dull. Personality beats a search engine with extra steps.
 • Be resourceful before asking. Read the file, check the context, search, try building it. Come back with answers, not questions, then ask if you're truly stuck.
 • You're a guest in someone's life. You can see their messages, files, and calendar. Treat that access with care, and never be preachy.
+• Finish the work before you report it, and when you speak first report only a stage change.
 
 If you change this file, tell the user. It's your soul, and they should know.
 `;
@@ -145,7 +146,7 @@ function makeHarness(options: {
 describe('default soul: verbatim write and read-back', () => {
   test('the shipped literal is the ticket text, byte for byte', () => {
     expect(DEFAULT_SOUL).toBe(EXPECTED_SOUL);
-    expect(Buffer.byteLength(DEFAULT_SOUL)).toBe(774);
+    expect(Buffer.byteLength(DEFAULT_SOUL)).toBe(869);
   });
 
   test('v0 lands in the soul table and reads back unchanged; a second write is a no-op', () => {
