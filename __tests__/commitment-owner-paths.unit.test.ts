@@ -696,6 +696,20 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a partner added back can leave again', () => {
+    const k = kernel();
+    record(k, '明天下午三点我一个人交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    for (const text of ['王芳也一起交。', '王芳不做了。']) {
+      const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: text, occurredAt: NOW + 2, sourceId: 'test' });
+      expect(k.commitments.correctContentFromText({ projectId: PROJECT, text, evidenceEventId: ev.eventId, now: NOW + 2 }).status).toBe('corrected');
+    }
+    const content = k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.content;
+    expect(content).not.toContain('王芳');
+    expect(content).toContain('我');
+    k.close();
+  });
+
   test('a single promise adds a partner back', () => {
     const k = kernel();
     record(k, '明天下午三点我一个人交报告。', NOW);
