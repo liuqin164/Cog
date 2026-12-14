@@ -136,6 +136,7 @@ export class PluginProposals {
       return { accepted: false, reason };
     };
     if (!/^[a-z][a-z0-9-]{0,63}$/u.test(name)) return reject(`invalid_plugin_name: ${name || '（空）'}`);
+    if (this.pending().some((proposal) => proposal.name === name)) return reject('plugin_proposal_pending: 同名插件提案已在等待确认');
     if (RESERVED_PLUGIN_NAMES.includes(name)) return reject(`plugin_name_reserved: ${name} 是内置插件名`);
     if (purpose === '') return reject('plugin_purpose_required');
     if (!input.permissions) return reject('plugin_permissions_required: 需要 provide/inject/data 权限面声明');

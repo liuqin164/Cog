@@ -47,6 +47,20 @@ function pluginInput(name: string, source: string) {
 }
 
 describe('plugin self-install runs through the owner approval gate', () => {
+  test('a second pending proposal for the same plugin name is rejected', async () => {
+    const dir = makeTempDir('plugin-dup-');
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]));
+    await shell.start();
+    try {
+      const first = shell.pluginProposals.propose(pluginInput('dup-clock', GREETING_SOURCE));
+      const second = shell.pluginProposals.propose(pluginInput('dup-clock', GREETING_SOURCE));
+      expect(first.accepted).toBe(true);
+      expect(second.accepted).toBe(false);
+      expect(second.reason).toContain('plugin_proposal_pending');
+      expect(shell.pluginProposals.pending()).toHaveLength(1);
+    } finally { await shell.stop(); }
+  });
+
   test('the owner confirms a pending plugin with 确认', async () => {
     const dir = makeTempDir('plugin-confirm-');
     const provider = proposing(pluginInput('confirm-clock', GREETING_SOURCE));
