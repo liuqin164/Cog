@@ -624,6 +624,17 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a conditional joint promise is tentative, not a nominal date', () => {
+    const at = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })[0];
+    const joint = at('元旦后我和王芳、李芳一起交报告。');
+    expect(joint?.dueAt).toBeUndefined();
+    expect(joint?.dueCondition).toBeTruthy();
+    expect(joint?.confidence).toBe('tentative');
+    const single = at('元旦后我交报告。');
+    expect(single?.dueAt).toBeUndefined();
+    expect(single?.dueCondition).toBeTruthy();
+  });
+
   test('a date-less joint promise is tentative, not invented', () => {
     const at = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })[0];
     const joint = at('我和王芳、李芳一起交报告。');

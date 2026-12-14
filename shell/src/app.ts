@@ -961,7 +961,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     const normalized = text.trim().replace(/[。.!！,，\s]+$/u, '');
     const confirmAll = /^(?:全部确认|都确认|全确认)$/u.test(normalized);
     const confirm = confirmAll || /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|好的|可以|就这样|改吧|就这么办)(?:吧|啊)?$/u.test(normalized);
-    const cancel = /^\s*(?:算了|取消|不用了|别改了)\s*[。.!！]?\s*$/u.test(text);
+    const cancel = /^\s*(?:算了|取消|不用了|别改了)(?:吧|啊)?\s*[。.!！]?\s*$/u.test(text);
     if (!pending.length && (confirm || cancel) && this.machine.runtime.suspension?.kind !== 'question') {
       const runId = `proposal-${Date.now().toString(36)}`;
       const assistantText = cancel ? '现在没有待确认的提议。' : '现在没有待确认的提议，不需要确认。';
@@ -1023,9 +1023,9 @@ export class CompanionShell implements ShellControl, AttachShell {
       }
       try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
       const replies: string[] = [];
-      let ok = 0;
+      let ok = 0; const cancelTarget = cancel ? pending.find((proposal) => (proposal.command === 'commitments' || proposal.command.includes('commitments')) && (/^cancel\b/u.test(proposal.args) || proposal.command.includes('cancel'))) : undefined;
       for (const proposal of pending) {
-        if (cancel) {
+        if (cancel && proposal.id !== cancelTarget?.id) {
           this.discardProposal(proposal.id);
           replies.push(`已作废：${proposal.command} ${proposal.args}`.trim());
         } else {
@@ -1332,7 +1332,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     if (matches.length !== 1) return undefined;
     const entry = matches[0]!;
     const latest = this.kernel.commitments.audit({ projectId: this.config.projectId, commitmentId: entry.commitmentId })
-      .filter((row) => row.eventType === 'COMMITMENT_RESCHEDULED' || row.eventType === 'COMMITMENT_UPDATED' || row.eventType === 'COMMITMENT_CLOSED' || row.eventType === 'COMMITMENT_SKIPPED')
+      .filter((row) => row.eventType === 'COMMITMENT_RESCHEDULED' || (!proposal.args.startsWith('cancel ') && row.eventType === 'COMMITMENT_UPDATED') || row.eventType === 'COMMITMENT_CLOSED' || row.eventType === 'COMMITMENT_SKIPPED')
       .at(-1);
     if (latest && latest.occurredAt > proposal.createdAt) return `提案已失效：目标已变为「${entry.content}」${entry.dueAt ? ` ${new Date(entry.dueAt).toISOString()}` : ''}`;
     return undefined;
