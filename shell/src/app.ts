@@ -182,6 +182,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   private goalBookStore?: GoalBook;
   private goalSelectedId?: string;
   private pendingTentativeText?: string;
+  askedQuestionKeys = new Set<string>();
   private pendingComplete?: { ids: string[]; contents: string[] };
   private pendingTransfer?: { dueText: string; commitmentId: string };
   private pendingCancel?: { ids: string[]; contents: string[] };
@@ -1056,6 +1057,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
       return summary;
     }
+    if (this.pendingComplete === undefined && /^(?:第\s*[一二三1-3]\s*条|后面那个|最后那个|两个都|都完成)\s*[。.!！]?$/u.test(text.trim())) { const open = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 20, statuses: ['pending', 'due_soon', 'overdue'] }); if (open.length > 0) { const fmt = (at?: number): string => at === undefined ? '无日期' : new Intl.DateTimeFormat('zh-CN', { timeZone: this.config.timeZone, month: '2-digit', day: '2-digit' }).format(at); return this.directReply(`之前的待选已经不在这次会话里，我重新列一下当前开放承诺：\n${open.map((entry, index) => `${index + 1}. ${entry.content}（${fmt(entry.dueAt)}）`).join('\n')}\n请说完整的一点内容或日期，我再关对应的那一条。`, text); } }
     const bareCompletion = /^(?:我\s*)?(?:已经|早就|刚刚|终于)?\s*(?:做完了|搞定了|完成了|弄完了|好了|交了|发了|办好了)\s*[。.!！]?$/u.test(text.trim());
     const topOpen = () => { const states = (this.kernel.commitments as unknown as { states(projectId: string): Map<string, { base?: { commitmentId: string; content: string; parentCommitmentId?: string }; closed?: unknown }> }).states(this.config.projectId); return [...states.values()].filter((state) => state.base && !state.closed && state.base.parentCommitmentId === undefined).map((state) => ({ id: state.base!.commitmentId, content: state.base!.content })); };
     if (bareCompletion && topOpen().length > 1) { const open = topOpen(); this.pendingComplete = { ids: open.map((row) => row.id), contents: open.map((row) => row.content) }; const runId = `complete-${Date.now().toString(36)}`; const assistantText = `“交了”对应多条承诺，请指明是哪一条：\n${open.map((row, index) => `${index + 1}. ${row.content}`).join('\n')}`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; }

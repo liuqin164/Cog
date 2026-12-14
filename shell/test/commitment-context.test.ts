@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { ProposalsHandlers } from '../src/proposals-handlers.ts';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
 const NO_DREAM = { windowStartHour: 0, windowEndHour: 1, runKernelNight: false, maxEpisodes: 5 };
@@ -124,6 +125,41 @@ describe('open commitments in the prompt', () => {
       expect(tail).toContain('at most once per ambiguity');
     } finally {
       await shell.stop();
+    }
+  }, 30_000);
+
+  test('a repeated ask_user question is refused at runtime', () => {
+    const fake = { trace: { append() {} }, runTier: 'work', machine: { state: 'RUNNING' }, askedQuestionKeys: new Set<string>() } as any;
+    const handlers = new ProposalsHandlers(fake);
+    expect(handlers.askUser({ question: '下周六还是这周六？' }).ok).toBe(true);
+    const again = handlers.askUser({ question: '下周六还是这周六？' });
+    expect(again.ok).toBe(false);
+    expect(again.text).toContain('already_asked');
+  });
+
+  test('a lost pending choice after restart relists open promises', async () => {
+    const dir = makeTempDir('choice-restart-');
+    const provider = () => new ScriptedProvider([{ text: '好。', toolCalls: [] }]);
+    const first = makeShell(dir, provider(), { dream: NO_DREAM });
+    await first.start();
+    try {
+      const now = Date.now();
+      await first.backend.rememberTurnWithResult({ agentId: first.config.agentId, projectId: first.config.projectId, sessionId: first.config.sessionId, turnId: 'r1', userText: '明天下午三点提醒我带年糕复查', assistantText: '好。', timestamp: now });
+      await first.backend.rememberTurnWithResult({ agentId: first.config.agentId, projectId: first.config.projectId, sessionId: first.config.sessionId, turnId: 'r2', userText: '后天上午十点提醒我复查牙科', assistantText: '好。', timestamp: now });
+      first.kernel.commitments.compile({ projectId: first.config.projectId, now: now + 1 });
+      expect((await first.submit('那个复查的做完了'))?.assistantText).toContain('第一条');
+    } finally {
+      await first.stop();
+    }
+    const second = makeShell(dir, provider(), { dream: NO_DREAM });
+    await second.start();
+    try {
+      const reply = await second.submit('第二条');
+      expect(reply?.assistantText).toContain('重新列');
+      expect(reply?.assistantText).toContain('牙科');
+      expect(second.kernel.commitments.list({ projectId: second.config.projectId, now: Date.now(), statuses: ['pending', 'due_soon', 'overdue'] })).toHaveLength(2);
+    } finally {
+      await second.stop();
     }
   }, 30_000);
 });

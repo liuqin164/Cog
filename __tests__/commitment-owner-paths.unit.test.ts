@@ -603,6 +603,9 @@ describe('owner commitment paths', () => {
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我已经把改写这条记录的命令递给你。', occurredAt: NOW, sourceId: 'test' });
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '你说了之后，我会把取消命令提给你确认。', occurredAt: NOW, sourceId: 'test' });
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我也可以明天上午主动来问你。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '让我明天提醒你吧。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我来帮你盯着。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '明天我主动问你。', occurredAt: NOW, sourceId: 'test' });
     k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
     expect(k.commitments.list({ projectId: PROJECT, now: NOW + 1, limit: 10 })).toHaveLength(0);
     k.close();
