@@ -648,6 +648,20 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('resetting an already tentative promise is idempotent', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const parent = k.commitments.list({ projectId: PROJECT, now: NOW + 2 }).find((row) => row.content.includes('交报告'))!;
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '退回暂定。', occurredAt: NOW + 3, sourceId: 'test' });
+    k.commitments.resetDue({ projectId: PROJECT, commitmentId: parent.commitmentId, evidenceEventId: ev.eventId, now: NOW + 3 });
+    k.commitments.resetDue({ projectId: PROJECT, commitmentId: parent.commitmentId, evidenceEventId: ev.eventId, now: NOW + 4 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 5, limit: 10 });
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.commitmentId === parent.commitmentId)!.dueCondition).toBeTruthy();
+    k.close();
+  });
+
   test('a midnight promise without a lead surfaces once', () => {
     const k = kernel();
     record(k, '元旦后我交报告。', NOW);
