@@ -8,6 +8,7 @@ export interface MemoryToolConfig {
   sessionId: string;
   tailTurns: number;
   occasion?: () => Occasion;
+  now?: () => number;
   onMemoryRead?: (eventId: string) => void;
 }
 const SEARCH_LIMIT = 5;
@@ -39,12 +40,12 @@ function memoryTool(
   return {
     name: 'memory',
     description:
-      'Cogmem memory. action="search" query returns up to 5 lane-matched entries with mem:<eventId>. action="read" eventId opens that ledger row. action="recent" n returns this session\'s newest turns. action="procedure" query returns compiled steps/tools; use it for "how did you do X". action="calc" with expression and optional chainId evaluates arithmetic and records the step; action="calc_history" with chainId recaps it. Use search when the lane missed; say whether it found the memory.',
+      'Cogmem memory. action="search" query returns up to 5 lane-matched entries with mem:<eventId>. action="read" eventId opens that ledger row. action="recent" returns newest turns; action="commitments" n pages open commitments (5 per page). action="procedure" query returns compiled steps/tools; use it for "how did you do X". action="calc" evaluates arithmetic and records the step; calc_history recaps. Use search when the lane missed; say whether it found anything.',
     replay: 'safe',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['search', 'read', 'recent', 'procedure', 'calc', 'calc_history'] },
+        action: { type: 'string', enum: ['search', 'read', 'recent', 'procedure', 'calc', 'calc_history', 'commitments'] },
         query: { type: 'string' },
         eventId: { type: 'string' },
         n: { type: 'integer' },
@@ -55,6 +56,14 @@ function memoryTool(
     },
     execute({ args }) {
       const action = requiredText(args, 'action');
+      if (action === 'commitments') {
+        const now = config.now?.() ?? Date.now();
+        const page = Math.max(1, Math.floor(Number(args?.n ?? 1) || 1));
+        const all = kernel.commitments.list({ projectId: config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+        const pageSize = 5; const shown = all.slice((page - 1) * pageSize, page * pageSize);
+        const fmt = (at: number): string => new Intl.DateTimeFormat('zh-CN', { timeZone: kernel.eventStore.getProjectTimeZone(), month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+        return [`[commitments: total ${all.length}, page ${page}, showing ${shown.length}]`, ...shown.map((entry) => `- ${entry.dueAt === undefined ? '无日期' : fmt(entry.dueAt)} ${entry.status === 'overdue' || (entry.dueAt !== undefined && entry.dueAt < now) ? '[已过期]' : ''} · ${entry.content}`)].join('\n');
+      }
       if (action === 'search') {
         const query = requiredText(args, 'query');
         const result = backend.recall({

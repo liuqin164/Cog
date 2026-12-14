@@ -77,4 +77,53 @@ describe('open commitments in the prompt', () => {
       await shell.stop();
     }
   }, 30_000);
+
+  test('natural completion lists candidates and accepts first or both', async () => {
+    const shell = makeShell(makeTempDir('commitment-disambig-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const now = Date.now();
+      const projectId = shell.config.projectId;
+      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId, sessionId: shell.config.sessionId, turnId: 'disambig-1', userText: '明天下午三点提醒我带年糕复查', assistantText: '好。', timestamp: now });
+      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId, sessionId: shell.config.sessionId, turnId: 'disambig-2', userText: '后天上午十点提醒我复查牙科', assistantText: '好。', timestamp: now });
+      shell.kernel.commitments.compile({ projectId, now: now + 1 });
+      const ask = await shell.submit('那个复查的做完了');
+      expect(ask?.assistantText).toContain('1.');
+      expect(ask?.assistantText).toContain('2.');
+      expect(ask?.assistantText).toContain('第一条');
+      expect(ask?.assistantText).not.toContain('用 id');
+      const pick = await shell.submit('第一条');
+      expect(pick?.assistantText).toContain('已完成承诺');
+      const open = shell.kernel.commitments.list({ projectId, now: now + 2, statuses: ['pending', 'due_soon', 'overdue'] });
+      expect(open).toHaveLength(1);
+      expect(open[0]!.content).toContain('牙科');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('memory commitments pages through five at a time with totals and expiry', async () => {
+    const shell = makeShell(makeTempDir('commitment-pages-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const now = Date.now();
+      const projectId = shell.config.projectId;
+      for (let i = 1; i <= 7; i += 1) {
+        await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId, sessionId: shell.config.sessionId, turnId: `page-${i}`, userText: `明天提醒我交第${i}份报告`, assistantText: '好。', timestamp: now - 48 * 3_600_000 + i });
+      }
+      shell.kernel.commitments.compile({ projectId, now });
+      const one = await shell.host.tools.invoke('memory', { toolCallId: 'p1', input: { action: 'commitments', n: 1 } }, { runId: 'test' });
+      const two = await shell.host.tools.invoke('memory', { toolCallId: 'p2', input: { action: 'commitments', n: 2 } }, { runId: 'test' });
+      expect(one.output).toContain('total 7, page 1, showing 5');
+      expect(one.output).toContain('[已过期]');
+      expect(two.output).toContain('total 7, page 2, showing 2');
+      expect(two.output.split('\n')).toHaveLength(3);
+      expect(one.output.split('\n')).toHaveLength(6);
+      const tail = shell.systemPromptSections().tail;
+      expect(tail).toContain('never use an HTTP Date header');
+      expect(tail).toContain('at most once per ambiguity');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
 });
