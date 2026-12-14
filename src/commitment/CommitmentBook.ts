@@ -533,7 +533,7 @@ export class CommitmentBook { private readonly events: EventStore;
       byId.set(state.base.commitmentId, state.base);
     }
     for (const event of this.messageEvents(projectId)) { const text = textOf(event).trim();
-      if (!text || (event.role === 'assistant' && /^(?:已更正承诺|已关闭承诺|已完成承诺|没找到承诺|已把「|我会提醒|已帮你|已记下|我记下|请给我|你指的是|请问|需要我|要不要|你要|请确认|我已经|我会告诉你|我会跟你|我会把)|[？?]\s*$/u.test(text))) continue;
+      if (!text || (event.role === 'assistant' && (/^(?:已更正承诺|已关闭承诺|已完成承诺|没找到承诺|已把「|我会提醒|已帮你|已记下|我记下|请给我|你指的是|请问|需要我|要不要|你要|请确认|我已经|我会告诉你|我会跟你|我会把)/u.test(text) || /我会把[^。！？]{0,16}(?:提给你|给你确认)/u.test(text) || /[？?]\s*$/u.test(text)))) continue;
       let matchedCompletion = false;
       for (const clause of text.split(/[，,。;；]/u).map((part) => part.trim()).filter(Boolean)) { const completion = completionEvidence(clause);
         const cancellation = cancellationEvidence(clause);
