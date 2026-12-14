@@ -42,7 +42,7 @@ export class SelfCare {
       const allowed = conditions.filter((condition) => this.allowed(condition, memory, at));
       if (allowed.length === 0) return;
       const text = `${allowed.map((condition) => condition.text).join('；')}。`;
-      const quiet = this.shell.clock?.quietWindowOpen(at) ?? false;
+      const quiet = this.quiet(at);
       const absent = this.shell.statusFace.shouldHoldForAbsence();
       if (quiet || absent) {
         this.mark(allowed, day, at);
@@ -197,6 +197,12 @@ export class SelfCare {
     if (!prior) return true;
     return at - prior.at >= REPEAT_MS || condition.severity > prior.severity;
   }
+  private quiet(at: number): boolean {
+    const window = this.shell.config.quiet ?? { startHour: 22, endHour: 6 };
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: this.shell.config.timeZone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(at)));
+    return window.startHour < window.endHour ? hour >= window.startHour && hour < window.endHour : hour >= window.startHour || hour < window.endHour;
+  }
+
   private mark(allowed: CareCondition[], day: string, at: number): void {
     const memory = this.memory();
     const conditions = { ...(memory.conditions ?? {}) };

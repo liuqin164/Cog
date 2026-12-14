@@ -133,7 +133,7 @@ export class ResidentTick {
     await this.applyDueWakeIntent(at);
     this.shell.selfCare.tick(at);
     await this.shell.lifeLoop.tick(at);
-    const quiet = this.shell.clock!.quietWindowOpen(at);
+    const quiet = this.quiet(at);
     if (!quiet && this.shell.machine.state === 'IDLE') {
       const queue = [...(this.shell.machine.runtime.awayQueue ?? [])];
       const deferred = queue.findIndex((entry) => entry.deferred === 'quiet');
@@ -143,8 +143,7 @@ export class ResidentTick {
         if (entry!.source === 'self_care') {
           this.shell.selfCare.speak(entry!.text, at, 'incidental');
           this.shell.trace.append('emergence_quiet_delivered', { projectId: this.shell.config.projectId, id: entry!.id, at });
-          return;
-        }
+        } else {
         this.consumeEmergence({ id: entry!.id, source: entry!.source, observedAt: entry!.observedAt, sourceRefs: entry!.sourceRefs }, at);
         await this.speakEmergence({
           id: entry!.id,
@@ -155,6 +154,7 @@ export class ResidentTick {
         }, at, 'incidental', this.shell.currentChannelId());
         this.shell.trace.append('emergence_quiet_delivered', { projectId: this.shell.config.projectId, id: entry!.id, at });
         return;
+        }
       }
     }
     const dream = this.dreamDecision(at);
@@ -432,10 +432,17 @@ export class ResidentTick {
       this.shell.proactivity.markIgnored(entry.candidateId);
     }
   }
+  private quiet(at: number): boolean {
+    if (this.shell.clock!.quietWindowOpen(at)) return true;
+    if (this.shell.config.quiet !== undefined) return false;
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: this.shell.config.timeZone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(at)));
+    return hour >= 22 || hour < 6;
+  }
+
   private reportHealth(at: number): void {
     try {
       this.shell.kernel.health.check({ now: at });
-      if (this.shell.clock!.quietWindowOpen(at)) return;
+      if (this.quiet(at)) return;
       this.reportMemoryPressure(at);
       const away = this.shell.statusFace.shouldHoldForAbsence();
       const notice = this.shell.backend.healthNotice({

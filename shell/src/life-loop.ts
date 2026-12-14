@@ -103,7 +103,7 @@ export class LifeLoop {
   }
 
   private async memoryReview(state: LifeState, at: number): Promise<void> {
-    const due = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now: at, limit: 5, statuses: ['due_soon', 'overdue'] });
+    const due = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now: at, limit: 20, statuses: ['due_soon', 'overdue'] }).filter((entry) => entry.surfacedAt === undefined);
     if (due.length === 0) {
       state.entries.push({ at, item: 'memory-review', summary: '生活记录：翻了一遍记忆，没有快到期的承诺。', tokens: 16 });
       return;

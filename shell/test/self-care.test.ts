@@ -258,3 +258,20 @@ describe('self_care surfacing (#532)', () => {
     }
   }, 30_000);
 });
+
+test('without a quiet config self-care defers at 23:00 instead of speaking', async () => {
+  const NIGHT = Date.UTC(2026, 10, 20, 23, 0, 0);
+  const shell = makeShell(makeTempDir('self-care-night-'), new ScriptedProvider([{ text: 'unused', toolCalls: [] }]), { dream: NO_DREAM }, { now: () => NIGHT });
+  await shell.start();
+  try {
+    stubReadings(shell, { episodes: 2 });
+    degraded(shell, NIGHT);
+    const events: any[] = [];
+    shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
+    await shell.tick(NIGHT);
+    expect(events).toHaveLength(0);
+    expect(shell.trace.read().some((row) => row.kind === 'self_care_queued' && row.deferred === 'quiet')).toBe(true);
+  } finally {
+    await shell.stop();
+  }
+});

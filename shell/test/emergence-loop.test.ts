@@ -7,10 +7,10 @@ const BASE = Date.UTC(2026, 10, 15, 12, 0, 0);
 const NY_LATE = Date.UTC(2026, 0, 2, 4, 0, 0);
 const NY_AFTER = Date.UTC(2026, 0, 2, 5, 10, 0);
 
-function emerge(shell: CompanionShell, id: string): void {
+function emerge(shell: CompanionShell, id: string, source?: string): void {
   (shell as unknown as { emergence: unknown }).emergence = {
     decide: () => ({
-      candidates: [{ id, text: `autonomous thought ${id}`, reason: 'test', sourceRefs: [{ eventId: id }] }],
+      candidates: [{ id, text: `autonomous thought ${id}`, reason: 'test', ...(source ? { source } : {}), sourceRefs: [{ eventId: id }] }],
       suppressed: [],
     }),
   };
@@ -133,7 +133,7 @@ describe('the emergence day cap follows the configured zone (#285)', () => {
     const shell = makeShell(dir, provider, { timeZone: 'America/New_York' }, { now: () => now });
     await shell.start();
     try {
-      emerge(shell, 'evt-new-day');
+      emerge(shell, 'evt-new-day', 'wake-intention');
       shell.machine.updateRuntime({ emergence: { day: '2026-01-01', count: 8, consumed: [] } });
       now = NY_AFTER;
       await shell.tick(NY_AFTER);

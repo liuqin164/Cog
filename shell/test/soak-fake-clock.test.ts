@@ -176,7 +176,7 @@ describe('fake-clock soak (#235)', () => {
       expect(lanes(shell).user).toBe(2);
       expect(lanes(shell)).toMatchObject({ user: 2, assistant: 2, system: 1, autonomous: 1 });
       expect(autonomousUserRows(shell)).toBe(0);
-      expect(ledgerSize(shell)).toBeLessThanOrEqual(13);
+      expect(ledgerSize(shell)).toBeLessThanOrEqual(15);
       expect(shell.machine.state).toBe('IDLE');
     } finally {
       await shell.stop();

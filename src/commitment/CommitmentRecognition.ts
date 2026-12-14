@@ -419,7 +419,7 @@ export function recognizeCommitments(input: { text: string;
     if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose) || RELATIVE_DURATION.test(prose)) && ACTION.test(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       emit({ owner: roleOwner, content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: due.dueCondition ? 'tentative' : 'explicit', ...(/(?:每周|每星期|每个星期|每礼拜)/u.test(prose) ? { recurrenceDays: 7 } : (/(?:每天|每日|每早|每晚)/u.test(prose) ? { recurrenceDays: 1 } : (/(?:每月|每个月)/u.test(prose) ? { recurrenceMonths: 1, recurrenceDay: chineseNumber(/(?:每月|每个月)\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(prose)?.[1] ?? '1') } : (/(?:每年)/u.test(prose) ? { recurrenceYears: 1, recurrenceMonth: chineseNumber(/(?:每年)\s*([\d一二三四五六七八九十两]{1,2})\s*月/u.exec(prose)?.[1] ?? '1'), recurrenceDay: chineseNumber(/(?:每年)\s*[\d一二三四五六七八九十两]{1,2}\s*月\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(prose)?.[1] ?? '1') } : {})))), ...(RELATIVE_DURATION.test(prose) ? { relativeMinutes: true } : {}), });
     } }
-  return out;
+  return out.filter((signal) => !/^(?:(?:明天|今天|后天|下周|这周|回头|以后|改天|待会|稍后|晚点|等会)\s*)?(?:继续|再说|再聊|再弄|再看|看看|处理|弄|做|写|说)\s*(?:吧|啊|了)?$/u.test(signal.content.trim()));
 }
 export function recognizeCommitment(input: { text: string;
   role: MemoryEventRole;

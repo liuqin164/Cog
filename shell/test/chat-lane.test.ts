@@ -124,7 +124,8 @@ describe('the conversational lane (#568)', () => {
       expect(draft.proposal?.sourceRefs).toEqual(['evt-user-1']);
 
       const rules = [provider.calls[0]!.systemPrompt, ...provider.calls[0]!.messages.map((message) => String(message.content))].join('\n');
-      expect(rules).toContain('Only `memory` (once or twice), `propose_command`, and `propose_soul_edit` are available.');
+      expect(rules).toContain('Prefer `memory`, `propose_command`, and `propose_soul_edit`');
+      expect(rules).toContain('propose_plugin');
       expect(rules).toContain('never say the name changed, or any action done, submitted, or saved');
       expect(rules).toContain('until this turn’s tool result says so');
       expect(rules).toContain('quote its returned byte/token/source receipt');
