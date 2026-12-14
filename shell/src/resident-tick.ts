@@ -428,6 +428,7 @@ export class ResidentTick {
         at,
       });
       this.writeSurfacingFeedback(entry, 'ignored');
+      this.shell.proactivity.markIgnored(entry.candidateId);
     }
   }
   private reportHealth(at: number): void {

@@ -1445,7 +1445,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     commitments: () => this.commitments(),
     candidateQueue: () => this.candidateQueue(),
     surfacingFeedback: () => this.backend.surfacingFeedbackState({ projectId: this.config.projectId, now: this.now() }),
-    proactivityLog: () => ({ text: ['主动性账本（最近）:', ...this.proactivity.entries(20).map((entry) => `${new Date(entry.at).toISOString()} · ${entry.outcome} · ${entry.key}${entry.detail ? ` · ${entry.detail}` : ''}`)].join('\n'), receipt: true }),
+    proactivityLog: () => { const label: Record<string, string> = { delivered: '已送达', duplicate: '重复，未送达', quiet: '静默时段，未送达', cooldown: '冷却中，未送达', degraded: '已被忽略两次，降级不再打扰', irrelevant: '判定不相关，未送达', budget: '超过每日上限，未单独送达', judge_unavailable: '相关性判定不可用，保守未送达' }; return { text: ['主动性账本（最近）:', ...this.proactivity.entries(20).map((entry) => `${new Date(entry.at).toISOString()} · ${label[entry.outcome] ?? entry.outcome}${entry.detail ? ` · ${entry.detail}` : ''}`)].join('\n'), receipt: true }; },
     stopSurfacing: (type: string | undefined) => this.stopSurfacing(type),
     resumeSurfacing: (type: string) => this.resumeSurfacing(type),
     snooze: (minutes: number, commitmentId: string | undefined) => this.snooze(minutes, commitmentId),

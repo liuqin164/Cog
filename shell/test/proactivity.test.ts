@@ -29,6 +29,14 @@ describe('proactivity filter', () => {
     expect(result.admitted).toHaveLength(4);
     expect(result.admitted.at(-1)!.source).toBe('proactivity-summary');
     expect(filter.dailyCount(NOON)).toBe(3);
+    expect(filter.dailyCount(NOON + 24 * 60 * 60_000)).toBe(0);
+  });
+
+  test('two ignored candidates degrade the source', async () => {
+    const filter = new ProactivityFilter({ dataDir: mkdtempSync(join(tmpdir(), 'proactivity-')) });
+    filter.markIgnored('ignored-id');
+    filter.markIgnored('ignored-id');
+    expect((await filter.admit([{ id: 'ignored-id', text: 'x', reason: 'r', source: 'ledger' }], NOON)).outcomes[0]!.outcome).toBe('degraded');
   });
 
   test('an unavailable judge is fail-closed', async () => {

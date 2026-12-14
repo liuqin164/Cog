@@ -38,6 +38,8 @@ export class ProactivityFilter {
     this.ledgerPath = join(options.dataDir, 'proactivity.json');
   }
 
+  markIgnored(candidateId: string): void { const ledger = this.read(); ledger.ignored[candidateId] = (ledger.ignored[candidateId] ?? 0) + 1; this.write(ledger); }
+
   dailyCount(now: number): number { const ledger = this.read(); return ledger.day === this.localDay(now) ? ledger.count : 0; }
 
   entries(limit = 50): Ledger['entries'] {
@@ -73,7 +75,7 @@ export class ProactivityFilter {
 
   private async check(candidate: ProactivityCandidate, key: string, ledger: Ledger, now: number): Promise<{ outcome: ProactivityOutcome; detail?: string }> {
     if (candidate.source !== 'commitment' && ledger.said[key] !== undefined) return { outcome: 'duplicate' };
-    if ((ledger.ignored[key] ?? 0) >= 2) return { outcome: 'degraded' };
+    if ((ledger.ignored[candidate.id] ?? 0) >= 2) return { outcome: 'degraded' };
     if (!candidate.urgent && !this.inWindow(now)) return { outcome: 'quiet' };
     const last = ledger.said[key];
     if (candidate.source !== 'commitment' && last !== undefined && now - last < COOLDOWN_MS) return { outcome: 'cooldown' };
