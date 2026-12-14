@@ -1023,7 +1023,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       }
       try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); } catch {}
       const replies: string[] = [];
-      let ok = 0; const cancelTarget = cancel ? pending.find((proposal) => (proposal.command === 'commitments' || proposal.command.includes('commitments')) && (/^cancel\b/u.test(proposal.args) || proposal.command.includes('cancel'))) : undefined;
+      let ok = 0; const cancelTarget = cancel ? pending.find((proposal) => `${proposal.command} ${proposal.args}`.includes('cancel')) : undefined;
       for (const proposal of pending) {
         if (cancel && proposal.id !== cancelTarget?.id) {
           this.discardProposal(proposal.id);

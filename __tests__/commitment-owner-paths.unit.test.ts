@@ -624,6 +624,17 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a conditional single promise pins with a month-day and clock', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '就1月5号下午5点吧。', occurredAt: NOW + 2, sourceId: 'test' });
+    expect(k.commitments.rescheduleFromText({ projectId: PROJECT, text: '就1月5号下午5点吧。', evidenceEventId: ev.eventId, now: NOW + 2 })).toBeDefined();
+    const row = k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!;
+    expect(row.dueAt).toBe(Date.UTC(2027, 0, 5, 8));
+    k.close();
+  });
+
   test('a conditional joint promise is tentative, not a nominal date', () => {
     const at = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })[0];
     const joint = at('元旦后我和王芳、李芳一起交报告。');
