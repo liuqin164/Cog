@@ -138,7 +138,7 @@ describe('web channel plugin (F12)', () => {
         expect(navTabs.filter((tab) => tab === view)).toHaveLength(1);
       }
       expect([...navGroups.chat.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['chat']);
-      expect([...navGroups.memory.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['starmap', 'classification']);
+      expect([...navGroups.memory.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['life', 'starmap', 'classification']);
       expect([...navGroups.settings.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['channels', 'soul']);
       const tabbarGroups = [...shellPage.matchAll(/<button class="tabbar-group" data-group="([^"]+)"(?: data-view="([^"]+)")?>([^<]+)<\/button>/gu)]
         .map((match) => ({ group: match[1], view: match[2] as string | undefined, label: match[3] }));
@@ -149,7 +149,7 @@ describe('web channel plugin (F12)', () => {
       ]);
       const barGroups = Object.fromEntries([...shellPage.matchAll(/<div class="tabbar-sub" data-group-panel="([^"]+)" hidden>([\s\S]*?)<\/div>/gu)]
         .map((match) => [match[1], [...match[2].matchAll(/data-view="([^"]+)"/gu)].map((tab) => tab[1])]));
-      expect(barGroups.memory).toEqual(['starmap', 'classification']);
+      expect(barGroups.memory).toEqual(['life', 'starmap', 'classification']);
       expect(barGroups.settings).toEqual(['channels', 'soul']);
       const barTabs = [...shellPage.matchAll(/data-view="([^"]+)"/gu)].map((match) => match[1]);
       for (const view of mainViews) {

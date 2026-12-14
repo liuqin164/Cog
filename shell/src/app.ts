@@ -593,6 +593,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         },
         companionName: () => readCompanionName(this.config.dataDir) ?? this.config.companionName,
         companionAvatar: () => companionAvatar(readCompanionName(this.config.dataDir) ?? this.config.companionName),
+        life: () => ({ entries: this.lifeLoop.entries(50) }),
         channels: this.channelRegistry,
         webChannel: () => (this.host.hasService('webChannel') ? this.host.getService<{ handle(request: Request, remoteAddress?: string): Promise<Response | null> }>('webChannel') : undefined),
       });
