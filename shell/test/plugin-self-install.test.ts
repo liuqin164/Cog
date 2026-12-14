@@ -47,6 +47,23 @@ function pluginInput(name: string, source: string) {
 }
 
 describe('plugin self-install runs through the owner approval gate', () => {
+  test('the owner confirms a pending plugin with 确认', async () => {
+    const dir = makeTempDir('plugin-confirm-');
+    const provider = proposing(pluginInput('confirm-clock', GREETING_SOURCE));
+    const shell = makeShell(dir, provider);
+    await shell.start();
+    try {
+      await shell.submit('写一个插件');
+      expect(shell.pluginProposals.pending()).toHaveLength(1);
+      const ack = await shell.submit('确认');
+      expect(ack?.assistantText).toContain('已登记');
+      expect(shell.pluginProposals.pending()).toHaveLength(0);
+      expect(kinds(shell, 'plugin_approved')).toHaveLength(1);
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('a source without name/apply is rejected before the owner approves it', async () => {
     const dir = makeTempDir('plugin-self-install-shape-');
     const provider = proposing({ name: 'bad-shape', purpose: '形状错误', source: 'export default { setup() {} };', permissions: { provide: [], inject: [], data: [] } });

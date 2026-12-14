@@ -969,7 +969,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     return this.contextLanes.targetTokens();
   }
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
-    const pending = this.currentProposals().filter((proposal) => proposal.status === 'pending' && (proposal.kind === undefined || proposal.kind === 'command'));
+    const pending = this.currentProposals().filter((proposal) => proposal.status === 'pending' && (proposal.kind === undefined || proposal.kind === 'command' || proposal.kind === 'plugin'));
     const normalized = text.trim().replace(/[。.!！,，\s]+$/u, '');
     const confirmAll = /^(?:全部确认|都确认|全确认)$/u.test(normalized);
     const confirm = confirmAll || /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|好的|可以|就这样|改吧|就这么办)(?:吧|啊)?$/u.test(normalized);

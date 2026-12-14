@@ -597,6 +597,8 @@ describe('owner commitment paths', () => {
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我会提醒你明天带伞。', occurredAt: NOW, sourceId: 'test' });
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '已帮你记下：周五交报告。', occurredAt: NOW, sourceId: 'test' });
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '请给我一个钟点。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '你说说卡在哪部分，或者把文件路径、要改的需求给我，我直接动手看。', occurredAt: NOW, sourceId: 'test' });
+    k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我这边只记了你今早说今天要改完，之前聊过的具体需求没有留下来。', occurredAt: NOW, sourceId: 'test' });
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '你指的是周五还是周六？', occurredAt: NOW, sourceId: 'test' });
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '我已经把改写这条记录的命令递给你。', occurredAt: NOW, sourceId: 'test' });
     k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'assistant', content: '你说了之后，我会把取消命令提给你确认。', occurredAt: NOW, sourceId: 'test' });

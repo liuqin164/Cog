@@ -533,7 +533,7 @@ export class CommitmentBook { private readonly events: EventStore;
       byId.set(state.base.commitmentId, state.base);
     }
     for (const event of this.messageEvents(projectId)) { const text = textOf(event).trim();
-      if (!text || (event.role === 'assistant' && (/^(?:已更正承诺|已关闭承诺|已完成承诺|没找到承诺|已把「|我会提醒|已帮你|已记下|我记下|请给我|你指的是|请问|需要我|要不要|你要|请确认|我已经|我会告诉你|我会跟你|我会把)/u.test(text) || /我会把[^。！？]{0,16}(?:提给你|给你确认)/u.test(text) || /[？?]\s*$/u.test(text)))) continue;
+      if (!text || (event.role === 'assistant' && (/^(?:已更正承诺|已关闭承诺|已完成承诺|没找到承诺|已把「|我会提醒|已帮你|已记下|我记下|请给我|你指的是|请问|需要我|要不要|你要|请确认|我已经|我会告诉你|我会跟你|我会把|我这边只记了|之前聊过的|我这边没有|等你明天|或者把.{0,30}给我|把.{0,30}(?:给我|发我|告诉我)|你说说|能跟我说说)/u.test(text) || /我会把[^。！？]{0,16}(?:提给你|给你确认)/u.test(text) || /(?:或者|还是)?把[^，,。！？]{0,30}给我/u.test(text) || /[？?]\s*$/u.test(text)))) continue;
       let matchedCompletion = false;
       for (const clause of text.split(/[，,。;；]/u).map((part) => part.trim()).filter(Boolean)) { const completion = completionEvidence(clause);
         const cancellation = cancellationEvidence(clause);
@@ -556,7 +556,7 @@ export class CommitmentBook { private readonly events: EventStore;
       if (typeof completes === 'string') { const target = byId.get(completes);
         if (target && !target.closed) { target.closed = { status: 'completed', at: event.occurredAt, sourceRefs: uniqRefs([...target.sourceRefs, refOf(event)]), };
         } }
-      const signals = recognizeCommitments({ text, role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone: this.events.getProjectTimeZone() });
+      const signals = event.role === 'system' || event.rawEventType === 'task_event' ? [] : recognizeCommitments({ text, role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone: this.events.getProjectTimeZone() });
       signals.forEach((signal, index) => { const commitmentId = commitmentIdOf(projectId, event.eventId, index);
         if (byId.has(commitmentId)) return;
         const promise: DerivedCommitment = { commitmentId, owner: signal.owner, agentId: signal.owner === 'agent' ? agentIdOf(event) : undefined, content: signal.content, dueAt: signal.dueAt, dueCondition: signal.dueCondition, recurrenceDays: signal.recurrenceDays, recurrenceMonths: signal.recurrenceMonths, recurrenceYears: signal.recurrenceYears, recurrenceMonth: signal.recurrenceMonth, recurrenceDay: signal.recurrenceDay, relativeMinutes: signal.relativeMinutes, parentCommitmentId: typeof signal.leadFor === 'number' ? commitmentIdOf(projectId, event.eventId, signal.leadFor) : undefined, leadMs: signal.leadMs, confidence: signal.confidence, sourceRefs: [refOf(event)], openedAt: event.occurredAt, };
