@@ -624,6 +624,30 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('each parent keeps its own identical lead child', () => {
+    const k = kernel();
+    record(k, '明天下午三点交报告，提前十分钟提醒我。', NOW);
+    record(k, '明天下午三点交水电费，提前十分钟提醒我。', NOW + 1);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 3, limit: 10 });
+    expect(rows.filter((row) => row.content.includes('提前十分钟'))).toHaveLength(2);
+    k.close();
+  });
+
+  test('resetDue returns the parent and child to tentative', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const parent = k.commitments.list({ projectId: PROJECT, now: NOW + 2 }).find((row) => row.content.includes('交报告'))!;
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '改到1月5号下午5点。', occurredAt: NOW + 3, sourceId: 'test' });
+    k.commitments.rescheduleFromText({ projectId: PROJECT, text: '1月5号下午5点', evidenceEventId: ev.eventId, now: NOW + 3 });
+    k.commitments.resetDue({ projectId: PROJECT, commitmentId: parent.commitmentId, evidenceEventId: ev.eventId, now: NOW + 4 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 5, limit: 10 });
+    expect(rows.every((row) => row.dueAt === undefined)).toBe(true);
+    expect(rows.find((row) => row.commitmentId === parent.commitmentId)!.dueCondition).toBeTruthy();
+    k.close();
+  });
+
   test('a midnight promise without a lead surfaces once', () => {
     const k = kernel();
     record(k, '元旦后我交报告。', NOW);

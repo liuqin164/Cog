@@ -1504,6 +1504,19 @@ export class CompanionShell implements ShellControl, AttachShell {
         return { text: changed.length === 0 ? '这条承诺没有提前提醒。' : `已把提前提醒改为 ${minutes} 分钟。`, receipt: true, data: { commitments: changed } };
       } catch (error) { return { text: `修改提前量失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
     },
+    resetCommitment: (target: string) => {
+      try {
+        const now = this.now();
+        const entries = this.backend.listCommitments({ projectId: this.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+        const exact = entries.find((entry) => entry.commitmentId === target); const matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target));
+        if (matches.length === 0) return { text: `没找到承诺：${target}`, receipt: true };
+        if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
+        const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
+        if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未改动。', receipt: true };
+        const reset = this.kernel.commitments.resetDue({ projectId: this.config.projectId, commitmentId: matches[0]!.commitmentId, evidenceEventId: evidence.event_id, now });
+        return { text: `已把「${reset.content}」退回暂定。`, receipt: true, data: { commitment: reset } };
+      } catch (error) { return { text: `退回暂定失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
+    },
     goalView: () => this.goalLine(),
     goalList: () => {
       const all = this.goals().list(this.config.projectId);
