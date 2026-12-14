@@ -500,7 +500,7 @@ export class MemoryObservatory {
     for (const commitment of books?.commitments ?? []) {
       out.set(`commitment:${commitment.commitmentId}`, {
         id: `commitment:${commitment.commitmentId}`, type: 'commitment', memoryKind: 'commitment',
-        label: commitment.content, summary: commitment.content, status: commitment.status,
+        label: commitment.content, summary: commitment.dueAt === undefined ? commitment.content : `${commitment.content} · 到期 ${new Date(commitment.dueAt).toISOString()}`, status: commitment.status,
         support: 1, occurredAt: commitment.openedAt, agentId: commitment.agentId,
         evidenceEventIds: commitment.sourceRefs.map((ref) => ref.eventId).filter((id): id is string => Boolean(id)),
       });
