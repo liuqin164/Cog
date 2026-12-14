@@ -624,6 +624,20 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a midnight parent moves its lead to the previous day', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告，提前十分钟提醒我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '1月5号晚上12点', occurredAt: NOW + 2, sourceId: 'test' });
+    k.commitments.rescheduleFromText({ projectId: PROJECT, text: '1月5号晚上12点', evidenceEventId: ev.eventId, now: NOW + 2 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 3, limit: 10 });
+    const parent = rows.find((row) => row.content.includes('交报告'))!;
+    const child = rows.find((row) => row.content.includes('提前十分钟'))!;
+    expect(parent.dueAt).toBe(Date.UTC(2027, 0, 5, 15));
+    expect(child.dueAt).toBe(Date.UTC(2027, 0, 5, 14, 50));
+    k.close();
+  });
+
   test('midnight and noon clock words keep their day', () => {
     const at = (text: string) => {
       const k = kernel();
