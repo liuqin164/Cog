@@ -624,6 +624,18 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a midnight promise without a lead surfaces once', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '1月5号晚上12点', occurredAt: NOW + 2, sourceId: 'test' });
+    k.commitments.rescheduleFromText({ projectId: PROJECT, text: '1月5号晚上12点', evidenceEventId: ev.eventId, now: NOW + 2 });
+    const due = Date.UTC(2027, 0, 5, 15);
+    expect(k.commitments.surfaceDue({ projectId: PROJECT, owner: 'user', now: due }).length).toBe(1);
+    expect(k.commitments.surfaceDue({ projectId: PROJECT, owner: 'user', now: due + 1_000 }).length).toBe(0);
+    k.close();
+  });
+
   test('a midnight parent moves its lead to the previous day', () => {
     const k = kernel();
     record(k, '元旦后我交报告，提前十分钟提醒我。', NOW);
