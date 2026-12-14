@@ -961,7 +961,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     const normalized = text.trim().replace(/[。.!！,，\s]+$/u, '');
     const confirmAll = /^(?:全部确认|都确认|全确认)$/u.test(normalized);
     const confirm = confirmAll || /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|好的|可以|就这样|改吧|就这么办)(?:吧|啊)?$/u.test(normalized);
-    const cancel = /^\s*(?:算了|取消|不用了|别改了)(?:吧|啊)?\s*[。.!！]?\s*$/u.test(text);
+    const cancel = /^\s*(?:算了[，, ]*取消|算了|取消|不要了|不用了|别改了)(?:吧|啊)?\s*[。.!！]?\s*$/u.test(text);
     if (!pending.length && (confirm || cancel) && this.machine.runtime.suspension?.kind !== 'question') {
       const runId = `proposal-${Date.now().toString(36)}`;
       const assistantText = cancel ? '现在没有待确认的提议。' : '现在没有待确认的提议，不需要确认。';

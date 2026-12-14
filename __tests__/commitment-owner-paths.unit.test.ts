@@ -624,6 +624,16 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a non-leap Feb 29 is not pinned', () => {
+    const k = kernel();
+    record(k, '元旦后我交报告。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1 });
+    const ev = k.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '2月29号上午9点吧。', occurredAt: NOW + 2, sourceId: 'test' });
+    expect(k.commitments.rescheduleFromText({ projectId: PROJECT, text: '2月29号上午9点吧。', evidenceEventId: ev.eventId, now: NOW + 2 })).toBeUndefined();
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 3 })[0]!.dueAt).toBeUndefined();
+    k.close();
+  });
+
   test('a conditional single promise pins with a month-day and clock', () => {
     const k = kernel();
     record(k, '元旦后我交报告。', NOW);
