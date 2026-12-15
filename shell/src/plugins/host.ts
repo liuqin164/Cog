@@ -392,7 +392,9 @@ export class PluginHost {
         return unsubscribe;
       },
       registerTool(definition: ToolDefinition, options?: { builtin?: boolean }) {
-        return host.tools.register(definition, { source: `plugin:${name}`, builtin: options?.builtin === true });
+        const handler = (definition as unknown as { handler?: (args: unknown, input?: unknown) => unknown }).handler;
+        const normalized = typeof definition.execute === 'function' || typeof handler !== 'function' ? definition : { ...definition, execute: (input: { args: unknown }) => handler(input.args, input) as ReturnType<ToolDefinition['execute']> };
+        return host.tools.register(normalized, { source: `plugin:${name}`, builtin: options?.builtin === true });
       },
       registerCommand(definition: CommandDefinition) {
         try {
