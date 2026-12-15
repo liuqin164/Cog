@@ -1354,7 +1354,7 @@ export class AgentRecallEngine {
       const lexicalRank = new Map(lexicalEvents.map((event, index) => [event.eventId, index + 1]));
       const fusedScore = (event: MemoryEvent): number => (
         (semanticRank.has(event.eventId) ? 1 / (RRF_K + semanticRank.get(event.eventId)!) : 0)
-        + (lexicalRank.has(event.eventId) ? 1 / (RRF_K + lexicalRank.get(event.eventId)!) : 0)
+        + (lexicalRank.has(event.eventId) ? 1.5 / (RRF_K + lexicalRank.get(event.eventId)!) : 0)
         + this.relativeWindowBoost(event, query)
       );
       if (semanticEvents.length > 0) {
@@ -1368,11 +1368,7 @@ export class AgentRecallEngine {
         .filter((event) => this.isRawEventInRecallScope(event, query, queryPlan.intent))
         .filter((event) => !this.isOperationalNoiseRawEvent(event))
         .slice(0, limit)
-        .map((event) => this.toAgentRawRecallItem(event, {
-          sourceType: 'raw_ledger',
-          whyMatched: 'raw_ledger_text_fallback',
-          canAnswerExactQuote: true,
-        }));
+        .map((event) => { const item = this.toAgentRawRecallItem(event, { sourceType: 'raw_ledger', whyMatched: 'raw_ledger_text_fallback', canAnswerExactQuote: true }); const tags = [...item.tags]; if (semanticRank.has(event.eventId)) tags.push('retrieval:semantic'); if (lexicalRank.has(event.eventId)) tags.push('retrieval:lexical'); return { ...item, tags }; });
       if (items.length >= limit || lexicalEvents.length < candidateLimit || candidateLimit >= RAW_LANE_CANDIDATE_CAP) return items;
       candidateLimit = Math.min(candidateLimit * 2, RAW_LANE_CANDIDATE_CAP);
     }

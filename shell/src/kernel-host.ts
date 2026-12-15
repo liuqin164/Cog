@@ -43,7 +43,7 @@ export interface HttpFaceOptions {
   companionAvatar?: () => string;
   goal?: HttpGoalFace;
   life?: () => unknown;
-  emotion?: () => unknown; profile?: { versions(): unknown[]; entries(): unknown[]; rollbacks?(): unknown[]; rollback(input: { version: number; reason?: string }): unknown };
+  emotion?: () => unknown; profile?: { versions(): unknown[]; entries(): unknown[]; rollbacks?(): unknown[]; rollback(input: { version: number; reason?: string }): unknown }; search?: (input: { query: string; limit?: number }) => unknown;
   webChannel?: () => {
     handle(request: Request, remoteAddress?: string): Promise<Response | null>;
     uiContribution?(): { id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' };
@@ -85,7 +85,7 @@ async function openObservatory(
   credentials?: HttpCredentialFace,
   channels?: HttpChannelFace,
   goal?: HttpGoalFace,
-  ui?: { life?: () => unknown; emotion?: () => unknown; profile?: { versions(): unknown[]; entries(): unknown[]; rollback(input: { version: number; reason?: string }): unknown }; slots: () => Array<{ id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' }>; name: () => string; avatar: () => string },
+  ui?: { life?: () => unknown; emotion?: () => unknown; profile?: { versions(): unknown[]; entries(): unknown[]; rollback(input: { version: number; reason?: string }): unknown }; search?: (input: { query: string; limit?: number }) => unknown; slots: () => Array<{ id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' }>; name: () => string; avatar: () => string },
 ): Promise<{ db: Database; handle: (request: Request, remoteAddress?: string) => Promise<Response | null> } | undefined> {
   if (!dbPath || dbPath === ':memory:' || dbPath.startsWith('file:')) return undefined;
   const db = new Database(dbPath, { readonly: true });
@@ -109,7 +109,7 @@ async function openObservatory(
       channels,
       goal,
       life: ui?.life,
-      emotion: ui?.emotion, profile: ui?.profile,
+      emotion: ui?.emotion, profile: ui?.profile, search: ui?.search,
       candidates: createObservatoryCandidateFace(kernel as MemoryKernel),
       uiSlots: ui?.slots,
       companionName: ui?.name,
@@ -133,13 +133,13 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
       const web = options.webChannel?.()?.uiContribution?.();
       if (web) slots.push(web);
       if (options.channels) slots.push({ id: 'channels', label: '渠道', script: '/observatory/channels.js', style: '/observatory/channels.css', group: 'settings' as const });
-      if (options.life) slots.push({ id: 'life', label: '生活', script: '/observatory/life.js', group: 'memory' as const }); if (options.emotion) slots.push({ id: 'emotion', label: '情绪', script: '/observatory/emotion.js', group: 'memory' as const }); if (options.profile) slots.push({ id: 'profile', label: '画像版本', script: '/observatory/profile.js', group: 'memory' as const });
+      if (options.life) slots.push({ id: 'life', label: '生活', script: '/observatory/life.js', group: 'memory' as const }); if (options.emotion) slots.push({ id: 'emotion', label: '情绪', script: '/observatory/emotion.js', group: 'memory' as const }); if (options.profile) slots.push({ id: 'profile', label: '画像版本', script: '/observatory/profile.js', group: 'memory' as const }); if (options.search) slots.push({ id: 'search', label: '搜索', script: '/observatory/search.js', group: 'memory' as const });
       return slots;
     },
     name: () => options.companionName?.() ?? 'Cog',
     avatar: () => options.companionAvatar?.() ?? 'C',
     life: options.life,
-    emotion: options.emotion, profile: options.profile,
+    emotion: options.emotion, profile: options.profile, search: options.search,
   });
   const httpServer = Bun.serve({
     port: options.port,

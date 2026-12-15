@@ -201,7 +201,7 @@ export function assembleSessionContext(input: AssembleSessionContextInput, diges
   const mergedDigest = mergeTaskStubs(digest, input.digestStubs ?? []);
   const lanes = buildLanes(input, mergedDigest);
   const decisions: SessionContextDecision[] = [];
-  const evicted = new Map<SessionContextLaneName, { items: SessionContextItem[]; tokensBefore: number }>();
+  const evicted = new Map<SessionContextLaneName, { items: SessionContextItem[]; tokensBefore: number }>(); const cap = Math.max(8, Math.min(40, Math.floor(input.targetTokens / 150))); const dl = lanes.find((lane) => lane.lane === 'digest'); if (dl && input.targetTokens >= 1000 && dl.items.length > cap) { const before = dl.tokens; const prot = dl.items.filter((item) => item.protected === true); const rest = dl.items.filter((item) => item.protected !== true); const keep = new Set([...prot, ...rest.slice(-Math.max(0, cap - prot.length))].map((item) => item.id)); const omitted = dl.items.filter((item) => !keep.has(item.id)); dl.items = dl.items.filter((item) => keep.has(item.id)); dl.browseIds = [...omitted.map((item) => item.id), ...dl.browseIds]; dl.text = renderDigestLane(dl.items) + '\n' + renderBrowseStub('digest', omitted.map((item) => item.id), browseKeys(omitted)); dl.tokens = sessionTokens(dl.text); decisions.push({ lane: 'digest', action: 'trimmed', reason: 'budget_exceeded', tokensBefore: before, tokensAfter: dl.tokens, omittedItems: omitted.length, browseIds: omitted.slice(-20).map((item) => item.id) }); }
   let total = lanes.reduce((sum, lane) => sum + lane.tokens, 0);
 
   // Downgrade from the lowest priority up. A downgraded lane keeps its ids and loses its text.
