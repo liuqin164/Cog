@@ -592,6 +592,7 @@ export function createObservatoryRoutes(
       if (url.pathname === '/observatory/snapshot') {
         return jsonResponse(observatory.snapshot({ projectId: project, agent }), 200, acceptEncoding);
       }
+      if (url.pathname === '/observatory/event-context') { const eventId = url.searchParams.get('eventId')?.trim() ?? ''; if (!eventId) return jsonResponse({ error: 'event_id_required' }, 400, acceptEncoding); const rawWindow = Number(url.searchParams.get('window') ?? '2'); const context = observatory.eventContext(eventId, { projectId: project, agent, window: Number.isFinite(rawWindow) ? rawWindow : 2 }); return context ? jsonResponse(context, 200, acceptEncoding) : jsonResponse({ error: 'event_not_found', eventId }, 404, acceptEncoding); }
       if (url.pathname === '/observatory/timeline') {
         return jsonResponse(observatory.timeline({
           projectId: project, agent,
