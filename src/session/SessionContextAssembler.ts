@@ -201,7 +201,7 @@ export function assembleSessionContext(input: AssembleSessionContextInput, diges
   const mergedDigest = mergeTaskStubs(digest, input.digestStubs ?? []);
   const lanes = buildLanes(input, mergedDigest);
   const decisions: SessionContextDecision[] = [];
-  const evicted = new Map<SessionContextLaneName, { items: SessionContextItem[]; tokensBefore: number }>(); const cap = Math.max(8, Math.min(40, Math.floor(input.targetTokens / 150))); const dl = lanes.find((lane) => lane.lane === 'digest'); if (dl && input.targetTokens >= 1000 && dl.items.length > cap) { const before = dl.tokens; const prot = dl.items.filter((item) => item.protected === true); const rest = dl.items.filter((item) => item.protected !== true); const keep = new Set([...prot, ...(cap > prot.length ? rest.slice(-(cap - prot.length)) : [])].map((item) => item.id)); const omitted = dl.items.filter((item) => !keep.has(item.id)); dl.items = dl.items.filter((item) => keep.has(item.id)); dl.browseIds = [...omitted.map((item) => item.id), ...dl.browseIds]; dl.text = renderDigestLane(dl.items) + '\n' + renderBrowseStub('digest', omitted.map((item) => item.id), browseKeys(omitted)); dl.tokens = sessionTokens(dl.text); decisions.push({ lane: 'digest', action: 'trimmed', reason: 'budget_exceeded', tokensBefore: before, tokensAfter: dl.tokens, omittedItems: omitted.length, browseIds: omitted.slice(-20).map((item) => item.id) }); }
+  const evicted = new Map<SessionContextLaneName, { items: SessionContextItem[]; tokensBefore: number }>(); const cap = Math.max(8, Math.min(40, Math.floor(input.targetTokens / 150))); const dl = lanes.find((lane) => lane.lane === 'digest'); if (dl && input.targetTokens >= 1000 && dl.items.length > cap) { const before = dl.tokens; const prot = dl.items.filter((item) => item.protected === true); const rest = dl.items.filter((item) => item.protected !== true); const keep = new Set([...prot, ...(cap > prot.length ? rest.slice(-(cap - prot.length)) : [])].map((item) => item.id)); const omitted = dl.items.filter((item) => !keep.has(item.id)); dl.items = dl.items.filter((item) => keep.has(item.id)); dl.browseIds = [...omitted.map((item) => item.id), ...dl.browseIds]; const previews = new Map<string, string>(); for (const item of omitted) { const key = browseKey(item); if (key !== undefined) previews.set(key, item.text); } dl.text = renderDigestLane(dl.items) + '\n' + renderBrowseStub('digest', omitted.map((item) => item.id), browseKeys(omitted), previews); dl.tokens = sessionTokens(dl.text); decisions.push({ lane: 'digest', action: 'trimmed', reason: 'budget_exceeded', tokensBefore: before, tokensAfter: dl.tokens, omittedItems: omitted.length, browseIds: omitted.slice(-20).map((item) => item.id) }); }
   let total = lanes.reduce((sum, lane) => sum + lane.tokens, 0);
 
   // Downgrade from the lowest priority up. A downgraded lane keeps its ids and loses its text.
@@ -609,17 +609,10 @@ function renderRecallLane(items: SessionContextItem[]): string {
  * existing 20-id bound but takes the newest ids — the turns that just slid out of view — and the
  * header keeps the full count and says which segment the keys cover (#317).
  */
-export function renderBrowseStub(
-  lane: SessionContextLaneName,
-  ids: readonly string[],
-  keys: readonly string[] = ids.map(browseEventId).filter((id): id is string => id !== undefined),
-): string {
+export function renderBrowseStub(lane: SessionContextLaneName, ids: readonly string[], keys: readonly string[] = ids.map(browseEventId).filter((id): id is string => id !== undefined), previews?: ReadonlyMap<string, string>): string {
   if (ids.length === 0) return '';
-  const newest = keys.slice(-BROWSE_ID_LIMIT);
-  return [
-    `[${lane}: browse-only, ${ids.length} item(s); keys: newest ${newest.length} of ${ids.length}]`,
-    ...newest.map((id) => '  anchorEvent=' + serializeUntrustedMemory(id, 160)),
-  ].join('\n');
+  const newest = keys.slice(-BROWSE_ID_LIMIT); const hasPreview = Boolean(previews && previews.size > 0);
+  return [`[${lane}: browse-only, ${ids.length} item(s); keys: newest ${newest.length} of ${ids.length}]${hasPreview ? '; read mem:<anchorEvent> to open an item' : ''}`, ...newest.map((id) => '  anchorEvent=' + serializeUntrustedMemory(id, 160) + (previews?.get(id) ? ' · ' + serializeUntrustedMemory(previews.get(id)!, 80) : ''))].join('\n');
 }
 
 /**

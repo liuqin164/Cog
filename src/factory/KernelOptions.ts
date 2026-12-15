@@ -74,6 +74,7 @@ export interface RawEventSearchOptions {
   startTime?: number;
   endTime?: number;
   limit?: number;
+  agentId?: string;
   /** Declared once, in EventStore, where the two orders are explained. */
   orderBy?: RawEventOrder;
 }

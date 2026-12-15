@@ -13,6 +13,7 @@ import type {
   OrderingConfidence,
   StreamType,
 } from '../types/index.js';
+import { eventsVisibleToAgent } from '../agent/AgentScopeRules.js';
 import { assertLocalDate, localDateFor, resolveProjectClockContext } from '../utils/LocalDateContext.js';
 
 export interface ProjectionCheckpoint {
@@ -1069,10 +1070,14 @@ export class EventStore {
       startTime?: number;
       endTime?: number;
       limit?: number;
+      agentId?: string;
       orderBy?: RawEventOrder;
     } = {},
   ): MemoryEvent[] {
     const limit = Math.max(1, Math.min(options.limit ?? 20, 200));
+    const agent = options.agentId?.trim() || undefined;
+    const fetchLimit = agent ? -1 : limit;
+    const finish = (rows: any[]): MemoryEvent[] => { const mapped = rows.map((row) => this.mapRow(row)); return agent ? mapped.filter((event) => eventsVisibleToAgent([event], agent)).slice(0, limit) : mapped; };
     const ftsQuery = this.toRawEventFtsQuery(query);
     if (!ftsQuery) return [];
 
@@ -1090,8 +1095,8 @@ export class EventStore {
         WHERE t.term = ?${scope.sql}
         ORDER BY t.global_seq ${order}, t.event_id ${order}
         LIMIT ?
-      `).all(cjkTerm, ...scope.params, limit) as any[];
-      if (rows.length > 0 || this.cjkIndexComplete()) return rows.map((row) => this.mapRow(row));
+      `).all(cjkTerm, ...scope.params, fetchLimit) as any[];
+      if (rows.length > 0 || this.cjkIndexComplete()) return finish(rows);
     }
 
     const exactOrder = options.orderBy === 'relevance'
@@ -1107,16 +1112,17 @@ export class EventStore {
       WHERE memory_events_fts MATCH ?${scope.sql}
       ORDER BY ${exactOrder}
       LIMIT ?
-    `).all(ftsQuery, ...scope.params, limit) as any[];
-    if (exact.length > 0) return exact.map((row) => this.mapRow(row));
+    `).all(ftsQuery, ...scope.params, fetchLimit) as any[];
+    if (exact.length > 0) return finish(exact);
 
-    const loose = this.boundedRawEventCandidates(query, options, limit);
-    if (loose.length > 0) return loose.map((row) => this.mapRow(row));
+    const loose = this.boundedRawEventCandidates(query, options, fetchLimit);
+    if (loose.length > 0) return finish(loose);
 
-    const indexed = this.cjkPostingSearch(query, options, limit);
-    if (indexed) return indexed.map((row) => this.mapRow(row));
+    const indexed = this.cjkPostingSearch(query, options, fetchLimit);
+    if (indexed) return finish(indexed);
 
-    return this.fallbackRawTextSearch(query, options, limit);
+    const fallback = this.fallbackRawTextSearch(query, options, fetchLimit);
+    return agent ? fallback.filter((event) => eventsVisibleToAgent([event], agent)).slice(0, limit) : fallback;
   }
 
   private rawEventScopeConditions(options: {
@@ -1511,7 +1517,7 @@ export class EventStore {
   ): any[] {
     const tokens = [...new Set(this.rawEventFtsOrTokens(query))].slice(0, 12);
     if (tokens.length === 0) return [];
-    const cap = Math.max(limit * 8, 64);
+    const cap = limit < 0 ? -1 : Math.max(limit * 8, 64);
     const order = options.orderBy === 'relevance' ? 'DESC' : 'ASC';
     const columns = MEMORY_EVENT_COLUMNS.split(',').map((column) => `e.${column.trim()}`).join(', ');
     const scope = this.rawEventScopeConditions(options);
@@ -1548,7 +1554,7 @@ export class EventStore {
         || (options.orderBy === 'relevance'
           ? String(right.row.event_id).localeCompare(String(left.row.event_id))
           : String(left.row.event_id).localeCompare(String(right.row.event_id))))
-      .slice(0, limit)
+      .slice(0, limit < 0 ? Number.MAX_SAFE_INTEGER : limit)
       .map((candidate) => candidate.row);
   }
 
@@ -1619,7 +1625,7 @@ export class EventStore {
     const cjk = /^[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]{2,}$/u;
     if (!tokens.every((token) => cjk.test(token)) || !this.cjkIndexComplete()) return null;
     const scope = this.rawEventScopeConditions(options);
-    const cap = Math.max(limit * 8, 64);
+    const cap = limit < 0 ? -1 : Math.max(limit * 8, 64);
     const statement = this.db.query(`
       SELECT t.event_id AS event_id, t.global_seq AS global_seq
       FROM memory_event_cjk_terms t
@@ -1642,7 +1648,7 @@ export class EventStore {
         right.matched - left.matched
         || (relevance ? right.globalSeq - left.globalSeq : left.globalSeq - right.globalSeq)
         || (relevance ? right.eventId.localeCompare(left.eventId) : left.eventId.localeCompare(right.eventId)))
-      .slice(0, limit);
+      .slice(0, limit < 0 ? Number.MAX_SAFE_INTEGER : limit);
     if (ordered.length === 0) return [];
     const columns = MEMORY_EVENT_COLUMNS.split(',').map((column) => `e.${column.trim()}`).join(', ');
     const rows = this.db.query(`SELECT ${columns} FROM memory_events e WHERE e.event_id IN (${ordered.map(() => '?').join(',')})`)
