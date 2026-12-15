@@ -43,6 +43,7 @@ export interface HttpFaceOptions {
   companionAvatar?: () => string;
   goal?: HttpGoalFace;
   life?: () => unknown;
+  emotion?: () => unknown;
   webChannel?: () => {
     handle(request: Request, remoteAddress?: string): Promise<Response | null>;
     uiContribution?(): { id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' };
@@ -84,7 +85,7 @@ async function openObservatory(
   credentials?: HttpCredentialFace,
   channels?: HttpChannelFace,
   goal?: HttpGoalFace,
-  ui?: { life?: () => unknown; slots: () => Array<{ id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' }>; name: () => string; avatar: () => string },
+  ui?: { life?: () => unknown; emotion?: () => unknown; slots: () => Array<{ id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' }>; name: () => string; avatar: () => string },
 ): Promise<{ db: Database; handle: (request: Request, remoteAddress?: string) => Promise<Response | null> } | undefined> {
   if (!dbPath || dbPath === ':memory:' || dbPath.startsWith('file:')) return undefined;
   const db = new Database(dbPath, { readonly: true });
@@ -108,6 +109,7 @@ async function openObservatory(
       channels,
       goal,
       life: ui?.life,
+      emotion: ui?.emotion,
       candidates: createObservatoryCandidateFace(kernel as MemoryKernel),
       uiSlots: ui?.slots,
       companionName: ui?.name,
@@ -137,6 +139,7 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
     name: () => options.companionName?.() ?? 'Cog',
     avatar: () => options.companionAvatar?.() ?? 'C',
     life: options.life,
+    emotion: options.emotion,
   });
   const httpServer = Bun.serve({
     port: options.port,

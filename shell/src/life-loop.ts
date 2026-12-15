@@ -2,7 +2,6 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { localDateFor } from 'cogmem';
 import type { CompanionShell } from './app.ts';
-
 export interface LifeEntry {
   at: number;
   item: 'diary' | 'memory-review' | 'notes' | 'external';
@@ -11,7 +10,6 @@ export interface LifeEntry {
   tokens: number;
   outcome?: string;
 }
-
 interface LifeState {
   lastRunAt: number;
   cursor: number;
@@ -20,13 +18,11 @@ interface LifeState {
   spent: number;
   sourceIndex: number;
 }
-
 const ITEMS: LifeEntry['item'][] = ['diary', 'memory-review', 'notes', 'external'];
 const QUIET_ITEMS: LifeEntry['item'][] = ['diary', 'notes'];
 const RUN_EVERY_MS = 6 * 60 * 60_000;
 const MAX_ENTRIES = 100;
 const DAILY_TOKEN_BUDGET = 400;
-
 function publicUrl(raw: string): URL | undefined {
   try {
     const url = new URL(raw);
@@ -36,21 +32,17 @@ function publicUrl(raw: string): URL | undefined {
     return url;
   } catch { return undefined; }
 }
-
 export class LifeLoop {
   private readonly path: string;
   constructor(private readonly shell: CompanionShell) {
     this.path = join(shell.config.dataDir, 'life.json');
   }
-
   enabled(): boolean {
     return process.env.COG_LIFE_LOOP !== 'off';
   }
-
   entries(limit = 20): LifeEntry[] {
     return this.read().entries.slice(-limit).reverse();
   }
-
   async tick(at = this.shell.now()): Promise<void> {
     if (!this.enabled() || this.shell.machine.state !== 'IDLE') return;
     const state = this.read();
@@ -74,7 +66,6 @@ export class LifeLoop {
     state.entries = state.entries.slice(-MAX_ENTRIES);
     this.write(state);
   }
-
   private async diary(state: LifeState, at: number): Promise<void> {
     const open = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now: at, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
     const fallback = `生活记录：今天有 ${open.length} 件未完成的事，我先整理自己的笔记。`;
@@ -94,14 +85,12 @@ export class LifeLoop {
     state.entries.push({ at, item: 'diary', summary, tokens: tokens || Math.ceil(summary.length / 2) });
     this.shell.trace.append('life_diary', { projectId: this.shell.config.projectId, summary }, at);
   }
-
   private notes(state: LifeState, at: number): void {
     const summary = '生活记录：把最近的线索按人物、地点、时间重新摆了一遍。';
     this.shell.backend.recordRuntimeText({ projectId: this.shell.config.projectId, kind: 'life.note', text: summary });
     state.entries.push({ at, item: 'notes', summary, tokens: Math.ceil(summary.length / 2) });
     this.shell.trace.append('life_notes', { projectId: this.shell.config.projectId }, at);
   }
-
   private async memoryReview(state: LifeState, at: number): Promise<void> {
     const due = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now: at, limit: 20, statuses: ['due_soon', 'overdue'] }).filter((entry) => entry.surfacedAt === undefined);
     if (due.length === 0) {
@@ -120,7 +109,6 @@ export class LifeLoop {
     }
     this.shell.trace.append('life_memory_review', { projectId: this.shell.config.projectId, outcome, commitmentId: target.commitmentId }, at);
   }
-
   private async external(state: LifeState, at: number): Promise<void> {
     const path = join(this.shell.config.dataDir, 'life-sources.json');
     if (!existsSync(path)) { state.entries.push({ at, item: 'external', summary: '生活记录：还没有接外部内容源。', tokens: 8 }); return; }
@@ -138,19 +126,18 @@ export class LifeLoop {
         const text = html.replace(/<script[\s\S]*?<\/script>/giu, ' ').replace(/<style[\s\S]*?<\/style>/giu, ' ').replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 200);
         state.sourceIndex = index + 1;
         state.entries.push({ at, item: 'external', summary: `生活记录：看了 ${source.name ?? source.url.href}：${text.slice(0, 80)}`, source: source.url.href, tokens: Math.ceil(text.length / 2) });
+        this.shell.emotion.note('life', '看到外部内容', '看了点外面的东西，心情松一点。', 'good', 'normal', at);
         return;
       } catch { failures.push(source.name ?? source.url.href); }
     }
     state.entries.push({ at, item: 'external', summary: `生活记录：外部源都没连上（${failures.slice(0, 3).join('、')}）。`, tokens: 8 });
   }
-
   private quiet(at: number): boolean {
     const configured = this.shell.config.quiet;
     const window = configured && typeof configured === 'object' ? configured : { startHour: 22, endHour: 6 };
     const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: this.shell.config.timeZone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(at)));
     return window.startHour < window.endHour ? hour >= window.startHour && hour < window.endHour : hour >= window.startHour || hour < window.endHour;
   }
-
   private read(): LifeState {
     try {
       const parsed = existsSync(this.path) ? JSON.parse(readFileSync(this.path, 'utf8')) as Partial<LifeState> : {};
@@ -159,7 +146,6 @@ export class LifeLoop {
       return { lastRunAt: 0, cursor: 0, entries: [], day: '', spent: 0, sourceIndex: 0 };
     }
   }
-
   private write(state: LifeState): void {
     try { writeFileSync(this.path, `${JSON.stringify(state)}\n`, { mode: 0o600 }); } catch {}
   }

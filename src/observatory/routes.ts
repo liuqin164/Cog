@@ -29,6 +29,7 @@ export interface ObservatoryRouteOptions {
   companionAvatar?: () => string;
   goal?: ObservatoryGoalFace;
   life?: () => unknown;
+  emotion?: () => unknown;
 }
 export type ObservatoryUiGroup = 'chat' | 'memory' | 'settings';
 export interface ObservatoryUiSlot {
@@ -409,6 +410,7 @@ export function createObservatoryRoutes(
         return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500, acceptEncoding);
       }
     }
+    if (url.pathname === '/observatory/emotion') { if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET, HEAD' } }); return jsonResponse(options.emotion?.() ?? { current: null, history: [] }, 200, acceptEncoding); }
     if (url.pathname === '/observatory/life') {
       if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
       return jsonResponse(options.life?.() ?? { entries: [] }, 200, acceptEncoding);

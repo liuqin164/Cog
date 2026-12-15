@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ChannelContract, createMemoryKernel, GoalBook, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
 import { LifeLoop } from './life-loop.ts';
+import { EmotionStore } from './emotion.ts';
 import { ProactivityFilter } from './proactivity.ts';
 import { defaultShellConfig, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
 import { ensureWorkspaceDirectory } from './workspace.ts';
@@ -134,6 +135,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   readonly upgradeAdmin: UpgradeAdmin;
   readonly statusFace: StatusFace;
   readonly selfCare: SelfCare;
+  readonly emotion: EmotionStore;
   readonly contextLanes: ContextLanes;
   readonly runLoop: RunLoop;
   readonly progressWatchdog: ProgressWatchdog;
@@ -331,6 +333,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     });
     this.upgradeAdmin = new UpgradeAdmin(this);
     this.selfCare = new SelfCare(this);
+    this.emotion = new EmotionStore(this.config.dataDir);
     this.statusFace = new StatusFace(this);
     this.contextLanes = new ContextLanes(this);
     this.runLoop = new RunLoop(this);
@@ -595,6 +598,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         companionName: () => readCompanionName(this.config.dataDir) ?? this.config.companionName,
         companionAvatar: () => companionAvatar(readCompanionName(this.config.dataDir) ?? this.config.companionName),
         life: () => ({ entries: this.lifeLoop.entries(50) }),
+        emotion: () => ({ current: this.emotion.current(this.now()), history: this.emotion.history() }),
         channels: this.channelRegistry,
         webChannel: () => (this.host.hasService('webChannel') ? this.host.getService<{ handle(request: Request, remoteAddress?: string): Promise<Response | null> }>('webChannel') : undefined),
       });
@@ -971,6 +975,8 @@ export class CompanionShell implements ShellControl, AttachShell {
     return this.contextLanes.targetTokens();
   }
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
+    if (/(重置心情|心情重置|别不开心了|重新开始心情)/u.test(text)) { this.emotion.reset(this.now()); return this.directReply('好，心情重置为平静，重新出发。', text); }
+    const emotionBefore = this.emotion.observeUser(text, this.now());
     const pending = this.currentProposals().filter((proposal) => proposal.status === 'pending' && (proposal.kind === undefined || proposal.kind === 'command' || proposal.kind === 'plugin'));
     const normalized = text.trim().replace(/[。.!！,，\s]+$/u, '');
     const confirmAll = /^(?:全部确认|都确认|全确认)$/u.test(normalized);
@@ -1094,6 +1100,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     if (dateText) { if (tentative.length > 1 && namedDate === undefined) { this.pendingTentativeText = text; const runId = `tentative-${Date.now().toString(36)}`; const assistantText = `日期对应多条暂定承诺，请指明是哪一条：\n${tentative.map((entry) => `- ${entry.content}`).join('\n')}`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } }
     if (this.pendingTentativeText !== undefined && !/(?:\d{1,2}月\d{1,2}[日号]|\d{1,2}号)/u.test(text)) { const storedText = this.pendingTentativeText; const tentative = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }).filter((entry) => entry.dueAt === undefined && entry.dueCondition !== undefined); const named = tentative.filter((entry) => text.split(/[，,。！？\s]+/u).some((part) => part.length >= 2 && entry.content.includes(part.replace(/那条|这条|这个|那个/gu, '')))); if (named.length === 1) { const runId = `tentative-${Date.now().toString(36)}`; const ev = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined; if (ev?.event_id) { const pinned = this.kernel.commitments.rescheduleFromText({ projectId: this.config.projectId, text: storedText, evidenceEventId: ev.event_id, commitmentId: named[0]!.commitmentId, now: this.now() }); if (pinned) { this.pendingTentativeText = undefined; const assistantText = `已把「${pinned.content}」钉到 ${new Date(pinned.dueAt!).toISOString()}。`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } } } }
     const summary = await this.runLoop.submit(text, channel, onRunStart);
+    if (summary) { if (summary.stopReason === 'run_error' || summary.stopReason === 'run_aborted') this.emotion.observeOutcome(false, this.now()); else if ((summary.toolCalls?.length ?? 0) > 0 && emotionBefore.mood !== 'low') this.emotion.observeOutcome(true, this.now()); }
     if (summary && summary.assistantText.trim() === '' && (summary.toolCalls?.length ?? 0) > 0) { summary.assistantText = '这一轮工具跑完后没有拿到可读结果，我还没法确认内容；请把文件路径或正文贴过来，我再逐句看。'; summary.lastAssistantText = summary.assistantText; } if (summary && summary.assistantText.trim() === '' && (summary.toolCalls?.length ?? 0) > 10) { summary.assistantText = '这轮我查了太多记忆条目，没能收敛成完整回答，我先不乱编。你想回顾哪一块（工作/年糕/家里）？说一声我只查那块再答。'; summary.lastAssistantText = summary.assistantText; } if (summary && /asked for a tool this session doesn't have/iu.test(summary.assistantText)) { summary.assistantText = '实时查询需要工作模式里的取数工具；请再发一句“用工作模式查一下今天名古屋天气”或“用 browser_fetch 查这个页面”，我会带来源回答，不编造实时信息。'; summary.lastAssistantText = summary.assistantText; }
     if (!summary || !/(?:改成|改为|改到)/u.test(text) && !/^\s*第\s*[一二三1-3]\s*(?:条|个)\s*[。.!！]?\s*$/u.test(text)) return summary;
     try {

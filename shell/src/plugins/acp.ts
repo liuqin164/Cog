@@ -2,12 +2,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { NativePlugin } from './host.ts';
-
 export interface AcpAgentConfig { command: string; args?: string[]; cwd?: string; env?: Record<string, string> }
 interface AcpConfig { agents: Record<string, AcpAgentConfig>; maxConcurrent: number }
 interface JsonRpcMessage { jsonrpc?: '2.0'; id?: number | string; method?: string; params?: any; result?: any; error?: { code: number; message: string } }
 interface AcpResult { agent: string; sessionId?: string; text: string; stopReason?: string; protocolVersion?: number; elapsedMs: number; cached?: boolean }
-
 export function readAcpConfig(dataDir: string): AcpConfig {
   const path = join(dataDir, 'acp.json');
   if (!existsSync(path)) return { agents: {}, maxConcurrent: 2 };
@@ -22,13 +20,11 @@ export function readAcpConfig(dataDir: string): AcpConfig {
   const limit = Number(parsed.maxConcurrent);
   return { agents: clean, maxConcurrent: Number.isInteger(limit) && limit >= 1 && limit <= 8 ? limit : 2 };
 }
-
 const slots = new Map<string, { active: number; queue: Array<() => void> }>();
 async function withSlot<T>(key: string, limit: number, timeoutMs: number, action: () => Promise<T>): Promise<T> { const slot = slots.get(key) ?? { active: 0, queue: [] }; slots.set(key, slot); if (slot.active >= limit) await new Promise<void>((resolve, reject) => { let timer: ReturnType<typeof setTimeout> | undefined; const waiter = (): void => { if (timer) clearTimeout(timer); resolve(); }; timer = setTimeout(() => { const index = slot.queue.indexOf(waiter); if (index >= 0) slot.queue.splice(index, 1); reject(new Error('acp_queue_timeout')); }, timeoutMs); slot.queue.push(waiter); }); slot.active += 1; try { return await action(); } finally { slot.active -= 1; slot.queue.shift()?.(); } }
 function cachePath(dataDir: string, key: string): string {
   return join(dataDir, 'acp-results', `${createHash('sha256').update(key).digest('hex')}.json`);
 }
-
 async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>, timeoutMs: number, workdir?: string, allowPermissions = false, signal?: AbortSignal): Promise<AcpResult> {
   const started = Date.now();
   const child = Bun.spawn({ cmd: [config.command, ...(config.args ?? [])], stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', ...(workdir ?? config.cwd ? { cwd: workdir ?? config.cwd } : {}), ...(config.env ? { env: { ...process.env, ...config.env } } : {}) });
@@ -91,7 +87,6 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
     await Promise.race([reader, new Promise((resolve) => setTimeout(resolve, 100))]);
   }
 }
-
 export function acpPlugin(options: { dataDir: string; workspace?: string }): NativePlugin {
   return {
     name: 'acp',

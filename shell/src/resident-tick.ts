@@ -438,7 +438,6 @@ export class ResidentTick {
     const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: this.shell.config.timeZone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(at)));
     return hour >= 22 || hour < 6;
   }
-
   private reportHealth(at: number): void {
     try {
       this.shell.kernel.health.check({ now: at });
