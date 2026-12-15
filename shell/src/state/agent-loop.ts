@@ -86,6 +86,7 @@ function snapshotInput(input: unknown): unknown {
 }
 export const DEFAULT_MAX_IDLE_TURNS = 4;
 const MAX_NO_OUTPUT_TURNS = 25;
+const MAX_TOOL_ROUNDS = 8;
 async function emitToolStart(context: ToolCallPipelineContext, call: ToolCall): Promise<void> {
   await context.bus.emit('tool_execution_start', { type: 'tool_execution_start', toolCallId: call.toolCallId, toolName: call.toolName, input: call.input }, { runId: context.runId });
 }
@@ -278,6 +279,8 @@ export class AgentRuntime {
     const allToolCalls: ToolCall[] = [];
     const allToolResults: ToolResult[] = [];
     const seenToolOutputs = new Map<string, string>();
+    const seenToolResults = new Map<string, { result: ToolResult; terminate: boolean }>();
+    let forceAnswer = false;
     const maxIdleTurns = this.options.maxIdleTurns ?? DEFAULT_MAX_IDLE_TURNS;
     let idleTurns = 0;
     let noOutputTurns = 0;
@@ -319,7 +322,7 @@ export class AgentRuntime {
           model: this.options.provider.model,
         };
         const requestUpdate = (await this.options.bus.pipeline('prepareRequest', requestSeed, { runId: input.runId, turnIndex })) as RequestUpdate | undefined;
-        const request = requestUpdate && typeof requestUpdate === 'object' ? { ...requestSeed, ...requestUpdate } : requestSeed;
+        const request = requestUpdate && typeof requestUpdate === 'object' ? { ...requestSeed, ...requestUpdate } : requestSeed; if (forceAnswer) request.tools = [];
         const handlerMessages = requestUpdate?.messages !== requestSeed.messages ? requestUpdate?.messages : undefined;
         const executableTools = (input.allowedTools === undefined ? (request.tools ?? this.options.tools.list()) : this.options.tools.list()).map((tool) => tool.name);
         if (!this.declaredTools) this.declaredTools = new Set(executableTools);
@@ -488,6 +491,7 @@ export class AgentRuntime {
           signal,
         };
         const batchTerminates: boolean[] = [];
+        const pendingSeen: Array<[string, { result: ToolResult; terminate: boolean }]> = [];
         for (const call of turn.toolCalls) {
           allToolCalls.push(call);
           if (truncated) {
@@ -496,11 +500,23 @@ export class AgentRuntime {
             allToolResults.push(refused);
             continue;
           }
+          const dedupeKey = `${call.toolName}\u0000${JSON.stringify(call.input ?? null)}`;
+          const cached = seenToolResults.get(dedupeKey);
+          if (cached) {
+            const reused: ToolResult = { ...cached.result, toolCallId: call.toolCallId };
+            batchTerminates.push(cached.terminate);
+            toolResults.push(reused);
+            allToolResults.push(reused);
+            this.options.trace?.append('tool_call_deduplicated', { runId: input.runId, turnIndex, toolName: call.toolName }, this.clock());
+            continue;
+          }
           const executed = await executeToolCall(pipeline, call);
+          pendingSeen.push([dedupeKey, { result: executed.result, terminate: executed.terminate }]);
           batchTerminates.push(executed.terminate);
           toolResults.push(executed.result);
           allToolResults.push(executed.result);
         }
+        for (const [key, entry] of pendingSeen) seenToolResults.set(key, entry);
         if (batchTerminates.length > 0 && batchTerminates.every(Boolean)) terminateRequested = true;
         for (const toolResult of toolResults) {
           context.append({
@@ -543,6 +559,7 @@ export class AgentRuntime {
           idleTurns += 1;
         }
         if (assistantDraft.content.trim() === '') noOutputTurns += 1; else noOutputTurns = 0;
+        if (!forceAnswer && turns >= MAX_TOOL_ROUNDS && turn.toolCalls.length > 0) { forceAnswer = true; context.append({ role: 'system', content: '工具调用轮次已达上限。请停止调用工具，直接基于已经拿到的结果回答主人；缺什么就诚实说明。' }); this.options.trace?.append('tool_rounds_capped', { runId: input.runId, turnIndex, turns }, this.clock()); }
         if (terminateRequested || decision?.action === 'end') {
           stopReason = 'run_complete';
           break;
