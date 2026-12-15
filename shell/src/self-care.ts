@@ -39,7 +39,7 @@ export class SelfCare {
       const memory = this.memory();
       const day = this.shell.statusFace.localDay(at);
       if (memory.day === day) return;
-      const allowed = conditions.filter((condition) => this.allowed(condition, memory, at));
+      const allowed = conditions.filter((condition) => condition.key !== 'needs_confirmation' && condition.key !== 'backlog_flat').filter((condition) => this.allowed(condition, memory, at));
       if (allowed.length === 0) return;
       const text = `${allowed.map((condition) => condition.text).join('；')}。`;
       const quiet = this.quiet(at);

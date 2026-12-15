@@ -146,6 +146,7 @@ export class PluginProposals {
     if (!provide || !inject || !data) {
       return reject('plugin_permissions_required: provide/inject/data 必须都是字符串数组');
     }
+    if (provide.some((entry) => entry.startsWith('tool:'))) return reject('plugin_provide_tool: 工具由 ctx.registerTool 注册，不要写进 permissions.provide');
     if (new Set(provide).size !== provide.length || new Set(inject).size !== inject.length) {
       return reject('plugin_permissions_invalid: provide/inject 不得重复');
     }
