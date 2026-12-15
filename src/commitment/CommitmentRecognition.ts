@@ -377,9 +377,9 @@ export function recognizeCommitments(input: { text: string;
     if (ownDay) inheritedDay = ownDay;
     const dueText = inheritedDay && !ownDate ? `${inheritedDay}${prose}` : prose;
     if (CORRECTION.test(prose)) continue;
-    const recordRequest = roleOwner === 'user' && /^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?/u.test(prose);
+    const recordRequest = roleOwner === 'user' && /^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?/u.test(prose);
     const screened = recordRequest
-      ? prose.replace(/^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记住|记录一下)\s*[：:，,]?\s*/u, '')
+      ? prose.replace(/^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?\s*/u, '')
       : prose;
     if (isRefused(screened)) continue;
     const lead = /提前\s*(半|[\d一二三四五六七八九十两]+)\s*个?\s*(小时|分钟|分)(?:提醒|叫我|通知)/u.exec(prose);
@@ -413,13 +413,13 @@ export function recognizeCommitments(input: { text: string;
     }
     const jointNoDate = /(?:^|[，,])\s*(?:我|我们)?\s*(?:和|跟|与)\s*[\p{Script=Han}]{1,4}(?:、[\p{Script=Han}]{1,4})*\s*(?:一起|共同)?\s*(?:交|做|参加|完成|去)/u.test(prose); if (roleOwner === 'user' && jointNoDate && ACTION.test(prose) && !THIRD_PARTY.test(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); if (due.dueAt === undefined && due.dueCondition === undefined) { emit({ owner: 'user', content, dueAt: undefined, confidence: 'tentative' }); continue; } }
     const subjectDroppedJapanese = roleOwner === 'user' && JA_FUTURE.test(prose) && JA_ACTION.test(prose);
-    const subjectDroppedChinese = roleOwner === 'user' && ((SUBJECTLESS_TIME.test(prose) && FUTURE.test(prose) && ACTION.test(prose)) || (RELATIVE_DURATION.test(prose) && ACTION.test(prose)) || (/^(?:每|每个)(?:周|星期|天|日|月|年)/u.test(prose) && ACTION.test(prose)));
+    const subjectDroppedChinese = roleOwner === 'user' && ((SUBJECTLESS_TIME.test(screened) && FUTURE.test(screened) && ACTION.test(screened)) || (RELATIVE_DURATION.test(prose) && ACTION.test(prose)) || (/^(?:每|每个)(?:周|星期|天|日|月|年)/u.test(prose) && ACTION.test(prose)));
     const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose) || subjectDroppedJapanese || subjectDroppedChinese;
     if (roleOwner === 'agent' && AGENT_RECEIVES_ACTION.test(prose)) continue;
     if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose) || RELATIVE_DURATION.test(prose)) && ACTION.test(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       emit({ owner: roleOwner, content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: due.dueCondition ? 'tentative' : 'explicit', ...(/(?:每周|每星期|每个星期|每礼拜)/u.test(prose) ? { recurrenceDays: 7 } : (/(?:每天|每日|每早|每晚)/u.test(prose) ? { recurrenceDays: 1 } : (/(?:每月|每个月)/u.test(prose) ? { recurrenceMonths: 1, recurrenceDay: chineseNumber(/(?:每月|每个月)\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(prose)?.[1] ?? '1') } : (/(?:每年)/u.test(prose) ? { recurrenceYears: 1, recurrenceMonth: chineseNumber(/(?:每年)\s*([\d一二三四五六七八九十两]{1,2})\s*月/u.exec(prose)?.[1] ?? '1'), recurrenceDay: chineseNumber(/(?:每年)\s*[\d一二三四五六七八九十两]{1,2}\s*月\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(prose)?.[1] ?? '1') } : {})))), ...(RELATIVE_DURATION.test(prose) ? { relativeMinutes: true } : {}), });
     } }
-  return out.filter((signal) => !/^(?:(?:明天|今天|后天|下周|这周|回头|以后|改天|待会|稍后|晚点|等会)\s*)?(?:继续|再说|再聊|再弄|再看|看看|处理|弄|做|写|说)\s*(?:吧|啊|了)?$/u.test(signal.content.trim()) && !(/提醒我/u.test(signal.content) && signal.owner === 'user' && signal.dueAt !== undefined && /(?:下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天])/u.test(signal.content) && !/(?:\d{1,2}\s*[:：]\s*\d{2}|[一二三四五六七八九十两\d]+\s*点|分钟|小时)/u.test(signal.content)));
+  return out.filter((signal) => !/^(?:(?:明天|今天|后天|下周|这周|回头|以后|改天|待会|稍后|晚点|等会)\s*)?(?:继续|再说|再聊|再弄|再看|看看|处理|弄|做|写|说)\s*(?:吧|啊|了)?$/u.test(signal.content.trim()) && !(/(?:提醒我|记着|记一下|记下|记住|帮我记)/u.test(signal.content) && signal.owner === 'user' && signal.dueAt !== undefined && /(?:下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天])/u.test(signal.content) && !/(?:\d{1,2}\s*[:：]\s*\d{2}|[一二三四五六七八九十两\d]+\s*点|分钟|小时)/u.test(signal.content)));
 }
 export function recognizeCommitment(input: { text: string;
   role: MemoryEventRole;

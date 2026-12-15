@@ -126,7 +126,7 @@ export class ContextLanes {
       return '';
     }
   }
-  private lifeBlock(at = this.shell.now()): string { try { const entries = this.shell.lifeLoop.entries(8); if (entries.length === 0) return '<life-log>none yet</life-log>'; return ['<life-log>', ...entries.map((e) => `- ${new Date(e.at).toLocaleString('zh-CN', { timeZone: this.shell.config.timeZone })} · ${e.item}${e.source ? ` · 来源 ${e.source}` : ''} · ${e.summary}`), '</life-log>'].join('\n'); } catch { return ''; } } private selfStateBlock(): string {
+  private lifeBlock(at = this.shell.now()): string { try { const entries = this.shell.lifeLoop.entries(20); if (entries.length === 0) return '<life-log>none yet</life-log>'; return ['<life-log>', ...entries.map((e) => `- ${new Date(e.at).toLocaleString('zh-CN', { timeZone: this.shell.config.timeZone })} · ${e.item}${e.source ? ` · 来源 ${e.source}` : ''} · ${e.summary}`), '</life-log>'].join('\n'); } catch { return ''; } } private selfStateBlock(): string {
     const now = this.shell.now();
     const context = this.shell.clock?.timeContext(now);
     const name = plain(readCompanionName(this.shell.config.dataDir) ?? this.shell.config.companionName, 80);
@@ -146,7 +146,7 @@ export class ContextLanes {
     } else {
       lines.push('next wake: none scheduled');
     }
-    lines.push(proposals.length === 0 ? 'pending proposals: none' : `pending proposals: ${proposals.length}`, ...proposals.map((proposal) => `- ${proposalTitle(proposal)}`));
+    lines.push(proposals.length === 0 ? 'pending proposals: none' : `pending proposals: ${proposals.length}`, ...proposals.map((proposal) => `- ${proposalTitle(proposal)}`)); lines.push(`plugins loaded: ${this.shell.pluginResults.filter((p) => p.status === 'loaded').map((p) => p.name ?? p.spec).join(', ') || 'none'}`);
     lines.push(`run budget: ${this.shell.config.runBudgetEnabled ? 'on' : 'off'}`, `today's tokens: ${this.shell.statusFace.dailySpent(now)} / ${this.shell.config.dailyBudget.maxTokensPerDay}`, '</self-state>');
     return lines.join('\n');
   }
