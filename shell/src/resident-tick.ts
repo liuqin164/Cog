@@ -403,7 +403,7 @@ export class ResidentTick {
         sourceRefs: prior.sourceRefs,
         now: this.shell.now(),
       });
-      this.shell.trace.append('surfacing_feedback', { projectId: this.shell.config.projectId, candidateId: prior.candidateId, outcome });
+      this.shell.trace.append('surfacing_feedback', { projectId: this.shell.config.projectId, candidateId: prior.candidateId, outcome }); if (outcome === 'engaged') this.shell.emotion.note('surfacing_accepted', '主人回应了主动消息', '他听见了，我也高兴。', 'good', 'normal', this.shell.now());
     } catch (error) {
       this.shell.trace.append('surfacing_feedback_failed', { candidateId: prior.candidateId, outcome, message: error instanceof Error ? error.message : String(error) });
     }
@@ -421,7 +421,7 @@ export class ResidentTick {
     const projectId = this.shell.config.projectId;
     for (const entry of this.shell.backend.surfacingPending({ projectId })) {
       if (lastActiveAt < entry.deliveredAt || at - entry.deliveredAt < SURFACING_FEEDBACK_RULES.ignoreAfterMs) continue;
-      this.shell.trace.append('surfacing_ignored', {
+      this.shell.emotion.note('surfacing_ignored', '主动消息被主人忽略', '可能时机不对，我先安静点。', 'low', 'normal', at); this.shell.trace.append('surfacing_ignored', {
         projectId,
         candidateId: entry.candidateId,
         deliveredAt: entry.deliveredAt,

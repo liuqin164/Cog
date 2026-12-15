@@ -133,7 +133,7 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
       const web = options.webChannel?.()?.uiContribution?.();
       if (web) slots.push(web);
       if (options.channels) slots.push({ id: 'channels', label: '渠道', script: '/observatory/channels.js', style: '/observatory/channels.css', group: 'settings' as const });
-      if (options.life) slots.push({ id: 'life', label: '生活', script: '/observatory/life.js', group: 'memory' as const });
+      if (options.life) slots.push({ id: 'life', label: '生活', script: '/observatory/life.js', group: 'memory' as const }); if (options.emotion) slots.push({ id: 'emotion', label: '情绪', script: '/observatory/emotion.js', group: 'memory' as const });
       return slots;
     },
     name: () => options.companionName?.() ?? 'Cog',

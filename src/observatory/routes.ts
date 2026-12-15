@@ -106,6 +106,7 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/observatory/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/channels.js': { file: 'channels.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/life.js': { file: 'life.js', type: 'text/javascript; charset=utf-8' },
+  '/observatory/emotion.js': { file: 'emotion.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/channels.css': { file: 'channels.css', type: 'text/css; charset=utf-8' },
   '/observatory/three.bundle.js': { file: 'three.bundle.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/three.LICENSE': { file: 'three.LICENSE', type: 'text/plain; charset=utf-8' },

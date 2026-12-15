@@ -9,7 +9,7 @@ const MAX_ASSIGNMENT_FINDINGS = 600;
 const RESUME_BACKOFF_BASE_MS = 5 * 60_000;
 const RESUME_BACKOFF_CAP_MS = 6 * 60 * 60_000;
 const MAX_FAILED_INBOUND = 20;
-const CHAT_TOOLS = ['memory', 'propose_command', 'propose_soul_edit'] as const;
+const CHAT_TOOLS = ['memory', 'propose_command', 'propose_soul_edit', 'ask_user'] as const;
 const CHAT_MEMORY_CAP = 3;
 export type RunLane = 'chat' | 'work';
 type ExitClass = 'normal' | 'budget' | 'idle' | 'error' | 'kill' | 'suspension';
@@ -502,7 +502,7 @@ export class RunLoop {
     this.shell.pendingQuestion = undefined;
     const current = this.shell.machine.runtime.openAssignment;
     const assignment = current?.id === this.detachedAssignmentId ? undefined : current;
-    if (tier !== 'work') return summary.stopReason;
+    if (tier !== 'work' && this.shell.runLane !== 'chat') return summary.stopReason;
     if (summary.stopReason === 'run_complete' && question && this.detachedAssignmentId === undefined) {
       const suspension: Suspension = { id: `suspension-${this.shell.now().toString(36)}-${randomUUID().slice(0, 8)}`, kind: 'question', assignmentId: assignment?.id ?? '', createdAt: this.shell.now(), runId: summary.runId, question };
       this.shell.machine.updateRuntime({ suspension, ...(assignment ? { openAssignment: { ...assignment, lastRunId: summary.runId, stoppedAt: this.shell.now(), nextStep: 'continue the open task with the answer' } } : {}) });
