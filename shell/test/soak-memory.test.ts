@@ -2,7 +2,7 @@
  * #226 soak discriminator — the criteria are frozen here, before any run:
  *
  *   warmup:        first 20 cycles discarded (JIT, lazy imports, first fills)
- *   sampling:     every 2 cycles after warmup, 50 samples (cycles 20, 22, … 118)
+ *   sampling:     every cycle after warmup, 100 samples (cycles 20, 21, … 119)
  *   sample:       Bun.gc(true), then process.memoryUsage().rss and .heapUsed
  *   judgement:    rss end-to-end (last sample − first sample) < 96 MiB
  *                 heap slope < 64 KiB/cycle, Theil–Sen (median of pairwise slopes)
@@ -31,10 +31,10 @@
  *                 synthetic 128 KiB-Gaussian series with 5% × 4 MiB spikes (20,000 runs), OLS-10
  *                 had 14.4 KiB/cycle SD, 2.1% false trips at a leak-free 29k slope and 12.2% at
  *                 60k, and missed a 68k leak 18.2% of the time; the CI readings 65,685 and
- *                 71,968 are that tail, not a leak. The gate is now Theil–Sen over 50 samples
- *                 every 2 cycles (still 120 cycles): SD 0.72 KiB/cycle, 0.00% trips at 29k and
- *                 60k, 99.95% at 68k, 100% at 128k; the spike-free model gives SD 0.65k and
- *                 100% at 68k. Six probe runs of this loop with the HTTP transport stubbed
+ *                 71,968 are that tail, not a leak. The gate is Theil–Sen over 100 samples
+ *                 every cycle (cycles 20..119): denser sampling across the same 120 cycles
+ *                 lowers slope variance without changing the 64 KiB/cycle line.
+ *                 Six probe runs of this loop with the HTTP transport stubbed
  *                 (the sandbox refuses loopback and Unix-socket binds, so attach was off) read
  *                 OLS-10 42.9–51.3 KiB/cycle and Theil–Sen-50 43.1–48.8 KiB/cycle (SD 3.4 vs
  *                 2.1); a 128 KiB/cycle retained-array injection read 172.7 KiB/cycle. The line
@@ -59,8 +59,8 @@ import { webPlugin } from '../src/plugins/web.ts';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
 const WARMUP_CYCLES = 20;
-const SAMPLE_EVERY = 2;
-const SAMPLE_COUNT = 50;
+const SAMPLE_EVERY = 1;
+const SAMPLE_COUNT = 100;
 const TOTAL_CYCLES = WARMUP_CYCLES + SAMPLE_EVERY * SAMPLE_COUNT;
 const RSS_SLOPE_DIAGNOSTIC_BYTES_PER_CYCLE = 256 * 1024;
 const MAX_RSS_END_TO_END_BYTES = 96 * 1024 * 1024;
