@@ -149,7 +149,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   if (named && named.zone !== zone) return parseCommitmentDue(text.split(`${named.name}时间`).join(' '), now, named.zone);
   const clock = (value: number): { dueAt: number } => ({ dueAt: value });
   const today = localDay(now, zone);
-  const at = (days: number, hour = 18, minute = 0): { dueAt: number } => clock(localClock(today, days, hour, zone, minute));
+  const at = (days: number, hour = 18, minute = 0): { dueAt: number } => clock(localClock(today, days, hour, zone, minute)); if (/(?:周|星期)[一二三四五六日天]\s*(?:上午|下午|早上|晚上)?\s*[\d一二三四五六七八九十两]+\s*点/u.test(text) && !/(?:今天|明天|后天|下周|这周|本周|每天|每)/u.test(text)) { const wm = /(?:周|星期)([一二三四五六日天])\s*(上午|下午|早上|晚上)?\s*([\d一二三四五六七八九十两]+)\s*点/u.exec(text)!; let wh = chineseNumber(wm[3]!); if ((wm[2] === '下午' || wm[2] === '晚上') && wh < 12) wh += 12; else if (!wm[2] && wh >= 1 && wh <= 6 && !/上午|早上|凌晨/u.test(text)) wh += 12; const wd = (weekdayIndex(wm[1]!) - today.weekday + 7) % 7; let wdue = localClock(today, wd, wh, zone, 0); if (wdue <= now) wdue = localClock(today, wd + 7, wh, zone, 0); return clock(wdue); }
   if (/大晦日|元旦|(?<![\d一二三四五六七八九十百千万亿两几多数半])年内|年明け|仕事納め|来年早々/u.test(text)) { if (/大晦日/u.test(text)) { const year = /再来年の?大晦日/u.test(text) ? today.year + 2 : /来年の?大晦日/u.test(text) ? today.year + 1 : today.year; const due = zonedTime(year, 12, 31, 18, 0, zone); return { dueAt: due > now ? due : zonedTime(year + 1, 12, 31, 18, 0, zone) }; } if (/元旦/u.test(text)) { const year = /再来年の?元旦/u.test(text) ? today.year + 2 : /来年の?元旦/u.test(text) ? today.year + 1 : today.year; const due = zonedTime(year, 1, 1, 18, 0, zone); return { dueAt: due > now ? due : zonedTime(year + 1, 1, 1, 18, 0, zone) }; } if (/(?<![\d一二三四五六七八九十百千万亿两几多数半])年内/u.test(text)) return { dueCondition: '年内' }; if (/仕事納め/u.test(text)) return { dueCondition: '仕事納め' }; return { dueCondition: '年明け' }; }
   const yearly = /(?:每年)\s*([\d一二三四五六七八九十两]{1,2})\s*月\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(text);
   if (yearly) { const month = chineseNumber(yearly[1]!);
@@ -159,7 +159,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
     let hour = clockTime ? Number(clockTime[1]) : spoken ? chineseNumber(spoken[1]!) : 18;
     const minute = clockTime ? Number(clockTime[2]) : 0;
     const period = /(上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
-    if ((period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') && hour < 12) hour += 12;
+    if ((period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') && hour < 12) hour += 12; if (period === undefined && hour >= 1 && hour <= 6 && !/上午|早上|凌晨/u.test(text)) hour += 12;
     else if ((period === '上午' || period === '早上') && hour === 12) hour = 0;
     for (let offset = 0; offset < 4; offset += 1) { const year = today.year + offset;
       const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -173,7 +173,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
     let hour = clockTime ? Number(clockTime[1]) : spoken ? chineseNumber(spoken[1]!) : 18;
     const minute = clockTime ? Number(clockTime[2]) : 0;
     const period = /(上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
-    if ((period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') && hour < 12) hour += 12;
+    if ((period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') && hour < 12) hour += 12; if (period === undefined && hour >= 1 && hour <= 6 && !/上午|早上|凌晨/u.test(text)) hour += 12;
     else if ((period === '上午' || period === '早上') && hour === 12) hour = 0;
     for (let offset = 0; offset < 4; offset += 1) { const monthIndex = today.month - 1 + offset;
       const year = today.year + Math.floor(monthIndex / 12);
@@ -198,7 +198,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   if (clockTime) { let hour = Number(clockTime[1]);
     const minute = Number(clockTime[2]);
     const period = /(明早|明晚|上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
-    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') { if (hour < 12) hour += 12;
+    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') { if (hour < 12) hour += 12; } else if (period === undefined && hour >= 1 && hour <= 6 && !/上午|早上|凌晨/u.test(text)) { hour += 12;
     } else if ((period === '上午' || period === '早上' || period === '明早') && hour === 12) { hour = 0;
     }
     const monthDay = /(\d{1,2})月(\d{1,2})[日号]/u.exec(text);
@@ -266,7 +266,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   const timeOfDay = /(明早|明晚|上午|早上|下午|晚上|夜里|今晚|今夜)?\s*([\d一二三四五六七八九十两]+)\s*点/u.exec(text);
   if (timeOfDay) { let hour = chineseNumber(timeOfDay[2]!);
     const period = timeOfDay[1];
-    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') { if (hour < 12) hour += 12;
+    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') { if (hour < 12) hour += 12; } else if (period === undefined && hour >= 1 && hour <= 6 && !/上午|早上|凌晨/u.test(text)) { hour += 12;
     } else if ((period === '上午' || period === '早上' || period === '明早') && hour === 12) { hour = 0;
     }
     const minute = /(?:点|時)\s*(?:半|30分)/u.test(text) ? 30 : 0;

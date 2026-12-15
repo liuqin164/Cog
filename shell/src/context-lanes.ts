@@ -126,7 +126,7 @@ export class ContextLanes {
       return '';
     }
   }
-  private lifeBlock(at = this.shell.now()): string { try { const entries = this.shell.lifeLoop.entries(20); if (entries.length === 0) return '<life-log>none yet</life-log>'; return ['<life-log>', ...entries.map((e) => `- ${new Date(e.at).toLocaleString('zh-CN', { timeZone: this.shell.config.timeZone })} · ${e.item}${e.source ? ` · 来源 ${e.source}` : ''} · ${e.summary}`), '</life-log>'].join('\n'); } catch { return ''; } } private selfStateBlock(): string {
+  private lifeBlock(at = this.shell.now()): string { try { const all = this.shell.lifeLoop.entries(100); if (all.length === 0) return '<life-log>none yet</life-log>'; const entries = all.slice(0, 20); return ['<life-log>', ...(all.length > entries.length ? [`共 ${all.length} 条，这里显示最近 ${entries.length} 条；更早的请用 /surfacing life 查看`] : []), ...entries.map((e) => `- ${new Date(e.at).toLocaleString('zh-CN', { timeZone: this.shell.config.timeZone })} · ${e.item}${e.source ? ` · 来源 ${e.source}` : ''} · ${e.summary}`), '</life-log>'].join('\n'); } catch { return ''; } } private selfStateBlock(): string {
     const now = this.shell.now();
     const context = this.shell.clock?.timeContext(now);
     const name = plain(readCompanionName(this.shell.config.dataDir) ?? this.shell.config.companionName, 80);
