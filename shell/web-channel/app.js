@@ -15,6 +15,7 @@ if (slot && !document.getElementById('messages')) {
       <div class="composer-inner">
         <div class="composer-box">
           <textarea id="text" rows="1" placeholder="跟同伴说话…（Enter 发送）" aria-label="输入消息"></textarea>
+          <button id="attach-btn" class="model-route" type="button" title="添加图片">图</button><input id="image-file" type="file" accept="image/*" multiple hidden>
           <button id="model-route" class="model-route" type="button" aria-haspopup="listbox">模型</button>
           <div id="model-menu" class="model-menu" role="listbox" hidden></div>
           <button id="send" class="send-btn" type="button" aria-label="发送">
@@ -50,6 +51,12 @@ const tokenModeButton = document.getElementById('token-mode');
 const tokenHelp = document.getElementById('token-help');
 const text = document.getElementById('text');
 const send = document.getElementById('send');
+const attachBtn = document.getElementById('attach-btn');
+const imageFile = document.getElementById('image-file');
+let pendingAttachments = [];
+function addAttachment(file) { if (!file || !file.type.startsWith('image/')) return; const reader = new FileReader(); reader.onload = () => { pendingAttachments.push({ kind: 'image', dataUrl: String(reader.result) }); addNotice(`已添加图片（${pendingAttachments.length}）`); }; reader.readAsDataURL(file); }
+if (attachBtn && imageFile) { attachBtn.addEventListener('click', () => imageFile.click()); imageFile.addEventListener('change', () => { for (const file of imageFile.files || []) addAttachment(file); imageFile.value = ''; }); }
+text.addEventListener('paste', (event) => { const items = event.clipboardData?.items || []; for (const item of items) { if (item.kind === 'file' && item.type.startsWith('image/')) { const file = item.getAsFile(); if (file) { event.preventDefault(); addAttachment(file); } } } });
 const modal = document.getElementById('modal');
 const modalFrame = document.getElementById('modal-frame');
 const daymark = document.getElementById('daymark');
@@ -450,11 +457,13 @@ messages.addEventListener('scroll', () => {
 
 async function submit() {
   const value = text.value.trim();
-  if (!value) return;
+  if (!value && pendingAttachments.length === 0) return;
   send.disabled = true;
   try {
-    await post('/channel/web/send', { text: value });
+    const attachments = pendingAttachments;
+    await post('/channel/web/send', { text: value, ...(attachments.length > 0 ? { attachments } : {}) });
     text.value = '';
+    pendingAttachments = [];
   } catch (error) {
     addNotice(error.message);
   } finally {
