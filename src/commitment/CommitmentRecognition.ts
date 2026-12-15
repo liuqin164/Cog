@@ -51,7 +51,7 @@ function normalizeAsrText(text: string): string { return text
     .replace(/里拜/gu, '礼拜')
     .replace(/下个?礼拜([一二三四五六日天])/gu, '下周$1')
     .replace(/([0-9一二三四五六七八九十两])电(?![话视脑影梯池])/gu, '$1点')
-    .replace(/跟新(?!同事|来|朋友|领导)/gu, '更新');
+    .replace(/跟新(?!同事|来|朋友|领导)/gu, '更新').replace(/(^|[^上下今明])([晚早])([一二三四五六七八九十两\d]+点)/gu, '$1$2上$3');
 }
 function clausesOf(text: string): string[] { const merged: string[] = [];
   for (const sentence of text.split(/[。！!；;\n]+|(?:然后|后来|另外)(?=[\s，,]*(?:吧|那个|其实|嗯)*\s*我(?!们))/u)) { const local: string[] = [];

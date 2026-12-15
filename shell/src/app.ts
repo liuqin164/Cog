@@ -773,7 +773,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         return live.config.sessionId;
       },
       channel: () => this.currentChannel,
-      paused: () => this.capturePaused,
+      paused: () => this.capturePaused, now: () => this.now(),
     }));
     this.host.register(sessionContextPlugin({
       agentId: this.config.agentId,
@@ -1520,7 +1520,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         const exact = entries.find((entry) => entry.commitmentId === target);
         let matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target)); if (matches.length === 0 && target.length >= 2) matches = entries.filter((entry) => [...target].every((ch) => entry.content.includes(ch)));
         if (matches.length === 0) { const closedRows = this.kernel.commitments.list({ projectId: this.config.projectId, now, limit: 100, statuses: ['completed', 'cancelled'] }); const closed = closedRows.find((entry) => entry.content.includes(target)) ?? (closedRows.length === 1 ? closedRows[0] : undefined); return { text: closed ? `「${closed.content}」已经${closed.status === 'completed' ? '完成' : '取消'}，未重复关闭。` : `没找到承诺：${target}`, receipt: true }; }
-        if (matches.length > 1) return { text: `找到 ${matches.length} 条承诺，请用 id 指定。`, receipt: true };
+        if (matches.length > 1) return { text: [`找到 ${matches.length} 条承诺，请指明要完成哪一条：`, ...matches.map((entry, index) => `${index + 1}. ${entry.content}${entry.dueAt ? `（${new Date(entry.dueAt).toISOString().slice(0, 10)}）` : ''}`)].join('\n'), receipt: true };
         const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
         if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未关闭。', receipt: true };
         const closed = this.kernel.commitments.complete({ projectId: this.config.projectId, commitmentId: matches[0]!.commitmentId, evidenceEventId: evidence.event_id, now });

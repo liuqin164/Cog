@@ -25,6 +25,7 @@ export interface CaptureServiceOptions {
   redactor?: SecretRedactor;
   trace?: TraceLog;
   paused?: () => boolean;
+  now?: () => number;
 }
 export interface CaptureResult {
   turnId: string;
@@ -74,7 +75,7 @@ export class CaptureService {
       sessionId,
       turnId: input.turnId,
       turnSeq,
-      role: input.role,
+      role: input.role, ...(this.options.now ? { occurredAt: this.options.now() } : {}),
       content: marked.value,
       eventOrdinal: input.eventOrdinal,
       parentEventId: input.parentEventId,
@@ -408,6 +409,7 @@ export interface CapturePluginConfig {
   sessionId: string;
   channel?: () => string;
   paused?: () => boolean;
+  now?: () => number;
 }
 export function capturePlugin(config: CapturePluginConfig): NativePlugin {
   return {
@@ -429,6 +431,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           return config.sessionId;
         },
         channel: config.channel,
+        ...(config.now ? { now: config.now } : {}),
         trace,
         paused: config.paused,
       });
