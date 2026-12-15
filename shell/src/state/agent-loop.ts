@@ -8,6 +8,7 @@ function hookFailure(result: unknown): string | undefined {
   if (!result || typeof result !== 'object' || !(result as { hookFailed?: boolean }).hookFailed) return undefined;
   return String((result as { reason?: unknown }).reason ?? 'hook failed');
 }
+const MAX_CONTEXT_TOOL_OUTPUT = 2000; function summarizeToolOutput(output: string, toolCallId: string): string { if (output.length <= MAX_CONTEXT_TOOL_OUTPUT) return output; return `${output.slice(0, 1200)}\n[tool output folded; ${output.length - 1600} chars summarized; full output kept in run record; tool_call:${toolCallId}]\n${output.slice(-400)}`; }
 export interface AgentMessage {
   role: 'user' | 'assistant' | 'tool' | 'system';
   content: string;
@@ -521,7 +522,7 @@ export class AgentRuntime {
         for (const toolResult of toolResults) {
           context.append({
             role: 'tool',
-            content: toolResult.output,
+            content: summarizeToolOutput(toolResult.output, toolResult.toolCallId),
             toolCallId: toolResult.toolCallId,
             toolName: toolResult.toolName,
             isError: toolResult.isError,
