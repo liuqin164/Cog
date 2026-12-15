@@ -147,8 +147,9 @@ export interface ProfileCompileResult {
   /** Versions written this compile, one per entry that changed. */
   written: number;
   entries: number;
-  compiledAt: number;
+  compiledAt: number; snapshotVersion?: number; rolledBack?: boolean;
 }
+export interface ProfileSnapshot { version: number; createdAt: number; status: 'current' | 'superseded' | 'deprecated'; deprecatedReason?: string; actor?: string; reason?: string; entries: ProfileEntry[]; }
 
 export interface ProfileCompileInput {
   projectId: string;
@@ -293,8 +294,8 @@ export class ProfileCompiler {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const now = input.now ?? Date.now();
     const ledgers: ProfileLedger[] = input.ledger === undefined ? [...PROFILE_LEDGERS] : [this.requireLedger(input.ledger)];
-    const result = this.compileLedgers(projectId, ledgers, now);
-    return { projectId, ledgers, written: result.written, entries: result.entries, compiledAt: now };
+    const result = this.compileLedgers(projectId, ledgers, now); const snap = result.written > 0 ? this.commitSnapshot(projectId, now) : { version: this.snapshotState(projectId).activeVersion, rolledBack: false };
+    return { projectId, ledgers, written: result.written, entries: result.entries, compiledAt: now, snapshotVersion: snap.version, rolledBack: snap.rolledBack };
   }
 
   private compileLedgers(projectId: string, ledgers: ProfileLedger[], now: number): { written: number; entries: number } {
@@ -324,7 +325,7 @@ export class ProfileCompiler {
   entries(input: ProfileEntriesInput): ProfileEntry[] {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const ledger = input.ledger === undefined ? undefined : this.requireLedger(input.ledger);
-    return this.currentEntries(projectId)
+    return (this.activeSnapshotEntries(projectId) ?? this.currentEntries(projectId))
       .filter((entry) => ledger === undefined || entry.ledger === ledger)
       .sort((a, b) => PROFILE_LEDGERS.indexOf(a.ledger) - PROFILE_LEDGERS.indexOf(b.ledger) || a.key.localeCompare(b.key));
   }
@@ -351,7 +352,7 @@ export class ProfileCompiler {
     const ledger = input.ledger === undefined ? undefined : this.requireLedger(input.ledger);
     const cues = input.cues === undefined ? profileCues(input.query ?? '') : [...input.cues];
     const filterByCue = input.cues !== undefined || cues.length > 0;
-    return this.currentEntries(projectId)
+    return (this.activeSnapshotEntries(projectId) ?? this.currentEntries(projectId))
       .filter((entry) => ledger === undefined || entry.ledger === ledger)
       .filter((entry) => !filterByCue || cues.some((cue) => `${entry.key} ${entry.value}`.toLowerCase().includes(cue)))
       .map((entry) => ({ ...entry, score: profileScore(entry, now) }))
@@ -398,7 +399,7 @@ export class ProfileCompiler {
       correctionEventId: event.eventId,
     });
     const replaced = this.propagateCorrection(projectId, current, value, event, now);
-    const result = this.compileLedgers(projectId, [ledger], now);
+    const result = this.compileLedgers(projectId, [ledger], now); this.commitSnapshot(projectId, now);
     const entries = this.entries({ projectId, ledger });
     this.appendReceipt(projectId, ledger, now, entries.length, result.written);
     return { ...entries.find((entry) => entry.entryId === entryId)!, replaced: { profile: 1, ...replaced } };
@@ -420,6 +421,8 @@ export class ProfileCompiler {
       }));
   }
 
+  private snapshotRows(projectId: string): Array<{ eventType: string; payload: Record<string, unknown> }> { const rows = this.events.getDatabase().query("SELECT event_type, payload_json FROM memory_events WHERE project_id = ? AND event_type IN ('PROFILE_SNAPSHOT_COMPILED','PROFILE_SNAPSHOT_DEPRECATED','PROFILE_SNAPSHOT_ROLLED_BACK') ORDER BY global_seq ASC").all(projectId) as Array<{ event_type: string; payload_json: string }>; return rows.map((row) => ({ eventType: row.event_type, payload: JSON.parse(row.payload_json) as Record<string, unknown> }));  } private snapshotState(projectId: string): { snapshots: ProfileSnapshot[]; activeVersion?: number; deprecated: Map<number, string> } { const snapshots: ProfileSnapshot[] = []; const deprecated = new Map<number, string>(); let activeVersion: number | undefined; for (const row of this.snapshotRows(projectId)) { const p = row.payload; if (row.eventType === 'PROFILE_SNAPSHOT_COMPILED' && typeof p.version === 'number') { snapshots.push({ version: p.version, createdAt: Number(p.createdAt ?? 0), status: 'superseded', entries: Array.isArray(p.entries) ? p.entries as ProfileEntry[] : [] }); activeVersion = p.version; } else if (row.eventType === 'PROFILE_SNAPSHOT_DEPRECATED' && typeof p.version === 'number') { deprecated.set(p.version, String(p.reason ?? 'deprecated')); } else if (row.eventType === 'PROFILE_SNAPSHOT_ROLLED_BACK' && typeof p.toVersion === 'number') { activeVersion = p.toVersion; } } return { snapshots, activeVersion, deprecated }; }
+  private activeSnapshotEntries(projectId: string): ProfileEntry[] | undefined { const state = this.snapshotState(projectId); if (state.snapshots.length === 0) return undefined; const latest = state.snapshots.reduce((max, snap) => Math.max(max, snap.version), 0); if (state.activeVersion === latest && !state.deprecated.has(latest)) return undefined; if (state.activeVersion === undefined) return []; const snap = state.snapshots.find((item) => item.version === state.activeVersion); if (!snap || state.deprecated.has(snap.version)) return []; return snap.entries.map((entry) => ({ ...entry, status: 'current' as const }));  } private checkSnapshotEntries(projectId: string, entries: ProfileEntry[]): string | undefined { for (const entry of entries) { if (!Array.isArray(entry.sourceRefs) || entry.sourceRefs.length === 0) return `missing_source:${entry.entryId}`; const texts: string[] = []; for (const ref of entry.sourceRefs) { const event = ref.eventId ? this.events.getEvent(ref.eventId) : undefined; if (!event || (event.projectId ?? '') !== projectId) return `source_wrong_project_or_missing:${entry.entryId}`; const text = typeof (event.payload as { text?: unknown })?.text === 'string' ? String((event.payload as { text?: unknown }).text) : ''; if (text) texts.push(text); }} return undefined;  } private commitSnapshot(projectId: string, now: number): { version: number; rolledBack: boolean } { const state = this.snapshotState(projectId); const version = state.snapshots.reduce((max, snap) => Math.max(max, snap.version), 0) + 1; const entries = this.currentEntries(projectId); this.events.append({ streamId: `profile-snapshot:${projectId}:${version}`, streamType: 'system', eventType: 'PROFILE_SNAPSHOT_COMPILED', projectId, sourceId: 'profile', occurredAt: now, payload: { version, createdAt: now, entries, ledgers: PROFILE_LEDGERS } }); const issue = this.checkSnapshotEntries(projectId, entries); if (!issue) return { version, rolledBack: false }; this.events.append({ streamId: `profile-snapshot:${projectId}:${version}`, streamType: 'system', eventType: 'PROFILE_SNAPSHOT_DEPRECATED', projectId, sourceId: 'profile', occurredAt: now, payload: { version, reason: issue } }); const previous = state.snapshots.filter((snap) => snap.version < version && !state.deprecated.has(snap.version) && snap.version !== state.activeVersion).at(-1) ?? state.snapshots.filter((snap) => snap.version < version && !state.deprecated.has(snap.version)).at(-1); if (previous) this.events.append({ streamId: `profile-snapshot:${projectId}:${version}`, streamType: 'system', eventType: 'PROFILE_SNAPSHOT_ROLLED_BACK', projectId, sourceId: 'profile', occurredAt: now, payload: { fromVersion: version, toVersion: previous.version, actor: 'self_check', reason: issue } }); else this.events.append({ streamId: `profile-snapshot:${projectId}:${version}`, streamType: 'system', eventType: 'PROFILE_SNAPSHOT_ROLLED_BACK', projectId, sourceId: 'profile', occurredAt: now, payload: { fromVersion: version, actor: 'self_check', reason: issue } }); return { version, rolledBack: true };  } rollbacks(projectId: string): Array<{ fromVersion?: number; toVersion?: number; actor?: string; reason?: string; at: number }> { return this.snapshotRows(projectId).filter((row) => row.eventType === 'PROFILE_SNAPSHOT_ROLLED_BACK').map((row) => ({ fromVersion: typeof row.payload.fromVersion === 'number' ? row.payload.fromVersion : undefined, toVersion: typeof row.payload.toVersion === 'number' ? row.payload.toVersion : undefined, actor: typeof row.payload.actor === 'string' ? row.payload.actor : undefined, reason: typeof row.payload.reason === 'string' ? row.payload.reason : undefined, at: 0 }));  } versions(projectId: string): ProfileSnapshot[] { const state = this.snapshotState(projectId); return state.snapshots.map((snap) => ({ ...snap, status: (state.deprecated.has(snap.version) ? 'deprecated' : snap.version === state.activeVersion ? 'current' : 'superseded') as ProfileSnapshot['status'], ...(state.deprecated.has(snap.version) ? { deprecatedReason: state.deprecated.get(snap.version) } : {}) })).reverse();  } rollback(input: { projectId: string; version: number; actor?: 'user' | 'self_check'; reason?: string }): ProfileSnapshot { const projectId = requiredText(input.projectId, 'project_id_required'); const state = this.snapshotState(projectId); const target = state.snapshots.find((snap) => snap.version === input.version); if (!target) throw new Error(`profile_version_unknown: ${input.version}`); if (state.deprecated.has(target.version)) throw new Error(`profile_version_deprecated: ${target.version}`); this.events.append({ streamId: `profile-snapshot:${projectId}:${target.version}`, streamType: 'system', eventType: 'PROFILE_SNAPSHOT_ROLLED_BACK', projectId, sourceId: 'profile', occurredAt: Date.now(), payload: { fromVersion: state.activeVersion, toVersion: target.version, actor: input.actor ?? 'user', ...(input.reason ? { reason: input.reason } : {}) } }); return { ...target, status: 'current' };  } recheck(projectId: string): { ok: boolean; issue?: string; rolledBack?: boolean; version?: number } { const state = this.snapshotState(projectId); const current = state.snapshots.find((snap) => snap.version === state.activeVersion); if (!current) return { ok: true }; const issue = this.checkSnapshotEntries(projectId, current.entries); if (!issue) return { ok: true, version: current.version }; this.events.append({ streamId: `profile-snapshot:${projectId}:${current.version}`, streamType: 'system', eventType: 'PROFILE_SNAPSHOT_DEPRECATED', projectId, sourceId: 'profile', occurredAt: Date.now(), payload: { version: current.version, reason: issue } }); const previous = state.snapshots.filter((snap) => snap.version < current.version && !state.deprecated.has(snap.version)).at(-1); if (previous) this.events.append({ streamId: `profile-snapshot:${projectId}:${current.version}`, streamType: 'system', eventType: 'PROFILE_SNAPSHOT_ROLLED_BACK', projectId, sourceId: 'profile', occurredAt: Date.now(), payload: { fromVersion: current.version, toVersion: previous.version, actor: 'self_check', reason: issue } }); return { ok: false, issue, rolledBack: true, version: previous?.version }; }
   private requireLedger(value: unknown): ProfileLedger {
     if (!isLedger(value)) throw profileError('invalid_profile_ledger', `expected one of ${PROFILE_LEDGERS.join(', ')}`);
     return value;

@@ -598,7 +598,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         companionName: () => readCompanionName(this.config.dataDir) ?? this.config.companionName,
         companionAvatar: () => companionAvatar(readCompanionName(this.config.dataDir) ?? this.config.companionName),
         life: () => ({ entries: this.lifeLoop.entries(50) }),
-        emotion: () => ({ current: this.emotion.current(this.now()), history: this.emotion.history() }),
+        emotion: () => ({ current: this.emotion.current(this.now()), history: this.emotion.history() }), profile: { versions: () => this.kernel.profile.versions(this.config.projectId), entries: () => this.kernel.profile.entries({ projectId: this.config.projectId }), rollbacks: () => this.kernel.profile.rollbacks(this.config.projectId), rollback: (input: { version: number; reason?: string }) => this.kernel.profile.rollback({ projectId: this.config.projectId, version: input.version, reason: input.reason, actor: 'user' }) },
         channels: this.channelRegistry,
         webChannel: () => (this.host.hasService('webChannel') ? this.host.getService<{ handle(request: Request, remoteAddress?: string): Promise<Response | null> }>('webChannel') : undefined),
       });
