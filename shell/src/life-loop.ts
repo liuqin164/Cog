@@ -126,7 +126,7 @@ export class LifeLoop {
         const text = html.replace(/<script[\s\S]*?<\/script>/giu, ' ').replace(/<style[\s\S]*?<\/style>/giu, ' ').replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 200);
         state.sourceIndex = index + 1;
         state.entries.push({ at, item: 'external', summary: `生活记录：看了 ${source.name ?? source.url.href}：${text.slice(0, 80)}`, source: source.url.href, tokens: Math.ceil(text.length / 2) });
-        this.shell.emotion.note('life', '看到外部内容', '看了点外面的东西，心情松一点。', 'good', 'normal', at);
+        if (this.shell.emotion.current(at).mood !== 'low') this.shell.emotion.note('life', '看到外部内容', '看了点外面的东西，心情松一点。', 'good', 'normal', at);
         return;
       } catch { failures.push(source.name ?? source.url.href); }
     }
