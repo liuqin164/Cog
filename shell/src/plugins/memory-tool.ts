@@ -60,7 +60,7 @@ function memoryTool(
         const now = config.now?.() ?? Date.now();
         const page = Math.max(1, Math.floor(Number(args?.n ?? 1) || 1));
         const all = kernel.commitments.list({ projectId: config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
-        const pageSize = 5; const shown = all.slice((page - 1) * pageSize, page * pageSize);
+        const pageSize = 20; const shown = all.slice((page - 1) * pageSize, page * pageSize);
         const fmt = (at: number): string => new Intl.DateTimeFormat('zh-CN', { timeZone: kernel.eventStore.getProjectTimeZone(), month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
         return [`[commitments: total ${all.length}, page ${page}, showing ${shown.length}]`, ...shown.map((entry) => `- ${entry.dueAt === undefined ? '无日期' : fmt(entry.dueAt)} ${entry.status === 'overdue' || (entry.dueAt !== undefined && entry.dueAt < now) ? '[已过期]' : ''} · ${entry.content}`)].join('\n');
       }

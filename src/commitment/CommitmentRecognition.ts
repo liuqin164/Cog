@@ -350,7 +350,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
 function contentOf(clause: string): string { return clause
     .replace(/[，,]\s*另外\s*以后.*$/u, '')
     .replace(/[，,]\s*(?!(?:上午|下午|中午|晚上|周末|明早|明晚|今晚|明天|今天|后天|大后天|这周|本周|下周|下个月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|马上|回头|以后|预算|合同|物料|会场|现场|财务|设计|文案|流程|细节|具体|执行))[\p{Script=Han}]{2,4}\s*负责.*$/u, '')
-    .replace(/^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记住|记录一下)\s*[：:，,]?\s*/u, '')
+    .replace(/^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?\s*/u, '')
     .replace(/^(好的|嗯|行|可以|那)[，,、\s]*/u, '')
     .replace(/[，,、\s]+$/u, '')
     .trim();
@@ -377,7 +377,7 @@ export function recognizeCommitments(input: { text: string;
     if (ownDay) inheritedDay = ownDay;
     const dueText = inheritedDay && !ownDate ? `${inheritedDay}${prose}` : prose;
     if (CORRECTION.test(prose)) continue;
-    const recordRequest = roleOwner === 'user' && /^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记住|记录一下)\s*[：:，,]?/u.test(prose);
+    const recordRequest = roleOwner === 'user' && /^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?/u.test(prose);
     const screened = recordRequest
       ? prose.replace(/^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记住|记录一下)\s*[：:，,]?\s*/u, '')
       : prose;

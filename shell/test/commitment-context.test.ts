@@ -115,11 +115,11 @@ describe('open commitments in the prompt', () => {
       shell.kernel.commitments.compile({ projectId, now });
       const one = await shell.host.tools.invoke('memory', { toolCallId: 'p1', input: { action: 'commitments', n: 1 } }, { runId: 'test' });
       const two = await shell.host.tools.invoke('memory', { toolCallId: 'p2', input: { action: 'commitments', n: 2 } }, { runId: 'test' });
-      expect(one.output).toContain('total 7, page 1, showing 5');
+      expect(one.output).toContain('total 7, page 1, showing 7');
       expect(one.output).toContain('[已过期]');
-      expect(two.output).toContain('total 7, page 2, showing 2');
-      expect(two.output.split('\n')).toHaveLength(3);
-      expect(one.output.split('\n')).toHaveLength(6);
+      expect(two.output).toContain('total 7, page 2, showing 0');
+      expect(two.output.split('\n')).toHaveLength(1);
+      expect(one.output.split('\n')).toHaveLength(8);
       const tail = shell.systemPromptSections().tail;
       expect(tail).toContain('never use an HTTP Date header');
       expect(tail).toContain('at most once per ambiguity');
