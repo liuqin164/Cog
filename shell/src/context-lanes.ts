@@ -112,7 +112,7 @@ export class ContextLanes {
       const closed = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 100, statuses: ['completed', 'cancelled'] });
       const totalOpen = (this.shell.kernel.commitments as unknown as { countOpen(input: { projectId: string; now: number }): number }).countOpen({ projectId: this.shell.config.projectId, now });
       const entries = open
-        .sort((a, b) => (a.dueAt ?? Number.MAX_SAFE_INTEGER) - (b.dueAt ?? Number.MAX_SAFE_INTEGER))
+        .sort((a, b) => { const ka = a.status === 'overdue' || (a.dueAt !== undefined && a.dueAt < now) ? 1 : 0; const kb = b.status === 'overdue' || (b.dueAt !== undefined && b.dueAt < now) ? 1 : 0; return ka - kb || (a.dueAt ?? Number.MAX_SAFE_INTEGER) - (b.dueAt ?? Number.MAX_SAFE_INTEGER); })
         .slice(0, 5);
       const recent = closed
         .filter((entry) => entry.closedAt !== undefined && now - entry.closedAt <= 10 * 60_000)

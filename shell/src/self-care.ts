@@ -93,7 +93,7 @@ export class SelfCare {
   }
   status(at = this.shell.now()): SelfCareStatus {
     try {
-      const conditions = this.conditions(at, this.backlog(at));
+      const conditions = this.conditions(at, this.backlog(at)).filter((condition) => condition.key !== 'needs_confirmation' && condition.key !== 'backlog_flat');
       if (conditions.length === 0) return { active: false, line: '自我照料：无' };
       return { active: true, line: `自我照料：${conditions.map((condition) => condition.text).join('；')}。` };
     } catch {
