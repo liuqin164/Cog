@@ -51,7 +51,7 @@ function normalizeAsrText(text: string): string { return text
     .replace(/里拜/gu, '礼拜')
     .replace(/下个?礼拜([一二三四五六日天])/gu, '下周$1')
     .replace(/([0-9一二三四五六七八九十两])电(?![话视脑影梯池])/gu, '$1点')
-    .replace(/跟新(?!同事|来|朋友|领导)/gu, '更新');
+    .replace(/跟新(?!同事|来|朋友|领导)/gu, '更新').replace(/(^|[^上下今明])([晚早])([一二三四五六七八九十两\d]+点)/gu, '$1$2上$3');
 }
 function clausesOf(text: string): string[] { const merged: string[] = [];
   for (const sentence of text.split(/[。！!；;\n]+|(?:然后|后来|另外)(?=[\s，,]*(?:吧|那个|其实|嗯)*\s*我(?!们))/u)) { const local: string[] = [];
@@ -149,7 +149,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   if (named && named.zone !== zone) return parseCommitmentDue(text.split(`${named.name}时间`).join(' '), now, named.zone);
   const clock = (value: number): { dueAt: number } => ({ dueAt: value });
   const today = localDay(now, zone);
-  const at = (days: number, hour = 18, minute = 0): { dueAt: number } => clock(localClock(today, days, hour, zone, minute));
+  const at = (days: number, hour = 18, minute = 0): { dueAt: number } => clock(localClock(today, days, hour, zone, minute)); if (/(?:周|星期)[一二三四五六日天]\s*(?:上午|下午|早上|晚上)?\s*[\d一二三四五六七八九十两]+\s*点/u.test(text) && !/(?:今天|明天|后天|下周|这周|本周|每天|每)/u.test(text)) { const wm = /(?:周|星期)([一二三四五六日天])\s*(上午|下午|早上|晚上)?\s*([\d一二三四五六七八九十两]+)\s*点/u.exec(text)!; let wh = chineseNumber(wm[3]!); if ((wm[2] === '下午' || wm[2] === '晚上') && wh < 12) wh += 12; else if (!wm[2] && wh >= 1 && wh <= 6 && !/上午|早上|凌晨/u.test(text)) wh += 12; const wd = (weekdayIndex(wm[1]!) - today.weekday + 7) % 7; let wdue = localClock(today, wd, wh, zone, 0); if (wdue <= now) wdue = localClock(today, wd + 7, wh, zone, 0); return clock(wdue); }
   if (/大晦日|元旦|(?<![\d一二三四五六七八九十百千万亿两几多数半])年内|年明け|仕事納め|来年早々/u.test(text)) { if (/大晦日/u.test(text)) { const year = /再来年の?大晦日/u.test(text) ? today.year + 2 : /来年の?大晦日/u.test(text) ? today.year + 1 : today.year; const due = zonedTime(year, 12, 31, 18, 0, zone); return { dueAt: due > now ? due : zonedTime(year + 1, 12, 31, 18, 0, zone) }; } if (/元旦/u.test(text)) { const year = /再来年の?元旦/u.test(text) ? today.year + 2 : /来年の?元旦/u.test(text) ? today.year + 1 : today.year; const due = zonedTime(year, 1, 1, 18, 0, zone); return { dueAt: due > now ? due : zonedTime(year + 1, 1, 1, 18, 0, zone) }; } if (/(?<![\d一二三四五六七八九十百千万亿两几多数半])年内/u.test(text)) return { dueCondition: '年内' }; if (/仕事納め/u.test(text)) return { dueCondition: '仕事納め' }; return { dueCondition: '年明け' }; }
   const yearly = /(?:每年)\s*([\d一二三四五六七八九十两]{1,2})\s*月\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(text);
   if (yearly) { const month = chineseNumber(yearly[1]!);
@@ -159,7 +159,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
     let hour = clockTime ? Number(clockTime[1]) : spoken ? chineseNumber(spoken[1]!) : 18;
     const minute = clockTime ? Number(clockTime[2]) : 0;
     const period = /(上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
-    if ((period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') && hour < 12) hour += 12;
+    if ((period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') && hour < 12) hour += 12; if (period === undefined && hour >= 1 && hour <= 6 && !/上午|早上|凌晨/u.test(text)) hour += 12;
     else if ((period === '上午' || period === '早上') && hour === 12) hour = 0;
     for (let offset = 0; offset < 4; offset += 1) { const year = today.year + offset;
       const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -173,7 +173,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
     let hour = clockTime ? Number(clockTime[1]) : spoken ? chineseNumber(spoken[1]!) : 18;
     const minute = clockTime ? Number(clockTime[2]) : 0;
     const period = /(上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
-    if ((period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') && hour < 12) hour += 12;
+    if ((period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜') && hour < 12) hour += 12; if (period === undefined && hour >= 1 && hour <= 6 && !/上午|早上|凌晨/u.test(text)) hour += 12;
     else if ((period === '上午' || period === '早上') && hour === 12) hour = 0;
     for (let offset = 0; offset < 4; offset += 1) { const monthIndex = today.month - 1 + offset;
       const year = today.year + Math.floor(monthIndex / 12);
@@ -198,7 +198,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   if (clockTime) { let hour = Number(clockTime[1]);
     const minute = Number(clockTime[2]);
     const period = /(明早|明晚|上午|早上|下午|晚上|夜里|今晚|今夜)/u.exec(text)?.[1];
-    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') { if (hour < 12) hour += 12;
+    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') { if (hour < 12) hour += 12; } else if (period === undefined && hour >= 1 && hour <= 6 && !/上午|早上|凌晨/u.test(text)) { hour += 12;
     } else if ((period === '上午' || period === '早上' || period === '明早') && hour === 12) { hour = 0;
     }
     const monthDay = /(\d{1,2})月(\d{1,2})[日号]/u.exec(text);
@@ -266,7 +266,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   const timeOfDay = /(明早|明晚|上午|早上|下午|晚上|夜里|今晚|今夜)?\s*([\d一二三四五六七八九十两]+)\s*点/u.exec(text);
   if (timeOfDay) { let hour = chineseNumber(timeOfDay[2]!);
     const period = timeOfDay[1];
-    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') { if (hour < 12) hour += 12;
+    if (period === '下午' || period === '晚上' || period === '夜里' || period === '今晚' || period === '今夜' || period === '明晚') { if (hour < 12) hour += 12; } else if (period === undefined && hour >= 1 && hour <= 6 && !/上午|早上|凌晨/u.test(text)) { hour += 12;
     } else if ((period === '上午' || period === '早上' || period === '明早') && hour === 12) { hour = 0;
     }
     const minute = /(?:点|時)\s*(?:半|30分)/u.test(text) ? 30 : 0;
@@ -350,7 +350,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
 function contentOf(clause: string): string { return clause
     .replace(/[，,]\s*另外\s*以后.*$/u, '')
     .replace(/[，,]\s*(?!(?:上午|下午|中午|晚上|周末|明早|明晚|今晚|明天|今天|后天|大后天|这周|本周|下周|下个月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|马上|回头|以后|预算|合同|物料|会场|现场|财务|设计|文案|流程|细节|具体|执行))[\p{Script=Han}]{2,4}\s*负责.*$/u, '')
-    .replace(/^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记住|记录一下)\s*[：:，,]?\s*/u, '')
+    .replace(/^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?\s*/u, '')
     .replace(/^(好的|嗯|行|可以|那)[，,、\s]*/u, '')
     .replace(/[，,、\s]+$/u, '')
     .trim();
@@ -362,7 +362,7 @@ export function recognizeCommitments(input: { text: string;
 }): CommitmentSignal[] { const out: CommitmentSignal[] = [];
   const text = normalizeAsrText(input.text);
   const roleOwner = ownerFor(input.role); if (/改到/u.test(text) && /(?:只这一次|就这一次|那一次)/u.test(text)) return out;
-  if (roleOwner === 'user' && /(?:不用|不要|别|无需)(?:再)?提醒(?:我)?\s*[。！!]?$/u.test(text.trim()) && !/(?:太早|提前|早了)/u.test(input.text)) return out;
+  if (roleOwner === 'user' && /(?:不用|不要|别|无需)(?:再)?提醒(?:我)?\s*[。！!]?$/u.test(text.trim()) && !/(?:太早|提前|早了)/u.test(input.text)) return out; if (roleOwner === 'user' && /(?:膝盖|腿|脚|身体|年糕|猫)[^。！？!?]*(?:没事|没问题|正常|还好|不错)/u.test(text) && !/(?:提醒我|帮我记|记一下|记下|记着|记住)/u.test(input.text)) return out;
   const clauses = clausesOf(text);
   let inheritedDay: string | undefined;
   let lastSignalIndex = -1;
@@ -377,13 +377,13 @@ export function recognizeCommitments(input: { text: string;
     if (ownDay) inheritedDay = ownDay;
     const dueText = inheritedDay && !ownDate ? `${inheritedDay}${prose}` : prose;
     if (CORRECTION.test(prose)) continue;
-    const recordRequest = roleOwner === 'user' && /^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记住|记录一下)\s*[：:，,]?/u.test(prose);
+    const recordRequest = roleOwner === 'user' && /^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?/u.test(prose);
     const screened = recordRequest
-      ? prose.replace(/^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记住|记录一下)\s*[：:，,]?\s*/u, '')
+      ? prose.replace(/^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?\s*/u, '')
       : prose;
     if (isRefused(screened)) continue;
     const lead = /提前\s*(半|[\d一二三四五六七八九十两]+)\s*个?\s*(小时|分钟|分)(?:提醒|叫我|通知)/u.exec(prose);
-    const emit = (signal: CommitmentSignal): void => { out.push(signal); lastSignalIndex = out.length - 1; lastSignalClause = index; };
+    const emit = (signal: CommitmentSignal): void => { out.push(signal); lastSignalIndex = out.length - 1; lastSignalClause = index; }; if (recordRequest && roleOwner === 'user') { const rr = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); if (rr.dueAt !== undefined && rr.dueAt > input.occurredAt) { emit({ owner: 'user', content, dueAt: rr.dueAt, confidence: 'explicit' }); continue; } }
     if (!(/(?:去年|昨年|一昨年|前年|行った|見た|観た|食べた|飲んだ|過ごした|手伝った|帰った|終わった|楽しかった)/u.test(prose) && !FUTURE.test(prose)) && roleOwner === 'user' && /大晦日|元旦|春节|(?<![\d一二三四五六七八九十百千万亿两几多数半])年内|年明け|仕事納め|来年早々/u.test(prose) && (ACTION.test(prose) || /大晦日|元旦|春节|仕事納め|年明け/u.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, dueAt: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) ? undefined : due.dueAt, dueCondition: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) ? 'holiday-relative' : due.dueCondition, confidence: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) || due.dueAt === undefined ? 'tentative' : 'explicit' }); continue; }
     if (roleOwner === 'user' && lead && previous) { const previousOwn = /(大后天|后天|明天|今天|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|下个?月|月底|每天|每日|每周|每月|每年)/u.exec(previous)?.[1];
       const previousDue = parseCommitmentDue(previousOwn === undefined && inheritedDay ? `${inheritedDay}${previous}` : previous, input.occurredAt, input.timeZone).dueAt;
@@ -413,13 +413,13 @@ export function recognizeCommitments(input: { text: string;
     }
     const jointNoDate = /(?:^|[，,])\s*(?:我|我们)?\s*(?:和|跟|与)\s*[\p{Script=Han}]{1,4}(?:、[\p{Script=Han}]{1,4})*\s*(?:一起|共同)?\s*(?:交|做|参加|完成|去)/u.test(prose); if (roleOwner === 'user' && jointNoDate && ACTION.test(prose) && !THIRD_PARTY.test(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); if (due.dueAt === undefined && due.dueCondition === undefined) { emit({ owner: 'user', content, dueAt: undefined, confidence: 'tentative' }); continue; } }
     const subjectDroppedJapanese = roleOwner === 'user' && JA_FUTURE.test(prose) && JA_ACTION.test(prose);
-    const subjectDroppedChinese = roleOwner === 'user' && ((SUBJECTLESS_TIME.test(prose) && FUTURE.test(prose) && ACTION.test(prose)) || (RELATIVE_DURATION.test(prose) && ACTION.test(prose)) || (/^(?:每|每个)(?:周|星期|天|日|月|年)/u.test(prose) && ACTION.test(prose)));
+    const subjectDroppedChinese = roleOwner === 'user' && ((SUBJECTLESS_TIME.test(screened) && FUTURE.test(screened) && ACTION.test(screened)) || (RELATIVE_DURATION.test(prose) && ACTION.test(prose)) || (/^(?:每|每个)(?:周|星期|天|日|月|年)/u.test(prose) && ACTION.test(prose)));
     const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose) || subjectDroppedJapanese || subjectDroppedChinese;
     if (roleOwner === 'agent' && AGENT_RECEIVES_ACTION.test(prose)) continue;
     if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose) || RELATIVE_DURATION.test(prose)) && ACTION.test(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       emit({ owner: roleOwner, content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: due.dueCondition ? 'tentative' : 'explicit', ...(/(?:每周|每星期|每个星期|每礼拜)/u.test(prose) ? { recurrenceDays: 7 } : (/(?:每天|每日|每早|每晚)/u.test(prose) ? { recurrenceDays: 1 } : (/(?:每月|每个月)/u.test(prose) ? { recurrenceMonths: 1, recurrenceDay: chineseNumber(/(?:每月|每个月)\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(prose)?.[1] ?? '1') } : (/(?:每年)/u.test(prose) ? { recurrenceYears: 1, recurrenceMonth: chineseNumber(/(?:每年)\s*([\d一二三四五六七八九十两]{1,2})\s*月/u.exec(prose)?.[1] ?? '1'), recurrenceDay: chineseNumber(/(?:每年)\s*[\d一二三四五六七八九十两]{1,2}\s*月\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(prose)?.[1] ?? '1') } : {})))), ...(RELATIVE_DURATION.test(prose) ? { relativeMinutes: true } : {}), });
     } }
-  return out;
+  return out.filter((signal) => !/^(?:(?:明天|今天|后天|下周|这周|回头|以后|改天|待会|稍后|晚点|等会)\s*)?(?:继续|再说|再聊|再弄|再看|看看|处理|弄|做|写|说)\s*(?:吧|啊|了)?$/u.test(signal.content.trim()) && !(/(?:提醒我|记着|记一下|记下|记住|帮我记)/u.test(signal.content) && signal.owner === 'user' && signal.dueAt !== undefined && /(?:下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天])/u.test(signal.content) && !/(?:\d{1,2}\s*[:：]\s*\d{2}|[一二三四五六七八九十两\d]+\s*点|分钟|小时)/u.test(signal.content)));
 }
 export function recognizeCommitment(input: { text: string;
   role: MemoryEventRole;

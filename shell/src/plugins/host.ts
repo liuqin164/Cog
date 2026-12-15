@@ -392,7 +392,12 @@ export class PluginHost {
         return unsubscribe;
       },
       registerTool(definition: ToolDefinition, options?: { builtin?: boolean }) {
-        return host.tools.register(definition, { source: `plugin:${name}`, builtin: options?.builtin === true });
+        if (definition.name === 'execute') throw new Error('plugin_invalid_tool_name: 工具名不能叫 execute，请用具体名字');
+        const source = definition as unknown as { handler?: (args: unknown, input?: unknown) => unknown; run?: (args: unknown, input?: unknown) => unknown; fn?: (args: unknown, input?: unknown) => unknown };
+        const handler = typeof definition.execute === 'function' ? undefined : source.handler ?? source.run ?? source.fn;
+        if (typeof definition.execute !== 'function' && typeof handler !== 'function') throw new Error(`plugin_invalid_tool: tool "${definition.name}" must define execute(input) returning {output} (or handler/run/fn)`);
+        const normalized = typeof definition.execute === 'function' ? definition : { ...definition, execute: (input: { args: unknown }) => handler!(input.args, input) as ReturnType<ToolDefinition['execute']> };
+        return host.tools.register(normalized, { source: `plugin:${name}`, builtin: options?.builtin === true });
       },
       registerCommand(definition: CommandDefinition) {
         try {

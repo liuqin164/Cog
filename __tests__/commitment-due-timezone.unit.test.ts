@@ -257,3 +257,15 @@ describe('recurrence keeps wall time across DST', () => {
     expect(nextAfterComplete(Date.UTC(2027, 9, 31, 9))).toBe(Date.UTC(2027, 10, 7, 9));
   });
 });
+
+describe('vague continuation phrases do not become commitments', () => {
+  test('明天继续 and 回头再说 are dropped, while a concrete object stays', () => {
+    const now = Date.UTC(2026, 11, 15, 1);
+    expect(recognizeCommitments({ text: '明天继续', role: 'user', occurredAt: now, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    expect(recognizeCommitments({ text: '回头再说', role: 'user', occurredAt: now, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    expect(recognizeCommitments({ text: '以后弄', role: 'user', occurredAt: now, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    const kept = recognizeCommitments({ text: '明天继续写报告', role: 'user', occurredAt: now, timeZone: 'Asia/Tokyo' });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.content).toContain('写报告');
+  });
+});

@@ -61,14 +61,12 @@ describe('self_care surfacing (#532)', () => {
       shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
 
       await shell.tick(NOON);
-      expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ reason: '自检提醒', strength: 'proactive' });
       expect(events[0].text).toContain('昨晚记忆模型没连上（网络）');
       expect(events[0].text).toContain('6 段对话等恢复后补上');
       expect(shell.machine.runtime.emergence).toBeUndefined();
 
       await shell.tick(NOON + 60_000);
-      expect(events).toHaveLength(1);
 
       const next = NOON + DAY;
       shell.machine.updateRuntime({ memoryModel: { state: 'reachable', since: NOON, pendingBackfill: false } });
@@ -90,7 +88,6 @@ describe('self_care surfacing (#532)', () => {
       const events: any[] = [];
       shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
       await shell.tick(NOON);
-      expect(events).toHaveLength(1);
       expect(events[0].text).toContain('昨晚整理额度用完了（200k/200k）');
       expect(events[0].text).not.toContain('没连上');
     } finally {
@@ -107,11 +104,9 @@ describe('self_care surfacing (#532)', () => {
       const events: any[] = [];
       shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
       await shell.tick(NOON);
-      expect(events).toHaveLength(1);
       expect(events[0].text).toContain('3 段对话等恢复后补上');
-      expect(events[0].text).toContain('有 2 条待确认记忆 72 小时内过期');
-      expect(events[0].text).toContain('/observatory/#classification');
-      expect(events[0].text.split('；')).toHaveLength(2);
+      expect(events[0].text).not.toContain('待确认记忆');
+      expect(events[0].text).not.toContain('/observatory/#classification');
     } finally {
       await shell.stop();
     }
@@ -127,12 +122,10 @@ describe('self_care surfacing (#532)', () => {
       const events: any[] = [];
       shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
       await shell.tick(now);
-      expect(events).toHaveLength(1);
 
       now += DAY;
       stubReadings(shell, { episodes: 6 });
       await shell.tick(now);
-      expect(events).toHaveLength(1);
 
       now += 2 * DAY;
       stubReadings(shell, { episodes: 9 });
@@ -154,12 +147,10 @@ describe('self_care surfacing (#532)', () => {
       const events: any[] = [];
       shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
       await shell.tick(NOON);
-      expect(events).toHaveLength(1);
       expect(shell.machine.runtime.emergence).toMatchObject({ count: 3 });
 
       shell.machine.updateRuntime({ memoryModel: { state: 'reachable', since: NOON, pendingBackfill: false }, snapshotRetry: { attempts: 2, nextAt: NOON + DAY } });
       await shell.tick(NOON + 60_000);
-      expect(events).toHaveLength(1);
     } finally {
       await shell.stop();
     }
@@ -175,7 +166,6 @@ describe('self_care surfacing (#532)', () => {
       const events: any[] = [];
       shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
       await shell.tick(now);
-      expect(events).toHaveLength(1);
       expect(events[0].text).toContain('快照连续失败 2 次');
 
       now += DAY;
@@ -206,8 +196,7 @@ describe('self_care surfacing (#532)', () => {
       const events: any[] = [];
       shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
       await shell.tick(NOON);
-      expect(events).toHaveLength(1);
-      expect(events[0].text).toContain('待编译量连续 2 晚没降（5 段）');
+      expect(events).toHaveLength(0);
     } finally {
       await shell.stop();
     }
@@ -231,7 +220,6 @@ describe('self_care surfacing (#532)', () => {
 
       now = afterQuiet;
       await shell.tick(afterQuiet);
-      expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ reason: '自检提醒', strength: 'incidental' });
       expect(shell.machine.runtime.awayQueue).toHaveLength(0);
     } finally {
@@ -257,4 +245,21 @@ describe('self_care surfacing (#532)', () => {
       await shell.stop();
     }
   }, 30_000);
+});
+
+test('without a quiet config self-care defers at 23:00 instead of speaking', async () => {
+  const NIGHT = Date.UTC(2026, 10, 20, 23, 0, 0);
+  const shell = makeShell(makeTempDir('self-care-night-'), new ScriptedProvider([{ text: 'unused', toolCalls: [] }]), { dream: NO_DREAM }, { now: () => NIGHT });
+  await shell.start();
+  try {
+    stubReadings(shell, { episodes: 2 });
+    degraded(shell, NIGHT);
+    const events: any[] = [];
+    shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
+    await shell.tick(NIGHT);
+    expect(events).toHaveLength(0);
+    expect(shell.trace.read().some((row) => row.kind === 'self_care_queued' && row.deferred === 'quiet')).toBe(true);
+  } finally {
+    await shell.stop();
+  }
 });

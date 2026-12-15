@@ -18,7 +18,7 @@ describe('life loop checklist', () => {
     const shell = makeShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]), { http: { enabled: true, port: 0, hostname: '127.0.0.1' } }, { now: () => NOON });
     await shell.start();
     try {
-      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: shell.config.sessionId, turnId: 'life-seed', userText: '我明天下午三点交报告', assistantText: '记下了。', timestamp: NOON, ingestMode: 'immediate_compile' });
+      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: shell.config.sessionId, turnId: 'life-seed', userText: '我今天下午三点交报告', assistantText: '记下了。', timestamp: NOON, ingestMode: 'immediate_compile' });
       shell.kernel.commitments.compile({ projectId: shell.config.projectId, now: NOON + 1_000 });
       const events: any[] = [];
       shell.host.bus.on('companion_emergence', (event: any) => events.push(event));
@@ -34,6 +34,39 @@ expect(events).toHaveLength(1);
       expect(view.entries[0]?.item).toBe('memory-review');
       const page = await (await fetch(`${shell.httpUrl}/observatory/`)).text();
       expect(page).toContain('id="view-life"');
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('night rotates only diary and notes without clock config', async () => {
+    process.env.COG_LIFE_LOOP = 'on';
+    const dir = makeTempDir('life-night-');
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]), { timeZone: 'Asia/Tokyo' }, { now: () => Date.UTC(2026, 11, 14, 14) });
+    await shell.start();
+    try {
+      await shell.lifeLoop.tick(Date.UTC(2026, 11, 14, 14));
+      await shell.lifeLoop.tick(Date.UTC(2026, 11, 14, 14) + 6 * 60 * 60_000 + 1);
+      expect(shell.lifeLoop.entries(2).map((entry) => entry.item)).toEqual(['notes', 'diary']);
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('a promise already surfaced is not raised again by the memory review', async () => {
+    process.env.COG_LIFE_LOOP = 'on';
+    const dir = makeTempDir('life-surfaced-');
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]), {}, { now: () => NOON });
+    await shell.start();
+    try {
+      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: shell.config.sessionId, turnId: 'life-surfaced-seed', userText: '我今天下午三点交报告', assistantText: '记下了。', timestamp: NOON, ingestMode: 'immediate_compile' });
+      shell.kernel.commitments.compile({ projectId: shell.config.projectId, now: NOON + 1_000 });
+      expect(shell.kernel.commitments.surfaceDue({ projectId: shell.config.projectId, now: NOON + 2_000 })).toHaveLength(1);
+      const events: any[] = [];
+      shell.host.bus.on('companion_emergence', (event: any) => events.push(event));
+      await shell.lifeLoop.tick(NOON + 1_000);
+      await shell.lifeLoop.tick(NOON + 30 * 60 * 60_000 + 1);
+      expect(events).toHaveLength(0);
     } finally {
       await shell.stop();
     }

@@ -136,6 +136,7 @@ export class PluginProposals {
       return { accepted: false, reason };
     };
     if (!/^[a-z][a-z0-9-]{0,63}$/u.test(name)) return reject(`invalid_plugin_name: ${name || '（空）'}`);
+    if (this.pending().some((proposal) => proposal.name === name)) return reject('plugin_proposal_pending: 同名插件提案已在等待确认');
     if (RESERVED_PLUGIN_NAMES.includes(name)) return reject(`plugin_name_reserved: ${name} 是内置插件名`);
     if (purpose === '') return reject('plugin_purpose_required');
     if (!input.permissions) return reject('plugin_permissions_required: 需要 provide/inject/data 权限面声明');
@@ -145,6 +146,7 @@ export class PluginProposals {
     if (!provide || !inject || !data) {
       return reject('plugin_permissions_required: provide/inject/data 必须都是字符串数组');
     }
+    if (provide.some((entry) => entry.startsWith('tool:'))) return reject('plugin_provide_tool: 工具由 ctx.registerTool 注册，不要写进 permissions.provide');
     if (new Set(provide).size !== provide.length || new Set(inject).size !== inject.length) {
       return reject('plugin_permissions_invalid: provide/inject 不得重复');
     }
@@ -225,7 +227,7 @@ export class PluginProposals {
     const refused = checkPluginSpec(entry, {
       cwd: this.options.workspaceRoot,
       roots: [pluginWorkspaceDir(this.options.dataDir)],
-    });
+    }); if (/registerTool\s*\(/u.test(source) && !/\b(execute|handler|run|fn)\b/u.test(source)) return reject('plugin_tool_shape: 工具必须提供 execute(input) 返回 {output}（或 handler/run/fn）；请修正后重提'); if (/registerTool\s*\([^)]*?name:\s*['"]execute['"]/su.test(source)) return reject('plugin_tool_name: 工具名不能叫 execute，请用具体名字（如 bread_hydration）；工具通过 ctx.registerTool 以该名字注册');
     if (refused) return reject(refused);
     const sourceBytes = Buffer.byteLength(source, 'utf8');
     const sourceSha256 = createHash('sha256').update(source).digest('hex');

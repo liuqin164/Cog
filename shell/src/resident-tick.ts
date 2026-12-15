@@ -133,7 +133,7 @@ export class ResidentTick {
     await this.applyDueWakeIntent(at);
     this.shell.selfCare.tick(at);
     await this.shell.lifeLoop.tick(at);
-    const quiet = this.shell.clock!.quietWindowOpen(at);
+    const quiet = this.quiet(at);
     if (!quiet && this.shell.machine.state === 'IDLE') {
       const queue = [...(this.shell.machine.runtime.awayQueue ?? [])];
       const deferred = queue.findIndex((entry) => entry.deferred === 'quiet');
@@ -143,8 +143,7 @@ export class ResidentTick {
         if (entry!.source === 'self_care') {
           this.shell.selfCare.speak(entry!.text, at, 'incidental');
           this.shell.trace.append('emergence_quiet_delivered', { projectId: this.shell.config.projectId, id: entry!.id, at });
-          return;
-        }
+        } else {
         this.consumeEmergence({ id: entry!.id, source: entry!.source, observedAt: entry!.observedAt, sourceRefs: entry!.sourceRefs }, at);
         await this.speakEmergence({
           id: entry!.id,
@@ -155,6 +154,7 @@ export class ResidentTick {
         }, at, 'incidental', this.shell.currentChannelId());
         this.shell.trace.append('emergence_quiet_delivered', { projectId: this.shell.config.projectId, id: entry!.id, at });
         return;
+        }
       }
     }
     const dream = this.dreamDecision(at);
@@ -403,7 +403,7 @@ export class ResidentTick {
         sourceRefs: prior.sourceRefs,
         now: this.shell.now(),
       });
-      this.shell.trace.append('surfacing_feedback', { projectId: this.shell.config.projectId, candidateId: prior.candidateId, outcome });
+      this.shell.trace.append('surfacing_feedback', { projectId: this.shell.config.projectId, candidateId: prior.candidateId, outcome }); if (outcome === 'engaged') this.shell.emotion.note('surfacing_accepted', '主人回应了主动消息', '他听见了，我也高兴。', 'good', 'normal', this.shell.now()); if (outcome === 'ignored') this.shell.emotion.note('surfacing_ignored', '主动消息被主人忽略', '可能时机不对，我先安静点。', 'low', 'normal', this.shell.now());
     } catch (error) {
       this.shell.trace.append('surfacing_feedback_failed', { candidateId: prior.candidateId, outcome, message: error instanceof Error ? error.message : String(error) });
     }
@@ -432,10 +432,16 @@ export class ResidentTick {
       this.shell.proactivity.markIgnored(entry.candidateId);
     }
   }
+  private quiet(at: number): boolean {
+    if (this.shell.clock!.quietWindowOpen(at)) return true;
+    if (this.shell.config.quiet !== undefined) return false;
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: this.shell.config.timeZone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(at)));
+    return hour >= 22 || hour < 6;
+  }
   private reportHealth(at: number): void {
     try {
       this.shell.kernel.health.check({ now: at });
-      if (this.shell.clock!.quietWindowOpen(at)) return;
+      if (this.quiet(at)) return;
       this.reportMemoryPressure(at);
       const away = this.shell.statusFace.shouldHoldForAbsence();
       const notice = this.shell.backend.healthNotice({

@@ -12,9 +12,8 @@ export class ProposalsHandlers {
     if (credential) return { ok: false, proposal: credential, reason: 'credential_input_required' };
     const plugin = this.shell.pluginProposals.get(id);
     if (plugin) {
-      if (plugin.status !== 'pending') {
-        return { ok: false, proposal: plugin, reason: `proposal_not_pending: ${plugin.status}` };
-      }
+      if (plugin.status !== 'pending') return { ok: false, proposal: plugin, reason: `proposal_not_pending: ${plugin.status}` };
+      if (plugin.createdAt !== undefined && this.shell.now() - plugin.createdAt > 24 * 60 * 60_000) { this.shell.pluginProposals.discard(plugin.id); return { ok: false, proposal: plugin, reason: 'plugin_proposal_expired: 提案已超过 24 小时，请重新提案' }; }
       const approved = this.shell.pluginProposals.markApproved(plugin.id);
       if (!approved) return { ok: false, proposal: plugin, reason: 'no_such_proposal' };
       const outcome = await this.shell.pluginsAdmin.installProposal(plugin.id);
@@ -190,8 +189,8 @@ export class ProposalsHandlers {
     this.shell.machine.updateRuntime({ suspension: undefined });
   }
   askUser(input: { question: string; context?: string }): { ok: boolean; text: string } {
-    const question = input.question.trim();
-    if (question === '') return { ok: false, text: 'invalid_arguments: "question" must be a non-empty string' };
+    const question = input.question.trim(); if (question === '') return { ok: false, text: 'invalid_arguments: "question" must be a non-empty string' };
+    const key = question.replace(/\s+/gu, ''); if (this.shell.askedQuestionKeys.has(key)) return { ok: false, text: 'question_already_asked: 这个问题已经问过，按主人已给的回答继续，不要再问同一句。' }; this.shell.askedQuestionKeys.add(key);
     if (this.shell.runTier !== 'work' || this.shell.machine.state !== 'RUNNING') {
       this.shell.trace.append('question_refused_autonomous', { chars: question.length });
       return { ok: false, text: 'ask_user_unavailable: 这次是自主 run，没有人在等你的问题；不要等，直接按现有信息做完或收尾。' };
