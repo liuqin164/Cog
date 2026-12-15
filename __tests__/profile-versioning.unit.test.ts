@@ -36,6 +36,29 @@ describe('profile snapshots and rollback', () => {
     expect(kernel.profile.versions(projectId).find((v) => v.version === 2)?.status).toBe('deprecated');
     expect(kernel.profile.entries({ projectId, ledger: 'preferences' }).map((e) => e.value)).toEqual(['喝乌龙茶']);
   });
+  test('self-check rejects a compilation whose entry value contradicts the real source text', () => {
+    const dir = makeTempDir('cogmem-profile-source-');
+    kernel = createMemoryKernel({ dbPath: join(dir, 'memory.db'), projectTimeZone: 'UTC' });
+    const projectId = 's';
+    const event = kernel.recordRawEvent({ threadId: 't', projectId, role: 'user', content: '我喜欢喝乌龙茶。', occurredAt: 1000 });
+    const belief = {
+      projectId, scope: 'project' as const, subject: 'user', predicate: 'workflow.sequence.primary',
+      confidence: 0.9, sourceType: 'user_input' as const, sourceEventId: event.eventId, validFrom: 1000,
+    };
+    kernel.beliefStore.upsert({ ...belief, objectValue: { raw: '喝乌龙茶', type: 'string' } }, 1000);
+    kernel.profile.compile({ projectId, now: 1000 });
+    expect(kernel.profile.entries({ projectId }).map((e) => e.value)).toEqual(['喝乌龙茶']);
+    kernel.beliefStore.upsert({ ...belief, objectValue: { raw: '喝红茶', type: 'string' }, extractionReason: 'fake_model_misattribution', validFrom: 2000 }, 2000);
+    const result = kernel.profile.compile({ projectId, now: 3000 });
+    expect(result.rolledBack).toBe(true);
+    expect(kernel.profile.versions(projectId).find((v) => v.version === 2)?.status).toBe('deprecated');
+    expect(kernel.profile.versions(projectId).find((v) => v.version === 1)?.status).toBe('current');
+    expect(kernel.profile.entries({ projectId }).map((e) => e.value)).toEqual(['喝乌龙茶']);
+    const goodEvent = kernel.recordRawEvent({ threadId: 't', projectId, role: 'user', content: '我也喜欢喝绿茶。', occurredAt: 3000 });
+    kernel.beliefStore.upsert({ ...belief, predicate: 'drinks', objectValue: { raw: '喝绿茶', type: 'string' }, sourceEventId: goodEvent.eventId, validFrom: 3000 }, 3000);
+    kernel.profile.compile({ projectId, now: 4000 });
+    expect(kernel.profile.entries({ projectId }).map((e) => e.value).sort()).toEqual(['喝乌龙茶', '喝绿茶']);
+  });
   test('first version failure degrades without throwing', async () => {
     const dir = makeTempDir('cogmem-profile-first-');
     kernel = createMemoryKernel({ dbPath: join(dir, 'memory.db'), projectTimeZone: 'UTC' });

@@ -13,7 +13,7 @@ export class ProposalsHandlers {
     const plugin = this.shell.pluginProposals.get(id);
     if (plugin) {
       if (plugin.status !== 'pending') return { ok: false, proposal: plugin, reason: `proposal_not_pending: ${plugin.status}` };
-      if (plugin.createdAt !== undefined && this.shell.now() - plugin.createdAt > 24 * 60 * 60_000) { this.shell.pluginProposals.discard(plugin.id); return { ok: false, proposal: plugin, reason: 'plugin_proposal_expired: 提案已超过 24 小时，请重新提案' }; }
+      if (plugin.createdAt !== undefined && this.shell.now() - plugin.createdAt > 24 * 60 * 60_000) { const expired = this.shell.pluginProposals.expire(plugin.id) ?? plugin; return { ok: false, proposal: expired, reason: 'plugin_proposal_expired: 提案已超过 24 小时，请重新提案' }; }
       const approved = this.shell.pluginProposals.markApproved(plugin.id);
       if (!approved) return { ok: false, proposal: plugin, reason: 'no_such_proposal' };
       const outcome = await this.shell.pluginsAdmin.installProposal(plugin.id);

@@ -1,4 +1,4 @@
-import { renderBrowseStub, type AgentRecallItem, type KernelAgentMemoryBackend, type SessionContextAssembly, type SessionContextItem, type SessionContextLane, type SessionDigestEntry } from 'cogmem';
+import { renderBrowseStub, type AgentRecallItem, type KernelAgentMemoryBackend, type SessionContextAssembly, type SessionContextItem, type SessionContextLane, type SessionDigestEntry } from 'cogmem'; import { accessSync, constants as fsConstants, existsSync, statSync } from 'node:fs'; import { join } from 'node:path';
 import type { AgentMessage } from '../state/agent-loop.ts';
 import { accountRequest, TOOL_RESULT_RESERVE, type ToolDeclaration } from '../state/context-budget.ts';
 import type { NativePlugin } from './host.ts';
@@ -23,6 +23,7 @@ export interface SessionContextPluginConfig {
   onAssemblySuccess?: () => void;
   recallLimit?: number;
   excludedRecallEventIds?: (query?: string) => readonly string[];
+  dataDir?: string;
 }
 export function sessionContextPlugin(config: SessionContextPluginConfig): NativePlugin {
   return {
@@ -108,7 +109,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
                 includeProfileLane: false,
               }).items
                 .filter((item) => !item.sourceAnchor?.eventId || !excludedRecall.has(item.sourceAnchor.eventId))
-                .map(toContextItem)
+                .map((item) => toContextItem(item, config.dataDir))
             : [];
           const assembly = assemble(recall, recent, busCtx?.runId, undefined, query, toolNames, toolTokens, model);
           const stablePrompt = accept(assembly);
@@ -171,12 +172,13 @@ function recentText(messages: readonly AgentMessage[]): string[] {
   }
   return texts;
 }
-function toContextItem(item: AgentRecallItem): SessionContextItem {
+function attachmentStatusNotes(text: string, dataDir: string | undefined): string { if (!dataDir) return ''; const notes: string[] = []; const seen = new Set<string>(); for (const match of text.matchAll(/attachment:([a-f0-9]{24})/gu)) { const id = match[1]!; if (seen.has(id)) continue; seen.add(id); const start = match.index ?? 0; const before = text.slice(Math.max(0, start - 12), start); const rest = text.slice(start + match[0].length, start + match[0].length + 120); const meta = rest.match(/(?:（|\()\s*([^，,）)]+)[，,]\s*(\d+)\s*(?:字节|bytes)/u); const kind = meta?.[1]?.trim() ?? ''; if (before.includes('语音引用') || /(?:^audio\/|ogg|opus|mp3|m4a|wav)/iu.test(kind)) continue; const expected = meta ? Number(meta[2]) : undefined; const file = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bin'].map((ext) => join(dataDir, 'attachments', `${id}.${ext}`)).find((candidate) => existsSync(candidate)); if (!file) { notes.push(`attachment:${id} 文件缺失（已被删除）`); continue; } try { if (expected !== undefined && statSync(file).size !== expected) notes.push(`attachment:${id} 文件截断或大小不符`); else accessSync(file, fsConstants.R_OK); } catch { notes.push(`attachment:${id} 文件权限不可读`); } } return notes.length > 0 ? `\n[附件状态] ${notes.join('；')}（没有像素内容；请诚实说明文件不在或读不了，仍可复述主人当初的文字说明并标明来源）` : ''; }
+function toContextItem(item: AgentRecallItem, dataDir?: string): SessionContextItem {
   const eventId = item.sourceAnchor?.eventId;
   const sourceLocator = eventId === undefined ? undefined : `read mem:${eventId}`;
   return {
     id: eventId ?? item.id,
-    text: item.text,
+    text: item.text + attachmentStatusNotes(item.text, dataDir),
     ...(item.sourceContext?.event?.text === undefined ? {} : { originalText: item.sourceContext.event.text }),
     ...(eventId === undefined ? {} : { sourceRefs: [eventId], anchorEvent: eventId }),
     ...(sourceLocator === undefined ? {} : { sourceLocator }),

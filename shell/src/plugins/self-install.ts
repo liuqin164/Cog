@@ -276,6 +276,7 @@ export class PluginProposals {
     this.options.onChange?.(proposal);
     return { accepted: true, proposal };
   }
+  expire(id: string, reason = 'plugin_proposal_expired: 提案已超过 24 小时，请重新提案'): PluginProposal | undefined { const proposal = this.byId.get(id); if (!proposal || proposal.status !== 'pending') return undefined; proposal.status = 'expired'; proposal.rejectedReason = reason; this.options.trace.append('plugin_proposal_expired', { id, name: proposal.name, purpose: proposal.purpose, spec: proposal.sourcePath, sourcePath: proposal.sourcePath, permissions: proposal.permissions, removal: proposal.removal, reason }); this.removeStagedSource(proposal.sourcePath); this.options.onChange?.(proposal); return proposal; }
   markApproved(id: string): PluginProposal | undefined {
     const proposal = this.byId.get(id);
     if (!proposal || proposal.status !== 'pending') return undefined;
@@ -320,6 +321,7 @@ export type PluginAuditStatus =
   | 'installed'
   | 'rejected'
   | 'discarded'
+  | 'expired'
   | 'removed';
 export interface PluginAuditEntry {
   id: string;
@@ -344,6 +346,7 @@ function statusOf(record: TraceRecord): PluginAuditStatus | undefined {
     case 'plugin_install_rejected':
     case 'plugin_proposal_rejected': return 'rejected';
     case 'plugin_proposal_discarded': return 'discarded';
+    case 'plugin_proposal_expired': return 'expired';
     case 'plugin_removed': return 'removed';
     default: return undefined;
   }

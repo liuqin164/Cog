@@ -1,4 +1,4 @@
-export type ProposalStatus = 'pending' | 'executed' | 'discarded' | 'rejected';
+export type ProposalStatus = 'pending' | 'executed' | 'discarded' | 'rejected' | 'expired';
 export const PROPOSABLE_COMMANDS = [
   'pause',
   'resume',
