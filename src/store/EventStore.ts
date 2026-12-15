@@ -14,6 +14,7 @@ import type {
   StreamType,
 } from '../types/index.js';
 import { eventsVisibleToAgent } from '../agent/AgentScopeRules.js';
+import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
 import { assertLocalDate, localDateFor, resolveProjectClockContext } from '../utils/LocalDateContext.js';
 
 export interface ProjectionCheckpoint {
@@ -1075,11 +1076,9 @@ export class EventStore {
     } = {},
   ): MemoryEvent[] {
     const limit = Math.max(1, Math.min(options.limit ?? 20, 200));
-    const agent = options.agentId?.trim() || undefined;
-    const fetchLimit = agent ? -1 : limit;
-    const finish = (rows: any[]): MemoryEvent[] => { const mapped = rows.map((row) => this.mapRow(row)); return agent ? mapped.filter((event) => eventsVisibleToAgent([event], agent)).slice(0, limit) : mapped; };
     const ftsQuery = this.toRawEventFtsQuery(query);
     if (!ftsQuery) return [];
+    const visibleRows = (rows: any[]): MemoryEvent[] => rows.map((row) => this.mapRow(row)).filter((event) => !eventMemoryExcluded(event) && event.eventType !== 'SHELL_STATE_RECORDED');
 
     const columns = MEMORY_EVENT_COLUMNS.split(',').map((column) => `e.${column.trim()}`).join(', ');
     const scope = this.rawEventScopeConditions(options);
@@ -1095,8 +1094,8 @@ export class EventStore {
         WHERE t.term = ?${scope.sql}
         ORDER BY t.global_seq ${order}, t.event_id ${order}
         LIMIT ?
-      `).all(cjkTerm, ...scope.params, fetchLimit) as any[];
-      if (rows.length > 0 || this.cjkIndexComplete()) return finish(rows);
+      `).all(cjkTerm, ...scope.params, limit) as any[];
+      if (rows.length > 0 || this.cjkIndexComplete()) return visibleRows(rows);
     }
 
     const exactOrder = options.orderBy === 'relevance'
@@ -1112,21 +1111,21 @@ export class EventStore {
       WHERE memory_events_fts MATCH ?${scope.sql}
       ORDER BY ${exactOrder}
       LIMIT ?
-    `).all(ftsQuery, ...scope.params, fetchLimit) as any[];
-    if (exact.length > 0) return finish(exact);
+    `).all(ftsQuery, ...scope.params, limit) as any[];
+    if (exact.length > 0) return visibleRows(exact);
 
-    const loose = this.boundedRawEventCandidates(query, options, fetchLimit);
-    if (loose.length > 0) return finish(loose);
+    const loose = this.boundedRawEventCandidates(query, options, limit);
+    if (loose.length > 0) return visibleRows(loose);
 
-    const indexed = this.cjkPostingSearch(query, options, fetchLimit);
-    if (indexed) return finish(indexed);
+    const indexed = this.cjkPostingSearch(query, options, limit);
+    if (indexed) return visibleRows(indexed);
 
-    const fallback = this.fallbackRawTextSearch(query, options, fetchLimit);
-    return agent ? fallback.filter((event) => eventsVisibleToAgent([event], agent)).slice(0, limit) : fallback;
+    return this.fallbackRawTextSearch(query, options, limit).filter((event) => !eventMemoryExcluded(event) && event.eventType !== 'SHELL_STATE_RECORDED');
   }
 
   private rawEventScopeConditions(options: {
     projectId?: string;
+    agentId?: string;
     workspaceId?: string;
     threadId?: string;
     sessionId?: string;
@@ -1164,6 +1163,13 @@ export class EventStore {
       conditions.push('e.occurred_at < ?');
       params.push(options.endTime);
     }
+    const agentId = options.agentId?.trim();
+    if (agentId) {
+      const tag = `agent:${agentId}`;
+      conditions.push(`(json_type(e.payload_json, '$.metadata.imported') = 'true' OR e.source_id IS NULL OR e.source_id = '' OR e.source_id = ? OR substr(e.source_id, 1, ?) = ? OR substr(e.source_id, 1, ?) = ? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(e.payload_json, '$.metadata.tags') = 'array' THEN json_extract(e.payload_json, '$.metadata.tags') ELSE '[]' END) WHERE json_each.value = ?) OR (NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(e.payload_json, '$.metadata.tags') = 'array' THEN json_extract(e.payload_json, '$.metadata.tags') ELSE '[]' END) WHERE typeof(json_each.value) = 'text' AND substr(json_each.value, 1, 6) = 'agent:') AND (substr(json_extract(e.payload_json, '$.metadata.sourceType'), 1, 14) = 'hermes_state_db' OR substr(json_extract(e.payload_json, '$.metadata.sourceType'), 1, 21) = 'conversation_markdown' OR substr(json_extract(e.payload_json, '$.metadata.sourceType'), 1, 9) = 'openclaw_' OR substr(json_extract(e.payload_json, '$.metadata.sourceType'), 1, 13) = 'soul_markdown' OR substr(e.source_id, 1, 14) = 'hermes_state_db' OR substr(e.source_id, 1, 21) = 'conversation_markdown' OR substr(e.source_id, 1, 9) = 'openclaw_' OR substr(e.source_id, 1, 13) = 'soul_markdown')))`);
+      params.push(agentId, agentId.length + 1, `${agentId}:`, agentId.length + 1, `${agentId}-`, tag);
+    }
+    conditions.push("e.event_type != 'SHELL_STATE_RECORDED'", "COALESCE(json_extract(e.payload_json, '$.metadata.memoryExcluded'), 0) != 1");
     return { sql: conditions.map((condition) => ` AND ${condition}`).join(''), params };
   }
 

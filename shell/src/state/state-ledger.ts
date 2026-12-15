@@ -1,5 +1,6 @@
 import { redactSecretText, type KernelAgentMemoryBackend } from 'cogmem';
 import type { RuntimeTextLedger } from './checkpoint.ts';
+import { redactCredentialText } from '../plugins/credential-vault.ts';
 export class ShellStateLedger implements RuntimeTextLedger {
   private readonly byText = new Map<string, string>();
   private readonly byId = new Map<string, string>();
@@ -11,7 +12,7 @@ export class ShellStateLedger implements RuntimeTextLedger {
     const key = `${kind}\0${text}`;
     const existing = this.byText.get(key);
     if (existing !== undefined) return existing;
-    const stored = redactSecretText(text).text;
+    const stored = redactCredentialText(redactSecretText(text).text).text;
     const eventId = this.backend.recordRuntimeText({
       projectId: this.projectId,
       kind,
@@ -31,7 +32,7 @@ export class ShellStateLedger implements RuntimeTextLedger {
   }
   has(eventId: string, text: string): boolean {
     const cached = this.byId.get(eventId);
-    const stored = redactSecretText(text).text;
+    const stored = redactCredentialText(redactSecretText(text).text).text;
     return cached !== undefined ? cached === stored : this.read(eventId) === stored;
   }
   forget(): void {

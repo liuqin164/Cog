@@ -254,7 +254,8 @@ export function assembleSessionContext(input: AssembleSessionContextInput, diges
       total = lanes.reduce((sum, entry) => sum + entry.tokens, 0);
       continue;
     }
-    const stub = renderBrowseStub(lane.lane, lane.items.map((item) => item.id), browseKeys(lane.items));
+    const previewStub = renderBrowseStub(lane.lane, lane.items.map((item) => item.id), browseKeys(lane.items), previewMapFor(lane.items)); const plainStub = renderBrowseStub(lane.lane, lane.items.map((item) => item.id), browseKeys(lane.items));
+    const stub = sessionTokens(previewStub) <= input.targetTokens - (total - before) ? previewStub : plainStub;
     const after = sessionTokens(stub) <= input.targetTokens - (total - before) ? stub : '';
     evicted.set(lane.lane, { items: lane.items, tokensBefore: before });
     lane.browseIds = lane.items.map((item) => item.id);
@@ -300,7 +301,7 @@ export function assembleSessionContext(input: AssembleSessionContextInput, diges
     .filter((entry) => evicted.has(entry.lane))
     .sort((left, right) => right.priority - left.priority || SESSION_CONTEXT_LANES.indexOf(left.lane) - SESSION_CONTEXT_LANES.indexOf(right.lane))) {
     const { items, tokensBefore } = evicted.get(lane.lane)!;
-    const browseStub = renderBrowseStub(lane.lane, items.map((item) => item.id), browseKeys(items));
+    const previewBrowse = renderBrowseStub(lane.lane, items.map((item) => item.id), browseKeys(items), previewMapFor(items)); const browseStub = sessionTokens(previewBrowse) <= input.targetTokens - total + lane.tokens ? previewBrowse : renderBrowseStub(lane.lane, items.map((item) => item.id), browseKeys(items));
     const room = () => input.targetTokens - total + lane.tokens;
     let start = items.length;
     if (browseStub !== '' && sessionTokens(browseStub) <= room()) {
@@ -329,9 +330,7 @@ export function assembleSessionContext(input: AssembleSessionContextInput, diges
     }
     const included = items.slice(start);
     const omitted = items.slice(0, start);
-    const pointer = omitted.length > 0
-      ? renderBrowseStub(lane.lane, omitted.map((item) => item.id), browseKeys(omitted))
-      : '';
+    const previewPointer = omitted.length > 0 ? renderBrowseStub(lane.lane, omitted.map((item) => item.id), browseKeys(omitted), previewMapFor(omitted)) : ''; const plainPointer = omitted.length > 0 ? renderBrowseStub(lane.lane, omitted.map((item) => item.id), browseKeys(omitted)) : ''; const pointer = omitted.length > 0 ? (sessionTokens(previewPointer) <= input.targetTokens - total + lane.tokens ? previewPointer : plainPointer) : '';
     const text = [renderLane(lane.lane, included), pointer].filter(Boolean).join('\n');
     lane.items = included;
     lane.text = text;
@@ -609,6 +608,7 @@ function renderRecallLane(items: SessionContextItem[]): string {
  * existing 20-id bound but takes the newest ids — the turns that just slid out of view — and the
  * header keeps the full count and says which segment the keys cover (#317).
  */
+function previewMapFor(items: readonly SessionContextItem[]): ReadonlyMap<string, string> { const map = new Map<string, string>(); for (const item of items) { const key = browseKey(item); if (key !== undefined) map.set(key, item.text); } return map; }
 export function renderBrowseStub(lane: SessionContextLaneName, ids: readonly string[], keys: readonly string[] = ids.map(browseEventId).filter((id): id is string => id !== undefined), previews?: ReadonlyMap<string, string>): string {
   if (ids.length === 0) return '';
   const newest = keys.slice(-BROWSE_ID_LIMIT); const hasPreview = Boolean(previews && previews.size > 0);

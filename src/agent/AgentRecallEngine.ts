@@ -28,6 +28,7 @@ import { projectPhaseItems } from '../recall/PhaseProjection.js';
 import { localDateRange, nextCivilDate } from '../utils/LocalDateContext.js';
 import { relativeDateRange } from '../temporal/RelativeDateRange.js';
 import { eventHoldsSecretMark } from '../security/SecretMarks.js';
+import { eventMemoryExcluded } from './MemoryExclusion.js';
 import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
 import { RecallDecisionTrace, type RecallTraceSuppression } from '../observability/RecallDecisionTrace.js';
 import { TraceStore } from '../observability/TraceStore.js';
@@ -1629,6 +1630,7 @@ export class AgentRecallEngine {
     return JSON.stringify(event.payload);
   }
   private isRawEventInRecallScope(event: MemoryEvent, query: AgentRecallQuery, effectiveIntent?: AgentRecallIntent): boolean {
+    if (eventMemoryExcluded(event)) return false;
     if (event.eventType === 'SHELL_STATE_RECORDED') return false;
     if (query.startTime !== undefined && event.occurredAt < query.startTime) return false;
     if (query.endTime !== undefined && event.occurredAt >= query.endTime) return false;

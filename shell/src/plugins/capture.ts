@@ -3,6 +3,7 @@ import type { RunSummary } from '../state/agent-loop.ts';
 import { SecretRedactor } from '../kernel-host.ts';
 import type { TraceLog } from '../trace.ts';
 import type { NativePlugin } from './host.ts';
+import { correctCredentialFinding, credentialReplyFor, redactCredentialText, rememberCredentialFindings } from './credential-vault.ts';
 let pendingCorrection: { projectId: string; from: string; to: string } | undefined;
 export const MAX_CAPTURED_TOOL_RESULT_CHARS = 48_000;
 const MEMORY_REQUEST_RE = /记住|不要忘记|别忘记|remember|don't forget/i;
@@ -26,6 +27,7 @@ export interface CaptureServiceOptions {
   trace?: TraceLog;
   paused?: () => boolean;
   now?: () => number;
+  dataDir?: string;
 }
 export interface CaptureResult {
   turnId: string;
@@ -52,6 +54,10 @@ export class CaptureService {
   paused(): boolean {
     return this.options.paused?.() === true;
   }
+  markWithVault(value: any, remember = true): { value: any; metadata: Record<string, unknown> } { if (typeof value !== 'string') { if (Array.isArray(value)) { let count = 0; const redacted = value.map((item) => { const r = this.markWithVault(item, remember); count += Number((r.metadata.credentialFindings as { total?: number } | undefined)?.total ?? 0); return r.value; }); return { value: redacted, metadata: count > 0 ? { secretFindings: { total: count }, credentialFindings: { total: count } } : {} }; } if (value && typeof value === 'object') { let count = 0; const out: Record<string, unknown> = {}; for (const [key, child] of Object.entries(value)) { const r = this.markWithVault(child, remember); count += Number((r.metadata.credentialFindings as { total?: number } | undefined)?.total ?? 0); out[key] = r.value; } return { value: out, metadata: count > 0 ? { secretFindings: { total: count }, credentialFindings: { total: count } } : {} }; } return this.redactor.mark(value); } const scan = redactCredentialText(value); if (remember) rememberCredentialFindings(this.options.dataDir, value, scan.findings); const marked = this.redactor.mark(scan.text); const credentialCount = scan.findings.length; if (credentialCount === 0) return marked; const prior = Number((marked.metadata.secretFindings as { total?: number } | undefined)?.total ?? 0); return { value: marked.value, metadata: { ...marked.metadata, secretFindings: { total: Math.max(prior, credentialCount), ...(marked.metadata.secretFindings as object ?? {}) }, credentialFindings: { total: credentialCount } } }; }
+  credentialReply(text: string): string | undefined { return credentialReplyFor(this.options.dataDir, text); }
+  credentialCorrection(text: string): string | undefined { return correctCredentialFinding(this.options.dataDir, text); }
+  isMemoryExclusion(content: string): boolean { return /(?:别|不要|不用|先别|不可以)\s*(?:把|将)?[^。！？]{0,20}?(?<!忘)(?<!惦)(?:记下来|记住|记录|记(?!错))/u.test(content); }  autoResolveThirdParty(kernel: MemoryKernel, projectId: string, text: string, evidenceEventId: string, now: number): void { const open = kernel.commitments.list({ projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }).filter((entry) => entry.owner === 'third-party'); if (open.length === 0) return; const grams = (value: string) => { const out = new Set<string>(); for (const run of value.match(/[\u3400-\u9fff]+/gu) ?? []) for (let i = 0; i < run.length - 1; i += 1) out.add(run.slice(i, i + 2)); return out; }; const mine = grams(text); const scored = open.map((entry) => ({ entry, score: [...grams(entry.content)].filter((gram) => mine.has(gram)).length })).sort((a, b) => b.score - a.score); if (scored[0]?.score < 2 || (scored[1] && scored[1].score === scored[0].score)) return; const target = scored[0]!.entry; if (/[?？]\s*$|吗\s*[。.!！]?\s*$|(?:不|没|别|未)[^。！？]{0,6}(?:退|还|给|付|转|到账|完成|结清)|不退了|不还了|取消|算了|不用了|别等|没有下文|黄了/u.test(text)) { if (/(?:取消|算了|不用了|别等|没有下文|黄了|不退了|不还了|(?:不|没|别|未)[^。！？]{0,4}(?:退|还|给|付|转))/u.test(text)) kernel.commitments.cancel({ projectId, commitmentId: target.commitmentId, evidenceEventId, now }); } else if (/(?:退|还|给|付|转|打款|结清|兑现|完成|搞定|拿到|收到)[^。！？]{0,6}了|到账|已退|已还|结清/u.test(text)) kernel.commitments.complete({ projectId, commitmentId: target.commitmentId, evidenceEventId, now }); }
   recordMessage(input: {
     threadId: string;
     turnId: string;
@@ -59,6 +65,7 @@ export class CaptureService {
     role: 'user' | 'assistant';
     content: string;
     eventOrdinal: number;
+    memoryExcluded?: boolean;
     parentEventId?: string;
     prevEventId?: string;
     causalityType?: 'replies_to';
@@ -66,7 +73,8 @@ export class CaptureService {
     if (this.paused()) return undefined;
     const { kernel, agentId, projectId, sessionId } = this.options;
     const channel = this.options.channel?.();
-    const marked = this.redactor.mark(input.content);
+    const memoryExcluded = input.memoryExcluded ?? (input.role === 'user' && this.isMemoryExclusion(input.content));
+    const marked = this.markWithVault(input.content, !memoryExcluded && input.role === 'user');
     const turnSeq = input.turnSeq ?? this.options.backend.nextTurnSeq(input.threadId, projectId);
     const event = kernel.recordRawEvent({
       projectId,
@@ -82,7 +90,7 @@ export class CaptureService {
       prevEventId: input.prevEventId,
       causalityType: input.causalityType,
       sourceId: `${agentId}:${sessionId}`,
-      metadata: { sourceAgent: agentId, source: 'companion-shell', kind: 'turn', captureLane: CONVERSATION_CAPTURE_LANE, ...(channel ? { channel } : {}), ...marked.metadata },
+      metadata: { sourceAgent: agentId, source: 'companion-shell', kind: 'turn', captureLane: CONVERSATION_CAPTURE_LANE, ...(channel ? { channel } : {}), ...marked.metadata, ...(memoryExcluded ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}) },
     });
     return { event, redactions: markTotal(marked.metadata), turnSeq };
   }
@@ -95,10 +103,11 @@ export class CaptureService {
     toolName: string;
     input?: unknown;
     eventOrdinal: number;
+    memoryExcluded?: boolean;
   }): Promise<{ event: MemoryEvent; redactions: number } | undefined> {
     if (this.paused()) return undefined;
     const { backend, agentId, projectId, sessionId } = this.options;
-    const marked = this.redactor.mark(input.input);
+    const marked = this.markWithVault(input.input, !input.memoryExcluded);
     const event = await backend.ingestToolCall({
       agentId,
       projectId,
@@ -112,7 +121,7 @@ export class CaptureService {
       toolName: input.toolName,
       input: marked.value,
       eventOrdinal: input.eventOrdinal,
-      metadata: { sourceAgent: agentId, ...marked.metadata },
+      metadata: { sourceAgent: agentId, ...marked.metadata, ...(input.memoryExcluded ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}) },
     });
     return { event, redactions: markTotal(marked.metadata) };
   }
@@ -127,10 +136,11 @@ export class CaptureService {
     isError: boolean;
     eventOrdinal: number;
     promotesToolObservation?: boolean;
+    memoryExcluded?: boolean;
   }): Promise<{ event: MemoryEvent; redactions: number } | undefined> {
     if (this.paused()) return undefined;
     const { backend, agentId, projectId, sessionId } = this.options;
-    const marked = this.redactor.mark(input.output);
+    const marked = this.markWithVault(input.output, !input.memoryExcluded);
     const event = await backend.ingestToolObservation({
       agentId,
       projectId,
@@ -149,6 +159,7 @@ export class CaptureService {
         isError: input.isError,
         ...(input.promotesToolObservation ? { [TOOL_OBSERVATION_PROMOTED_KEY]: true } : {}),
         ...marked.metadata,
+        ...(input.memoryExcluded ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}),
       },
     });
     return { event, redactions: markTotal(marked.metadata) };
@@ -215,8 +226,8 @@ export class CaptureService {
     if (summary.origin === 'emergence') return this.captureAutonomousRun(summary, threadId);
     const { backend, agentId, projectId, sessionId } = this.options;
     const channel = this.options.channel?.();
-    const user = this.redactor.mark(summary.userText);
-    const assistant = this.redactor.mark(summary.assistantText);
+    const user = this.markWithVault(summary.userText);
+    const assistant = this.markWithVault(summary.assistantText);
     const marks = mergeMarks([user.metadata, assistant.metadata]);
     let redactionCount = markTotal(user.metadata) + markTotal(assistant.metadata);
     const result = await backend.rememberTurnWithResult({
@@ -237,7 +248,7 @@ export class CaptureService {
     const byCallId = new Map<string, string>();
     const promotesToolObservation = promotesToolObservations(summary.userText);
     for (const call of summary.toolCalls) {
-      const input = this.redactor.mark(call.input);
+      const input = this.markWithVault(call.input);
       redactionCount += markTotal(input.metadata);
       const event = await backend.ingestToolCall({
         agentId,
@@ -250,7 +261,7 @@ export class CaptureService {
         toolCallId: call.toolCallId,
         toolName: call.toolName,
         input: input.value,
-        metadata: { sourceAgent: agentId, ...input.metadata },
+        metadata: { sourceAgent: agentId, ...input.metadata, ...(this.isMemoryExclusion(summary.userText) ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}) },
       });
       toolCallEventIds.push(event.eventId);
       byCallId.set(call.toolCallId, event.eventId);
@@ -258,7 +269,7 @@ export class CaptureService {
     for (const resultEntry of summary.toolResults) {
       const toolCallEventId = byCallId.get(resultEntry.toolCallId);
       if (!toolCallEventId) continue;
-      const output = this.redactor.mark(resultEntry.output);
+      const output = this.markWithVault(resultEntry.output);
       redactionCount += markTotal(output.metadata);
       const event = await backend.ingestToolObservation({
         agentId,
@@ -276,6 +287,7 @@ export class CaptureService {
           isError: resultEntry.isError,
           ...(promotesToolObservation ? { [TOOL_OBSERVATION_PROMOTED_KEY]: true } : {}),
           ...output.metadata,
+          ...(this.isMemoryExclusion(summary.userText) ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}),
         },
       });
       toolResultEventIds.push(event.eventId);
@@ -299,7 +311,7 @@ export class CaptureService {
   }
   private async captureAutonomousRun(summary: RunSummary, threadId: string): Promise<CaptureResult> {
     const { backend, agentId, projectId, sessionId } = this.options;
-    const assistant = this.redactor.mark(summary.assistantText || '(no assistant text)');
+    const assistant = this.markWithVault(summary.assistantText || '(no assistant text)');
     let redactionCount = markTotal(assistant.metadata);
     const event = await backend.ingestTaskEvent({
       agentId,
@@ -323,7 +335,7 @@ export class CaptureService {
     const toolResultEventIds: string[] = [];
     const byCallId = new Map<string, string>();
     for (const call of summary.toolCalls) {
-      const input = this.redactor.mark(call.input);
+      const input = this.markWithVault(call.input);
       redactionCount += markTotal(input.metadata);
       const toolEvent = await backend.ingestToolCall({
         agentId,
@@ -344,7 +356,7 @@ export class CaptureService {
     for (const resultEntry of summary.toolResults) {
       const toolCallEventId = byCallId.get(resultEntry.toolCallId);
       if (!toolCallEventId) continue;
-      const output = this.redactor.mark(resultEntry.output);
+      const output = this.markWithVault(resultEntry.output);
       redactionCount += markTotal(output.metadata);
       const toolEvent = await backend.ingestToolObservation({
         agentId,
@@ -377,7 +389,7 @@ export class CaptureService {
       return undefined;
     }
     const { backend, agentId, projectId, sessionId } = this.options;
-    const redacted = this.redactor.mark(text);
+    const redacted = this.markWithVault(text);
     return backend.ingestTaskEvent({
       agentId,
       projectId,
@@ -410,6 +422,7 @@ export interface CapturePluginConfig {
   channel?: () => string;
   paused?: () => boolean;
   now?: () => number;
+  dataDir?: string;
 }
 export function capturePlugin(config: CapturePluginConfig): NativePlugin {
   return {
@@ -431,6 +444,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           return config.sessionId;
         },
         channel: config.channel,
+        ...(config.dataDir ? { dataDir: config.dataDir } : {}),
         ...(config.now ? { now: config.now } : {}),
         trace,
         paused: config.paused,
@@ -449,6 +463,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
         turnSeq?: number;
         ordinal: number;
         redactionCount: number;
+        memoryExcluded?: boolean;
       }
       const buffers = new Map<string, Buffer>();
       let previousToolResultEventIds: string[] = [];
@@ -499,6 +514,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
             previousToolResultEventIds = [];
           }
           buffer.userText = content;
+          buffer.memoryExcluded = service.isMemoryExclusion(content);
           const written = service.recordMessage({
             threadId: `companion-day:${clock.localDate()}`,
             turnId: `${busCtx.runId}:0`,
@@ -506,6 +522,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
             role: 'user',
             content,
             eventOrdinal: ++buffer.ordinal,
+            memoryExcluded: buffer.memoryExcluded,
           });
           if (written) {
             buffer.turnSeq = written.turnSeq;
@@ -530,7 +547,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
               kernel.commitments.rescheduleFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
               kernel.commitments.completeBatchFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
               kernel.commitments.cancelBatchFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
-              kernel.commitments.cancelMinuteFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              kernel.commitments.cancelMinuteFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() }); service.autoResolveThirdParty(kernel, config.projectId, content, written.event.eventId, config.now ? config.now() : Date.now());
             }
           }
         }
@@ -544,6 +561,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
               role: 'assistant',
               content,
               eventOrdinal: ++buffer.ordinal,
+              memoryExcluded: buffer.memoryExcluded,
               parentEventId: buffer.assistantEventIds.at(-1) ?? buffer.userEventId,
               prevEventId: buffer.assistantEventIds.at(-1) ?? buffer.userEventId,
               causalityType: 'replies_to',
@@ -569,6 +587,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           toolName: event.toolName,
           input: event.input,
           eventOrdinal: ++buffer.ordinal,
+          memoryExcluded: buffer.memoryExcluded,
         });
         if (written) {
           buffer.toolCallEventIds.push(written.event.eventId);
@@ -593,6 +612,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           isError: event.result.isError,
           eventOrdinal: ++buffer.ordinal,
           promotesToolObservation: event.result.toolName === 'delegate_acp' || promotesToolObservations(buffer.userText),
+          memoryExcluded: buffer.memoryExcluded,
         });
         if (written) {
           buffer.toolResultEventIds.push(written.event.eventId);

@@ -1,6 +1,7 @@
 import type { MemoryKernel } from '../factory.js';
 import { excludeExplicitSpans } from '../context/ExplicitExclusion.js';
 import { hasLongTermMemorySignal } from '../lexicon/coreMemoryLexicon.js';
+import { detectMemoryExclusionDirective, eventMemoryExcluded, memoryExclusionMetadata, restoreTextFromExcluded } from './MemoryExclusion.js';
 import { secretFindingsMetadata } from '../security/SecretPatterns.js';
 import type { MemoryEvent } from '../types/index.js';
 import { collectionTags, metadataWithCollection } from './AgentMemoryScope.js';
@@ -24,10 +25,13 @@ export class AgentTurnMemoryWriter {
     this.kernel.health.assertWritable();
     if (turn.prewritten) return this.finalizePrewrittenTurn(turn);
     const excludedUser = excludeExplicitSpans(turn.userText);
+    const exclusionDirective = detectMemoryExclusionDirective(turn.userText);
+    const memoryExcluded = exclusionDirective === 'exclude';
+    const restoreRequested = exclusionDirective === 'restore';
     const occurredAt = turn.timestamp ?? Date.now();
     const threadId = turn.threadId || turn.sessionId;
     const sourceId = `${turn.agentId}:${turn.sessionId}`;
-    const mode = turn.ingestMode ?? 'immediate_compile';
+    const mode = memoryExcluded ? 'raw_archive_only' : turn.ingestMode ?? 'immediate_compile';
     const claim = turn.turnId
       ? this.kernel.claimAgentTurn({
         projectId: turn.projectId,
@@ -69,6 +73,7 @@ export class AgentTurnMemoryWriter {
       metadata: {
         ...metadataWithCollection({ ...(turn.metadata || {}), sourceAgent: turn.agentId }, turn.collection),
         ...secretFindingsMetadata(excludedUser.text),
+        ...memoryExclusionMetadata(memoryExcluded),
       },
     });
     let userEvent: ReturnType<typeof writeUserEvent>;
@@ -118,6 +123,7 @@ export class AgentTurnMemoryWriter {
         metadata: {
           ...metadataWithCollection({ ...omitSecretFindings(turn.metadata), sourceAgent: turn.agentId }, turn.collection),
           ...secretFindingsMetadata(turn.assistantText, 'secretFindingsAssistant'),
+          ...memoryExclusionMetadata(memoryExcluded),
         },
       })
       : undefined;
@@ -135,7 +141,9 @@ export class AgentTurnMemoryWriter {
       assistantText: turn.assistantText ?? '',
       occurredAt,
       turnId,
+      memoryExcluded,
     });
+    if (restoreRequested) this.restoreExcludedContent(turn, threadId, turnSeq, turnId, occurredAt, sourceId);
     return withAgentTurnReceipt(result, this.receiptFor({
       userEvent,
       assistantEvent,
@@ -143,6 +151,17 @@ export class AgentTurnMemoryWriter {
       assistantText: turn.assistantText ?? '',
       occurredAt,
     }));
+  }
+  private restoreExcludedContent(turn: AgentTurnMemory, threadId: string, turnSeq: number, turnId: string, occurredAt: number, sourceId: string): void {
+    try {
+      const row = this.kernel.eventStore.getDatabase().query("SELECT event_id, payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user' AND json_extract(payload_json, '$.metadata.memoryExcluded') = 1 ORDER BY occurred_at DESC LIMIT 1").get(turn.projectId) as { event_id: string; payload_json: string } | undefined;
+      if (!row) return;
+      const payload = JSON.parse(row.payload_json) as { text?: string };
+      const restoredText = restoreTextFromExcluded(String(payload.text ?? ''));
+      if (!restoredText) return;
+      const restored = this.kernel.recordRawEvent({ projectId: turn.projectId, workspaceId: turn.workspaceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored`, turnSeq, role: 'user', content: restoredText, eventOrdinal: 2, occurredAt, sourceId, metadata: { sourceAgent: turn.agentId, restoredFrom: row.event_id, captureLane: 'conversation' } });
+      this.kernel.compileMemory({ content: restoredText, projectId: turn.projectId, createdAt: occurredAt, source: sourceId, sourceEventId: restored.eventId, sourceRefs: [{ eventId: restored.eventId, eventType: 'message', role: 'user', sourceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored` }], tags: [`agent:${turn.agentId}`, `session:${turn.sessionId}`] }, restored.eventId);
+    } catch {}
   }
   private finalizePrewrittenTurn(turn: AgentTurnMemory): AgentTurnMemoryResult {
     const prewritten = turn.prewritten!;
@@ -159,17 +178,21 @@ export class AgentTurnMemoryWriter {
     const threadId = turn.threadId || userEvent.threadId || turn.sessionId;
     const occurredAt = turn.timestamp ?? userEvent.occurredAt;
     const turnId = turn.turnId ?? userEvent.turnId ?? `${turn.agentId}:${turn.sessionId}:${turn.turnSeq ?? 0}:${occurredAt}`;
+    const directive = detectMemoryExclusionDirective(userText);
+    const memoryExcluded = eventMemoryExcluded(userEvent) || directive === 'exclude';
+    if (directive === 'restore') this.restoreExcludedContent(turn, threadId, userEvent.turnSeq ?? 0, turnId, occurredAt, `${turn.agentId}:${turn.sessionId}`);
     const result = this.finalizeTurn({
       turn,
       userEvent,
       assistantEvents,
-      mode: turn.ingestMode ?? 'immediate_compile',
+      mode: memoryExcluded ? 'raw_archive_only' : turn.ingestMode ?? 'immediate_compile',
       sourceId: `${turn.agentId}:${turn.sessionId}`,
       threadId,
       userText,
       assistantText,
       occurredAt,
       turnId,
+      memoryExcluded,
     });
     return withAgentTurnReceipt(result, this.receiptFor({
       userEvent,
@@ -216,8 +239,10 @@ export class AgentTurnMemoryWriter {
     assistantText: string;
     occurredAt: number;
     turnId: string;
+    memoryExcluded?: boolean;
   }): AgentTurnMemoryResult {
-    const { turn, userEvent, assistantEvents, mode, sourceId, threadId, userText, assistantText, occurredAt, turnId } = input;
+    const { turn, userEvent, assistantEvents, mode, sourceId, threadId, userText, assistantText, occurredAt, turnId, memoryExcluded } = input;
+    if (memoryExcluded) return { mode: 'raw_archive_only', reason: 'raw_archive_only', compiled: false, rawEventIds: [userEvent, ...assistantEvents].map((event) => event.eventId), ...(turn.turnId ? { turnId: turn.turnId } : {}) };
     try {
       this.kernel.bindMemoryEvent(userEvent);
     } catch (error) {

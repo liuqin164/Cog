@@ -94,7 +94,7 @@ export function recallSession(db: Database, input: SessionRecallInput): SessionR
   if (input.mode !== 'time' && !query) throw sessionError('recall_query_required');
   const cursor = input.cursor === undefined ? undefined : parseCursor(input.cursor);
 
-  const conditions = [RECALL_LANE_SQL];
+  const conditions = [RECALL_LANE_SQL, "COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) != 1"];
   const params: Array<string | number> = [projectId, sessionId, `${agentId}:${sessionId}`];
   if (input.mode === 'keyword') {
     conditions.push(`instr(lower(json_extract(payload_json, '$.text')), lower(?)) > 0`);
