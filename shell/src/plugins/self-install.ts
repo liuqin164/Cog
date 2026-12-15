@@ -227,7 +227,7 @@ export class PluginProposals {
     const refused = checkPluginSpec(entry, {
       cwd: this.options.workspaceRoot,
       roots: [pluginWorkspaceDir(this.options.dataDir)],
-    });
+    }); if (/registerTool\s*\(/u.test(source) && !/\b(execute|handler|run|fn)\b/u.test(source)) return reject('plugin_tool_shape: 工具必须提供 execute(input) 返回 {output}（或 handler/run/fn）；请修正后重提');
     if (refused) return reject(refused);
     const sourceBytes = Buffer.byteLength(source, 'utf8');
     const sourceSha256 = createHash('sha256').update(source).digest('hex');

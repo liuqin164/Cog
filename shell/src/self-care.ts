@@ -202,7 +202,6 @@ export class SelfCare {
     const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: this.shell.config.timeZone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(at)));
     return window.startHour < window.endHour ? hour >= window.startHour && hour < window.endHour : hour >= window.startHour || hour < window.endHour;
   }
-
   private mark(allowed: CareCondition[], day: string, at: number): void {
     const memory = this.memory();
     const conditions = { ...(memory.conditions ?? {}) };
