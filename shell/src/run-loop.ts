@@ -423,7 +423,7 @@ export class RunLoop {
     const runId = input.runId ?? '';
     this.shell.progressWatchdog.forget(runId);
     const summary = input.summary, mutate = input.mutate !== false;
-    const outcome = mutate && summary && input.lane === 'work'
+    const outcome = mutate && summary && (input.lane === 'work' || (input.lane === 'chat' && summary.stopReason === 'run_complete'))
       ? this.applyAssignmentOutcome(summary, input.tier, input.trigger)
       : input.stopReason;
     if (mutate) {
