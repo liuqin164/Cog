@@ -447,7 +447,7 @@ export type CompletionEvidenceKind = 'completed' | 'ambiguous';
 export function cancellationEvidence(text: string): boolean {
   if (isQuestion(text)) return false;
   const value = text.replace(/不得不\s*(?:放弃|取消|作废|算了)/gu, '取消').replace(/(?:不会|不能|不要|没有|不再|不|没|未|别|勿)(?:再|会|要|能|去)?\s*(?:放弃|取消|作废|算了)/gu, '');
-  return /(?:取消|不做了|不用了|不进行了|停办|不开了|算了(?!算|半天|账)|作废|拉倒|放弃|不(?:去|弄|办|退|寄|发|写|买|查|打|交|送)了|キャンセルした|キャンセルします|やめた|やめます|取り消した|取り消します|不要になった|中止した|中止します|しなくていい|やっぱりやめ)/u.test(value);
+  return /(?:取消|不做了|不用(?:[^，。；;！？!?]{1,6})?了|不进行了|停办|不开了|算了(?!算|半天|账)|作废|拉倒|放弃|不(?:去|弄|办|退|寄|发|写|买|查|打|交|送)了|キャンセルした|キャンセルします|やめた|やめます|取り消した|取り消します|不要になった|中止した|中止します|しなくていい|やっぱりやめ)/u.test(value);
 }
 export function completionEvidence(text: string): CompletionEvidenceKind | null {
   const ambiguous = /(应该|好像|似乎|可能|大概|也许|不确定|记不清).{0,12}(发|回|交|提交|做完|弄完|搞定|完成|处理|办|整理(?:好|完|了)?|续|签|订|送|寄)|(发|回|交|提交|完成|处理|办|整理(?:好|完|了)?|续|签|订|送|寄)(过|了吧)|\b(should\s+have|might\s+have|probably)\b/iu;

@@ -15,7 +15,7 @@ function stripTrailingMarkupPrefix(text: string): string {
   if (!tail) return text;
   const lower = tail.trimStart().toLowerCase();
   const partial = !lower.includes('>') && (
-    ['memory', 'tool_call', 'function'].some((name) => (lower.length <= name.length && name.startsWith(lower)) || lower.startsWith(name))
+    ['memory', 'tool_call', 'function', 'thinking', 'function_calls', 'invoke'].some((name) => (lower.length <= name.length && name.startsWith(lower)) || lower.startsWith(name))
     || lower.includes('dsml')
     || /^[｜|]/u.test(lower)
   );
@@ -71,6 +71,14 @@ function stripMarkupChunk(text: string): string {
   out = out.replace(/<\s*tool_call\b[^>]*>[\s\S]*$/giu, '');
   out = out.replace(/<\s*function\b[^>]*>[\s\S]*$/giu, '');
   out = out.replace(/<\s*\/?\s*(?:tool_call|function)\b[^>]*>/giu, '');
+  out = out.replace(/<\s*thinking\b[^>]*>[\s\S]*?<\s*\/\s*thinking\s*>/giu, '');
+  out = out.replace(/<\s*thinking\b[^>]*>[\s\S]*$/giu, '');
+  out = out.replace(/<\s*function_calls\b[^>]*>[\s\S]*?<\s*\/\s*function_calls\s*>/giu, '');
+  out = out.replace(/<\s*function_calls\b[^>]*>[\s\S]*$/giu, '');
+  out = out.replace(/<\s*invoke\b[^>]*>[\s\S]*?<\s*\/\s*invoke\s*>/giu, '');
+  out = out.replace(/<\s*invoke\b[^>]*>[\s\S]*$/giu, '');
+  out = out.replace(/<\s*\/?\s*(?:thinking|function_calls|invoke)\b[^>]*>/giu, '');
+  out = out.replace(/^[ \t]*\{\s*"(?:tool_call|tool_calls|function_call|function_calls)"\s*:[^\n]*\}[ \t]*$/gmu, '');
   out = out.replace(/<\s*[^>]*DSML[^>]*calls\s*>[\s\S]*?<\s*\/\s*[^>]*DSML[^>]*calls\s*>/giu, '');
   out = out.replace(/<\s*[^>]*DSML[^>]*invoke\s*>[\s\S]*?<\s*\/\s*[^>]*DSML[^>]*invoke\s*>/giu, '');
   out = out.replace(/<\s*[^>]*DSML[^>]*>[\s\S]*$/giu, '');
@@ -88,7 +96,7 @@ function createMarkupDeltaFilter(): { feed(delta: string): string; flush(): stri
   return {
     feed(delta: string): string {
       if (tail) { buffered += delta; return ''; }
-      const cut = delta.search(/[<`]/u);
+      const cut = delta.search(/[<`{]/u);
       if (cut < 0) return delta;
       tail = true;
       buffered = delta.slice(cut);

@@ -68,24 +68,36 @@ function memoryTool(
       }
       if (action === 'search') {
         const query = requiredText(args, 'query');
-        const profileIntent = /(?:个人信息|个人资料|基本(?:信息|情况)|我是谁|关于我|我的资料|自我介绍|\bprofile\b|about me)/iu.test(query);
+        const profileIntent = /(?:个人信息|个人资料|基本(?:信息|情况)|我是谁|关于我|我的资料|自我介绍|\bprofile\b|about me|第\s*(?:一|1)\s*天|第一天|刚(?:认识|开始)|最开始|最早|一开始|我叫什么|叫什么名字|我的名字|店名|和谁住|住哪)/iu.test(query);
         const searchQuery = profileIntent ? `${query} 我叫什么名字 住哪里 喜欢什么 妈妈` : query;
-        const recall = (text: string) => backend.recall({
+        const recall = (text: string, cap = SEARCH_LIMIT) => backend.recall({
           agentId: config.agentId,
           projectId: config.projectId,
           query: text,
           excludeSessionId: config.sessionId,
           excludeSessionTailTurns: config.tailTurns,
-          limit: SEARCH_LIMIT,
+          limit: cap,
         }).items;
         let items = recall(searchQuery);
+        if (profileIntent) { const seen = new Set(items.map((item) => item.id)); const extra = recall('我叫什么名字 住哪里 喜欢什么 妈妈', 4).filter((item) => !seen.has(item.id)); items = [...extra, ...items].slice(0, SEARCH_LIMIT); }
         const withoutChange = query
           .replace(/(变过吗|改过吗|变了吗|改了吗|有没有变过?|有变化吗|有什么变化|变过|改过)/gu, ' ')
           .replace(/\s+/gu, ' ')
           .trim();
         if (items.length === 0 && withoutChange !== '' && withoutChange !== query) items = recall(profileIntent ? `${withoutChange} 我叫什么名字 住哪里 喜欢什么 妈妈` : withoutChange);
-        const lines = entryLines(items);
         const suppressionTrace = kernel.placeSuppressionTrace(config.projectId);
+        const oldPlaces = suppressionTrace.map((entry) => {
+          const correction = kernel.eventStore.getEvent(entry.sourceEventId);
+          const text = String((correction?.payload as any)?.text ?? (correction?.payload as any)?.content ?? '');
+          const match = /(?:不是|不在)(?:在)?\s*([^，,。；;]{1,15}?)(?:了)?(?:[，,]|而是|是|在)/u.exec(text);
+          return match ? { ...entry, oldPlace: match[1]!.trim() } : null;
+        }).filter((entry): entry is { sourceEventId: string; windowFrom: number; windowTo: number; oldPlace: string } => entry !== null && entry.oldPlace.length >= 2);
+        const visibleItems = oldPlaces.length === 0 ? items : items.filter((item) => {
+          const sourceId = item.sourceAnchor?.eventId;
+          const occurredAt = sourceId ? kernel.eventStore.getEvent(sourceId)?.occurredAt : undefined;
+          return !oldPlaces.some((entry) => entry.sourceEventId !== sourceId && occurredAt !== undefined && occurredAt >= entry.windowFrom && occurredAt <= entry.windowTo && item.text.includes(entry.oldPlace));
+        });
+        const lines = entryLines(visibleItems);
         const suppressionLines = suppressionTrace.length === 0 ? [] : [`[place suppression trace: ${suppressionTrace.length}]`, ...suppressionTrace.slice(0, 5).map((entry) => `- sourceEventId=mem:${entry.sourceEventId} window=${new Date(entry.windowFrom).toISOString()}..${new Date(entry.windowTo).toISOString()}`)];
         const procedures = kernel.procedures.recall({ projectId: config.projectId, task: query, limit: 2 });
         const procedureLines = procedures.map((entry) => {

@@ -76,7 +76,7 @@ describe('the memory tool (#323)', () => {
         sourceId: `${shell.config.agentId}:${sessionId}`,
         metadata: { sourceAgent: shell.config.agentId, memoryExcluded: true },
       });
-      for (const query of ['个人信息', '第1天 个人信息', '我的个人资料']) {
+      for (const query of ['个人信息', '第1天 个人信息', '我的个人资料', '第1天 我说了什么', '第一天 我说了什么', '刚认识时我说了什么', '最开始我说了什么']) {
         const profile = await shell.host.tools.invoke(
           'memory',
           { toolCallId: `m-${query}`, input: { action: 'search', query } },
@@ -91,6 +91,47 @@ describe('the memory tool (#323)', () => {
       await shell.stop();
     }
   }, 30_000);
+
+  test('a corrected place suppresses the stale raw sentence in search output', async () => {
+    const shell = makeShell(makeTempDir('memory-tool-place-'), new ScriptedProvider([{ text: '嗯。', toolCalls: [] }]), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const base = Date.UTC(2027, 4, 1);
+      const sessionId = 'seeded-earlier';
+      const seed = (content: string, at: number, index: number) => shell.kernel.recordRawEvent({
+        projectId: shell.config.projectId,
+        threadId: sessionId,
+        sessionId,
+        turnSeq: index,
+        role: 'user',
+        content,
+        occurredAt: at,
+        sourceId: `${shell.config.agentId}:${sessionId}`,
+        metadata: { sourceAgent: shell.config.agentId },
+      });
+      seed('昨天我在江东门店盘点库存。', base, 0);
+      seed('不对，不是在江东门店，是在鄞州门店盘点库存。', base + 60_000, 1);
+      seed('昨天我在锦江门店盘点库存。', base + 120_000, 2);
+      seed('我现在不在锦江门店，在武侯门店盘点库存。', base + 180_000, 3);
+      const result = await shell.host.tools.invoke(
+        'memory',
+        { toolCallId: 'm-place', input: { action: 'search', query: '门店 盘点库存' } },
+        { runId: 'r' },
+      );
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('鄞州门店');
+      expect(result.output).not.toContain('昨天我在江东门店盘点库存');
+      const second = await shell.host.tools.invoke(
+        'memory',
+        { toolCallId: 'm-place2', input: { action: 'search', query: '锦江门店 盘点库存' } },
+        { runId: 'r' },
+      );
+      expect(second.output).toContain('武侯门店');
+      expect(second.output).not.toContain('昨天我在锦江门店盘点库存');
+    } finally {
+      await shell.stop();
+    }
+  });
 
   test('search reaches this session outside the tail and still skips the tail', async () => {
     const shell = makeShell(makeTempDir('memory-tool-session-tail-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });

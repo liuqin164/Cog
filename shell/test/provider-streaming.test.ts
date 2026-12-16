@@ -178,8 +178,15 @@ describe('mg provider streaming', () => {
       { name: 'spaced memory', chunks: ['< memory >{"action":"search"}</ memory >后文'], expected: '后文' },
       { name: 'split memory', chunks: ['前文<mem', 'ory>', '{"action":"search"}', '</mem', 'ory>后文'], expected: '前文后文' },
       { name: 'prose tag', chunks: ['标签 <memory> 用来记东西'], expected: '标签 <memory> 用来记东西' },
+      { name: 'quoted prose tag', chunks: ['他说“<memory> 这个词是标记”'], expected: '他说“<memory> 这个词是标记”' },
+      { name: 'thinking block', chunks: ['前文<thinking>内部推理</thinking>后文'], expected: '前文后文' },
+      { name: 'unclosed thinking', chunks: ['前文<thinking>还没想完'], expected: '前文' },
+      { name: 'function calls', chunks: ['前文<function_calls><invoke name="x">body</invoke></function_calls>后文'], expected: '前文后文' },
+      { name: 'invoke xml', chunks: ['前文<invoke name="x">body</invoke>后文'], expected: '前文后文' },
+      { name: 'bare tool call json', chunks: ['前文\n{"tool_call":{"name":"memory","arguments":{"action":"search"}}}\n后文'], expected: '前文\n\n后文' },
       { name: 'inline code', chunks: ['写法是 `<memory>{"action":"search"}</memory>` 这种'], expected: '写法是 `<memory>{"action":"search"}</memory>` 这种' },
       { name: 'code fence', chunks: ['```\n<memory>{"action":"search"}</memory>\n```'], expected: '```\n<memory>{"action":"search"}</memory>\n```' },
+      { name: 'code fence function calls', chunks: ['```\n<function_calls><invoke name="x">body</invoke></function_calls>\n```'], expected: '```\n<function_calls><invoke name="x">body</invoke></function_calls>\n```' },
     ];
     for (const [index, item] of cases.entries()) {
       const endpoint = startSse([

@@ -80,9 +80,8 @@ interface StoredCommitment { base?: BasePromise;
   dismissedDueKey?: number;
   version: number;
 }
-interface DerivedCommitment extends BasePromise { closed?: { status: 'completed' | 'cancelled'; at: number; sourceRefs: MemorySourceRef[] };
-  ambiguousEvidenceEventId?: string;
-}
+interface DerivedCommitment extends BasePromise { closed?: { status: 'completed' | 'cancelled'; at: number; sourceRefs: MemorySourceRef[] }; ambiguousEvidenceEventId?: string; conditionSatisfiedAt?: number; conditionEvidenceEventId?: string; }
+function conditionFulfilled(clause: string, dueCondition?: string): boolean { if (!dueCondition || clause.includes(dueCondition.trim())) return false; const condition = dueCondition.replace(/(?:之?后|以后|的话)\s*$/u, '').replace(/^(?:等|如果|要是|等到|你|我)/u, '').trim(); if (condition.length < 2 || /(?:没|未|不)/u.test(condition) || /[？?]|(?:吗|呢)[。.!！]?\s*$/u.test(clause) || cancellationEvidence(clause)) return false; if (/(?:没|未|不|还没|没有|没到|没通过|没收到|黄了|失败|取消了|算了)/u.test(clause)) return false; if (!/(?:到了|到账|收到|通过|好了|成功|完成|可以了|搞定|过了|批了|已到|已收到|已通过|有空)/u.test(clause)) return false; const core = condition.replace(/^(?:收到|到货|发货|收货|确认|签约|完成|结束|有空|方便|来得及|有时间|忙完|回来|到家|下雨|不下雨|成功|批准|批下来)/u, '').replace(/(?:通过|到了|到账|好了|完成|结束)$/u, ''); return clause.includes(core.length >= 2 ? core : condition); }
 const BARE_COMPLETION = /^(?:我\s*)?(?:已经|早就|刚刚|终于)?\s*(?:做完了|搞定了|完成了|弄完了|好了|交了|发了|办好了)\s*[。.!！]?$|^I(?:'m| am|'ve| have)?\s*(?:done|finished)\s*[.!]?$/iu;
 const MAX_TIME = 8_640_000_000_000_000;
 const LEDGER_PAGE_SIZE = 500;
@@ -216,6 +215,7 @@ export class CommitmentBook { private readonly events: EventStore;
         openPromises.push(promise);
         opened += 1;
       }
+      if (state?.base && !state.closed && state.dueConditionOverride === undefined && promise.dueCondition && promise.conditionSatisfiedAt !== undefined) { const version = state.version + 1; this.appendMark(projectId, promise.commitmentId, 'COMMITMENT_RESCHEDULED', { dueAt: promise.conditionSatisfiedAt, dueCondition: null, evidenceEventId: promise.conditionEvidenceEventId, at: now, version }, now); state.dueOverride = promise.conditionSatisfiedAt; state.dueConditionOverride = null; state.resumeAt = undefined; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; state.version = version; }
       if (promise.closed && !state?.closed) { const months = promise.recurrenceMonths;
         const days = promise.recurrenceDays;
         if (promise.closed.status === 'completed' && ((days && days > 0) || (months && months > 0) || (promise.recurrenceYears && promise.recurrenceYears > 0)) && promise.owner === 'user' && state?.base) { if (state.lastCompletionAt === promise.closed.at) continue;
@@ -536,13 +536,12 @@ export class CommitmentBook { private readonly events: EventStore;
       if (!text || (event.role === 'assistant' && (/^(?:已更正承诺|已关闭承诺|已完成承诺|没找到承诺|已把「|我会提醒|已帮你|已记下|我记下|请给我|你指的是|请问|需要我|要不要|你要|请确认|我已经|我会告诉你|我会跟你|我会把|我这边只记了|之前聊过的|我这边没有|等你明天|我也可以|我可以|要不要我|需要我|要我|让我|我来帮你|我主动|或者把.{0,30}给我|把.{0,30}(?:给我|发我|告诉我)|你说说|能跟我说说)/u.test(text) || /我会把[^。！？]{0,16}(?:提给你|给你确认)/u.test(text) || /(?:让我|我来帮你|我主动|我也可以|我可以|要不要我|需要我)[^，,。！？]{0,20}(?:提醒|问|帮|盯|来|看|查)/u.test(text) || /(?:或者|还是)?把[^，,。！？]{0,30}给我/u.test(text) || /[？?]\s*$/u.test(text)))) continue;
       let matchedCompletion = false;
       for (const clause of text.split(/[，,。;；！!\n]+/u).map((part) => part.trim()).filter(Boolean)) { if (/[？?]|(?:吗|呢)[。.!！]?\s*$/u.test(clause.replace(/https?:\/\/[!-~]+/giu, ''))) continue; const completion = completionEvidence(clause);
-        const cancellation = cancellationEvidence(clause);
-        if (!completion && !cancellation) continue;
+        const cancellation = cancellationEvidence(clause); const conditionCandidate = !completion && !cancellation && derived.some((promise) => !promise.closed && promise.dueCondition && ownerMatches(promise.owner, event));
+        if (!completion && !cancellation && !conditionCandidate) continue;
         for (const promise of derived) { if (event.role !== 'user' && promise.owner !== 'agent') continue; const firstPerson = /^\s*(?:今天|明天|昨天|刚才|刚刚)?\s*(?:我|我们|咱们)/u.test(clause) && !/(?:听说|据说)/u.test(clause); const nonOwnerReport = !firstPerson && /^\s*(?:今天|明天|昨天|刚才|刚刚)?\s*[\p{Script=Han}]{1,4}(?:说|讲|称)/u.test(clause); const hypothetical = /如果|假如|万一|倘若|假设(?!检验)|(?<![主只不])要是/u.test(clause); if ((promise.owner === 'user' && nonOwnerReport) || (promise.owner !== 'agent' && hypothetical)) continue; const recurring = (promise.recurrenceDays ?? 0) > 0 || (promise.recurrenceMonths ?? 0) > 0 || (promise.recurrenceYears ?? 0) > 0;
           if ((promise.closed && !recurring) || !ownerMatches(promise.owner, event)) continue;
           const named = /(?:和|跟|给|与|提醒)([\p{Script=Han}]{2,3})(?=[，,。；;]|交|开|吃|送|打|确认|预算|表|报告|文件|会)/u.exec(promise.content)?.[1]; if (named && !clause.includes(named)) continue;
-          const shared = sharesCommitmentContent(promise.content, clause) || (/会议/u.test(clause) && /开会/u.test(promise.content)) || (/开会/u.test(clause) && /会议/u.test(promise.content));
-          if (!shared) continue;
+          const conditionMatch = conditionFulfilled(clause, promise.dueCondition); if (conditionMatch) { promise.conditionSatisfiedAt = event.occurredAt; promise.conditionEvidenceEventId = event.eventId; continue; } const shared = sharesCommitmentContent(promise.content, clause) || (/会议/u.test(clause) && /开会/u.test(promise.content)) || (/开会/u.test(clause) && /会议/u.test(promise.content)); if (!shared) continue;
           const seriesCancel = /(?:以后都不|以后不|再也不|全部取消|以后都别|永久取消|彻底取消|系列取消)/u.test(clause);
           if (cancellation && !/(?:我(?:一个人|自己|来)|由我来|还是我)/u.test(text) && !/我(?:也|自己)?不做了/u.test(text) && !(/(?:[\p{Script=Han}]{2,3})(?:也)?不做了/u.test(text) && !/(?:取消|整条|不用做|别做)/u.test(text)) && (!recurring || seriesCancel)) { promise.closed = { status: 'cancelled', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
           } else if (completion === 'completed') { const evidenceCues = commitmentContentCues(clause); const score = (content: string) => { const wanted = new Set(commitmentContentCues(content)); let count = 0; for (const cue of evidenceCues) if (wanted.has(cue)) count += 1; return count; }; const myScore = score(promise.content); const namedOk = (content: string) => { const name = /(?:和|跟|给|与|提醒)([\p{Script=Han}]{2,3})(?=[，,。；;]|交|开|吃|送|打|确认|预算|表|报告|文件|会)/u.exec(content)?.[1]; return !name || clause.includes(name); }; const better = derived.some((other) => other !== promise && (!other.closed || other.closed.at === event.occurredAt) && !(other.owner === 'user' && nonOwnerReport) && !(other.owner !== 'agent' && hypothetical) && ownerMatches(other.owner, event) && namedOk(other.content) && sharesCommitmentContent(other.content, clause) && score(other.content) > myScore);
