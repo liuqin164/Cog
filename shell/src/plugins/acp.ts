@@ -93,7 +93,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string }): Nat
     apply(ctx) {
       ctx.registerTool({
         name: 'delegate_acp',
-        description: 'Delegate a heavy, bounded read-only analysis or an external-specialist task to a configured ACP agent over stdio. Do not use for trivial turns or writes without a workdir. Pass idempotencyKey to make retries safe.',
+        description: `Delegate a complex multi-step research task, long-running analysis, parallel investigation, or an external-specialist capability to a configured ACP agent over stdio. Prefer this tool before falling back to repeated bash/read loops when the task is complex or needs outside capability. Do not use for simple lookups, one-file reads, trivial turns, or writes without a workdir.${Object.keys(readAcpConfig(options.dataDir).agents).length > 0 ? ` Configured agents: ${Object.keys(readAcpConfig(options.dataDir).agents).join(', ')}.` : ''} Pass idempotencyKey to make retries safe.`,
         parameters: { type: 'object', properties: { agent: { type: 'string' }, task: { type: 'string' }, goal: { type: 'string' }, fences: { type: 'array', items: { type: 'string' } }, deadlineAt: { type: 'string' }, resultFormat: { type: 'string' }, idempotencyKey: { type: 'string' }, allowWrites: { type: 'boolean' }, workdir: { type: 'string' }, allowPermissions: { type: 'boolean' }, cancelAfterMs: { type: 'number' }, timeoutMs: { type: 'number' } }, required: ['task'] },
         replay: 'safe',
         async execute({ args }) {

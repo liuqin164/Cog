@@ -5,6 +5,7 @@ import { rotateLogFile, SERVICE_LOG_MAX_BYTES } from './log-rotation.ts';
 import { formatBytes, memoryPressureAction, readMemoryUsage } from './memory.ts';
 import { emergenceLabel, enqueueAway } from './presence.ts';
 import { settleWithin } from './run-loop.ts';
+import { auditProfileSemantics } from './state/profile-audit.ts';
 const DREAM_RETRY_BASE_MS = 5 * 60_000;
 const DREAM_RETRY_CAP_MS = 30 * 60_000;
 const DREAM_MAX_ATTEMPTS_PER_NIGHT = 5;
@@ -166,7 +167,7 @@ export class ResidentTick {
     }
     await this.maybeSnapshot(at);
     if (this.shell.machine.state === 'IDLE') {
-      this.compileProactiveBooks(at);
+      await this.compileProactiveBooks(at);
       const due = this.shell.emergence!.hasDue?.(at) ?? true;
       const allowed = due && this.emergenceAllowed(at);
       const decision = allowed ? this.shell.emergence!.decide(at) : undefined;
@@ -248,7 +249,7 @@ export class ResidentTick {
       backlogEpisodes: dream.backlogEpisodes,
     }, at);
   }
-  private compileProactiveBooks(at: number): void {
+  private async compileProactiveBooks(at: number): Promise<void> {
     const projectId = this.shell.config.projectId;
     try {
       const latest = this.latestEventId(projectId);
@@ -260,9 +261,8 @@ export class ResidentTick {
         this.shell.kernel.intentions.schedule({ projectId, intentionId: intention.intentionId, now: at });
         this.shell.trace.append('intention_scheduled_for_wake', { intentionId: intention.intentionId, dueAt: intention.dueAt, at });
       }
-      const profile = this.shell.kernel.profile.compile({ projectId, now: at });
-      this.shell.trace.append('profile_compiled', { projectId, at, written: profile.written, entries: profile.entries });
-      this.shell.compiledThroughEventId = this.latestEventId(projectId);
+      const profile = this.shell.kernel.profile.compile({ projectId, now: at }); this.shell.trace.append('profile_compiled', { projectId, at, written: profile.written, entries: profile.entries }); this.shell.compiledThroughEventId = this.latestEventId(projectId);
+      if (profile.written > 0) await auditProfileSemantics(this.shell, profile, at);
     } catch (error) {
       this.shell.trace.append('proactive_compile_failed', { at, message: error instanceof Error ? error.message : String(error) });
     }

@@ -16,13 +16,13 @@ describe('multimodal attachments', () => {
     expect(existsSync(join(dir, 'attachments', `${stored.attachment.id}.png`))).toBe(true);
     expect(stored.attachment.ref).not.toContain(dir);
   });
-  test('rejects corrupt, oversized, unsupported and untranscribed audio', () => {
+  test('rejects corrupt/oversized images and stores untranscribed voice reference', () => {
     const dir = makeTempDir('mm-reject-');
     expect(validateAttachment({ kind: 'image', bytes: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) })).toEqual({ ok: false, error: 'unsupported_or_corrupt_image' });
     expect(validateAttachment({ kind: 'image', bytes: new Uint8Array(5 * 1024 * 1024 + 1) })).toEqual({ ok: false, error: 'image_too_large' });
-    expect(validateAttachment({ kind: 'voice', bytes: new Uint8Array([1, 2, 3]) })).toEqual({ ok: false, error: 'voice_transcription_unavailable' });
+    expect(validateAttachment({ kind: 'voice', bytes: new Uint8Array([1, 2, 3]) })).toEqual({ ok: true });
     const stored = storeAttachment(dir, { kind: 'voice', bytes: new Uint8Array([1, 2, 3]) });
-    expect(stored.ok).toBe(false);
+    expect(stored.ok).toBe(true);
   });
   test('image turn enters context with honest vision policy and ledger reference', async () => {
     const dir = makeTempDir('mm-shell-');
