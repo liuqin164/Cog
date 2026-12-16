@@ -224,6 +224,7 @@ export interface AgentRecallItem {
     edge?: { from: string; relation: string; to: string; confidence: number };
     seedEventId?: string;
     neighborEpisodeId?: string;
+    truncated?: boolean;
   }>;
   canAnswerExactQuote?: boolean;
   trust?: typeof TOOL_OBSERVATION_TRUST;
@@ -274,6 +275,7 @@ export interface AgentRecallDecisionTrace {
   suppressed?: Array<{ reason: RecallSuppressionReason; count: number }>;
   sharedCount?: number;
   sharedDropped?: number;
+  pulseTrace?: Array<{ pulse: 1 | 2; stage: string; candidateCount: number; reason: string; truncated?: boolean }>;
   zeroExplanation?: ZeroExplanation;
 }
 export type ZeroExplanation =

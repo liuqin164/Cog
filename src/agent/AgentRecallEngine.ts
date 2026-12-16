@@ -1,6 +1,6 @@
 import type { MemoryKernel } from '../factory.js';
 import { classifySocialTurn, isSocialTurn } from '../context/SocialTurn.js';
-import type { MemoryAtlasCard, MemoryAtlasNode, MemoryAtlasRelatedCard, MemoryAtlasRelaxationStep } from '../atlas/MemoryAtlasTypes.js';
+import type { MemoryAtlasCard, MemoryAtlasEdge, MemoryAtlasNode, MemoryAtlasRelatedCard, MemoryAtlasRelaxationStep } from '../atlas/MemoryAtlasTypes.js';
 import {
   memoryEventCharRange,
   memoryEventLabel,
@@ -92,6 +92,7 @@ const PULSE2_MAX_ITEMS = 2;
 const PULSE2_TOKEN_BUDGET = 320;
 const PULSE2_TIME_NEAR_DAYS = 2;
 const PULSE2_OVERHEAD_TOKENS = 24;
+const PULSE2_FACET_EDGE_LIMIT = 2000;
 const PULSE2_EDGE_WEIGHTS = {
   sameDay: 1,
   nearbyDay: 0.55,
@@ -765,8 +766,8 @@ export class AgentRecallEngine {
     }
     return seeds;
   }
-  private expandSecondPulse(query: AgentRecallQuery, pulse1: readonly AgentRecallItem[], slots: number, intent: AgentRecallIntent | undefined = query.intent): { items: AgentRecallItem[]; supersededPulse1Ids: Set<string> } {
-    const empty = { items: [] as AgentRecallItem[], supersededPulse1Ids: new Set<string>() };
+  private expandSecondPulse(query: AgentRecallQuery, pulse1: readonly AgentRecallItem[], slots: number, intent: AgentRecallIntent | undefined = query.intent): { items: AgentRecallItem[]; supersededPulse1Ids: Set<string>; candidateCount: number; edgeTruncated: boolean } {
+    const empty = { items: [] as AgentRecallItem[], supersededPulse1Ids: new Set<string>(), candidateCount: 0, edgeTruncated: false };
     if (query.pulse2 === false || process.env.COG_PULSE2 === 'off') return empty;
     if (intent && intent !== 'memory_recall') return empty;
     if (!laneAllowed(query.retrievalPolicy, 'graph') || !laneAllowed(query.retrievalPolicy, 'raw_source')) return empty;
@@ -817,9 +818,14 @@ export class AgentRecallEngine {
     if (seedFacets.size === 0) return empty;
     const candidates = new Map<string, Pulse2Candidate>();
     const neighborEvents = new Map<string, MemoryEvent>();
-    for (const edge of store.listEdgesForNodes(projectId, [...seedFacets.keys()], 800)) {
-      const facet = seedFacets.get(edge.source) ?? seedFacets.get(edge.target);
-      if (!facet) continue;
+    const facetEdges: Array<{ edge: MemoryAtlasEdge; facet: Pulse2SeedFacet }> = [];
+    let edgeTruncated = false;
+    for (const facet of seedFacets.values()) {
+      const edges = store.listEdgesForNodes(projectId, [facet.facetId], PULSE2_FACET_EDGE_LIMIT);
+      if (edges.length >= PULSE2_FACET_EDGE_LIMIT) edgeTruncated = true;
+      for (const edge of edges) facetEdges.push({ edge, facet });
+    }
+    for (const { edge, facet } of facetEdges) {
       const neighborEpisodeId = edge.source === facet.facetId ? edge.target : edge.source;
       if ((!neighborEpisodeId.startsWith('episode:') && !neighborEpisodeId.startsWith('event:')) || seedEpisodes.has(neighborEpisodeId) || linkedEventSeeds.has(neighborEpisodeId)) continue;
       const neighborNode = store.getNode(neighborEpisodeId, projectId);
@@ -887,7 +893,7 @@ export class AgentRecallEngine {
     const supersededPulse1Ids = new Set<string>();
     for (const item of pulse1) if (!supersededKept.has(`item:${item.id}`)) supersededPulse1Ids.add(item.id);
     const filtered = [...candidates.values()].filter((candidate) => supersededKept.has(`evt:${candidate.event.eventId}`));
-    if (filtered.length === 0) return { items: [], supersededPulse1Ids };
+    if (filtered.length === 0) return { items: [], supersededPulse1Ids, candidateCount: 0, edgeTruncated };
     filtered.sort((left, right) => (right.score - left.score)
       || (right.event.occurredAt - left.event.occurredAt)
       || left.event.eventId.localeCompare(right.event.eventId));
@@ -909,16 +915,21 @@ export class AgentRecallEngine {
         to: candidate.facet.facetId,
         confidence: Number(candidate.edgeConfidence.toFixed(3)),
       };
+      const association = candidate.facet.edgeInfo.facetKind === 'time'
+        ? candidate.edgeRelation === 'OCCURRED_ON' ? 'same_day' : 'nearby_day'
+        : candidate.facet.edgeInfo.facetKind === 'entity' ? 'same_person_or_entity'
+          : candidate.facet.edgeInfo.facetKind === 'place' ? 'same_place' : 'same_topic';
       const pulseTrace = [{
         pulse: 2 as const,
         stage: 'atlas_one_hop',
         candidateCount,
-        reason: `atlas_edge:${candidate.edgeRelation}:${candidate.facet.edgeInfo.facetKind}`,
+        reason: `atlas_edge:${candidate.edgeRelation}:${candidate.facet.edgeInfo.facetKind}:${association}`,
         edge,
         seedEventId: candidate.facet.seed.seedEventId,
         neighborEpisodeId: candidate.neighborEpisodeId,
+        ...(edgeTruncated ? { truncated: true } : {}),
       }];
-      const whyMatched = `pulse2_atlas:${candidate.edgeRelation} from ${candidate.facet.seed.seedEventId}; decay=${Number(candidate.score.toFixed(3))}`;
+      const whyMatched = `pulse2_atlas:${candidate.edgeRelation} from ${candidate.facet.seed.seedEventId}; association=${association}; decay=${Number(candidate.score.toFixed(3))}`;
       const cost = sessionTokens(base.text) + sessionTokens(whyMatched) + sessionTokens(JSON.stringify(pulseTrace)) + PULSE2_OVERHEAD_TOKENS;
       if (usedTokens + cost > PULSE2_TOKEN_BUDGET) continue;
       usedTokens += cost;
@@ -930,7 +941,7 @@ export class AgentRecallEngine {
         pulseTrace,
       });
     }
-    return { items: result, supersededPulse1Ids };
+    return { items: result, supersededPulse1Ids, candidateCount, edgeTruncated };
   }
   private recallPrivate(query: AgentRecallQuery): { result: AgentRecallResult; suppressedIds: RecallTraceSuppression[] } {
     SECRET_WITHHELD_EVENT_IDS.set(this, new Set());
@@ -1022,6 +1033,15 @@ export class AgentRecallEngine {
             selectedCount: ordered.length,
             ...(suppressions ? { suppressed: suppressions } : {}),
             ...(zeroExplanation ? { zeroExplanation } : {}),
+            ...(pulseExpansion.items.length > 0 || pulseExpansion.edgeTruncated ? {
+              pulseTrace: [{
+                pulse: 2 as const,
+                stage: 'atlas_one_hop',
+                candidateCount: pulseExpansion.candidateCount,
+                reason: pulseExpansion.edgeTruncated ? 'facet_edge_cap_truncated' : 'atlas_one_hop',
+                ...(pulseExpansion.edgeTruncated ? { truncated: true } : {}),
+              }],
+            } : {}),
           }
           : result.decisionTrace,
         semanticIndex: this.kernel.semanticIndexEnabled(),
