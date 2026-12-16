@@ -93,7 +93,7 @@ const PLACE_CORRECTION_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 interface PlaceSuppressionRange { from: number; to: number; sourceEventId?: string }
 interface PlaceSuppressedEntry { key: string; at: number }
-interface PlaceSuppressionCacheEntry { candidatePayloads: Map<string, string>; suppressions: Map<string, PlaceSuppressionRange[]> }
+interface PlaceSuppressionCacheEntry { candidatePayloads: Map<string, string>; suppressions: Map<string, PlaceSuppressionRange[]>; fingerprint?: string }
 
 function localDateShift(at: number, timeZone: string, deltaDays: number): string {
   const day = localDateFor(at, timeZone);
@@ -585,7 +585,7 @@ export class GraphCurator {
 
   placeSuppressionTrace(projectId: string): Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> {
     const seen = new Set<string>(); const out: Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> = [];
-    const active = this.placeSuppressionCache.get(projectId)?.suppressions ?? this.placeSuppressions(projectId);
+    const active = this.placeSuppressions(projectId);
     for (const ranges of active.values()) for (const range of ranges) if (range.sourceEventId) { const key = `${range.sourceEventId}:${range.from}:${range.to}`; if (!seen.has(key)) { seen.add(key); out.push({ sourceEventId: range.sourceEventId, windowFrom: range.from, windowTo: range.to }); } }
     return out.sort((left, right) => left.sourceEventId.localeCompare(right.sourceEventId) || left.windowFrom - right.windowFrom);
   }
@@ -612,13 +612,21 @@ export class GraphCurator {
     };
     const encrypted = this.db.prepare("SELECT 1 AS hit FROM memory_events WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND payload_json LIKE 'enc:v1:%' LIMIT 1").get(projectId);
     if (encrypted) {
+      const changes = (this.db.prepare('SELECT total_changes() AS value').get() as { value: number }).value;
+      const stats = this.db.prepare("SELECT COUNT(*) AS count, COALESCE(MAX(global_seq),0) AS seq, COALESCE(SUM(LENGTH(payload_json)),0) AS size FROM memory_events WHERE project_id=? AND event_type='RAW_EVENT_RECORDED'").get(projectId) as { count: number; seq: number; size: number };
+      const fingerprint = `${changes}:${stats.count}:${stats.seq}:${stats.size}`;
+      const cached = refresh ? undefined : this.placeSuppressionCache.get(projectId);
+      if (cached?.fingerprint === fingerprint) {
+        for (const [key, ranges] of cached.suppressions) suppressions.set(key, ranges.map((range) => ({ ...range })));
+        return suppressions;
+      }
       for (let page = 1; ; page += 1) {
         const result = this.eventStore.queryEvents(page, 500, { projectId: [projectId], eventType: ['RAW_EVENT_RECORDED'], order: 'asc' });
         if (!result.records.length) break;
         for (const event of result.records) apply(event);
         if ((page * 500) >= result.total && result.records.length < 500) break;
       }
-      this.placeSuppressionCache.delete(projectId);
+      this.placeSuppressionCache.set(projectId, { candidatePayloads: new Map(), suppressions, fingerprint });
       return suppressions;
     }
     const textExpr = "COALESCE(json_extract(payload_json,'$.text'),json_extract(payload_json,'$.content'),json_extract(payload_json,'$.output'),json_extract(payload_json,'$.title'),json_extract(payload_json,'$.summary'),'')";
@@ -631,7 +639,7 @@ export class GraphCurator {
     `).all(projectId) as Array<{ event_id: string; payload_json: string }>;
     const candidatePayloads = new Map(rows.map((row) => [row.event_id, row.payload_json]));
     const cached = refresh ? undefined : this.placeSuppressionCache.get(projectId);
-    if (cached && cached.candidatePayloads.size === candidatePayloads.size && [...candidatePayloads].every(([id, payload]) => cached.candidatePayloads.get(id) === payload)) {
+    if (cached && cached.fingerprint === undefined && cached.candidatePayloads.size === candidatePayloads.size && [...candidatePayloads].every(([id, payload]) => cached.candidatePayloads.get(id) === payload)) {
       for (const [key, ranges] of cached.suppressions) suppressions.set(key, ranges.map((range) => ({ ...range })));
       return suppressions;
     }

@@ -275,7 +275,7 @@ export class MemoryAtlasStore {
 
   resolveTargetNodeIds(projectId: string, query: string): { nodeIds: string[]; entitySourceIds: string[]; labels: string[] } {
     const candidates = this.db.prepare(`
-      SELECT node_id,node_type,source_id,label,topic_path,metadata_json,evidence_event_ids_json
+      SELECT node_id,node_type,source_id,label,topic_path,metadata_json
       FROM memory_atlas_documents
       WHERE project_id=? AND node_type IN ('entity','topic','issue','project','actor','event','task','object','location','state','time','episode') AND status NOT IN ('rejected','archived','needs_confirmation')
     `).all(projectId) as Array<Record<string, unknown>>;
@@ -284,7 +284,9 @@ export class MemoryAtlasStore {
     const matchesAlias = (alias: string): boolean => {
       const cached = aliasMatches.get(alias);
       if (cached !== undefined) return cached;
-      const normalizedAlias = normalizeAlias(alias);
+      const fast = /^[A-Za-z0-9_.-]+$/u.test(alias) ? alias.toLowerCase() : /^[\u3400-\u9fff]+$/u.test(alias) ? alias : null;
+      if (fast !== null && fast.length >= 2 && !normalizedQuery.includes(fast)) { aliasMatches.set(alias, false); return false; }
+      const normalizedAlias = fast ?? normalizeAlias(alias);
       const hit = normalizedAlias.length >= 2 && normalizedQuery.includes(normalizedAlias) && containsCanonicalAlias(normalizedQuery, normalizedAlias);
       aliasMatches.set(alias, hit);
       return hit;
@@ -297,7 +299,7 @@ export class MemoryAtlasStore {
     }
     try {
       const aliasRows = this.db.prepare(`
-        SELECT d.node_id,d.node_type,d.source_id,d.label,d.topic_path,d.metadata_json,d.evidence_event_ids_json,a.normalized_alias
+        SELECT d.node_id,d.node_type,d.source_id,d.label,d.topic_path,d.metadata_json,a.normalized_alias
         FROM memory_atlas_aliases a
         JOIN memory_atlas_documents d ON d.project_id=a.project_id AND d.node_id=a.node_id
         WHERE a.project_id=? AND a.status='active'
@@ -1025,12 +1027,15 @@ function deriveMemoryKind(nodeType: string, metadata?: Record<string, unknown>):
 function optionalText(value: unknown): string | undefined { return typeof value === 'string' && value ? value : undefined; }
 function lookupAliases(row: Record<string, unknown>): string[] {
   const aliases = [String(row.label || ''), String(row.topic_path || '')];
-  try {
-    const metadata = JSON.parse(String(row.metadata_json || '{}')) as Record<string, unknown>;
-    const value = metadata.aliases;
-    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
-    if (Array.isArray(parsed)) aliases.push(...parsed.filter((item): item is string => typeof item === 'string'));
-  } catch { /* malformed legacy metadata is ignored */ }
+  const rawMetadata = String(row.metadata_json || '');
+  if (rawMetadata.includes('aliases')) {
+    try {
+      const metadata = JSON.parse(rawMetadata) as Record<string, unknown>;
+      const value = metadata.aliases;
+      const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+      if (Array.isArray(parsed)) aliases.push(...parsed.filter((item): item is string => typeof item === 'string'));
+    } catch { /* malformed legacy metadata is ignored */ }
+  }
   return Array.from(new Set(aliases.filter(Boolean)));
 }
 function parseStringArray(value: string): string[] { try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []; } catch { return []; } }

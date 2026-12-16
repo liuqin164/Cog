@@ -60,6 +60,37 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('tense ambiguity, partial completion, and rhetorical questions stay honest', () => {
+    const N = Date.parse('2026-12-14T00:00:00Z');
+    for (const text of ['上周六我是在梅田办公室整理旧合同的。', '每周六我都在梅田办公室整理旧合同。', '我周六在梅田办公室整理旧合同。']) {
+      expect(recognizeCommitments({ text, role: 'user', occurredAt: N, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    }
+    expect(recognizeCommitments({ text: '这周六下午三点我要在梅田办公室整理旧合同。', role: 'user', occurredAt: N, timeZone: 'Asia/Tokyo' })).toHaveLength(1);
+    const k1 = kernel();
+    record(k1, '周五前把仓库整理完。', NOW);
+    k1.commitments.compile({ projectId: PROJECT, now: NOW });
+    record(k1, '不是说不用了，周五前整理仓库还是要做的。', NOW + 60_000);
+    k1.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
+    const entries1 = k1.commitments.list({ projectId: PROJECT, now: NOW + 60_000, limit: 10 });
+    expect(entries1).toHaveLength(1);
+    expect(entries1[0]!.status).toBe('pending');
+    k1.close();
+    const k2 = kernel();
+    record(k2, '周五前把报告交给陈经理。', NOW);
+    k2.commitments.compile({ projectId: PROJECT, now: NOW });
+    record(k2, '报告已经交了一部分了。', NOW + 60_000);
+    k2.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
+    expect(k2.commitments.list({ projectId: PROJECT, now: NOW + 60_000, limit: 10 })[0]!.status).toBe('pending');
+    k2.close();
+    const k3 = kernel();
+    record(k3, '明天把发票寄给会计。', NOW);
+    k3.commitments.compile({ projectId: PROJECT, now: NOW });
+    record(k3, '我不是已经把发票寄给会计了吗？', NOW + 60_000);
+    k3.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
+    expect(k3.commitments.list({ projectId: PROJECT, now: NOW + 60_000, limit: 10 })[0]!.status).toBe('pending');
+    k3.close();
+  });
+
   test('special characters stay verbatim and a URL question mark is not a question', () => {
     const k = kernel();
     const content = '明天下午三点交报告🎉 #项目A @王芳 「终稿」 https://example.com/a?b=1&c=2';
