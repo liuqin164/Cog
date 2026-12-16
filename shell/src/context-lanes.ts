@@ -75,8 +75,20 @@ export class ContextLanes {
   }
   private firstContactBlock(): string {
     try {
-      const row = this.shell.kernel.eventStore.getDatabase().query("SELECT COUNT(*) AS c FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user'").get(this.shell.config.projectId) as { c?: number } | undefined;
-      if ((row?.c ?? 0) > 1) return '';
+      const db = this.shell.kernel.eventStore.getDatabase();
+      const projectId = this.shell.config.projectId;
+      const counts = db.query("SELECT COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0) AS users, COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0) AS assistants FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role IN ('user', 'assistant')").get(projectId) as { users?: number; assistants?: number } | null;
+      if (Number(counts?.users ?? 0) > 1 || Number(counts?.assistants ?? 0) > 0) return '';
+      const row = db.query("SELECT payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(projectId) as { payload_json?: string } | null;
+      let text = '';
+      try { text = String((JSON.parse(row?.payload_json ?? '{}') as { text?: unknown }).text ?? '').trim(); } catch {}
+      const greeting = /(?:你好|您好|嗨|哈喽|初次见面|第一次|新来的|在吗|\bhi\b|\bhello\b|こんにちは|はじめまして)/iu.test(text);
+      const capability = /(?:你能|你会|你可以|能帮我|能做什么|做什么的|介绍一下|怎么用|你是谁|你的名字|what can you do|who are you|your name|何ができ|名前)/iu.test(text);
+      if (!capability && !(greeting && text.length <= 24)) return '';
+      const japanese = /[\u3040-\u30ff]/u.test(text);
+      const english = !japanese && !/[\u3400-\u9fff]/u.test(text) && /[A-Za-z]/u.test(text);
+      if (japanese) return '<first-contact>The owner is talking to you for the first time in Japanese. Answer in natural conversational Japanese only — 3 to 5 short sentences, no bullet list. In plain words say you can remember things for them, keep track of promises and reminders, look things up, and help with everyday tasks. Do not use English words, internal/technical terms, tool names, or jargon. This wording rule overrides the English system prompt.</first-contact>';
+      if (english) return '<first-contact>The owner is talking to you for the first time in English. Answer in natural conversational English only — 3 to 5 short sentences, no bullet list. In plain words say you can remember things for them, keep track of promises and reminders, look things up, and help with everyday tasks. Do not use internal/technical terms (no "surfaced", "agent", "plugin", "soul", "proposing", "HTTP", "prompt"), tool names, or jargon. This wording rule overrides the English system prompt.</first-contact>';
       return '<first-contact>The owner is talking to you for the first time. Answer in natural conversational Simplified Chinese only — 3 to 5 short sentences, no bullet list. In plain words say you can remember things for them, keep track of promises and reminders, look things up, and help with everyday tasks. Do not use any English words or internal/technical terms (no "surfaced", "agent", "plugin", "soul", "proposing", "HTTP", "prompt", tool names, or an English name); if a technical word is needed, omit it. This wording rule overrides the English system prompt.</first-contact>';
     } catch { return ''; }
   }

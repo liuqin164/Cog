@@ -78,9 +78,15 @@ const FACET_EDGE_RELATIONS = new Set([
   'LOCATED_AT',
 ]);
 const PLACE_PATTERNS = [
-  /在\s*([^\s，。；、]{1,12}?(?:办公室|会议室|门店|总部|现场))/u,
-  /\b(?:at|in)\s+(?:the\s+)?([A-Z][\w'-]*(?:\s+(?!(?:and|or|but|while|when|because|so|that|to|for|with|we|i|they|it|he|she)\b)[A-Za-z][\w'-]*){0,2})/u,
+  /在\s*([^\s，。；、,.;!?！？]{1,12}?(?:办公室|会议室|门店|总部|现场|车站|地铁站|火车站|机场|酒店|饭店|餐厅|咖啡馆|咖啡店|公园|商场|医院|学校|公司|大楼|广场|体育馆|健身房|图书馆|超市|工作室|宿舍|实验室))/gu,
+  /\b(?:at|in)\s+(?:the\s+)?([A-Z][\w'-]*(?:\s+(?!(?:and|or|but|while|when|because|so|that|to|for|with|we|i|they|it|he|she|would|could|should|might|may|must|will|can|be|is|are|was|were|do|does|did|have|has|had|seems|looks|sounds)\b)[A-Za-z][\w'-]*){0,2})/gu,
 ];
+const PLACE_NEGATION_PREFIX = /(?:没|未|不|别|莫|勿|没有|并未|从未|未曾|不在|没在|没去|不去|不会|不可能|不用|不要|差点|本来|原本)[^，。；、,.;!?！？]{0,8}$/u;
+const PLACE_HYPOTHETICAL_PREFIX = /(?:如果|假如|假设|要是|倘若|万一|若是|设想|想象|希望|想去|打算去|计划去|准备去|可能会|也许会|做梦|梦到)[^，。；、,.;!?！？]{0,12}$/u;
+const PLACE_REPORTED_PREFIX = /(?:他说|她说|他们说|朋友说|同事说|听说|据说|转述|别人说)[^，。；、,.;!?！？]{0,12}$/u;
+const PLACE_EN_HYPOTHETICAL_PREFIX = /\b(?:if|suppose|supposing|maybe|perhaps|wish|hope|wonder)\b[^,.;!?]{0,24}$/iu;
+const PLACE_EN_REPORTED_PREFIX = /(?:\b(?:he|she|they|someone|friend|colleague)\b|(?:he|she|they|someone)'s)[^,.;!?]{0,24}$/iu;
+const PLACE_EN_HYPOTHETICAL_SUFFIX = /^[^,.;!?]{0,24}\b(?:would|could|might|should)\b/iu;
 
 export class GraphCurator {
   private readonly titleGenerator: EpisodeTitleGenerator;
@@ -449,12 +455,23 @@ export class GraphCurator {
     const places = new Set<string>();
     for (const event of projection.events) {
       const text = eventTextForMemory(event);
+      const removed: string[] = [];
+      const added: string[] = [];
       for (const pattern of PLACE_PATTERNS) {
-        const match = pattern.exec(text);
-        if (!match?.[1]) continue;
-        const place = match[1].trim().replace(/[，。；、,.;:]+$/u, '');
-        if (place) places.add(place);
+        for (const match of text.matchAll(pattern)) {
+          const place = match[1]?.trim().replace(/[，。；、,.;:!?！？]+$/u, '') ?? '';
+          if (place.length < 2) continue;
+          const start = match.index ?? 0;
+          const clauseStart = Math.max(...['。', '！', '？', '；', ';', '!', '?'].map((mark) => text.lastIndexOf(mark, start - 1) + 1), 0);
+          const prefix = text.slice(clauseStart, start);
+          const suffix = text.slice(start + (match[0]?.length ?? 0), start + (match[0]?.length ?? 0) + 36);
+          if (PLACE_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_EN_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_SUFFIX.test(suffix)) continue;
+          if (PLACE_NEGATION_PREFIX.test(prefix)) { removed.push(place); continue; }
+          added.push(place);
+        }
       }
+      for (const place of removed) places.delete(place);
+      for (const place of added) places.add(place);
     }
     return [...places].slice(0, 8);
   }

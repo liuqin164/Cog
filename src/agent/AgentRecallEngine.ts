@@ -822,10 +822,17 @@ export class AgentRecallEngine {
     const facetEdges: Array<{ edge: MemoryAtlasEdge; facet: Pulse2SeedFacet }> = [];
     let edgeTruncated = false;
     let scanCapped = false;
+    const facetEdgeBuckets: Array<{ facet: Pulse2SeedFacet; edges: MemoryAtlasEdge[] }> = [];
     for (const facet of seedFacets.values()) {
       const edges = store.listEdgesForNodes(projectId, [facet.facetId], PULSE2_FACET_EDGE_LIMIT + 1);
       if (edges.length > PULSE2_FACET_EDGE_LIMIT) edgeTruncated = true;
-      for (const edge of edges.slice(0, PULSE2_FACET_EDGE_LIMIT)) facetEdges.push({ edge, facet });
+      facetEdgeBuckets.push({ facet, edges: edges.slice(0, PULSE2_FACET_EDGE_LIMIT) });
+    }
+    for (let index = 0; facetEdgeBuckets.some((bucket) => index < bucket.edges.length); index += 1) {
+      for (const bucket of facetEdgeBuckets) {
+        const edge = bucket.edges[index];
+        if (edge) facetEdges.push({ edge, facet: bucket.facet });
+      }
     }
     let scannedNeighbors = 0;
     for (const { edge, facet } of facetEdges) {
