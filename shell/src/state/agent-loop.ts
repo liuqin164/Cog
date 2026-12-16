@@ -8,6 +8,75 @@ function hookFailure(result: unknown): string | undefined {
   if (!result || typeof result !== 'object' || !(result as { hookFailed?: boolean }).hookFailed) return undefined;
   return String((result as { reason?: unknown }).reason ?? 'hook failed');
 }
+function stripTrailingMarkupPrefix(text: string): string {
+  const lt = text.lastIndexOf('<');
+  if (lt < 0) return text;
+  const tail = text.slice(lt + 1);
+  if (!tail || tail.includes('>')) return text;
+  const lower = tail.toLowerCase();
+  const partial = ['memory', 'tool_call', 'function'].some((name) => (lower.length <= name.length && name.startsWith(lower)) || lower.startsWith(name))
+    || lower.includes('dsml')
+    || /^[｜|]/u.test(tail);
+  return partial ? text.slice(0, lt) : text;
+}
+function stripToolMarkup(text: string): string {
+  let out = text;
+  out = out.replace(/<[^>]*DSML[^>]*calls>[\s\S]*?<\/[^>]*DSML[^>]*calls>/giu, '');
+  out = out.replace(/<[^>]*DSML[^>]*invoke[^>]*>[\s\S]*?<\/[^>]*DSML[^>]*invoke>/giu, '');
+  out = out.replace(/<memory(?:\s[^>]*)?>[\s\S]*?<\/memory\s*>/giu, '');
+  out = out.replace(/<tool_call(?:\s[^>]*)?>[\s\S]*?<\/tool_call\s*>/giu, '');
+  out = out.replace(/<function\b[^>]*>[\s\S]*?<\/function>/giu, '');
+  out = out.replace(/<memory(?:\s[^>]*)?>[\s\S]*$/giu, '');
+  out = out.replace(/<tool_call(?:\s[^>]*)?>[\s\S]*$/giu, '');
+  out = out.replace(/<function\b[^>]*>[\s\S]*$/giu, '');
+  out = out.replace(/<(?!\/)[^>]*DSML[^>]*>[\s\S]*$/giu, '');
+  out = out.replace(/<\/?[^>]*DSML[^>]*>/giu, '');
+  out = out.replace(/<\|[^|<>]{1,80}\|>/gu, '');
+  return stripTrailingMarkupPrefix(out);
+}
+function createMarkupDeltaFilter(): { feed(delta: string): string; flush(): string } {
+  let pending = '';
+  let close: RegExp | null = null;
+  const feed = (delta: string): string => {
+    pending += delta;
+    let out = '';
+    while (pending) {
+      if (close) {
+        const match = close.exec(pending);
+        if (!match) { if (pending.length > 4096) pending = pending.slice(-256); break; }
+        pending = pending.slice(match.index + match[0].length);
+        close = null;
+        continue;
+      }
+      const lt = pending.indexOf('<');
+      if (lt < 0) { out += pending; pending = ''; break; }
+      if (lt > 0) { out += pending.slice(0, lt); pending = pending.slice(lt); }
+      if (pending.length < 2) break;
+      if (!/^<(?:[A-Za-z!/?｜|])/u.test(pending)) { out += pending[0]!; pending = pending.slice(1); continue; }
+      const gt = pending.indexOf('>');
+      if (gt < 0) { if (pending.length > 160) { out += pending[0]!; pending = pending.slice(1); continue; } break; }
+      const tag = pending.slice(0, gt + 1);
+      pending = pending.slice(gt + 1);
+      if (/^<memory(?:\s[^>]*)?>$/iu.test(tag)) { close = /<\/memory\s*>/iu; continue; }
+      if (/^<tool_call(?:\s[^>]*)?>$/iu.test(tag)) { close = /<\/tool_call\s*>/iu; continue; }
+      if (/^<function\b[^>]*>$/iu.test(tag)) { close = /<\/function\s*>/iu; continue; }
+      if (/^<\|[^|<>]{1,80}\|>$/u.test(tag)) continue;
+      if (/^<[^>]*DSML[^>]*>$/iu.test(tag)) {
+        if (!tag.startsWith('</')) close = /calls\s*>/iu.test(tag) ? /<\/[^>]*DSML[^>]*calls>/iu : (/invoke\b/iu.test(tag) ? /<\/[^>]*DSML[^>]*invoke>/iu : null);
+        continue;
+      }
+      out += tag;
+    }
+    return out;
+  };
+  const flush = (): string => {
+    if (close) { pending = ''; return ''; }
+    const tail = pending;
+    pending = '';
+    return stripToolMarkup(tail);
+  };
+  return { feed, flush };
+}
 const MAX_CONTEXT_TOOL_OUTPUT = 2000; function summarizeToolOutput(output: string, toolCallId: string): string { if (output.length <= MAX_CONTEXT_TOOL_OUTPUT) return output; return `${output.slice(0, 1200)}\n[tool output folded; ${output.length - 1600} chars summarized; full output kept in run record; tool_call:${toolCallId}]\n${output.slice(-400)}`; }
 export interface AgentMessage {
   role: 'user' | 'assistant' | 'tool' | 'system';
@@ -375,6 +444,7 @@ export class AgentRuntime {
           }, this.clock());
           await this.options.bus.emit('message_start', { type: 'message_start', message: draft }, { runId: input.runId });
           let streamed = false;
+          const markupGuard = createMarkupDeltaFilter();
           try {
             turn = await this.options.provider.complete({
               messages: [...fitted.messages],
@@ -384,8 +454,10 @@ export class AgentRuntime {
               signal,
               onDelta: async (delta) => {
                 streamed = true;
-                draft.content += delta;
-                await this.options.bus.emit('message_update', { type: 'message_update', message: draft, delta }, { runId: input.runId });
+                const safeDelta = markupGuard.feed(delta);
+                if (!safeDelta) return;
+                draft.content += safeDelta;
+                await this.options.bus.emit('message_update', { type: 'message_update', message: draft, delta: safeDelta }, { runId: input.runId });
               },
             });
           } catch (caught) {
@@ -396,6 +468,18 @@ export class AgentRuntime {
               error: caught instanceof Error ? caught.message : String(caught),
               streamed,
             };
+          }
+          const flushTail = markupGuard.flush();
+          if (flushTail) {
+            draft.content += flushTail;
+            await this.options.bus.emit('message_update', { type: 'message_update', message: draft, delta: flushTail }, { runId: input.runId });
+          }
+          const rawText = turn.text;
+          let safeText = stripToolMarkup(rawText);
+          if (rawText.trim() !== '' && safeText.trim() === '' && turn.toolCalls.length === 0) safeText = '刚才的回复没有正常生成，请再说一遍。';
+          if (safeText !== rawText) {
+            this.options.trace?.append('assistant_markup_filtered', { runId: input.runId, turnIndex, attempt, rawChars: rawText.length }, this.clock());
+            turn = { ...turn, text: safeText };
           }
           draft.content = turn.text;
           draft.toolCalls = turn.toolCalls;

@@ -21,10 +21,12 @@ interface RunSettlement {
 const EXPLAIN_INTENT = /(?:为什么|为何|怎么理解|什么意思|解释|说说|讲讲|what (?:does|is|do).* mean|explain|why|how come)/iu;
 const SELF_INTENT = /(?:你(?:自己|的|在|为什么|怎么|昨晚|最近|刚才|是不是|会|想)|wake intent|唤醒|意图|做梦|梦到|睡着|醒来|yourself|\byour\b|\byou (?:think|feel|dream|wake|mean)\b)/iu;
 const TASK_INTENT = /(?:帮我|帮忙|请(?:你)?(?:帮|把|给|执行|运行|看|查|改|写|读|做)|执行|运行|跑(?:一下|个|下)?|做(?:一下|个|下|点)|改(?:一下|下|掉|成|到|好)|写(?:一个|一条|一段|一下|个|段)|修(?:一下|改|复)|查(?:一下|下|查)|找(?:一下|下|出)|读(?:一下|下|一遍|一读)|看(?:一下|看|下|一眼)|打开|部署|安装|删除|创建|提交|推送|整理|迁移|检查|搜索|备份|重启|更新|替换|重写|清理|构建|测试|实现|加上|去掉|开始|处理|任务|脚本|代码|文件|目录|仓库|数据库|日志|命令|发布|回滚|演练|完成|请求|换|工作区|访问(?:一下)?\s*(?:https?|www\.|127\.|localhost)|忘(?:了|掉)|试(?:一下|试)|soul|插件|what(?:'s| is) in|choose|pick|select|do (?:the|this|that|something)|start|spend|build|run|fix|edit|write|create|delete|install|deploy|commit|push|check|find|search|read|open|update|change|migrate|review|clean|test|implement|refactor|cat|ls|grep|dump|wait)/iu;
+const MEMORY_QUERY = /(?:还记得|记得.{0,8}(?:吗|么|不)|我叫什么|我叫啥|店叫什么|店叫啥|别记的?事|让你别记|什么时候到期|到期时间|第\s*[0-9一二三四五六七八九十百]+\s*天)/u;
 export function classifyLane(text: string, openAssignment = false): RunLane {
   const line = text.trim();
   if (/^(?:继续|接着|continue|go on)[。.!！?\s]*$/iu.test(line)) return openAssignment ? 'work' : 'chat';
   if (/^(?:请|麻烦)?(?:帮我|帮忙)?记(?:一下|下|住)(?:[：:，,]|\s|你|我)/u.test(line)) return 'chat';
+  if (MEMORY_QUERY.test(line) && !/^(?:(?:请|麻烦)(?:你)?\s*)?(?:(?:帮我|帮忙)\s*)?(?:执行|运行|做|改|写|修|部署|安装|跑|提交|整理|迁移|检查|删除|创建|查|找|读|看|搜索|打开|确认)/u.test(line)) return 'chat';
   if (EXPLAIN_INTENT.test(line) && !/^(?:请|帮我|帮忙)?\s*(?:执行|运行|做|改|写|修|部署|安装|跑)/iu.test(line)) return 'chat';
   if (/https?:\/\/|www\./iu.test(line) || /(?:用|通过|拿)?浏览器(?:打开|读|读取|抓取|看看|看)/u.test(line) || /(?:抓取|读取|打开)(?:这个|该|一下)?(?:网页|页面|网址|链接)/u.test(line)) return 'work';
   if (/^(?:请|麻烦)?\s*(?:帮我|帮忙)/u.test(line) && /(?:做|写|改|查|找|读|创建|保存|文件|目录|脚本|代码|报告|生成|安装|运行|修复|整理|迁移|备份|部署|测试)/u.test(line)) return 'work';

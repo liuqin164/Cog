@@ -11,7 +11,7 @@ export interface MemoryToolConfig {
   now?: () => number;
   onMemoryRead?: (eventId: string) => void;
 }
-const SEARCH_LIMIT = 5;
+const SEARCH_LIMIT = 8;
 const RECENT_MAX = 200;
 const SEARCH_TEXT_MAX = 2_000;
 function requiredText(args: any, key: string): string {
@@ -40,7 +40,7 @@ function memoryTool(
   return {
     name: 'memory',
     description:
-      'Cogmem memory. action="search" query returns up to 5 lane-matched entries with mem:<eventId>. action="read" eventId opens that ledger row. action="recent" newest turns; action="commitments" n=page lists open commitments+due (20/page). action="procedure" query returns compiled steps/tools; use it for "how did you do X". action="calc" evaluates arithmetic and records the step; calc_history recaps. Use search when the lane missed; say whether it found anything.',
+      'Cogmem memory. action="search" query returns up to 8 lane-matched entries with mem:<eventId>. action="read" eventId opens that ledger row. action="recent" newest turns; action="commitments" n=page lists open commitments+due (20/page). action="procedure" query returns compiled steps/tools; use it for "how did you do X". action="calc" evaluates arithmetic and records the step; calc_history recaps. Use search when the lane missed; say whether it found anything.',
     replay: 'safe',
     parameters: {
       type: 'object',

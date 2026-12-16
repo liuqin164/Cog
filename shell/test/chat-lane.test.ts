@@ -223,10 +223,12 @@ describe('the conversational lane (#568)', () => {
 
 describe('lane classification of the 2026-12-01 evening script', () => {
   test('chat, self and explain messages stay conversational; imperatives go to work', () => {
-    for (const line of ['在吗', '你这个名字记哪里了', '记住你名字是小虾', '把你的名字写进 soul', '你刚才是不是把名字写进了 soul', '13:57 的唤醒是什么', '你昨晚为什么突然醒来？', '没理解 22:57 唤醒有什么用', '你知道你和其他的智能体不一样吗？']) {
+    for (const line of ['在吗', '你这个名字记哪里了', '记住你名字是小虾', '把你的名字写进 soul', '你刚才是不是把名字写进了 soul', '13:57 的唤醒是什么', '你昨晚为什么突然醒来？', '没理解 22:57 唤醒有什么用', '你知道你和其他的智能体不一样吗？', '第40天了，我最早答应的春季婚礼花单那件事什么时候到期、后来完成了吗？', '月底了，还记得第1天我说我叫什么、店名、和谁住在一起、妈妈住哪、最喜欢的花材吗？第3天供货商周姐答应过什么？', '第100天总结：我叫什么、店名、伴侣、妈妈住的城市、周姐和林舟各答应过什么？别记的事不要复述。']) {
       expect(classifyLane(line)).toBe('chat');
     }
     expect(classifyLane('帮我读一下 notes.txt')).toBe('work');
+    expect(classifyLane('帮我查一下合同什么时候到期')).toBe('work');
+    expect(classifyLane('请帮我查一下合同什么时候到期')).toBe('work');
     expect(classifyLane('读工作区的 missing-file.txt，再访问 http://127.0.0.1:1/nope')).toBe('work');
     expect(classifyLane('我今天读了一本书')).toBe('chat');
     expect(classifyLane('我上周访问了奶奶')).toBe('chat');

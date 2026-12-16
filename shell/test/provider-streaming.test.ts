@@ -102,6 +102,114 @@ describe('mg provider streaming', () => {
     }
   });
 
+  test('tool markup never reaches streamed deltas or final assistant text', async () => {
+    const endpoint = startSse([
+      delta('记得，'),
+      delta('<memory>{"action":"search","query":"x"}</memory>'),
+      delta('<DSML calls>\n<DSML invoke name="memory">x</DSML invoke>\n</DSML calls>'),
+      delta('我叫苏禾。'),
+      JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+      '[DONE]',
+    ]);
+    const bus = new EventBus();
+    const updates = recordEvents(bus, ['message_update']);
+    const trace = new TraceLog(makeTempDir());
+    try {
+      const summary = await runtime(bus, providerAt(endpoint.baseUrl), trace).run({ runId: 'r1', sessionId: 's1', userText: 'hi' });
+      const streamed = updates.map((event) => event.payload.delta).join('');
+      expect(streamed).toBe('记得，我叫苏禾。');
+      expect(streamed).not.toContain('DSML');
+      expect(streamed).not.toContain('<memory>');
+      expect(summary.assistantText).toBe('记得，我叫苏禾。');
+      expect(trace.read().some((record) => record.kind === 'assistant_markup_filtered')).toBe(true);
+    } finally {
+      endpoint.stop();
+    }
+  });
+
+  test('streamed deltas match sanitized final text for whitespace and trailing angle', async () => {
+    const endpoint = startSse([
+      delta('记得，'),
+      delta('<memory>{"action":"search"}</memory>'),
+      delta('\n\n\n我叫苏禾。\n '),
+      delta('小于号<'),
+      JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+      '[DONE]',
+    ]);
+    const bus = new EventBus();
+    const updates = recordEvents(bus, ['message_update']);
+    const trace = new TraceLog(makeTempDir());
+    try {
+      const summary = await runtime(bus, providerAt(endpoint.baseUrl), trace).run({ runId: 'r3', sessionId: 's3', userText: 'hi' });
+      const streamed = updates.map((event) => event.payload.delta).join('');
+      expect(streamed).toBe('记得，\n\n\n我叫苏禾。\n 小于号<');
+      expect(summary.assistantText).toBe(streamed);
+      expect(summary.assistantText).not.toContain('<memory>');
+    } finally {
+      endpoint.stop();
+    }
+  });
+
+  test('truncated partial tool tags are stripped and stream matches final', async () => {
+    for (const [index, payload] of ['前文<memory', '前文<memory ', '前文<memory foo', '前文<tool_call ', '前文<function ', '前文<｜​DSML｜ calls', '前文<|tool', '前文<tool_call'].entries()) {
+      const endpoint = startSse([
+        delta(payload),
+        JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] }),
+        '[DONE]',
+      ]);
+      const bus = new EventBus();
+      const updates = recordEvents(bus, ['message_update']);
+      const trace = new TraceLog(makeTempDir());
+      try {
+        const summary = await runtime(bus, providerAt(endpoint.baseUrl), trace).run({ runId: `r5-${index}`, sessionId: `s5-${index}`, userText: 'hi' });
+        expect(summary.assistantText).toBe('前文');
+        expect(updates.map((event) => event.payload.delta).join('')).toBe('前文');
+      } finally {
+        endpoint.stop();
+      }
+    }
+  });
+
+  test('unclosed tool markup is removed and a markup-only reply falls back honestly', async () => {
+    for (const [index, payload] of ['<memory>{"action":"search","query":"x"}', '<DSML calls>\n<DSML invoke name="x">y'].entries()) {
+      const endpoint = startSse([
+        delta(payload),
+        JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] }),
+        '[DONE]',
+      ]);
+      const bus = new EventBus();
+      const updates = recordEvents(bus, ['message_update']);
+      const trace = new TraceLog(makeTempDir());
+      try {
+        const summary = await runtime(bus, providerAt(endpoint.baseUrl), trace).run({ runId: `r4-${index}`, sessionId: `s4-${index}`, userText: 'hi' });
+        expect(summary.assistantText).toBe('刚才的回复没有正常生成，请再说一遍。');
+        expect(updates.map((event) => event.payload.delta).join('')).not.toContain('<');
+        expect(trace.read().some((record) => record.kind === 'assistant_markup_filtered')).toBe(true);
+      } finally {
+        endpoint.stop();
+      }
+    }
+  });
+
+  test('a markup-only reply falls back honestly without leaking markers', async () => {
+    const endpoint = startSse([
+      delta('<memory>{"action":"search","query":"x"}</memory>'),
+      JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+      '[DONE]',
+    ]);
+    const bus = new EventBus();
+    const updates = recordEvents(bus, ['message_update']);
+    const trace = new TraceLog(makeTempDir());
+    try {
+      const summary = await runtime(bus, providerAt(endpoint.baseUrl), trace).run({ runId: 'r2', sessionId: 's2', userText: 'hi' });
+      expect(summary.assistantText).toBe('刚才的回复没有正常生成，请再说一遍。');
+      expect(updates.map((event) => event.payload.delta).join('')).not.toContain('<memory>');
+      expect(trace.read().some((record) => record.kind === 'assistant_markup_filtered')).toBe(true);
+    } finally {
+      endpoint.stop();
+    }
+  });
+
   test('a non-SSE body takes the whole-response path and the trace says so', async () => {
     const endpoint = startJson({ choices: [{ message: { content: 'alpha beta gamma' }, finish_reason: 'stop' }] });
     const bus = new EventBus();

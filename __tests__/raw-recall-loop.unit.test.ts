@@ -49,6 +49,34 @@ test('the expansion loop embeds the query once across all four rounds', () => {
   }
 });
 
+test('distinct-day memories with identical text are preserved unless text floods candidates', () => {
+  const dir = makeTempDir('cogmem-raw-dedupe-date-');
+  const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db'), embeddingProvider: provider() });
+  const backend = new KernelAgentMemoryBackend(kernel);
+  try {
+    const day = 86_400_000;
+    const texts = [1, 2, 3, 4, 5].map((offset) => kernel.recordRawEvent({
+      projectId: 'p',
+      threadId: `day-${offset}`,
+      sessionId: `day-${offset}`,
+      role: 'user',
+      content: 'recheck same marker',
+      occurredAt: 10 * day + offset * day,
+    }));
+    const recalled = backend.recall({
+      agentId: 'a',
+      projectId: 'p',
+      query: 'recheck same marker',
+      limit: 8,
+      now: 20 * day,
+    });
+    const ids = new Set(recalled.items.map((item) => item.sourceAnchor?.eventId));
+    for (const event of texts) expect(ids.has(event.eventId)).toBe(true);
+  } finally {
+    kernel.close();
+  }
+});
+
 test('candidate events are read in one batch instead of one getEvent per candidate', () => {
   const dir = makeTempDir('cogmem-raw-loop-batch-');
   const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db'), embeddingProvider: provider() });

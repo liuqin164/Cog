@@ -35,6 +35,41 @@ describe('the memory tool (#323)', () => {
     }
   });
 
+  test('a combined multi-fact query dedupes repeated chatter and returns both day-one records', async () => {
+    const shell = makeShell(makeTempDir('memory-tool-multifact-'), new ScriptedProvider([{ text: '嗯。', toolCalls: [] }]), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const base = Date.UTC(2027, 4, 1);
+      const sessionId = 'seeded-earlier';
+      const seed = (content: string, at: number, index: number) => shell.kernel.recordRawEvent({
+        projectId: shell.config.projectId,
+        threadId: sessionId,
+        sessionId,
+        turnSeq: index,
+        role: 'user',
+        content,
+        occurredAt: at,
+        sourceId: `${shell.config.agentId}:${sessionId}`,
+        metadata: { sourceAgent: shell.config.agentId },
+      });
+      seed('你好，我叫苏禾，在杭州开了一家叫「木棉」的花店，和伴侣林舟一起住，妈妈住在绍兴。', base, 0);
+      seed('我最喜欢的花材是洋桔梗，常用尤加利叶来搭配。', base + 1, 1);
+      for (let index = 0; index < 100; index += 1) seed(index % 2 === 0 ? '妈妈打电话来问店里忙不忙，我说还行。' : '今天客人不多，正好把花材清单对了一遍。', base + 2 * 86400000 + index * 60_000, index + 2);
+      const result = await shell.host.tools.invoke(
+        'memory',
+        { toolCallId: 'm1', input: { action: 'search', query: '第1天 店名 最喜欢花材 和谁住 妈妈' } },
+        { runId: 'r' },
+      );
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('苏禾');
+      expect(result.output).toContain('洋桔梗');
+      expect(result.output.split('妈妈打电话来问店里忙不忙').length - 1).toBeLessThanOrEqual(1);
+      expect(result.output.split('今天客人不多').length - 1).toBeLessThanOrEqual(1);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
   test('search reaches this session outside the tail and still skips the tail', async () => {
     const shell = makeShell(makeTempDir('memory-tool-session-tail-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
     await shell.start();

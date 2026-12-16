@@ -20,6 +20,17 @@ describe('a memory disclaimer is not a promise', () => {
     expect(recognizeIntentions({ text, role: 'assistant', occurredAt: NOW })).toEqual([]);
   });
 
+  test('a conditional follow-up offer is not a promise', () => {
+    const text = '样书的事，唐叔答应周四前寄到，也就是明天之前；要问的话再跟我说。';
+    expect(recognizeCommitments({ text, role: 'assistant', occurredAt: NOW })).toEqual([]);
+  });
+
+  test('date or topic 的话 does not suppress a genuine promise', () => {
+    for (const text of ['合同的话我周四寄给你。', '我明天的话会把合同寄给你。']) {
+      expect(recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toHaveLength(1);
+    }
+  });
+
   test('a conditional offer is not a promise', () => {
     const text = '要的话我可以就其中某一条（比如经济参数或恢复演练）展开成具体检查项表';
     expect(recognizeCommitments({ text, role: 'assistant', occurredAt: NOW })).toEqual([]);
