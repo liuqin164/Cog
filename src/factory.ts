@@ -3,10 +3,7 @@ import { describeSqliteTempDirectoryFailure, resolveSqliteTempDirectory, sqliteT
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import Database from 'bun:sqlite';
 import type { GraphEdgeStoreLike } from './types/ExtensionPoints.js';
-import { BeliefStore } from './belief/BeliefStore.js';
-import { BeliefGovernanceService } from './belief/BeliefGovernanceService.js';
 import {
   MemoryBindingService,
   type MemoryBindingListOptions,
@@ -18,23 +15,14 @@ import {
   type MemoryEdgeRecord,
   type MemoryGraphRecallAnchor,
 } from './binding/index.js';
-import { IngestionCursorStore } from './batch/IngestionCursorStore.js';
 import { NeuronFactory } from './core/Neuron.js';
 import { AtlasPathRetriever, MultidimensionalQueryPlanner } from './recall/index.js';
 import { ConsolidationPipeline } from './engine/ConsolidationPipeline.js';
 import { DeepWritePromotionPolicy, type DeepWritePromotionDecision } from './engine/DeepWritePromotionPolicy.js';
 import { DreamCuratorWorker, type DreamCuratorRunOptions, type DreamCuratorRunResult } from './engine/DreamCuratorWorker.js';
-import { EntityResolutionEngine } from './engine/EntityResolutionEngine.js';
-import { FactCompiler } from './engine/FactCompiler.js';
-import { InteractionBinder } from './engine/InteractionBinder.js';
-import { LocalSemanticCompiler } from './engine/LocalSemanticCompiler.js';
-import { PipelineMetrics } from './engine/PipelineMetrics.js';
 import type { EmbeddingProvider } from './embedding/EmbeddingProvider.js';
-import { EventEmbeddingStore } from './embedding/EventEmbeddingStore.js';
 import { RECALL_TRACE_MAX_ROWS } from './observability/RecallDecisionTrace.js';
-import type { EncryptionProvider } from './encryption/index.js';
 import { TopicAliasRegistry, TopicGovernance, TopicPathRegistry as UserTopicPathRegistry, TopicRelationGraph } from './topic/index.js';
-import { CorrectionResolver } from './episode/CorrectionResolver.js';
 import {
   CandidateReviewService,
   MemoryGovernanceExecutor,
@@ -46,29 +34,16 @@ import {
   type CandidateReviewInput,
   type CandidateReviewResult,
 } from './governance/index.js';
-import { installRuntimeProvenanceGuards } from './migrations/v3_7_4/FinalRuntimeGuards.js';
 import {
   LATEST_SCHEMA_VERSION,
   assertSupportedDatabase,
   createFinalSchema,
   hasUserSchema,
 } from './migrations/v3_7_4/FinalSchema.js';
-import { ensureUsableTempSpace } from './utils/SqliteTempDirectory.js';
-import { EntityGovernanceService } from './entity/index.js';
 import { DEFAULT_RHYTHM_SAMPLE_DAYS, TemporalMemoryService, WakeIntentionService, WakeScheduler, computeTemporalContext, evaluateDreamWindow as evaluateDreamWindowAt, type DreamWindow, type DreamWindowEvaluation, type TemporalAnchor, type TemporalContext, type WakeTickInput, type WakeTickResult } from './temporal/index.js';
 import { ConversationCaptureService, type ConversationTurnInput, type ConversationTurnQuery, type ConversationTurnRecord } from './conversation/index.js';
 import { SessionContextService, type SessionContextItem } from './session/index.js';
-import { PersonDirectory } from './person/index.js';
-import { ProfileCompiler } from './profile/index.js';
 import { SurfacingCandidates, SurfacingFeedback } from './surfacing/index.js';
-import { OccasionScope } from './occasion/index.js';
-import { DeliveryRouter } from './delivery/index.js';
-import { ProcedureCompiler } from './procedure/index.js';
-import { CommitmentBook } from './commitment/index.js';
-import { IntentionBook } from './intention/index.js';
-import { SoulService } from './soul/index.js';
-import { ContextCortex } from './context/index.js';
-import { ProspectiveMemoryService } from './prospective/index.js';
 import { KernelEventStream, ledgerAppendEvent } from './events/index.js';
 import { ContextOutcomeStore, MemoryUseJudge, StrategyCortex } from './strategy/index.js';
 import { EpisodeAssembler, EpisodeStore, type EpisodeBoundaryDecisionRecord, type EpisodeClosureMode, type EpisodeClosureReceipt, type EpisodeDreamStatus, type EpisodeListOptions, type MemoryEpisode, type TurnRelationAdvisoryReviewer } from './episode/index.js';
