@@ -183,6 +183,7 @@ function toContextItem(item: AgentRecallItem, dataDir?: string): SessionContextI
     ...(eventId === undefined ? {} : { sourceRefs: [eventId], anchorEvent: eventId }),
     ...(sourceLocator === undefined ? {} : { sourceLocator }),
     ...(item.whyMatched === undefined ? {} : { whyMatched: item.whyMatched }),
+    ...(item.pulseTrace?.length ? { pulseTrace: item.pulseTrace } : {}),
     ...(item.trust === undefined ? {} : { trust: item.trust }),
   };
 }

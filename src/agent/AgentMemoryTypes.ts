@@ -92,6 +92,7 @@ export interface AgentRecallQuery {
   relativeWindow?: { from: number; to: number };
   retrievalPolicy?: StrategyRetrievalPolicy;
   includeProfileLane?: boolean;
+  pulse2?: boolean;
   recordBackReferenceAnchor?: boolean;
 }
 export interface AgentRecallSourceAnchor {
@@ -215,6 +216,15 @@ export interface AgentRecallItem {
   evidenceEventIds?: string[];
   confidence?: number;
   whyMatched?: string;
+  pulseTrace?: Array<{
+    pulse: 1 | 2;
+    stage: string;
+    candidateCount: number;
+    reason: string;
+    edge?: { from: string; relation: string; to: string; confidence: number };
+    seedEventId?: string;
+    neighborEpisodeId?: string;
+  }>;
   canAnswerExactQuote?: boolean;
   trust?: typeof TOOL_OBSERVATION_TRUST;
   redaction?: { count: number; chars: number };
