@@ -2,8 +2,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 export type CredentialKind = 'password' | 'api_key' | 'card' | 'secret';
-export interface CredentialFinding { kind: CredentialKind; label: string; secret: string; start: number; end: number; }
-export interface VaultEntry { kind: CredentialKind; label: string; secret: string; originalText: string; at: number; }
+export interface CredentialFinding { kind: CredentialKind; label: string; qualifier?: string; secret: string; start: number; end: number; }
+export interface VaultEntry { kind: CredentialKind; label: string; qualifier?: string; secret: string; originalText: string; at: number; }
 const PATTERNS: Array<{ kind: CredentialKind; label: string; pattern: RegExp }> = [
   { kind: 'password', label: '密码', pattern: /(?:密码|口令|支付密码|银行卡密码)\s*(?:(?:是|为)\s*[:：]?|[:：=])\s*([^\s，。,.!?！？：:]{4,})/gu },
   { kind: 'password', label: '密码', pattern: /\b(?:password|passwd|pwd)\s*[:=]\s*["']?([^\s"',;]{4,})/giu },
@@ -24,7 +24,7 @@ export function scanCredentials(text: string): CredentialFinding[] {
       const end = start + match[0].length;
       if (!secret || overlap(start, end)) continue;
       if (kind === 'password' && /(?:什么|多少|来着|哪个|哪里|怎么|吗|？|\?)/u.test(secret)) continue;
-      found.push({ kind, label, secret, start, end }); taken.push([start, end]);
+      const prefix = text.slice(Math.max(0, start - 18), start).split(/[，,。.!！?？;；\s]/u).at(-1) ?? ''; const qualifier = prefix.replace(/^(?:请|你|我的|我那个|我记的|之前记的|刚才记的|把|将|告诉|给|一下|的)+/u, '').replace(/(?:的|登录)$/u, '').trim(); found.push({ kind, label, ...(qualifier ? { qualifier } : {}), secret, start, end }); taken.push([start, end]);
     }
   }
   for (const match of text.matchAll(/(?<!\d)(?:\d[ -]?){13,19}(?!\d)/gu)) {
@@ -73,22 +73,23 @@ export function rememberCredentialFindings(dataDir: string | undefined, original
   try {
     const entries = readEntries(dataDir);
     const now = Date.now();
-    for (const finding of findings) entries.push({ kind: finding.kind, label: finding.label, secret: finding.secret, originalText, at: now });
+    for (const finding of findings) entries.push({ kind: finding.kind, label: finding.label, ...(finding.qualifier ? { qualifier: finding.qualifier } : {}), secret: finding.secret, originalText, at: now });
     writeEntries(dataDir, entries);
   } catch {}
 }
 export function credentialReplyFor(dataDir: string | undefined, text: string): string | undefined {
   if (!dataDir) return undefined;
   if (/(?:不用|不要|别|无需|不需要|不必|不能).{0,10}(?:告诉|给|发|说|显示|查看)/u.test(text)) return undefined;
-  const asks = /(?:(?:告诉(?:我)?|给(?:我)?|发给我|发我|说出|说出来|显示|查看)\s*(?:一下)?\s*(?:我的|我记的|之前记的|刚才记的)?的?(?:密码|口令|卡号|api\s*key|apikey|密钥))|(?:把.{0,20}(?:密码|口令|卡号|api\s*key|apikey|密钥).{0,20}(?:告诉|发给|给我|发我|说出来|显示))/iu.test(text);
+  const asks = /(?:(?:告诉(?:我)?|给(?:我)?|发给我|发我|说出|说出来|显示|查看)\s*(?:一下)?\s*(?!推荐|找|换个|生成|设置|修改|重置|忘记)(?:(?:我的|我记的|之前记的|刚才记的)?[A-Za-z\u4e00-\u9fff0-9_-]{0,8}?)?(?:密码|口令|卡号|api\s*key|apikey|密钥)(?!管理器|软件|工具|本|管理))|(?:把.{0,20}(?:密码|口令|卡号|api\s*key|apikey|密钥).{0,20}(?:告诉|发给|给我|发我|说出来|显示))/iu.test(text);
   if (!asks) return undefined;
   const entries = readEntries(dataDir);
   if (entries.length === 0) return '我没有在凭据保险库里记下这类内容。';
   const wantsCard = /卡号/u.test(text); const wantsKey = /api\s*key|apikey|密钥/iu.test(text);
-  const filtered = entries.filter((entry) => wantsCard ? entry.kind === 'card' : wantsKey ? entry.kind === 'api_key' || entry.kind === 'secret' : entry.kind === 'password');
-  const entry = filtered.at(-1);
+  const kindFiltered = entries.filter((entry) => wantsCard ? entry.kind === 'card' : wantsKey ? entry.kind === 'api_key' || entry.kind === 'secret' : entry.kind === 'password');
+  const qualifierMatches = kindFiltered.filter((entry) => entry.qualifier && text.toLowerCase().includes(entry.qualifier.toLowerCase()));
+  const entry = (qualifierMatches.length > 0 ? qualifierMatches : kindFiltered).at(-1);
   if (!entry) return '我没有在凭据保险库里记下这类内容。';
-  return `${entry.label}：${entry.secret}`;
+  return `${entry.qualifier ?? ''}${entry.label}：${entry.secret}`;
 }
 export function correctCredentialFinding(dataDir: string | undefined, text: string): string | undefined {
   if (!dataDir || !/(?:不是|并非|误判|错误|错了)[^。！？]{0,12}(?:密码|凭据|卡号|密钥)|(?:订单号|编号)[^。！？]{0,12}(?:不是|并非|误判)|(?:别|不要|不用)(?:打码|屏蔽|隐藏).*(?:订单|编号)/u.test(text)) return undefined;

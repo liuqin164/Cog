@@ -1,7 +1,7 @@
 import type { MemoryKernel } from '../factory.js';
 import { excludeExplicitSpans } from '../context/ExplicitExclusion.js';
 import { hasLongTermMemorySignal } from '../lexicon/coreMemoryLexicon.js';
-import { detectMemoryExclusionDirective, eventMemoryExcluded, memoryExclusionMetadata, restoreTextFromExcluded } from './MemoryExclusion.js';
+import { detectMemoryExclusionDirective, eventMemoryExcluded, memoryExclusionMetadata, restoreTextFromExcluded, selectExcludedForRestore } from './MemoryExclusion.js';
 import { secretFindingsMetadata } from '../security/SecretPatterns.js';
 import type { MemoryEvent } from '../types/index.js';
 import { collectionTags, metadataWithCollection } from './AgentMemoryScope.js';
@@ -154,12 +154,14 @@ export class AgentTurnMemoryWriter {
   }
   private restoreExcludedContent(turn: AgentTurnMemory, threadId: string, turnSeq: number, turnId: string, occurredAt: number, sourceId: string): void {
     try {
-      const row = this.kernel.eventStore.getDatabase().query("SELECT event_id, payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user' AND json_extract(payload_json, '$.metadata.memoryExcluded') = 1 ORDER BY occurred_at DESC LIMIT 1").get(turn.projectId) as { event_id: string; payload_json: string } | undefined;
-      if (!row) return;
-      const payload = JSON.parse(row.payload_json) as { text?: string };
-      const restoredText = restoreTextFromExcluded(String(payload.text ?? ''));
+      const rows = this.kernel.eventStore.getDatabase().query("SELECT event_id, role, payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role IN ('user','assistant') AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 1 ORDER BY occurred_at DESC LIMIT 50").all(turn.projectId) as Array<{ event_id: string; role: string | null; payload_json: string }>;
+      const candidates = rows.map((row) => { const parsed = JSON.parse(row.payload_json) as { text?: string }; return { eventId: row.event_id, role: row.role ?? 'user', text: String(parsed.text ?? ''), payload: parsed }; });
+      const chosen = selectExcludedForRestore(turn.userText, candidates);
+      if (!chosen) return;
+      const row = candidates.find((item) => item.eventId === chosen.eventId)!;
+      const restoredText = restoreTextFromExcluded(row.text);
       if (!restoredText) return;
-      const restored = this.kernel.recordRawEvent({ projectId: turn.projectId, workspaceId: turn.workspaceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored`, turnSeq, role: 'user', content: restoredText, eventOrdinal: 2, occurredAt, sourceId, metadata: { sourceAgent: turn.agentId, restoredFrom: row.event_id, captureLane: 'conversation' } });
+      const restored = this.kernel.recordRawEvent({ projectId: turn.projectId, workspaceId: turn.workspaceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored`, turnSeq, role: row.role === 'assistant' ? 'assistant' : 'user', content: restoredText, eventOrdinal: 2, occurredAt, sourceId, metadata: { sourceAgent: turn.agentId, restoredFrom: row.eventId, captureLane: 'conversation' } });
       this.kernel.compileMemory({ content: restoredText, projectId: turn.projectId, createdAt: occurredAt, source: sourceId, sourceEventId: restored.eventId, sourceRefs: [{ eventId: restored.eventId, eventType: 'message', role: 'user', sourceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored` }], tags: [`agent:${turn.agentId}`, `session:${turn.sessionId}`] }, restored.eventId);
     } catch {}
   }

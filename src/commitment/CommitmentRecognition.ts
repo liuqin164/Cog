@@ -40,7 +40,7 @@ const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
 const THIRD_PARTY = /(他|她|他们|她们|客服|对方|供应商|房东|同事|朋友|商家|银行|平台|卖家|买家)(说|答应|承诺|表示|称|会|将|said|promised)/i;
 const AGENT_RECEIVES_ACTION = /(?:发|交|送|寄|转|回复|答复|告诉|通知|上传|更新|补|还)(?:给)?我(?=$|[，,。.!！?？\s）)]|吧|啊|呢|啦|呀|哈|嘛|哦|噢|哟)/u;
-const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|告诉|还|送|寄|转|交|send|reply|answer|contact)(我|你|me|you)/i;
+const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|告诉|还|退|付|赔|补|借|送|寄|转|交|send|reply|answer|contact)(我|你|me|you)/i;
 const RELATIVE_DURATION = /(?:(?:[\d一二三四五六七八九十两]+\s*)?半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*(?:分钟|分)|[\d一二三四五六七八九十两]+\s*个?\s*半\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*个?\s*(?:小时|钟头))(?:后|之后|以后|之内|以内)/u;
 const CONDITION = /(发货|到货|收到|收货|开(?:周会|会|工|庭)|开完会|会议结束|签约|审批通过|确认后)(之?后|以后|后)/;
 const SUBJECTLESS_TIME = /^\s*(?:大后天|后天|明天|明早|明晚|下周|下个?月|这周|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|今晚|今早|上午|下午|晚上|每天|每日|每月|每个月|每年|\d{1,2}\s*点|\d+\s*分钟)/u;
@@ -81,15 +81,17 @@ const ROLE_SUBJECT = /^(?:客户|同事|朋友|供应商|房东|快递员|医生
 const COMMON_NOUN_TAIL = /[费件递告单票钱事物料款税险房水电气油卡码表业租药饭菜酒米面]/u;
 const PRONOUN_SUBJECT = /^(?:他|她|他们|她们)(?!说|答应|承诺|表示|称)/u;
 const ACTION_AT_START = /^(?:送|来|去|取|拿|开|做|帮|负责|寄|发|交|带|接|准备|安排|复查|体检|处理|确认|联系|通知|告诉|更新|还|补|整理|放|陪|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒)/u;
-function explicitOtherSubject(prose: string): boolean { if (FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose)) return false;
-  const rest = prose.replace(TIME_HEAD, '').replace(RELATIVE_HEAD, '').trim();
+function explicitOtherSubject(prose: string): boolean { const lead = prose.replace(TIME_HEAD, '').replace(RELATIVE_HEAD, '').trim(); if (/^(?:我(?!们)|我们|咱们|我们俩|I\b)/u.test(lead)) return false;
+  const rest = lead;
   for (let length = 2; length <= 4; length += 1) { const subject = rest.slice(0, length);
     if (subject.length < length) return false;
     if (FUTURE.test(subject) || ACTION.test(subject)) continue;
     if (COMMON_NOUN_TAIL.test(subject.slice(-1))) continue;
-    if (!SURNAMES.test(subject) && !ROLE_SUBJECT.test(subject)) continue;
+    if (!SURNAMES.test(subject) && !ROLE_SUBJECT.test(subject) && !/^[小老阿][\p{Script=Han}]$/u.test(subject)) continue;
     const after = rest.slice(length).replace(TIME_HEAD, '').trim();
     if (ACTION_AT_START.test(after)) return true;
+    const promised = after.replace(/^(?:答应|承诺|说好|讲好|表示|称|会|将)/u, '').replace(TIME_HEAD, '').trim();
+    if (promised !== after && (ACTION_AT_START.test(promised) || /^(?:借|还|退|付|赔|补|给|送|寄|转|交|帮|带|请|陪|修|做|开)/u.test(promised))) return true;
   }
   return false;
 }

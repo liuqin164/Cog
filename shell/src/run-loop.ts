@@ -26,6 +26,7 @@ export function classifyLane(text: string, openAssignment = false): RunLane {
   if (/^(?:继续|接着|continue|go on)[。.!！?\s]*$/iu.test(line)) return openAssignment ? 'work' : 'chat';
   if (/^(?:请|麻烦)?(?:帮我|帮忙)?记(?:一下|下|住)(?:[：:，,]|\s|你|我)/u.test(line)) return 'chat';
   if (EXPLAIN_INTENT.test(line) && !/^(?:请|帮我|帮忙)?\s*(?:执行|运行|做|改|写|修|部署|安装|跑)/iu.test(line)) return 'chat';
+  if (/https?:\/\/|www\./iu.test(line) || /(?:用|通过|拿)?浏览器(?:打开|读|读取|抓取|看看|看)/u.test(line) || /(?:抓取|读取|打开)(?:这个|该|一下)?(?:网页|页面|网址|链接)/u.test(line)) return 'work';
   if (/^(?:请|麻烦)?\s*(?:帮我|帮忙)/u.test(line) && /(?:做|写|改|查|找|读|创建|保存|文件|目录|脚本|代码|报告|生成|安装|运行|修复|整理|迁移|备份|部署|测试)/u.test(line)) return 'work';
   return SELF_INTENT.test(line) ? 'chat' : TASK_INTENT.test(line) ? 'work' : 'chat';
 }
