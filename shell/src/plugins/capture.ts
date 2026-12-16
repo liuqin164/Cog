@@ -154,6 +154,7 @@ export class CaptureService {
     toolName: string;
     output: string;
     isError: boolean;
+    blockedReason?: string;
     eventOrdinal: number;
     promotesToolObservation?: boolean;
     memoryExcluded?: boolean;
@@ -177,6 +178,7 @@ export class CaptureService {
       metadata: {
         sourceAgent: agentId,
         isError: input.isError,
+        ...(input.blockedReason ? { blockedReason: input.blockedReason } : {}),
         ...(input.promotesToolObservation ? { [TOOL_OBSERVATION_PROMOTED_KEY]: true } : {}),
         ...marked.metadata,
         ...(input.memoryExcluded ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}),
@@ -630,6 +632,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           toolName: event.result.toolName,
           output: event.result.output,
           isError: event.result.isError,
+          blockedReason: event.result.blocked?.reason,
           eventOrdinal: ++buffer.ordinal,
           promotesToolObservation: event.result.toolName === 'delegate_acp' || promotesToolObservations(buffer.userText),
           memoryExcluded: buffer.memoryExcluded,
