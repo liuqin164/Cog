@@ -724,7 +724,7 @@ export class ProfileCompiler {
   private currentEntries(projectId: string): ProfileEntry[] {
     const state = this.snapshotState(projectId);
     const rejected = new Set<string>(); const signature = (entry: ProfileEntry): string => `${entry.entryId}\u0000${entry.value}\u0000${entry.version}\u0000${entry.compiledAt}\u0000${entry.sourceRefs.map((ref) => ref.eventId ?? '').join(',')}`;
-    for (const snap of state.snapshots) if (state.deprecated.has(snap.version)) for (const old of snap.entries) if (this.checkSnapshotEntries(projectId, [old]) !== undefined) rejected.add(signature(old));
+    for (const snap of state.snapshots) if (state.deprecated.has(snap.version)) { const why = state.deprecated.get(snap.version) ?? ''; for (const old of snap.entries) if (why.startsWith('semantic_mismatch') || this.checkSnapshotEntries(projectId, [old]) !== null) rejected.add(signature(old)); }
     const out: ProfileEntry[] = [];
     for (const group of this.entryGroups(projectId).values()) {
       let index = group.versions.length - 1;

@@ -87,7 +87,7 @@ function snapshotInput(input: unknown): unknown {
 }
 export const DEFAULT_MAX_IDLE_TURNS = 4;
 const MAX_NO_OUTPUT_TURNS = 25;
-const MAX_TOOL_ROUNDS = 8;
+const MAX_TOOL_ROUNDS = 16;
 async function emitToolStart(context: ToolCallPipelineContext, call: ToolCall): Promise<void> {
   await context.bus.emit('tool_execution_start', { type: 'tool_execution_start', toolCallId: call.toolCallId, toolName: call.toolName, input: call.input }, { runId: context.runId });
 }
@@ -502,7 +502,7 @@ export class AgentRuntime {
             allToolResults.push(refused);
             continue;
           }
-          if (delegateNudged && ['bash', 'read', 'glob', 'grep'].includes(call.toolName) && availableTools().some((tool) => tool.name === 'delegate_acp')) { const blocked: ToolResult = { toolCallId: call.toolCallId, toolName: call.toolName, output: 'tool_loop_redirected: repeated bash/read calls are paused after the nudge; call delegate_acp now for the remaining complex read-only work, or answer with what you already have.', isError: true }; toolResults.push(blocked); allToolResults.push(blocked); continue; }
+          if (delegateNudged && allToolCalls.filter((item) => ['bash', 'read', 'glob', 'grep'].includes(item.toolName)).length >= 14 && ['bash', 'read', 'glob', 'grep'].includes(call.toolName) && availableTools().some((tool) => tool.name === 'delegate_acp')) { const blocked: ToolResult = { toolCallId: call.toolCallId, toolName: call.toolName, output: 'tool_loop_redirected: repeated bash/read calls are paused after the nudge; call delegate_acp now for the remaining complex read-only work, or answer with what you already have.', isError: true }; toolResults.push(blocked); allToolResults.push(blocked); continue; }
           const dedupeKey = `${call.toolName}\u0000${JSON.stringify(call.input ?? null)}`;
           const cached = seenToolResults.get(dedupeKey);
           if (cached) {
@@ -531,7 +531,7 @@ export class AgentRuntime {
           });
         }
         const shellCalls = allToolCalls.filter((call) => ['bash', 'read', 'glob', 'grep'].includes(call.toolName)).length;
-        if (!delegateNudged && shellCalls >= 8 && availableTools().some((tool) => tool.name === 'delegate_acp')) { delegateNudged = true; context.append({ role: 'system', content: `You have made ${shellCalls} bash/read-style tool calls in this run. If the remaining work is complex, multi-step research, long-running analysis, parallel investigation, or needs an external specialist, call delegate_acp now with a bounded task instead of repeating bash/read. If the task is genuinely a simple lookup, finish and answer.` }); this.options.trace?.append('delegate_nudge', { runId: input.runId, turnIndex, shellCalls }, this.clock()); }
+        if (!delegateNudged && shellCalls >= 12 && availableTools().some((tool) => tool.name === 'delegate_acp')) { delegateNudged = true; context.append({ role: 'system', content: `You have made ${shellCalls} bash/read-style tool calls in this run. Stop doing repeated read-only work yourself: if delegate_acp is available, call delegate_acp now with a bounded task (multi-step research, long/parallel analysis, or external expertise); only answer directly when the task is already finished or trivial.` }); this.options.trace?.append('delegate_nudge', { runId: input.runId, turnIndex, shellCalls }, this.clock()); }
         const completedTurn: TurnContext = { turnIndex, message: assistantDraft, toolResults };
         const decision = (await this.options.bus.emit(
           'finishTurn',
