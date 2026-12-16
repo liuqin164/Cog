@@ -920,7 +920,8 @@ export class AgentRecallEngine {
         whyMatched: `pulse2_atlas:${candidate.edgeRelation} from ${candidate.facet.seed.seedEventId}`,
         canAnswerExactQuote: true,
       });
-      if (this.itemHoldsSecretMark(base) || this.itemHoldsLifeSensitivityMark(base)) continue;
+      const chainEvents = this.itemChainEvents(base);
+      if (chainEvents.some((event) => eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event))) continue;
       const edge = {
         from: candidate.facet.edgeFrom,
         relation: candidate.edgeRelation,
