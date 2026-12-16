@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { EventStore } from '../store/EventStore.js';
 import { localDateFor, resolveTimeZone, zonedTime } from '../utils/LocalDateContext.js';
 import type { MemoryEvent, MemorySourceRef } from '../types/index.js';
-import { COMMITMENT_OWNERS, cancellationEvidence, completionEvidence, parseCommitmentDue, recognizeCommitments, sharesCommitmentContent, type CommitmentConfidence, type CommitmentOwner, } from './CommitmentRecognition.js';
+import { COMMITMENT_OWNERS, cancellationEvidence, commitmentContentCues, completionEvidence, parseCommitmentDue, recognizeCommitments, sharesCommitmentContent, type CommitmentConfidence, type CommitmentOwner, } from './CommitmentRecognition.js';
 export const COMMITMENT_CONTRACT_VERSION = 1;
 export const COMMITMENT_STATUSES = ['pending', 'due_soon', 'overdue', 'completed', 'cancelled'] as const;
 export type CommitmentStatus = (typeof COMMITMENT_STATUSES)[number];
@@ -545,8 +545,9 @@ export class CommitmentBook { private readonly events: EventStore;
           if (!shared) continue;
           const seriesCancel = /(?:以后都不|以后不|再也不|全部取消|以后都别|永久取消|彻底取消|系列取消)/u.test(clause);
           if (cancellation && !/(?:我(?:一个人|自己|来)|由我来|还是我)/u.test(text) && !/我(?:也|自己)?不做了/u.test(text) && !(/(?:[\p{Script=Han}]{2,3})(?:也)?不做了/u.test(text) && !/(?:取消|整条|不用做|别做)/u.test(text)) && (!recurring || seriesCancel)) { promise.closed = { status: 'cancelled', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
-          } else if (completion === 'completed') { promise.closed = { status: 'completed', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
-            matchedCompletion = true;
+          } else if (completion === 'completed') { const evidenceCues = commitmentContentCues(clause); const score = (content: string) => { const wanted = new Set(commitmentContentCues(content)); let count = 0; for (const cue of evidenceCues) if (wanted.has(cue)) count += 1; return count; }; const myScore = score(promise.content); const namedOk = (content: string) => { const name = /(?:和|跟|给|与|提醒)([\p{Script=Han}]{2,3})(?=[，,。；;]|交|开|吃|送|打|确认|预算|表|报告|文件|会)/u.exec(content)?.[1]; return !name || clause.includes(name); }; const better = derived.some((other) => other !== promise && (!other.closed || other.closed.at === event.occurredAt) && !(other.owner === 'user' && nonOwnerReport) && !(other.owner !== 'agent' && hypothetical) && ownerMatches(other.owner, event) && namedOk(other.content) && sharesCommitmentContent(other.content, clause) && score(other.content) > myScore);
+            if (!better) { promise.closed = { status: 'completed', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
+            matchedCompletion = true; }
           } else if (!promise.closed) { promise.ambiguousEvidenceEventId = event.eventId;
           } } }
       if (!matchedCompletion && BARE_COMPLETION.test(text.trim())) { const bareOwned = event.role === 'user' ? derived.filter((promise) => !promise.closed && promise.parentCommitmentId === undefined && ownerMatches(promise.owner, event)) : []; const candidates = bareOwned.filter((promise) => { const surfacedAt = stored.get(promise.commitmentId)?.surfacedAt; return surfacedAt !== undefined && event.occurredAt >= surfacedAt && event.occurredAt - surfacedAt <= 24 * 60 * 60 * 1000; }); if (candidates.length === 0 && bareOwned.length === 1) candidates.push(bareOwned[0]!);

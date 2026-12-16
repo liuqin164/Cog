@@ -90,6 +90,8 @@ function memoryTool(
           }).items;
         }
         const lines = entryLines(items);
+        const suppressionTrace = kernel.placeSuppressionTrace(config.projectId);
+        const suppressionLines = suppressionTrace.length === 0 ? [] : [`[place suppression trace: ${suppressionTrace.length}]`, ...suppressionTrace.slice(0, 5).map((entry) => `- sourceEventId=mem:${entry.sourceEventId} window=${new Date(entry.windowFrom).toISOString()}..${new Date(entry.windowTo).toISOString()}`)];
         const procedures = kernel.procedures.recall({ projectId: config.projectId, task: query, limit: 2 });
         const procedureLines = procedures.map((entry) => {
           const anchor = entry.sourceRefs[0]?.eventId;
@@ -100,8 +102,8 @@ function memoryTool(
             ...(anchor ? [`  mem:${anchor}`] : []),
           ].join('\n');
         });
-        if (lines.length === 0 && procedureLines.length === 0) return '[memory search: no matching memory]';
-        return [`[memory search: ${lines.length} turn(s), ${procedureLines.length} procedure(s)]`, ...procedureLines, ...lines].join('\n');
+        if (lines.length === 0 && procedureLines.length === 0) return ['[memory search: no matching memory]', ...suppressionLines].join('\n');
+        return [`[memory search: ${lines.length} turn(s), ${procedureLines.length} procedure(s)]`, ...procedureLines, ...lines, ...suppressionLines].join('\n');
       }
       if (action === 'calc') {
         const expression = requiredText(args, 'expression');

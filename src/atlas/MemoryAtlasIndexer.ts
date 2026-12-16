@@ -20,6 +20,9 @@ export class MemoryAtlasIndexer {
     this.curator = new GraphCurator(db, eventStore, store, taxonomy);
     if (frameStore) this.frameProjector = new MemoryFrameProjector(db, frameStore, store, eventStore.getProjectTimeZone());
   }
+  placeSuppressionTrace(projectId: string): Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> {
+    return this.curator.placeSuppressionTrace(projectId);
+  }
   /**
    * `frameMode: 'repair'` keeps the canonical and action layers on this batch path but re-projects
    * only the frames that need it (#110): the double-stamp stale set plus active frames the

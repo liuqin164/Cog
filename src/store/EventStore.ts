@@ -1066,31 +1066,26 @@ export class EventStore {
     const projectFilter = event.projectId !== undefined ? ' AND project_scope = ?' : '';
     const projectParams: string[] = event.projectId !== undefined ? [event.projectId] : [];
     const threadId = event.threadId ?? '';
-    const columns = MEMORY_EVENT_COLUMNS;
     const rows = this.db.prepare(`
-      WITH scoped AS (
-        SELECT ${columns} FROM memory_events WHERE thread_id = ?${projectFilter}
+      WITH keys AS (
+        SELECT event_id, COALESCE(thread_seq, event_version) AS sort1, COALESCE(event_ordinal, 0) AS sort2, COALESCE(global_seq, 0) AS sort3
+        FROM memory_events WHERE thread_id = ?${projectFilter}
         UNION ALL
-        SELECT ${columns} FROM memory_events WHERE thread_id IS NULL AND stream_type = 'thread' AND stream_id = ?${projectFilter}
+        SELECT event_id, COALESCE(thread_seq, event_version) AS sort1, COALESCE(event_ordinal, 0) AS sort2, COALESCE(global_seq, 0) AS sort3
+        FROM memory_events WHERE thread_id IS NULL AND stream_type = 'thread' AND stream_id = ?${projectFilter}
       ),
       ordered AS (
-        SELECT scoped.*, ROW_NUMBER() OVER (
-          ORDER BY COALESCE(thread_seq, event_version) ASC,
-                   COALESCE(event_ordinal, 0) ASC,
-                   COALESCE(global_seq, 0) ASC,
-                   event_id ASC
-        ) AS __context_rn
-        FROM scoped
+        SELECT event_id, ROW_NUMBER() OVER (ORDER BY sort1 ASC, sort2 ASC, sort3 ASC, event_id ASC) AS __context_rn
+        FROM keys
       ),
       target AS (SELECT __context_rn FROM ordered WHERE event_id = ?)
-      SELECT * FROM ordered
-      WHERE __context_rn BETWEEN (SELECT __context_rn FROM target) - ? AND (SELECT __context_rn FROM target) + ?
-      ORDER BY __context_rn ASC
+      SELECT memory_events.*
+      FROM ordered
+      JOIN memory_events ON memory_events.event_id = ordered.event_id
+      WHERE ordered.__context_rn BETWEEN (SELECT __context_rn FROM target) - ? AND (SELECT __context_rn FROM target) + ?
+      ORDER BY ordered.__context_rn ASC
     `).all(threadId, ...projectParams, threadId, ...projectParams, event.eventId, beforeCount, afterCount) as any[];
-    return rows.map((row) => {
-      delete row.__context_rn;
-      return this.mapRow(row);
-    });
+    return rows.map((row) => this.mapRow(row));
   }
 
   searchRawEvents(

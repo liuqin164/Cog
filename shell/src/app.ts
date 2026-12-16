@@ -226,6 +226,28 @@ export class CompanionShell implements ShellControl, AttachShell {
   readonly modelRegistry: ModelRegistry;
   readonly stateLedger: ShellStateLedger;
   memoryModelFailed = false;
+  formatLocalTime(at: number): string {
+    const formatted = new Intl.DateTimeFormat('sv-SE', { timeZone: this.config.timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+    return `${formatted}（${this.config.timeZone}）`;
+  }
+  private localEndOfDay(date: string): number | undefined {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(date);
+    if (!match) return undefined;
+    const year = Number(match[1]); const month = Number(match[2]); const day = Number(match[3]);
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return undefined;
+    const base = Date.UTC(year, month - 1, day, 23, 59, 59);
+    const format = new Intl.DateTimeFormat('en-US', { timeZone: this.config.timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+    let target = base;
+    for (let step = 0; step < 3; step += 1) {
+      const parts = Object.fromEntries(format.formatToParts(new Date(target)).map((part) => [part.type, part.value]));
+      const seen = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
+      const delta = base - seen;
+      if (delta === 0) break;
+      target += delta;
+    }
+    return target;
+  }
   get sessionId(): string {
     return this.runSessionId ?? sessionLaneId(this.baseSessionId, this.now(), this.config.timeZone);
   }
@@ -590,7 +612,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         tracePath: join(this.config.dataDir, 'shell-events.jsonl'),
         credentials: this.credentials,
         goal: {
-          list: (projectId: string) => this.goals().list(projectId),
+          list: (projectId: string) => this.goals().list(projectId).map((goal) => goal.deadlineAt ? { ...goal, deadlineLocal: this.formatLocalTime(goal.deadlineAt) } : goal),
           open: (input: { projectId: string; objective: string; criteria: string }) => this.goals().open(input),
           progress: (input: { projectId: string; goalId: string; note: string }) => this.goals().progress(input),
           status: (input: { projectId: string; goalId: string; status: 'active' | 'paused' }) => this.goals().setStatus(input),
@@ -1279,15 +1301,15 @@ export class CompanionShell implements ShellControl, AttachShell {
       };
     }
     const leadState = (this.kernel.commitments as unknown as { states(projectId: string): Map<string, { base?: { parentCommitmentId?: string; leadMs?: number } }> }).states(projectId).get(matches[0]!.commitmentId); const parentId = leadState?.base?.parentCommitmentId; const leadMs = leadState?.base?.leadMs; const targetEntry = parentId !== undefined && leadMs !== undefined ? entries.find((entry) => entry.commitmentId === parentId) ?? matches[0]! : matches[0]!; const targetDue = parentId !== undefined && leadMs !== undefined ? dueAt + leadMs : dueAt;
-    if (targetDue < now - 86_400_000) return { text: `日期 ${new Date(targetDue).toISOString()} 已经过去，请确认完整年月日后再改。`, receipt: true };
-    if (targetEntry.dueAt === targetDue) return { text: `「${targetEntry.content}」已经是 ${new Date(targetDue).toISOString()}，没有重复改期。`, receipt: true };
+    if (targetDue < now - 86_400_000) return { text: `日期 ${this.formatLocalTime(targetDue)} 已经过去，请确认完整年月日后再改。`, receipt: true };
+    if (targetEntry.dueAt === targetDue) return { text: `「${targetEntry.content}」已经是 ${this.formatLocalTime(targetDue)}，没有重复改期。`, receipt: true };
     try {
       const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(projectId) as { event_id?: string } | undefined;
       const updated = this.backend.rescheduleCommitment({
         projectId, commitmentId: targetEntry.commitmentId, dueAt: targetDue, reason: 'owner_command', ...(evidence?.event_id ? { evidenceEventId: evidence.event_id } : {}), now,
       });
       return {
-        text: `已把「${updated.content}」的到期时间改为 ${new Date(targetDue).toISOString()}。`,
+        text: `已把「${updated.content}」的到期时间改为 ${this.formatLocalTime(targetDue)}。`,
         receipt: true,
         data: { companion_reschedule: { commitmentId: updated.commitmentId, dueAt: updated.dueAt, status: updated.status } },
       };
@@ -1437,14 +1459,14 @@ export class CompanionShell implements ShellControl, AttachShell {
     try {
       const all = this.goals().list(this.config.projectId);
       const selected = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId) : null; const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active') ?? all.find((goal) => goal.status === 'paused');
-      if (!active) return all.length === 0 ? '<goals>none yet</goals>' : `<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
+      if (!active) return all.length === 0 ? '<goals>none yet</goals>' : `<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${this.formatLocalTime(goal.deadlineAt)}` : ''})`).join('')}\n</all-goals>`;
       const last = active.progress.at(-1);
       const auto = this.lifeLoop.goalStatus(active.goalId); const autoLabel: Record<string, string> = { quiet: '静默时段，未推进', irrelevant: '相关性判定不相关，未推进', cooldown: '同目标冷却中，未推进', budget: '今日主动上限已满，未推进', duplicate: '重复候选，未推进', degraded: '同类多次忽略，降级未推进', judge_unavailable: '相关性判定不可用，保守未推进', delivered: '已推进' };
-      const autoText = auto ? `last scheduler: ${new Date(auto.at).toISOString()} · ${autoLabel[auto.outcome] ?? auto.outcome} · ${auto.note}` : ''; const weekText = this.goalWeekSummary(); const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
+      const autoText = auto ? `last scheduler: ${new Date(auto.at).toISOString()} · ${autoLabel[auto.outcome] ?? auto.outcome} · ${auto.note}` : ''; const weekText = this.goalWeekSummary(); const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${this.formatLocalTime(active.deadlineAt)}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
       const other = all.find((goal) => goal.goalId !== active.goalId && goal.status !== 'done');
       const otherAuto = other ? this.lifeLoop.goalStatus(other.goalId) : undefined;
-      const otherBlock = other ? `\n<other-goal>\nobjective: ${other.objective}\ncriteria: ${other.criteria}\nstatus: ${other.status}\n${other.deadlineAt === undefined ? '' : other.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(other.deadlineAt).toISOString()}\n` : `deadline: 还剩 ${Math.max(0, Math.round((other.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${other.progress.at(-1)?.note ?? 'none yet'}${otherAuto ? `\nscheduler: ${otherAuto.outcome} · ${otherAuto.note}` : ''}\n</other-goal>\nonly mention this other goal when the owner asks about goals.` : '';
-      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet', ...(autoText ? [autoText] : []), ...(weekText ? [weekText] : [])].join('\n') + '\n</active-goal>' + otherBlock + `\n<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
+      const otherBlock = other ? `\n<other-goal>\nobjective: ${other.objective}\ncriteria: ${other.criteria}\nstatus: ${other.status}\n${other.deadlineAt === undefined ? '' : other.deadlineAt < this.now() ? `deadline: 已过期 ${this.formatLocalTime(other.deadlineAt)}\n` : `deadline: 还剩 ${Math.max(0, Math.round((other.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${other.progress.at(-1)?.note ?? 'none yet'}${otherAuto ? `\nscheduler: ${otherAuto.outcome} · ${otherAuto.note}` : ''}\n</other-goal>\nonly mention this other goal when the owner asks about goals.` : '';
+      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet', ...(autoText ? [autoText] : []), ...(weekText ? [weekText] : [])].join('\n') + '\n</active-goal>' + otherBlock + `\n<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${this.formatLocalTime(goal.deadlineAt)}` : ''})`).join('')}\n</all-goals>`;
     } catch {
       return '';
     }
@@ -1461,7 +1483,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     const auto = this.lifeLoop.goalStatus(active.goalId); const weekText = this.goalWeekSummary();
     const autoLabel: Record<string, string> = { quiet: '静默时段，未推进', irrelevant: '相关性判定不相关，未推进', cooldown: '同目标冷却中，未推进', budget: '今日主动上限已满，未推进', duplicate: '重复候选，未推进', degraded: '同类多次忽略，降级未推进', judge_unavailable: '相关性判定不可用，保守未推进', delivered: '已推进' };
     const autoText = auto ? `最近调度：${autoLabel[auto.outcome] ?? auto.outcome}（${auto.note}）` : '';
-    return { text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, active.deadlineAt ? `截止：${new Date(active.deadlineAt).toISOString()}${active.deadlineAt < this.now() ? '（已过期）' : ''}` : '', progress ? `最近进展：\n${progress}` : '还没有进展记录。', ...(autoText ? [autoText] : []), ...(weekText ? [weekText] : [])].join('\n'), receipt: true, data: { goal: active } };
+    return { text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, active.deadlineAt ? `截止：${this.formatLocalTime(active.deadlineAt)}${active.deadlineAt < this.now() ? '（已过期）' : ''}` : '', progress ? `最近进展：\n${progress}` : '还没有进展记录。', ...(autoText ? [autoText] : []), ...(weekText ? [weekText] : [])].join('\n'), receipt: true, data: { goal: active } };
   }
   private procedureSourceEventIds(query?: string): string[] {
     const assignment = this.machine.runtime.openAssignment;
@@ -1491,6 +1513,8 @@ export class CompanionShell implements ShellControl, AttachShell {
     lastDream: () => this.pluginsAdmin.lastDreamProduct(),
     contextTools: () => this.executableToolNames(),
     commitments: () => this.commitments(),
+    localTime: (at: number) => this.formatLocalTime(at),
+    parseDeadline: (raw: string) => this.localEndOfDay(raw) ?? Date.parse(raw),
     candidateQueue: () => this.candidateQueue(),
     surfacingFeedback: () => this.backend.surfacingFeedbackState({ projectId: this.config.projectId, now: this.now() }),
     lifeLog: () => ({ text: ['生活清单（最近）:', ...this.lifeLoop.entries(20).map((entry) => `${new Date(entry.at).toISOString()} · ${entry.item} · ${entry.summary}`)].join('\n'), receipt: true }),
@@ -1529,7 +1553,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         const exact = entries.find((entry) => entry.commitmentId === target);
         let matches = exact ? [exact] : entries.filter((entry) => entry.content.includes(target)); if (matches.length === 0 && target.length >= 2) matches = entries.filter((entry) => [...target].every((ch) => entry.content.includes(ch)));
         if (matches.length === 0) { const closedRows = this.kernel.commitments.list({ projectId: this.config.projectId, now, limit: 100, statuses: ['completed', 'cancelled'] }); const closed = closedRows.find((entry) => entry.content.includes(target)) ?? (closedRows.length === 1 ? closedRows[0] : undefined); return { text: closed ? `「${closed.content}」已经${closed.status === 'completed' ? '完成' : '取消'}，未重复关闭。` : `没找到承诺：${target}`, receipt: true }; }
-        if (matches.length > 1) return { text: [`找到 ${matches.length} 条承诺，请指明要完成哪一条：`, ...matches.map((entry, index) => `${index + 1}. ${entry.content}${entry.dueAt ? `（${new Date(entry.dueAt).toISOString().slice(0, 10)}）` : ''}`)].join('\n'), receipt: true };
+        if (matches.length > 1) return { text: [`找到 ${matches.length} 条承诺，请指明要完成哪一条：`, ...matches.map((entry, index) => `${index + 1}. ${entry.content}${entry.dueAt ? `（${entry.dueAt ? this.formatLocalTime(entry.dueAt).slice(0, 10) : ''}）` : ''}`)].join('\n'), receipt: true };
         const evidence = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
         if (!evidence?.event_id) return { text: '没有可作证据的用户发言，未关闭。', receipt: true };
         const closed = this.kernel.commitments.complete({ projectId: this.config.projectId, commitmentId: matches[0]!.commitmentId, evidenceEventId: evidence.event_id, now });
@@ -1590,7 +1614,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     goalSet: (objective: string, criteria: string, deadlineAt?: number | null) => {
       try {
         const goal = this.goals().open({ projectId: this.config.projectId, objective, criteria, ...(deadlineAt !== undefined ? { deadlineAt } : {}), now: this.now() });
-        return { text: `已设目标：${goal.objective}\n完成标准：${goal.criteria}${goal.deadlineAt ? `\n截止：${new Date(goal.deadlineAt).toISOString()}` : ''}`, receipt: true, data: { goal } };
+        return { text: `已设目标：${goal.objective}\n完成标准：${goal.criteria}${goal.deadlineAt ? `\n截止：${this.formatLocalTime(goal.deadlineAt)}` : ''}`, receipt: true, data: { goal } };
       } catch (error) { return { text: `设目标失败：${error instanceof Error ? error.message : String(error)}`, receipt: true }; }
     },
     goalUse: (target: string) => {

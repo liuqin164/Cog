@@ -7,6 +7,7 @@ export function detectMemoryExclusionDirective(text: string | undefined): Memory
   if (value === '') return null;
   if (/(?:别|不要|不用|先别|不可以)\s*忘/u.test(value)) return null;
   if (/(?:别|不要|不用|先别|不可以)\s*(?:把|将)?[^。！？]{0,20}?(?<!忘)(?<!惦)(?:记下来|记住|记录|记(?!错)|存下来|保存|存(?!款|钱))/u.test(value)) return 'exclude';
+  if (/(?:覚えないで|覚えなくていい|記憶しないで|記憶しなくていい|記録しないで|記録しなくていい|覚えておかなくていい|(?:記憶|記録|メモ)[にをは]?\s*(?:残さ|保存し)(?:ないで|なくていい))/u.test(value)) return 'exclude';
   if (!/(?:不可以|不能记|别记|不要记)/u.test(value) && (/(?:记回来|恢复(?:记忆|记录)|解除(?:记忆)?排除|重新记下来)/u.test(value) || /可以记(?:下来|住|了)?(?:吧|啊)?[。.!！]?\s*$/u.test(value))) return 'restore';
   return null;
 }

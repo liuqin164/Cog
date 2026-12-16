@@ -352,7 +352,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
 function contentOf(clause: string): string { return clause
     .replace(/[，,]\s*另外\s*以后.*$/u, '')
     .replace(/[，,]\s*(?!(?:上午|下午|中午|晚上|周末|明早|明晚|今晚|明天|今天|后天|大后天|这周|本周|下周|下个月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|马上|回头|以后|预算|合同|物料|会场|现场|财务|设计|文案|流程|细节|具体|执行))[\p{Script=Han}]{2,4}\s*负责.*$/u, '')
-    .replace(/^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?\s*/u, '')
+    .replace(/^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记得|记一下|记下|记着|记住|记录一下)\s*[：:，,]?\s*/u, '')
     .replace(/^(好的|嗯|行|可以|那)[，,、\s]*/u, '')
     .replace(/[，,、\s]+$/u, '')
     .trim();
@@ -380,9 +380,9 @@ export function recognizeCommitments(input: { text: string;
     const dueText = inheritedDay && !ownDate ? `${inheritedDay}${prose}` : prose;
     if (CORRECTION.test(prose)) continue;
     if (completedStatement(prose)) continue;
-    const recordRequest = roleOwner === 'user' && /^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?/u.test(prose);
+    const recordRequest = roleOwner === 'user' && /^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记得|记一下|记下|记着|记住|记录一下)\s*[：:，,]?/u.test(prose);
     const screened = recordRequest
-      ? prose.replace(/^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?\s*/u, '')
+      ? prose.replace(/^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记得|记一下|记下|记着|记住|记录一下)\s*[：:，,]?\s*/u, '')
       : prose;
     if (isRefused(screened)) continue;
     const lead = /提前\s*(半|[\d一二三四五六七八九十两]+)\s*个?\s*(小时|分钟|分)(?:提醒|叫我|通知)/u.exec(prose);
@@ -396,7 +396,7 @@ export function recognizeCommitments(input: { text: string;
       }
       continue;
     }
-    if (roleOwner === 'user' && !recordRequest && /^\s*(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)/u.test(prose)) continue;
+    if (roleOwner === 'user' && !recordRequest && (/^\s*(?:请|麻烦)?\s*(?:帮我(?!妈|爸|哥|姐|弟|妹|朋友|同事|家|孩子|儿子|女儿|他|她|老婆|老公|爷爷|奶奶|外公|外婆|同学|老师|领导|亲戚|家人|媳妇|爱人|女友|男友|我的|我)|帮忙|请你|麻烦你)/u.test(prose) || /^(?:这周|本周|今天|明天|后天|下周|周[一二三四五六日天]).{0,12}(?:帮我(?!妈|爸|哥|姐|弟|妹|朋友|同事|家|孩子|儿子|女儿|他|她|老婆|老公|爷爷|奶奶|外公|外婆|同学|老师|领导|亲戚|家人|媳妇|爱人|女友|男友|我的|我)|帮忙|请你|麻烦你)/u.test(prose))) continue;
     if (roleOwner === 'user' && /^(?:[\p{Script=Han}]{1,4}费|快递|报告|账单|房租|水电费|煤气费)(?:已经|已|都|也)?(?:交了|付了|到了|送过来|送来了|收到|扣了)(?:[。！!]?$)/u.test(prose.replace(TIME_HEAD, '').trim())) continue;
     const subjectView = prose.replace(TIME_HEAD, '').replace(RELATIVE_HEAD, '').trim();
     if (roleOwner === 'user' && PRONOUN_SUBJECT.test(subjectView)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
@@ -409,6 +409,7 @@ export function recognizeCommitments(input: { text: string;
       }
       continue;
     }
+    if (roleOwner === 'agent' && /(?:了|过)(?:一遍|一下|完了)?[：:。！？!?]?\s*$/u.test(prose) && !/(?:会|将|打算|准备|明天|下周|回头|稍后|今晚|今夜|明早|明晚|本周|这周|月底|下个月|周[一二三四五六日天]|星期[一二三四五六日天]|待会|一会儿|马上|(?:^|[，,\s])我要)/u.test(prose)) continue;
     if (roleOwner === 'agent' && (META_EXPLANATION.test(prose) || AMBIGUITY_ASIDE.test(prose))) continue;
     if (roleOwner === 'user' && THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       emit({ owner: 'third-party', content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: 'tentative', });
@@ -430,18 +431,21 @@ export function recognizeCommitment(input: { text: string;
 }): CommitmentSignal | null { return recognizeCommitments(input)[0] ?? null;
 }
 export type CompletionEvidenceKind = 'completed' | 'ambiguous';
-export function cancellationEvidence(text: string): boolean { return /(?:取消|不做了|不用了|不进行了|停办|不开了)/u.test(text) && !isQuestion(text);
+export function cancellationEvidence(text: string): boolean {
+  if (isQuestion(text)) return false;
+  const value = text.replace(/不得不\s*(?:放弃|取消|作废|算了)/gu, '取消').replace(/(?:不会|不能|不要|没有|不再|不|没|未|别|勿)(?:再|会|要|能|去)?\s*(?:放弃|取消|作废|算了)/gu, '');
+  return /(?:取消|不做了|不用了|不进行了|停办|不开了|算了(?!算|半天|账)|作废|拉倒|放弃|不(?:去|弄|办|退|寄|发|写|买|查|打|交|送)了|キャンセルした|キャンセルします|やめた|やめます|取り消した|取り消します|不要になった|中止した|中止します|しなくていい|やっぱりやめ)/u.test(value);
 }
 export function completionEvidence(text: string): CompletionEvidenceKind | null {
   const ambiguous = /(应该|好像|似乎|可能|大概|也许|不确定|记不清).{0,12}(发|回|交|提交|做完|弄完|搞定|完成|处理|办|续|签|订|送|寄)|(发|回|交|提交|完成|处理|办|续|签|订|送|寄)(过|了吧)|\b(should\s+have|might\s+have|probably)\b/iu;
   if (ambiguous.test(text)) return 'ambiguous';
-  const explicit = /(已经|早就|刚刚|刚|终于)\s*(把)?.{0,10}(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))|(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))(了|好啦|好了|完了)|\b(done|sent|finished|completed)\b/iu;
+  const explicit = /(已经|早就|刚刚|刚|终于)\s*(把)?.{0,10}(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))|(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))(了|好啦|好了|完了)|(?:送った|送りました|終わった|終わりました|完了した|完了しました|提出した|提出しました|連絡した|連絡しました|返信した|返信しました|確認した|確認しました|予約した|予約しました|キャンセルした|キャンセルしました|作った|作りました|書いた|書きました|読んだ|読みました|手配した|手配しました|共有した|共有しました|報告した|報告しました|済んだ|済みました|済ませた|済ませました)|\b(done|sent|finished|completed)\b/iu;
   if (explicit.test(text)) return 'completed';
   return null;
 }
 function completedStatement(text: string): boolean {
   if (completionEvidence(text) !== 'completed') return false;
-  const match = /(?:已经|早就|刚刚|刚|终于)\s*(?:把)?.{0,10}?(?:发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)?|接(?:回来|到家)?)|(?:发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)?|接(?:回来|到家)?)(?:了|好啦|好了|完了)|\b(?:done|sent|finished|completed)\b/iu.exec(text);
+  const match = /(?:已经|早就|刚刚|刚|终于)\s*(?:把)?.{0,10}?(?:发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)?|接(?:回来|到家)?)|(?:发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)?|接(?:回来|到家)?)(?:了|好啦|好了|完了)|(?:送った|送りました|終わった|終わりました|完了した|完了しました|提出した|提出しました|連絡した|連絡しました|返信した|返信しました|確認した|確認しました|予約した|予約しました|キャンセルした|キャンセルしました|作った|作りました|書いた|書きました|読んだ|読みました|手配した|手配しました|共有した|共有しました|報告した|報告しました|済んだ|済みました|済ませた|済ませました)|\b(?:done|sent|finished|completed)\b/iu.exec(text);
   if (!match) return false;
   const remainder = text.slice((match.index ?? 0) + (match[0]?.length ?? 0));
   const prefix = text.slice(0, match.index ?? 0);
@@ -459,5 +463,11 @@ export function commitmentContentCues(text: string): string[] { return profileCu
 }
 export function sharesCommitmentContent(promise: string, evidence: string): boolean { const wanted = new Set(commitmentContentCues(promise));
   if (wanted.size === 0) return true;
-  return commitmentContentCues(evidence).some((cue) => wanted.has(cue));
+  const evidenceCues = commitmentContentCues(evidence);
+  if (evidenceCues.some((cue) => wanted.has(cue))) return true;
+  const grams = (value: string) => { const out = new Set<string>(); for (const run of value.match(/[\u3040-\u30ff\u3400-\u9fff]+/gu) ?? []) for (let index = 0; index < run.length - 1; index += 1) out.add(run.slice(index, index + 2)); return out; };
+  const evidenceGrams = grams(evidence);
+  let hits = 0;
+  for (const gram of grams(promise)) if (evidenceGrams.has(gram)) hits += 1;
+  return hits >= 3;
 }

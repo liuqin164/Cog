@@ -438,13 +438,13 @@ export class MemoryAtlasStore {
     const parsed = boundedIds.map((id) => parseNodeId(id, projectId)).filter((item): item is { type: string; id: string } => Boolean(item));
     const edges: MemoryAtlasEdge[] = [];
     if (parsed.length) {
-      const clauses = parsed.map(() => `((source_type=? AND source_id=?) OR (target_type=? AND target_id=?))`);
-      const params = parsed.flatMap((item) => [item.type, item.id, item.type, item.id]);
+      const branch = `SELECT * FROM memory_edges WHERE project_id=? AND status IN ('active','weak') AND source_type=? AND source_id=? UNION SELECT * FROM memory_edges WHERE project_id=? AND status IN ('active','weak') AND target_type=? AND target_id=?`;
+      const clauses = parsed.map(() => branch).join(' UNION ');
+      const params = parsed.flatMap((item) => [projectId, item.type, item.id, projectId, item.type, item.id]);
       const rows = this.db.prepare(`
-        SELECT * FROM memory_edges
-        WHERE project_id=? AND status IN ('active','weak') AND (${clauses.join(' OR ')})
+        SELECT * FROM (${clauses})
         ORDER BY confidence DESC, updated_at DESC, created_at DESC, edge_id DESC LIMIT ?
-      `).all(projectId, ...params, Math.max(1, Math.min(limit, 4000))) as Array<Record<string, unknown>>;
+      `).all(...params, Math.max(1, Math.min(limit, 4000))) as Array<Record<string, unknown>>;
       for (const row of rows) edges.push({
         source: fromAtlasEdgeEndpoint(String(row.source_type), String(row.source_id), projectId), relation: String(row.relation_type),
         target: fromAtlasEdgeEndpoint(String(row.target_type), String(row.target_id), projectId), confidence: Number(row.confidence),

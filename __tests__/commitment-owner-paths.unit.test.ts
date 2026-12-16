@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMemoryKernel } from '../src/factory.js';
-import { recognizeCommitments } from '../src/commitment/CommitmentRecognition.js';
+import { cancellationEvidence, recognizeCommitments } from '../src/commitment/CommitmentRecognition.js';
+import { detectMemoryExclusionDirective } from '../src/agent/MemoryExclusion.js';
 
 const PROJECT = 'owner-paths';
 const NOW = Date.UTC(2026, 11, 12, 0, 0);
@@ -14,6 +15,51 @@ function record(k: ReturnType<typeof kernel>, text: string, occurredAt: number) 
 }
 
 describe('owner commitment paths', () => {
+  test('Japanese promise completion closes the matching promise and exclusion is recognized', () => {
+    const k = kernel();
+    record(k, '金曜日の午後3時に林さんにデザイン案を送ると約束します。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const later = NOW + 3 * 24 * 60 * 60 * 1000;
+    record(k, '今日デザイン案を送ったよ。', later);
+    k.commitments.compile({ projectId: PROJECT, now: later });
+    expect(k.commitments.list({ projectId: PROJECT, now: later, limit: 10 })[0]!.status).toBe('completed');
+    expect(detectMemoryExclusionDirective('これは覚えないで：健康診断の結果は書斎の引き出しにあります。')).toBe('exclude');
+    expect(detectMemoryExclusionDirective('料理を残さないで。')).toBeNull();
+    expect(detectMemoryExclusionDirective('このファイルを保存しないで。')).toBeNull();
+    expect(cancellationEvidence('我算了算搬家报价单要三千。')).toBe(false);
+    expect(cancellationEvidence('不会放弃搬家报价单。')).toBe(false);
+    expect(cancellationEvidence('算了，不退了。')).toBe(true);
+    k.close();
+  });
+
+  test('remember-reminder phrasing opens and colloquial cancellation closes', () => {
+    const k = kernel();
+    record(k, '记得周三前把样品退回去。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const opened = k.commitments.list({ projectId: PROJECT, now: NOW, limit: 10 })[0]!;
+    expect(opened.content).toBe('周三前把样品退回去');
+    expect(opened.status).toBe('pending');
+    record(k, '样品退货那事算了，不退了。', NOW + 60_000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 60_000, limit: 10 })[0]!.status).toBe('cancelled');
+    k.close();
+  });
+
+  test('completion closes only the best-matching promise and assistant past narration is ignored', () => {
+    const k = kernel();
+    record(k, '我答应周三上午十点把搬家报价单发给周岚。', NOW);
+    record(k, '明天早上七点半提醒我带搬家用的卷尺。', NOW + 1000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2000 });
+    const later = NOW + 3 * 24 * 60 * 60 * 1000;
+    record(k, '搬家报价单、周岚に送ったよ。', later);
+    k.commitments.compile({ projectId: PROJECT, now: later });
+    const statuses = Object.fromEntries(k.commitments.list({ projectId: PROJECT, now: later, limit: 10 }).map((entry) => [entry.content, entry.status]));
+    expect(statuses['我答应周三上午十点把搬家报价单发给周岚']).toBe('completed');
+    expect(['pending', 'overdue']).toContain(statuses['明天早上七点半提醒我带搬家用的卷尺']);
+    expect(recognizeCommitments({ text: '我按你要看的四类整理了一遍：', role: 'assistant', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    k.close();
+  });
+
   test('special characters stay verbatim and a URL question mark is not a question', () => {
     const k = kernel();
     const content = '明天下午三点交报告🎉 #项目A @王芳 「终稿」 https://example.com/a?b=1&c=2';

@@ -90,7 +90,60 @@ const PLACE_EN_HYPOTHETICAL_SUFFIX = /^[^,.;!?]{0,24}\b(?:would|could|might|shou
 const PLACE_OTHER_LOCATION = /(?:[，,；;]|但|而是|而)\s*(?:我|他|她|他们)?\s*(?:改在|改到|换到|搬到|转到|在|到|去|回)\s*[\p{L}\p{N}]{1,12}/u;
 const PLACE_EN_NEGATION_PREFIX = /(?:\b(?:not|never|no\s+longer|cannot)\b|\b[a-z]+n['’]t\b)(?:[ \t]+(?:actually|really|even|just|ever|necessarily|currently|still|anymore|be|been|being))*[ \t]*$/iu;
 const PLACE_CORRECTION_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
-interface PlaceSuppressionRange { from: number; to: number }
+const DAY_MS = 24 * 60 * 60 * 1000;
+interface PlaceSuppressionRange { from: number; to: number; sourceEventId?: string }
+interface PlaceSuppressedEntry { key: string; at: number }
+interface PlaceSuppressionCacheEntry { candidatePayloads: Map<string, string>; suppressions: Map<string, PlaceSuppressionRange[]> }
+
+function localDateShift(at: number, timeZone: string, deltaDays: number): string {
+  const day = localDateFor(at, timeZone);
+  if (deltaDays === 0) return day;
+  const [year, month, date] = day.split('-').map(Number);
+  return new Date(Date.UTC(year!, month! - 1, date! + deltaDays)).toISOString().slice(0, 10);
+}
+
+function zonedStartOfDay(date: string, timeZone: string): number {
+  const [year, month, day] = date.split('-').map(Number);
+  const base = Date.UTC(year!, month! - 1, day!, 0, 0, 0);
+  const format = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  let target = base;
+  for (let step = 0; step < 3; step += 1) {
+    const parts = Object.fromEntries(format.formatToParts(new Date(target)).map((part) => [part.type, part.value]));
+    const seen = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
+    const delta = base - seen;
+    if (delta === 0) break;
+    target += delta;
+  }
+  return target;
+}
+
+function localDayRange(date: string, timeZone: string): PlaceSuppressionRange {
+  const from = zonedStartOfDay(date, timeZone);
+  const [year, month, day] = date.split('-').map(Number);
+  const next = new Date(Date.UTC(year!, month! - 1, day! + 1)).toISOString().slice(0, 10);
+  return { from, to: zonedStartOfDay(next, timeZone) - 1 };
+}
+
+function placeCorrectionRange(text: string, at: number, timeZone: string): PlaceSuppressionRange {
+  const days = /(\d+)\s*(?:天|日)\s*前/u.exec(text) ?? /(\d+)\s+days?\s+ago/iu.exec(text);
+  if (days) return localDayRange(localDateShift(at, timeZone, -Number(days[1])), timeZone);
+  if (/前天|一昨日/u.test(text)) return localDayRange(localDateShift(at, timeZone, -2), timeZone);
+  if (/昨天|昨日|\byesterday\b/iu.test(text)) return localDayRange(localDateShift(at, timeZone, -1), timeZone);
+  const weeksBack = /先々週|上上周|上上星期|上上礼拜|\btwo\s+weeks\s+ago\b/iu.test(text) ? 2 : /上周|上星期|上礼拜|先週|\blast\s+week\b/iu.test(text) ? 1 : 0;
+  if (weeksBack > 0) {
+    const [year, month, day] = localDateFor(at, timeZone).split('-').map(Number);
+    const localDay = Date.UTC(year!, month! - 1, day!);
+    const monday = localDay - ((new Date(localDay).getUTCDay() + 6) % 7) * DAY_MS;
+    const start = monday - weeksBack * 7 * DAY_MS;
+    return { from: zonedStartOfDay(new Date(start).toISOString().slice(0, 10), timeZone), to: zonedStartOfDay(new Date(start + 7 * DAY_MS).toISOString().slice(0, 10), timeZone) - 1 };
+  }
+  return { from: at - PLACE_CORRECTION_WINDOW_MS, to: at };
+}
+
+function placeEventInactive(event: MemoryEvent): boolean {
+  const meta = (event.payload as { metadata?: Record<string, unknown> } | undefined)?.metadata;
+  return meta?.memoryExcluded === true || meta?.superseded === true || ['superseded', 'expired', 'archived', 'cancelled', 'revoked'].includes(String(meta?.status ?? '').toLowerCase());
+}
 
 function placeKey(place: string): string {
   return place.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/gu, '');
@@ -100,17 +153,18 @@ function placeMentions(text: string): { added: string[]; removed: string[] } {
   const added: string[] = [];
   const removed: string[] = [];
   const ranges: Array<{ start: number; end: number }> = [];
+  const scan = text.replace(/(?<![出发实存体表保展闪浮涌呈显再现露突叠加重交层])现在/gu, '  ');
   for (const pattern of PLACE_PATTERNS) {
-    for (const match of text.matchAll(pattern)) {
+    for (const match of scan.matchAll(pattern)) {
       const start = match.index ?? 0;
       const end = start + (match[0]?.length ?? 0);
       if (ranges.some((range) => start < range.end && end > range.start)) continue;
       const place = match[1]?.trim().replace(/[，。；、,.;:!?！？]+$/u, '') ?? '';
       if (place.length < 2) continue;
       ranges.push({ start, end });
-      const clauseStart = Math.max(...['。', '！', '？', '；', ';', '!', '?'].map((mark) => text.lastIndexOf(mark, start - 1) + 1), 0);
-      const prefix = text.slice(clauseStart, start);
-      const suffix = text.slice(end, end + 36);
+      const clauseStart = Math.max(...['。', '！', '？', '；', ';', '!', '?'].map((mark) => scan.lastIndexOf(mark, start - 1) + 1), 0);
+      const prefix = scan.slice(clauseStart, start);
+      const suffix = scan.slice(end, end + 36);
       if (PLACE_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_EN_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_SUFFIX.test(suffix)) continue;
       if (PLACE_NEGATION_PREFIX.test(prefix) || PLACE_EN_NEGATION_PREFIX.test(prefix)) { removed.push(place); continue; }
       added.push(place);
@@ -122,7 +176,9 @@ function placeMentions(text: string): { added: string[]; removed: string[] } {
 export class GraphCurator {
   private readonly titleGenerator: EpisodeTitleGenerator;
   private placeSuppressedAt = new Map<string, PlaceSuppressionRange[]>();
-  private placeSuppressionCache = new Map<string, { lastSeq: number; suppressions: Map<string, PlaceSuppressionRange[]> }>();
+  private placeSuppressionCache = new Map<string, PlaceSuppressionCacheEntry>();
+  private placeSuppressedEpisodes = new Map<string, Map<string, PlaceSuppressedEntry[]>>();
+  private placeSuppressedThisRun = new Map<string, PlaceSuppressedEntry[]>();
 
   constructor(
     private readonly db: Database,
@@ -136,6 +192,7 @@ export class GraphCurator {
 
   rebuild(projectId: string, now = Date.now()): GraphCuratorResult {
     this.placeSuppressedAt = this.placeSuppressions(projectId, true);
+    this.placeSuppressedThisRun = new Map();
     const staleEdgeIds = this.deleteFacetEdges(projectId, now);
     const rows = this.db.prepare(`
       SELECT episode_id,project_id,session_id,conversation_thread_id,topic_path,episode_type,status,
@@ -235,6 +292,7 @@ export class GraphCurator {
     }
 
     facetEdgeCount += this.projectEpisodeRelations(projectId, projections, now);
+    this.placeSuppressedEpisodes.set(projectId, this.placeSuppressedThisRun);
     reduceMemoryEdges(this.db, staleEdgeIds, now);
     return { episodeCount: rows.length, facetNodeCount, facetEdgeCount, reviewNeeded };
   }
@@ -242,6 +300,15 @@ export class GraphCurator {
   rebuildEpisodes(projectId: string, episodeIds: string[], now = Date.now()): GraphCuratorResult {
     this.placeSuppressedAt = this.placeSuppressions(projectId);
     const boundedSet = new Set(Array.from(new Set(episodeIds.filter(Boolean))));
+    const carried: Map<string, PlaceSuppressedEntry[]> = new Map();
+    const previous = this.placeSuppressedEpisodes.get(projectId);
+    if (previous) {
+      for (const [episodeId, entries] of previous) {
+        const still = entries.filter((entry) => this.placeSuppressedAt.get(entry.key)?.some((range) => entry.at >= range.from && entry.at <= range.to));
+        if (still.length === entries.length) carried.set(episodeId, still.map((entry) => ({ ...entry })));
+        else boundedSet.add(episodeId);
+      }
+    }
     if (this.placeSuppressedAt.size > 0) {
       const affected = this.db.prepare(`
         SELECT e.source_id AS episode_id, e.target_id, ev.occurred_at AS occurred_at
@@ -254,11 +321,20 @@ export class GraphCurator {
       for (const row of affected) {
         const key = String(row.target_id).startsWith(`${projectId}:`) ? String(row.target_id).slice(projectId.length + 1) : placeKey(String(row.target_id));
         const ranges = this.placeSuppressedAt.get(key);
-        if (ranges?.some((range) => Number(row.occurred_at) >= range.from && Number(row.occurred_at) <= range.to)) boundedSet.add(row.episode_id);
+        const at = Number(row.occurred_at);
+        if (!ranges?.some((range) => at >= range.from && at <= range.to)) continue;
+        boundedSet.add(row.episode_id);
+        const entries = carried.get(row.episode_id) ?? [];
+        if (!entries.some((entry) => entry.key === key && entry.at === at)) entries.push({ key, at });
+        carried.set(row.episode_id, entries);
       }
     }
+    this.placeSuppressedThisRun = carried;
     const bounded = Array.from(boundedSet);
-    if (!bounded.length) return { episodeCount: 0, facetNodeCount: 0, facetEdgeCount: 0, reviewNeeded: 0 };
+    if (!bounded.length) {
+      this.placeSuppressedEpisodes.set(projectId, carried);
+      return { episodeCount: 0, facetNodeCount: 0, facetEdgeCount: 0, reviewNeeded: 0 };
+    }
     const staleEdgeIds = this.deleteFacetEdgesForEpisodes(projectId, bounded, now);
     const rows: EpisodeRow[] = [];
     for (let start = 0; start < bounded.length; start += 100) {
@@ -282,6 +358,7 @@ export class GraphCurator {
       facetEdgeCount += projection.facetEdgeCount;
       reviewNeeded += projection.reviewNeeded;
     }
+    this.placeSuppressedEpisodes.set(projectId, this.placeSuppressedThisRun);
     reduceMemoryEdges(this.db, staleEdgeIds, now);
     return { episodeCount: rows.length, facetNodeCount, facetEdgeCount, reviewNeeded };
   }
@@ -506,73 +583,85 @@ export class GraphCurator {
     });
   }
 
+  placeSuppressionTrace(projectId: string): Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> {
+    const seen = new Set<string>(); const out: Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> = [];
+    const active = this.placeSuppressionCache.get(projectId)?.suppressions ?? this.placeSuppressions(projectId);
+    for (const ranges of active.values()) for (const range of ranges) if (range.sourceEventId) { const key = `${range.sourceEventId}:${range.from}:${range.to}`; if (!seen.has(key)) { seen.add(key); out.push({ sourceEventId: range.sourceEventId, windowFrom: range.from, windowTo: range.to }); } }
+    return out.sort((left, right) => left.sourceEventId.localeCompare(right.sourceEventId) || left.windowFrom - right.windowFrom);
+  }
+
   private placeSuppressions(projectId: string, refresh = false): Map<string, PlaceSuppressionRange[]> {
-    const cached = refresh ? undefined : this.placeSuppressionCache.get(projectId);
     const suppressions = new Map<string, PlaceSuppressionRange[]>();
-    if (cached) for (const [key, ranges] of cached.suppressions) suppressions.set(key, ranges.map((range) => ({ ...range })));
-    const seqRow = this.db.prepare("SELECT COALESCE(MAX(global_seq), 0) AS maxSeq FROM memory_events WHERE project_id=? AND event_type='RAW_EVENT_RECORDED'").get(projectId) as { maxSeq?: number } | null;
-    const maxSeq = Math.max(Number(seqRow?.maxSeq ?? 0), cached?.lastSeq ?? 0);
     const apply = (event: MemoryEvent): void => {
       if (event.role !== 'user' || (event.rawEventType && event.rawEventType !== 'message')) return;
+      if (placeEventInactive(event)) return;
       const text = eventTextForMemory(event);
       if (!text || /[？?]/u.test(text)) return;
       const { added, removed } = placeMentions(text);
       if (!removed.length || (!added.length && !PLACE_OTHER_LOCATION.test(text))) return;
       const at = Number(event.occurredAt ?? 0);
       if (!Number.isFinite(at)) return;
-      const from = at - PLACE_CORRECTION_WINDOW_MS;
+      const range = { ...placeCorrectionRange(text, at, this.eventStore.getProjectTimeZone() ?? 'UTC'), sourceEventId: event.eventId };
       for (const place of removed) {
         const key = placeKey(place);
         if (!key) continue;
         const ranges = suppressions.get(key) ?? [];
-        if (!ranges.some((range) => range.from === from && range.to === at)) ranges.push({ from, to: at });
+        if (!ranges.some((existing) => existing.from === range.from && existing.to === range.to)) ranges.push({ ...range });
         suppressions.set(key, ranges);
       }
     };
     const encrypted = this.db.prepare("SELECT 1 AS hit FROM memory_events WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND payload_json LIKE 'enc:v1:%' LIMIT 1").get(projectId);
-    if (!encrypted) {
-      const textExpr = "COALESCE(json_extract(payload_json,'$.text'),json_extract(payload_json,'$.content'),json_extract(payload_json,'$.output'),json_extract(payload_json,'$.title'),json_extract(payload_json,'$.summary'),'')";
-      const rows = this.db.prepare(`
-        SELECT event_id FROM memory_events
-        WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND role='user'
-          AND (raw_event_type IS NULL OR raw_event_type='message')
-          AND global_seq > ? AND global_seq <= ?
-          AND (${textExpr} LIKE '%在%' OR ${textExpr} LIKE '%at%' OR ${textExpr} LIKE '%in%')
-        ORDER BY global_seq ASC
-      `).all(projectId, cached?.lastSeq ?? 0, maxSeq) as Array<{ event_id: string }>;
-      for (const row of rows) {
-        const event = this.eventStore.getEvent(row.event_id);
-        if (event) apply(event);
-      }
-    } else {
-      const sinceSeq = cached?.lastSeq ?? 0;
+    if (encrypted) {
       for (let page = 1; ; page += 1) {
-        const result = this.eventStore.queryEvents(page, 500, {
-          projectId: [projectId],
-          eventType: ['RAW_EVENT_RECORDED'],
-          ...(sinceSeq > 0 ? { sinceGlobalSeq: sinceSeq + 1 } : {}),
-          order: 'asc',
-        });
+        const result = this.eventStore.queryEvents(page, 500, { projectId: [projectId], eventType: ['RAW_EVENT_RECORDED'], order: 'asc' });
         if (!result.records.length) break;
         for (const event of result.records) apply(event);
         if ((page * 500) >= result.total && result.records.length < 500) break;
       }
+      this.placeSuppressionCache.delete(projectId);
+      return suppressions;
     }
-    this.placeSuppressionCache.set(projectId, { lastSeq: maxSeq, suppressions });
+    const textExpr = "COALESCE(json_extract(payload_json,'$.text'),json_extract(payload_json,'$.content'),json_extract(payload_json,'$.output'),json_extract(payload_json,'$.title'),json_extract(payload_json,'$.summary'),'')";
+    const rows = this.db.prepare(`
+      SELECT event_id, payload_json FROM memory_events
+      WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND role='user'
+        AND (raw_event_type IS NULL OR raw_event_type='message')
+        AND (${textExpr} LIKE '%在%' OR ${textExpr} LIKE '%at%' OR ${textExpr} LIKE '%in%')
+      ORDER BY global_seq ASC
+    `).all(projectId) as Array<{ event_id: string; payload_json: string }>;
+    const candidatePayloads = new Map(rows.map((row) => [row.event_id, row.payload_json]));
+    const cached = refresh ? undefined : this.placeSuppressionCache.get(projectId);
+    if (cached && cached.candidatePayloads.size === candidatePayloads.size && [...candidatePayloads].every(([id, payload]) => cached.candidatePayloads.get(id) === payload)) {
+      for (const [key, ranges] of cached.suppressions) suppressions.set(key, ranges.map((range) => ({ ...range })));
+      return suppressions;
+    }
+    for (const row of rows) {
+      const event = this.eventStore.getEvent(row.event_id);
+      if (event) apply(event);
+    }
+    this.placeSuppressionCache.set(projectId, { candidatePayloads, suppressions });
     return suppressions;
   }
 
   private placeHintsFor(projection: EpisodeProjection): string[] {
     const places = new Set<string>();
     for (const event of projection.events) {
+      if (event.role !== 'user') continue;
       if (event.rawEventType && event.rawEventType !== 'message') continue;
+      if (placeEventInactive(event)) continue;
       const text = eventTextForMemory(event);
       const { added, removed } = placeMentions(text);
       const at = Number(event.occurredAt ?? 0);
       for (const place of removed) places.delete(place);
       for (const place of added) {
-        const ranges = this.placeSuppressedAt.get(placeKey(place));
-        if (ranges?.some((range) => at >= range.from && at <= range.to)) continue;
+        const key = placeKey(place);
+        const ranges = this.placeSuppressedAt.get(key);
+        if (ranges?.some((range) => at >= range.from && at <= range.to)) {
+          const entries = this.placeSuppressedThisRun.get(projection.row.episode_id) ?? [];
+          if (!entries.some((entry) => entry.key === key && entry.at === at)) entries.push({ key, at });
+          this.placeSuppressedThisRun.set(projection.row.episode_id, entries);
+          continue;
+        }
         places.add(place);
       }
     }
