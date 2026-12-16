@@ -189,6 +189,8 @@ describe('mg provider streaming', () => {
       { name: 'indented multiline tool json', chunks: ['前文\n  {"tool_call":\n    {"name":"memory"}\n  }\n后文'], expected: '前文\n  \n后文' },
       { name: 'inline multiline prose json', chunks: ['示例：{"tool_call":\n  {"name":"memory"}\n}'], expected: '示例：{"tool_call":\n  {"name":"memory"}\n}' },
       { name: 'inline json example stays', chunks: ['示例：{"tool_call":{"name":"memory"}} 保留'], expected: '示例：{"tool_call":{"name":"memory"}} 保留' },
+      { name: 'start json scalar stays', chunks: ['前文\n{"tool_call":"示例"}\n后文'], expected: '前文\n{"tool_call":"示例"}\n后文' },
+      { name: 'quoted and list json stays', chunks: ['> {"tool_call":{"name":"memory"}}\n- {"function_call":{"name":"memory"}}'], expected: '> {"tool_call":{"name":"memory"}}\n- {"function_call":{"name":"memory"}}' },
       { name: 'split thinking', chunks: ['前文<thin', 'king>内部</thin', 'king>后文'], expected: '前文后文' },
       { name: 'split function calls', chunks: ['前文<function_c', 'alls><invoke name="x">bo', 'dy</invoke></function_calls>后文'], expected: '前文后文' },
       { name: 'quoted tag request', chunks: ['你要求原样复述：<memory> 这个词'], expected: '你要求原样复述：<memory> 这个词' },

@@ -762,6 +762,52 @@ describe('owner commitment paths', () => {
     guarded.close();
   });
 
+  test('a resolved condition can be overturned and satisfied again with audited events', () => {
+    const pinned = kernel();
+    record(pinned, '收到货款后我马上发货。', NOW);
+    pinned.commitments.compile({ projectId: PROJECT, now: NOW });
+    const weeklyEvent = record(pinned, '每周一上午九点提醒我开周会。', NOW + 1000);
+    expect(pinned.commitments.rescheduleFromText({ projectId: PROJECT, text: '每周一上午九点提醒我开周会。', evidenceEventId: weeklyEvent.eventId, now: NOW + 1000 })).toBeUndefined();
+    expect(recognizeCommitments({ text: '晚上整理了明天的预订清单。', role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    for (const text of ['今晚整理了明天的预订清单。', '周一整理了明天的预订清单。', '本周整理了明天的预订清单。']) expect(recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    for (const text of ['明天整理了方案发你。', '明天查了资料发你。', '明天交了报告发你。']) expect(recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toHaveLength(1);
+    const fillerEvent = record(pinned, '晚上整理了明天的预订清单。', NOW + 2000);
+    expect(pinned.commitments.rescheduleFromText({ projectId: PROJECT, text: '晚上整理了明天的预订清单。', evidenceEventId: fillerEvent.eventId, now: NOW + 2000 })).toBeUndefined();
+    record(pinned, '货款到了。', NOW + 60_000);
+    pinned.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
+    const pinnedEntry = pinned.commitments.list({ projectId: PROJECT, now: NOW + 60_000 })[0]!;
+    const move = record(pinned, '改到周五下午三点。', NOW + 70_000);
+    pinned.commitments.reschedule({ projectId: PROJECT, commitmentId: pinnedEntry.commitmentId, dueAt: NOW + 200_000, evidenceEventId: move.eventId, now: NOW + 70_000 });
+    pinned.commitments.compile({ projectId: PROJECT, now: NOW + 70_000 });
+    record(pinned, '刚才误报，货款没到。', NOW + 90_000);
+    pinned.commitments.compile({ projectId: PROJECT, now: NOW + 90_000 });
+    const stillPinned = pinned.commitments.list({ projectId: PROJECT, now: NOW + 90_000 })[0]!;
+    expect(stillPinned.dueAt).toBe(NOW + 200_000);
+    expect(stillPinned.dueCondition).toBeUndefined();
+    pinned.close();
+    const k = kernel();
+    record(k, '收到货款后我马上发货。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    record(k, '货款到了。', NOW + 60_000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 60_000 })[0]!.dueAt).toBe(NOW + 60_000);
+    record(k, '刚才是误报，货款没到。', NOW + 90_000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 90_000 });
+    const reverted = k.commitments.list({ projectId: PROJECT, now: NOW + 90_000 })[0]!;
+    expect(reverted.dueAt).toBeUndefined();
+    expect(reverted.dueCondition).toContain('收到货款');
+    expect(reverted.status).toBe('pending');
+    record(k, '货款真的到了。', NOW + 120_000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 120_000 });
+    const again = k.commitments.list({ projectId: PROJECT, now: NOW + 120_000 })[0]!;
+    expect(again.dueAt).toBe(NOW + 120_000);
+    expect(again.dueCondition).toBeUndefined();
+    const events = k.eventStore.queryEvents(1, 100, { projectId: [PROJECT], order: 'asc' }).records.map((event) => event.eventType);
+    expect(events).toContain('COMMITMENT_RESCHEDULED');
+    expect(events).toContain('COMMITMENT_UPDATED');
+    k.close();
+  });
+
   test('rescheduling a tentative holiday promise pins the date and clears the condition', () => {
     const k = kernel();
     record(k, '元旦后第一个工作日交年度报告。', NOW);

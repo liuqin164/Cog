@@ -68,7 +68,7 @@ function stripStandaloneToolCallJson(text: string): string {
   while (pos < text.length) {
     const lineEnd = text.indexOf('\n', pos); const end = lineEnd < 0 ? text.length : lineEnd; const line = text.slice(pos, end);
     const indent = /^[ \t]*/u.exec(line)?.[0] ?? '';
-    if (/^[ \t]*\{\s*"(?:tool_call|tool_calls|function_call|function_calls)"\s*:/u.test(line)) {
+    if (/^[ \t]*\{\s*"(?:tool_call|tool_calls|function_call|function_calls)"\s*:(?:\s*\{|\s*$)/u.test(line)) {
       let index = pos; let depth = 0; let inString = false; let escaped = false; let close = -1;
       while (index < text.length) { const char = text[index]!;
         if (inString) { if (escaped) escaped = false; else if (char === '\\') escaped = true; else if (char === '"') inString = false; index += 1; continue; }
