@@ -279,10 +279,20 @@ export class MemoryAtlasStore {
       FROM memory_atlas_documents
       WHERE project_id=? AND node_type IN ('entity','topic','issue','project','actor','event','task','object','location','state','time','episode') AND status NOT IN ('rejected','archived','needs_confirmation')
     `).all(projectId) as Array<Record<string, unknown>>;
+    const normalizedQuery = normalizeAlias(query);
+    const aliasMatches = new Map<string, boolean>();
+    const matchesAlias = (alias: string): boolean => {
+      const cached = aliasMatches.get(alias);
+      if (cached !== undefined) return cached;
+      const normalizedAlias = normalizeAlias(alias);
+      const hit = normalizedAlias.length >= 2 && normalizedQuery.includes(normalizedAlias) && containsCanonicalAlias(normalizedQuery, normalizedAlias);
+      aliasMatches.set(alias, hit);
+      return hit;
+    };
     const matchedRows: Array<{ alias: string; row: Record<string, unknown> }> = [];
     for (const row of candidates) {
       for (const alias of lookupAliases(row)) {
-        if (containsCanonicalAlias(query, alias)) matchedRows.push({ alias: normalizeAlias(alias), row });
+        if (matchesAlias(alias)) matchedRows.push({ alias: normalizeAlias(alias), row });
       }
     }
     try {
@@ -296,7 +306,7 @@ export class MemoryAtlasStore {
       `).all(projectId) as Array<Record<string, unknown>>;
       for (const row of aliasRows) {
         const alias = String(row.normalized_alias ?? '');
-        if (containsCanonicalAlias(query, alias)) matchedRows.push({ alias: normalizeAlias(alias), row });
+        if (matchesAlias(alias)) matchedRows.push({ alias: normalizeAlias(alias), row });
       }
     } catch { /* legacy databases may use document aliases only */ }
     const seeds: Array<Record<string, unknown>> = [];

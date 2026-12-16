@@ -75,7 +75,12 @@ const FACET_EDGE_RELATIONS = new Set([
   'CONTRADICTS',
   'SUPERSEDES',
   'RELATED_TO',
+  'LOCATED_AT',
 ]);
+const PLACE_PATTERNS = [
+  /在\s*([^\s，。；、]{1,12}?(?:办公室|会议室|门店|总部|现场))/u,
+  /\b(?:at|in)\s+(?:the\s+)?([A-Z][\w'-]*(?:\s+(?!(?:and|or|but|while|when|because|so|that|to|for|with|we|i|they|it|he|she)\b)[A-Za-z][\w'-]*){0,2})/u,
+];
 
 export class GraphCurator {
   private readonly titleGenerator: EpisodeTitleGenerator;
@@ -311,6 +316,12 @@ export class GraphCurator {
     if (projection.row.topic_path) {
       targets.push({ type: 'topic', id: projection.row.topic_path, nodeId: `topic:${projection.row.project_id}:${projection.row.topic_path}`, label: projection.row.topic_path, relation: 'ABOUT_TOPIC', confidence: 0.72 });
     }
+    for (const place of this.placeHintsFor(projection)) {
+      const placeId = place.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/gu, '');
+      if (!placeId) continue;
+      const scopedId = `${projection.row.project_id}:${placeId}`;
+      targets.push({ type: 'location', id: scopedId, nodeId: `location:${scopedId}`, label: place.trim(), relation: 'LOCATED_AT', confidence: 0.6 });
+    }
     for (const issueHint of normalizedHints(projection.issueHints)) {
       targets.push({ type: 'issue', id: issueHint, nodeId: `issue:${projection.row.project_id}:${issueHint}`, label: issueLabel(issueHint), relation: 'PART_OF_ISSUE', confidence: 0.9 });
     }
@@ -434,6 +445,19 @@ export class GraphCurator {
     });
   }
 
+  private placeHintsFor(projection: EpisodeProjection): string[] {
+    const places = new Set<string>();
+    for (const event of projection.events) {
+      const text = eventTextForMemory(event);
+      for (const pattern of PLACE_PATTERNS) {
+        const match = pattern.exec(text);
+        if (!match?.[1]) continue;
+        const place = match[1].trim().replace(/[，。；、,.;:]+$/u, '');
+        if (place) places.add(place);
+      }
+    }
+    return [...places].slice(0, 8);
+  }
   private entityHintsFor(projection: EpisodeProjection): string[] {
     const hints = new Set(entityHints(projection.events));
     if (projection.eventIds.length) {

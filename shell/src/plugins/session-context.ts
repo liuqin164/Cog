@@ -97,7 +97,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
             };
           }
           const excludedRecall = new Set(config.excludedRecallEventIds?.(query) ?? []);
-          const stableLaneText = [...config.pinned(), ...config.profile()].join('\n');
+          const stableLaneLines = [...config.pinned(), ...config.profile()].flatMap((entry) => entry.split('\n')).map((entry) => entry.replace(/\s+/gu, ' ').trim()).filter(Boolean);
           const recall = query
             ? backend.recall({
                 agentId: config.agentId,
@@ -110,7 +110,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
                 includeProfileLane: false,
               }).items
                 .filter((item) => !item.sourceAnchor?.eventId || !excludedRecall.has(item.sourceAnchor.eventId))
-                .filter((item) => { const pulse2 = item.pulseTrace?.some((entry) => entry.pulse === 2) === true; const text = item.text.trim(); return !pulse2 || !text || !stableLaneText.includes(text); })
+                .filter((item) => { const pulse2 = item.pulseTrace?.some((entry) => entry.pulse === 2) === true; const text = item.text.replace(/\s+/gu, ' ').trim(); if (!pulse2 || text.length < 8) return true; return !stableLaneLines.some((line) => { const idx = line.indexOf(text); if (idx < 0) return false; const before = idx === 0 ? '' : line[idx - 1]!; const after = idx + text.length >= line.length ? '' : line[idx + text.length]!; return !/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after); }); })
                 .map((item) => toContextItem(item, config.dataDir))
             : [];
           const assembly = assemble(recall, recent, busCtx?.runId, undefined, query, toolNames, toolTokens, model);

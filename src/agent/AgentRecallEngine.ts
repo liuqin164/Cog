@@ -827,13 +827,12 @@ export class AgentRecallEngine {
       if (edges.length > PULSE2_FACET_EDGE_LIMIT) edgeTruncated = true;
       for (const edge of edges.slice(0, PULSE2_FACET_EDGE_LIMIT)) facetEdges.push({ edge, facet });
     }
-    const scanCounts = new Map<string, number>();
+    let scannedNeighbors = 0;
     for (const { edge, facet } of facetEdges) {
       const neighborEpisodeId = edge.source === facet.facetId ? edge.target : edge.source;
       if ((!neighborEpisodeId.startsWith('episode:') && !neighborEpisodeId.startsWith('event:')) || seedEpisodes.has(neighborEpisodeId) || linkedEventSeeds.has(neighborEpisodeId)) continue;
-      const scanned = scanCounts.get(facet.facetId) ?? 0;
-      if (scanned >= PULSE2_NEIGHBOR_SCAN_LIMIT) { scanCapped = true; continue; }
-      scanCounts.set(facet.facetId, scanned + 1);
+      if (scannedNeighbors >= PULSE2_NEIGHBOR_SCAN_LIMIT) { scanCapped = true; continue; }
+      scannedNeighbors += 1;
       const neighborNode = store.getNode(neighborEpisodeId, projectId);
       if (!neighborNode || ['archived', 'rejected', 'needs_confirmation', 'superseded', 'expired'].includes(neighborNode.status)) continue;
       const edgeInfo = this.pulse2EdgeInfo(edge.relation, facet.facetId, projectId, facet.seed.occurredAt, neighborNode.occurredAt ?? 0);
