@@ -91,7 +91,7 @@ const PLACE_OTHER_LOCATION = /(?:[，,；;]|但|而是|而)\s*(?:我|他|她|他
 const PLACE_EN_NEGATION_PREFIX = /(?:\b(?:not|never|no\s+longer|cannot)\b|\b[a-z]+n['’]t\b)(?:[ \t]+(?:actually|really|even|just|ever|necessarily|currently|still|anymore|be|been|being))*[ \t]*$/iu;
 const PLACE_CORRECTION_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
-interface PlaceSuppressionRange { from: number; to: number }
+interface PlaceSuppressionRange { from: number; to: number; sourceEventId?: string }
 interface PlaceSuppressedEntry { key: string; at: number }
 interface PlaceSuppressionCacheEntry { candidatePayloads: Map<string, string>; suppressions: Map<string, PlaceSuppressionRange[]> }
 
@@ -127,13 +127,15 @@ function localDayRange(date: string, timeZone: string): PlaceSuppressionRange {
 function placeCorrectionRange(text: string, at: number, timeZone: string): PlaceSuppressionRange {
   const days = /(\d+)\s*(?:天|日)\s*前/u.exec(text) ?? /(\d+)\s+days?\s+ago/iu.exec(text);
   if (days) return localDayRange(localDateShift(at, timeZone, -Number(days[1])), timeZone);
+  if (/前天|一昨日/u.test(text)) return localDayRange(localDateShift(at, timeZone, -2), timeZone);
   if (/昨天|昨日|\byesterday\b/iu.test(text)) return localDayRange(localDateShift(at, timeZone, -1), timeZone);
-  if (/前天/u.test(text)) return localDayRange(localDateShift(at, timeZone, -2), timeZone);
-  if (/上周|上星期|上礼拜|\blast\s+week\b/iu.test(text)) {
+  const weeksBack = /先々週|上上周|上上星期|上上礼拜|\btwo\s+weeks\s+ago\b/iu.test(text) ? 2 : /上周|上星期|上礼拜|先週|\blast\s+week\b/iu.test(text) ? 1 : 0;
+  if (weeksBack > 0) {
     const [year, month, day] = localDateFor(at, timeZone).split('-').map(Number);
     const localDay = Date.UTC(year!, month! - 1, day!);
     const monday = localDay - ((new Date(localDay).getUTCDay() + 6) % 7) * DAY_MS;
-    return { from: zonedStartOfDay(new Date(monday - 7 * DAY_MS).toISOString().slice(0, 10), timeZone), to: zonedStartOfDay(new Date(monday).toISOString().slice(0, 10), timeZone) - 1 };
+    const start = monday - weeksBack * 7 * DAY_MS;
+    return { from: zonedStartOfDay(new Date(start).toISOString().slice(0, 10), timeZone), to: zonedStartOfDay(new Date(start + 7 * DAY_MS).toISOString().slice(0, 10), timeZone) - 1 };
   }
   return { from: at - PLACE_CORRECTION_WINDOW_MS, to: at };
 }
@@ -151,17 +153,18 @@ function placeMentions(text: string): { added: string[]; removed: string[] } {
   const added: string[] = [];
   const removed: string[] = [];
   const ranges: Array<{ start: number; end: number }> = [];
+  const scan = text.replace(/(?<![出发实存体表保展闪浮涌呈显再现露突叠加重交层])现在/gu, '  ');
   for (const pattern of PLACE_PATTERNS) {
-    for (const match of text.matchAll(pattern)) {
+    for (const match of scan.matchAll(pattern)) {
       const start = match.index ?? 0;
       const end = start + (match[0]?.length ?? 0);
       if (ranges.some((range) => start < range.end && end > range.start)) continue;
       const place = match[1]?.trim().replace(/[，。；、,.;:!?！？]+$/u, '') ?? '';
       if (place.length < 2) continue;
       ranges.push({ start, end });
-      const clauseStart = Math.max(...['。', '！', '？', '；', ';', '!', '?'].map((mark) => text.lastIndexOf(mark, start - 1) + 1), 0);
-      const prefix = text.slice(clauseStart, start);
-      const suffix = text.slice(end, end + 36);
+      const clauseStart = Math.max(...['。', '！', '？', '；', ';', '!', '?'].map((mark) => scan.lastIndexOf(mark, start - 1) + 1), 0);
+      const prefix = scan.slice(clauseStart, start);
+      const suffix = scan.slice(end, end + 36);
       if (PLACE_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_EN_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_SUFFIX.test(suffix)) continue;
       if (PLACE_NEGATION_PREFIX.test(prefix) || PLACE_EN_NEGATION_PREFIX.test(prefix)) { removed.push(place); continue; }
       added.push(place);
@@ -580,6 +583,13 @@ export class GraphCurator {
     });
   }
 
+  placeSuppressionTrace(projectId: string): Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> {
+    const seen = new Set<string>(); const out: Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> = [];
+    const active = this.placeSuppressionCache.get(projectId)?.suppressions ?? this.placeSuppressions(projectId);
+    for (const ranges of active.values()) for (const range of ranges) if (range.sourceEventId) { const key = `${range.sourceEventId}:${range.from}:${range.to}`; if (!seen.has(key)) { seen.add(key); out.push({ sourceEventId: range.sourceEventId, windowFrom: range.from, windowTo: range.to }); } }
+    return out.sort((left, right) => left.sourceEventId.localeCompare(right.sourceEventId) || left.windowFrom - right.windowFrom);
+  }
+
   private placeSuppressions(projectId: string, refresh = false): Map<string, PlaceSuppressionRange[]> {
     const suppressions = new Map<string, PlaceSuppressionRange[]>();
     const apply = (event: MemoryEvent): void => {
@@ -591,7 +601,7 @@ export class GraphCurator {
       if (!removed.length || (!added.length && !PLACE_OTHER_LOCATION.test(text))) return;
       const at = Number(event.occurredAt ?? 0);
       if (!Number.isFinite(at)) return;
-      const range = placeCorrectionRange(text, at, this.eventStore.getProjectTimeZone() ?? 'UTC');
+      const range = { ...placeCorrectionRange(text, at, this.eventStore.getProjectTimeZone() ?? 'UTC'), sourceEventId: event.eventId };
       for (const place of removed) {
         const key = placeKey(place);
         if (!key) continue;
@@ -636,6 +646,7 @@ export class GraphCurator {
   private placeHintsFor(projection: EpisodeProjection): string[] {
     const places = new Set<string>();
     for (const event of projection.events) {
+      if (event.role !== 'user') continue;
       if (event.rawEventType && event.rawEventType !== 'message') continue;
       if (placeEventInactive(event)) continue;
       const text = eventTextForMemory(event);

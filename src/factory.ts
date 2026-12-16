@@ -1494,6 +1494,9 @@ export class MemoryKernel extends KernelServices {
   ensureMemoryAtlas(options: { projectId: string }): { documents: number; actions: number; refreshed: boolean } {
     return this.memoryAtlasIndexer.ensureFresh(options);
   }
+  placeSuppressionTrace(projectId: string): Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> {
+    return this.memoryAtlasIndexer.placeSuppressionTrace(projectId);
+  }
   getMemoryFrame(episodeId: string, projectId?: string, options: { includeStaged?: boolean } = {}): MemoryFrameV1 | null {
     const episode = this.episodeStore.getEpisode(episodeId);
     if (!episode || (projectId !== undefined && episode.projectId !== projectId)) return null;
