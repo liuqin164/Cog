@@ -79,7 +79,7 @@ function memoryTool(
           limit: cap,
         }).items;
         let items = recall(searchQuery);
-        if (profileIntent) { const seen = new Set(items.map((item) => item.id)); const extra = recall('我叫什么名字 住哪里 喜欢什么 妈妈', 4).filter((item) => !seen.has(item.id)); items = [...extra, ...items].slice(0, SEARCH_LIMIT); }
+        if (profileIntent && !items.some((item) => /我叫(?!什么|啥)|叫「|和.{1,8}一起住|妈妈住在|住在/u.test(item.text))) { const seen = new Set(items.map((item) => item.id)); const extra = recall('我叫什么名字 住哪里 喜欢什么 妈妈', 4).filter((item) => !seen.has(item.id)); items = [...extra, ...items].slice(0, SEARCH_LIMIT); }
         const withoutChange = query
           .replace(/(变过吗|改过吗|变了吗|改了吗|有没有变过?|有变化吗|有什么变化|变过|改过)/gu, ' ')
           .replace(/\s+/gu, ' ')

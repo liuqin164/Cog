@@ -729,6 +729,39 @@ describe('owner commitment paths', () => {
     negated.close();
   });
 
+  test('negated conditions, multiple matches, and guarded evidence stay honest', () => {
+    const neg = kernel();
+    record(neg, '没下雨的话，我马上发货。', NOW);
+    neg.commitments.compile({ projectId: PROJECT, now: NOW });
+    expect(neg.commitments.list({ projectId: PROJECT, now: NOW })[0]!.dueCondition).toContain('没下雨');
+    record(neg, '下雨了。', NOW + 30_000);
+    neg.commitments.compile({ projectId: PROJECT, now: NOW + 30_000 });
+    expect(neg.commitments.list({ projectId: PROJECT, now: NOW + 30_000 })[0]!.dueAt).toBeUndefined();
+    record(neg, '没下雨了。', NOW + 60_000);
+    neg.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
+    expect(neg.commitments.list({ projectId: PROJECT, now: NOW + 60_000 })[0]!.dueAt).toBe(NOW + 60_000);
+    neg.close();
+    const multi = kernel();
+    record(multi, '收到货款后我马上发货。', NOW);
+    record(multi, '收到货款后我马上写收据。', NOW + 1000);
+    multi.commitments.compile({ projectId: PROJECT, now: NOW + 1000 });
+    expect(multi.commitments.list({ projectId: PROJECT, now: NOW + 1000 }).filter((entry) => entry.dueCondition).length).toBe(2);
+    record(multi, '货款到了。', NOW + 60_000);
+    multi.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
+    expect(multi.commitments.list({ projectId: PROJECT, now: NOW + 60_000 }).filter((entry) => entry.dueAt === NOW + 60_000).length).toBe(2);
+    multi.close();
+    const guarded = kernel();
+    record(guarded, '收到货款后我马上发货。', NOW);
+    guarded.commitments.compile({ projectId: PROJECT, now: NOW });
+    guarded.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 't', sessionId: 's', role: 'user', content: '货款到了。', occurredAt: NOW + 30_000, sourceId: 'test', metadata: { memoryExcluded: true } });
+    guarded.commitments.compile({ projectId: PROJECT, now: NOW + 30_000 });
+    expect(guarded.commitments.list({ projectId: PROJECT, now: NOW + 30_000 })[0]!.dueAt).toBeUndefined();
+    record(guarded, '不是货款到了，是货款还没到。', NOW + 60_000);
+    guarded.commitments.compile({ projectId: PROJECT, now: NOW + 60_000 });
+    expect(guarded.commitments.list({ projectId: PROJECT, now: NOW + 60_000 })[0]!.dueAt).toBeUndefined();
+    guarded.close();
+  });
+
   test('rescheduling a tentative holiday promise pins the date and clears the condition', () => {
     const k = kernel();
     record(k, '元旦后第一个工作日交年度报告。', NOW);

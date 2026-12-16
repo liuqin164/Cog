@@ -63,8 +63,28 @@ function stripMemoryBlocks(text: string): string {
   }
   return out;
 }
+function stripStandaloneToolCallJson(text: string): string {
+  let out = ''; let pos = 0;
+  while (pos < text.length) {
+    const lineEnd = text.indexOf('\n', pos); const end = lineEnd < 0 ? text.length : lineEnd; const line = text.slice(pos, end);
+    const indent = /^[ \t]*/u.exec(line)?.[0] ?? '';
+    if (/^[ \t]*\{\s*"(?:tool_call|tool_calls|function_call|function_calls)"\s*:/u.test(line)) {
+      let index = pos; let depth = 0; let inString = false; let escaped = false; let close = -1;
+      while (index < text.length) { const char = text[index]!;
+        if (inString) { if (escaped) escaped = false; else if (char === '\\') escaped = true; else if (char === '"') inString = false; index += 1; continue; }
+        if (char === '"') { inString = true; index += 1; continue; }
+        if (char === '{') depth += 1; else if (char === '}') { depth -= 1; if (depth === 0) { close = index; break; } }
+        index += 1;
+      }
+      if (close >= 0) { const nextEnd = text.indexOf('\n', close + 1); const tail = text.slice(close + 1, nextEnd < 0 ? text.length : nextEnd); if (/^[ \t\r]*$/u.test(tail)) { out += indent; pos = close + 1 + tail.length; continue; } }
+      if (close < 0) { out += indent; pos = text.length; continue; }
+    }
+    out += line; pos = end; if (pos < text.length) { out += '\n'; pos += 1; }
+  }
+  return out;
+}
 function stripMarkupChunk(text: string): string {
-  let out = stripMemoryBlocks(text);
+  let out = stripStandaloneToolCallJson(stripMemoryBlocks(text));
   out = out.replace(/<\s*\/\s*memory\s*>/giu, '');
   out = out.replace(/<\s*tool_call\b[^>]*>[\s\S]*?<\s*\/\s*tool_call\s*>/giu, '');
   out = out.replace(/<\s*function\b[^>]*>[\s\S]*?<\s*\/\s*function\s*>/giu, '');
@@ -78,7 +98,6 @@ function stripMarkupChunk(text: string): string {
   out = out.replace(/<\s*invoke\b[^>]*>[\s\S]*?<\s*\/\s*invoke\s*>/giu, '');
   out = out.replace(/<\s*invoke\b[^>]*>[\s\S]*$/giu, '');
   out = out.replace(/<\s*\/?\s*(?:thinking|function_calls|invoke)\b[^>]*>/giu, '');
-  out = out.replace(/^[ \t]*\{\s*"(?:tool_call|tool_calls|function_call|function_calls)"\s*:[^\n]*\}[ \t]*$/gmu, '');
   out = out.replace(/<\s*[^>]*DSML[^>]*calls\s*>[\s\S]*?<\s*\/\s*[^>]*DSML[^>]*calls\s*>/giu, '');
   out = out.replace(/<\s*[^>]*DSML[^>]*invoke\s*>[\s\S]*?<\s*\/\s*[^>]*DSML[^>]*invoke\s*>/giu, '');
   out = out.replace(/<\s*[^>]*DSML[^>]*>[\s\S]*$/giu, '');
@@ -93,14 +112,25 @@ function stripToolMarkup(text: string): string {
 function createMarkupDeltaFilter(): { feed(delta: string): string; flush(): string } {
   let buffered = '';
   let tail = false;
+  let lineHasText = false;
   return {
     feed(delta: string): string {
-      if (tail) { buffered += delta; return ''; }
-      const cut = delta.search(/[<`{]/u);
-      if (cut < 0) return delta;
-      tail = true;
-      buffered = delta.slice(cut);
-      return delta.slice(0, cut);
+      let out = '';
+      let rest = delta;
+      const push = (chunk: string): void => { out += chunk; const newline = chunk.lastIndexOf('\n'); if (newline >= 0) lineHasText = /[^\s]/u.test(chunk.slice(newline + 1)); else if (/[^\s]/u.test(chunk)) lineHasText = true; };
+      while (rest.length > 0) {
+        if (tail) { buffered += rest; return out; }
+        const mark = rest.search(/[<`]/u); const brace = rest.indexOf('{');
+        if (mark < 0 && brace < 0) { push(rest); return out; }
+        if (brace >= 0 && (mark < 0 || brace < mark)) {
+          const before = rest.slice(0, brace); const newline = before.lastIndexOf('\n');
+          const hasText = newline >= 0 ? /[^\s]/u.test(before.slice(newline + 1)) : lineHasText || /[^\s]/u.test(before);
+          if (hasText) { push(rest.slice(0, brace + 1)); rest = rest.slice(brace + 1); continue; }
+          push(before); tail = true; buffered = rest.slice(brace); return out;
+        }
+        push(rest.slice(0, mark)); tail = true; buffered = rest.slice(mark); return out;
+      }
+      return out;
     },
     flush(): string {
       if (!tail) return '';
