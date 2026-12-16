@@ -43,7 +43,7 @@ const AGENT_RECEIVES_ACTION = /(?:发|交|送|寄|转|回复|答复|告诉|通�
 const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|告诉|还|退|付|赔|补|借|送|寄|转|交|send|reply|answer|contact)(我|你|me|you)/i;
 const RELATIVE_DURATION = /(?:(?:[\d一二三四五六七八九十两]+\s*)?半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*(?:分钟|分)|[\d一二三四五六七八九十两]+\s*个?\s*半\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*个?\s*(?:小时|钟头))(?:后|之后|以后|之内|以内)/u;
 const CONDITION = /(发货|到货|收到|收货|开(?:周会|会|工|庭)|开完会|会议结束|签约|审批通过|确认后)(之?后|以后|后)/;
-const SUBJECTLESS_TIME = /^\s*(?:大后天|后天|明天|明早|明晚|下周|下个?月|这周|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|今晚|今早|上午|下午|晚上|每天|每日|每月|每个月|每年|\d{1,2}\s*点|\d+\s*分钟)/u;
+const SUBJECTLESS_TIME = /^\s*(?:大后天|后天|明天|明早|明晚|下周[一二三四五六日天]?|下个?月|这周[一二三四五六日天]?|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|今晚|今早|上午|下午|晚上|每天|每日|每月|每个月|每年|\d{1,2}\s*点|\d+\s*分钟)/u;
 const JA_FUTURE = /(明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:月|火|水|木|金|土|日)曜日|までに|つもり|予定|します|する|後で|あとで|すぐ)/u;
 const JA_ACTION = /(送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告)/u;
 const QUESTION_START = /^(你|您|能否|是否|可不可以|能不能|要不要|would\s+you|could\s+you|can\s+you|do\s+you)/i;
@@ -75,7 +75,7 @@ function clausesOf(text: string): string[] { const merged: string[] = [];
   return merged;
 }
 const RELATIVE_HEAD = /^\s*(?:半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*个?\s*半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*(?:分钟|分|个?\s*(?:小时|钟头)))(?:后|之后|以后|之内|以内)/u;
-const TIME_HEAD = /^\s*(?:(?:大后天|后天|明天|明早|明晚|今天|今晚|今夜|下周|下个?月|这周|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|中午|晚上|凌晨|早上|明早|\d{1,2}[:：]\d{2}|[\d一二三四五六七八九十两]{1,3}\s*点)\s*)+/u;
+const TIME_HEAD = /^\s*(?:(?:大后天|后天|明天|明早|明晚|今天|今晚|今夜|下周[一二三四五六日天]?|下个?月|这周[一二三四五六日天]?|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|中午|晚上|凌晨|早上|明早|\d{1,2}[:：]\d{2}|[\d一二三四五六七八九十两]{1,3}\s*点)\s*)+/u;
 const SURNAMES = /^[赵钱孙李周吴郑王冯陈卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜谢邹喻柏窦章云苏潘葛范彭郎鲁韦昌马苗凤花方俞任袁柳鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于傅皮卞齐康伍余顾孟平黄和穆萧尹姚邵汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯管卢莫房裘缪解应宗丁宣邓郁单杭洪包诸左石崔吉龚程邢裴陆荣翁荀羊惠甄曲家封芮储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯全郗班仰秋仲伊宫宁仇栾甘厉戎祖武符刘景詹束龙叶幸司韶黎白怀蒲鄂索咸赖卓蔺屠蒙池乔闻党翟谭贡劳姬申扶冉宰郦雍桑桂濮牛寿通边燕冀浦尚农温庄晏柴瞿阎慕连茹习艾鱼容向古易慎戈廖庾居衡步都耿满弘匡国文寇广禄阙东欧沃利蔚越隆师巩聂晁融冷辛简饶曾沙养鞠丰巢关蒯相查荆红游权盖益桓公]/u;
 const ROLE_SUBJECT = /^(?:客户|同事|朋友|供应商|房东|快递员|医生|护士|老师|司机|客服|对方|商家|银行|平台|卖家|买家|领导|经理|邻居|家人|爸|妈|哥|姐|弟|妹)/u;
 const COMMON_NOUN_TAIL = /[费件递告单票钱事物料款税险房水电气油卡码表业租药饭菜酒米面]/u;
@@ -409,7 +409,7 @@ export function recognizeCommitments(input: { text: string;
       continue;
     }
     if (roleOwner === 'agent' && (META_EXPLANATION.test(prose) || AMBIGUITY_ASIDE.test(prose))) continue;
-    if (THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
+    if (roleOwner === 'user' && THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       emit({ owner: 'third-party', content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: 'tentative', });
       continue;
     }

@@ -84,6 +84,7 @@ export interface DefaultPluginConfig {
   memory: MemoryToolConfig;
   selfInstall: Parameters<typeof selfInstallPlugin>[0];
   workspace?: string;
+  now?: () => number;
 }
 export interface DefaultPluginEntry {
   plugin: NativePlugin;
@@ -99,7 +100,7 @@ export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[
     { plugin: memoryToolPlugin(config.memory) },
     { plugin: soulEditPlugin() },
     { plugin: selfInstallPlugin(config.selfInstall) },
-    ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
+    ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? ''), now: (config as { now?: () => number }).now ?? (() => Date.now()) }) }]),
     ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? ''), workspace: config.workspace }) }]),
   ];
 }
@@ -741,7 +742,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.host.register(provider, this.config.model);
     this.host.register(cagePlugin(this.config.budgets, this.trace, { ...this.config.workBudget, toolWhitelist: this.config.budgets.toolWhitelist }, this.config.runBudgetEnabled, () => ({ spent: this.statusFace.dailySpent(), limit: this.config.dailyBudget.maxTokensPerDay })));
     for (const { plugin, hostConfig } of defaultPlugins({
-      workspace: this.config.workspaceRoot,
+      workspace: this.config.workspaceRoot, now: this.now,
       builtin: {
         workspaceRoot: this.config.workspaceRoot,
         dataDir: this.config.dataDir,
@@ -975,7 +976,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     return this.contextLanes.targetTokens();
   } updateTaskChecklist(text: string): void { const t = text.trim(); if (!/(?:周报|计划|安排|回顾|总结|梳理|对比|排查|分析|规划)/u.test(t) || t.length < 10) { this.taskChecklist = undefined; return; } const steps = /周报/u.test(t) ? ['确认统计范围与时间', '汇总本周记录与待办', '按条目整理成周报'] : /回顾/u.test(t) ? ['梳理这段时间的事件', '列出已完成与未完成', '给出简短总结'] : /计划|安排/u.test(t) ? ['列出固定时间点与提醒', '整理待办和卡点', '排成可执行计划'] : ['明确目标与约束', '查相关记忆与文件', '汇总结果并核对']; this.taskChecklist = { steps: steps.map((label) => ({ label, done: false })) }; this.markTaskChecklist('request'); } markTaskChecklist(toolName?: string): void { const c = this.taskChecklist; if (!c) return; if (toolName === 'request') { const first = c.steps.find((s) => !s.done); if (first) first.done = true; return; } if (toolName && ['memory', 'read', 'bash', 'web_fetch', 'http_request', 'installed_plugins'].includes(toolName)) { const next = c.steps.find((s) => !s.done); if (next && c.steps.indexOf(next) < c.steps.length - 1) next.done = true; } } taskChecklistBlock(): string { const c = this.taskChecklist; if (!c) return ''; return ['<task-checklist>', ...c.steps.map((step, index) => `${index + 1}. [${step.done ? 'x' : ' '}] ${step.label}`), 'Follow this checklist in order; mark each item done before the final answer.', '</task-checklist>'].join('\n'); } async submitWithAttachments(text: string, attachments: AttachmentInput[], channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> { const stored: StoredAttachment[] = []; for (const input of attachments) { const result = storeAttachment(this.config.dataDir, input); if (!result.ok) { if (result.error === 'voice_transcription_unavailable') return this.directReply('我现在没有可用的语音转写后端，听不了这段语音。请把内容打成文字发给我，或者发我转写后的文字，我再照常记和提醒。', '（收到一条语音消息，无法转写）'); throw new Error(result.error); } stored.push(result.attachment); } if (stored.length === 0) return this.submit(text, channel, onRunStart); this.currentAttachments = stored; try { return await this.submit(`${text}${attachmentMarker(stored)}`, channel, onRunStart); } finally { this.currentAttachments = []; } } attachmentsBlock(): string { return attachmentPolicyBlock(this.currentAttachments ?? []); }
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
-    if (/(重置心情|心情重置|别不开心了|重新开始心情)/u.test(text)) { this.emotion.reset(this.now()); return this.directReply('好，心情重置为平静，重新出发。', text); } const credentialReply = this.captureService?.credentialReply?.(text); if (credentialReply) return this.directReply(credentialReply, text); const correctedCredential = this.captureService?.credentialCorrection?.(text); if (correctedCredential) { try { this.kernel.recordRawEvent({ projectId: this.config.projectId, threadId: `companion-day:${this.clock!.localDate()}`, role: 'user', content: correctedCredential, eventOrdinal: 1, occurredAt: this.now(), sourceId: `${this.config.agentId}:${this.config.sessionId}`, metadata: { sourceAgent: this.config.agentId, credentialCorrected: true } }); } catch {} return this.directReply('好，刚才那条按普通内容恢复，不被当作凭据屏蔽。', text); }
+    if (/(重置心情|心情重置|别不开心了|重新开始心情)/u.test(text)) { this.emotion.reset(this.now()); return this.directReply('好，心情重置为平静，重新出发。', text); } const exclusionClarify = this.captureService?.earlierExclusionClarification?.(text); if (exclusionClarify) return this.directReply(exclusionClarify, text); const credentialReply = this.captureService?.credentialReply?.(text); if (credentialReply) return this.directReply(credentialReply, text); const correctedCredential = this.captureService?.credentialCorrection?.(text); if (correctedCredential) { try { this.kernel.recordRawEvent({ projectId: this.config.projectId, threadId: `companion-day:${this.clock!.localDate()}`, role: 'user', content: correctedCredential, eventOrdinal: 1, occurredAt: this.now(), sourceId: `${this.config.agentId}:${this.config.sessionId}`, metadata: { sourceAgent: this.config.agentId, credentialCorrected: true } }); } catch {} return this.directReply('好，刚才那条按普通内容恢复，不被当作凭据屏蔽。', text); }
     const emotionBefore = this.emotion.observeUser(text, this.now()); const pending = this.currentProposals().filter((proposal) => proposal.status === 'pending' && (proposal.kind === undefined || proposal.kind === 'command' || proposal.kind === 'plugin'));
     const normalized = text.trim().replace(/[。.!！,，\s]+$/u, '');
     const confirmAll = /^(?:全部确认|都确认|全确认)$/u.test(normalized);
@@ -1432,19 +1433,18 @@ export class CompanionShell implements ShellControl, AttachShell {
   declareTask(input: { action?: string; runId?: string; domain?: string; key?: string; checklist?: boolean }): { ok: boolean; text: string } {
     return this.proposalsHandlers.declareTask(input);
   }
-  goalContext(): string {
+  private goalWeekSummary(): string { const since = this.now() - 7 * 86400000; const hist = this.lifeLoop.goalHistory().filter((item) => item.at >= since); if (hist.length === 0) return ''; const delivered = hist.filter((item) => item.delivered).length; const reasons = new Map<string, number>(); for (const item of hist) if (!item.delivered) reasons.set(item.outcome, (reasons.get(item.outcome) ?? 0) + 1); return `这周目标调度：推进 ${delivered} 次，抑制 ${hist.length - delivered} 次${reasons.size > 0 ? `（${[...reasons].map(([key, value]) => `${key}×${value}`).join('、')}）` : ''}`; } goalContext(): string {
     try {
       const all = this.goals().list(this.config.projectId);
       const selected = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId) : null; const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active') ?? all.find((goal) => goal.status === 'paused');
       if (!active) return all.length === 0 ? '<goals>none yet</goals>' : `<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
       const last = active.progress.at(-1);
       const auto = this.lifeLoop.goalStatus(active.goalId); const autoLabel: Record<string, string> = { quiet: '静默时段，未推进', irrelevant: '相关性判定不相关，未推进', cooldown: '同目标冷却中，未推进', budget: '今日主动上限已满，未推进', duplicate: '重复候选，未推进', degraded: '同类多次忽略，降级未推进', judge_unavailable: '相关性判定不可用，保守未推进', delivered: '已推进' };
-      const autoText = auto ? `last scheduler: ${new Date(auto.at).toISOString()} · ${autoLabel[auto.outcome] ?? auto.outcome} · ${auto.note}` : '';
-      const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
+      const autoText = auto ? `last scheduler: ${new Date(auto.at).toISOString()} · ${autoLabel[auto.outcome] ?? auto.outcome} · ${auto.note}` : ''; const weekText = this.goalWeekSummary(); const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
       const other = all.find((goal) => goal.goalId !== active.goalId && goal.status !== 'done');
       const otherAuto = other ? this.lifeLoop.goalStatus(other.goalId) : undefined;
       const otherBlock = other ? `\n<other-goal>\nobjective: ${other.objective}\ncriteria: ${other.criteria}\nstatus: ${other.status}\n${other.deadlineAt === undefined ? '' : other.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(other.deadlineAt).toISOString()}\n` : `deadline: 还剩 ${Math.max(0, Math.round((other.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${other.progress.at(-1)?.note ?? 'none yet'}${otherAuto ? `\nscheduler: ${otherAuto.outcome} · ${otherAuto.note}` : ''}\n</other-goal>\nonly mention this other goal when the owner asks about goals.` : '';
-      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet', ...(autoText ? [autoText] : [])].join('\n') + '\n</active-goal>' + otherBlock + `\n<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
+      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet', ...(autoText ? [autoText] : []), ...(weekText ? [weekText] : [])].join('\n') + '\n</active-goal>' + otherBlock + `\n<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
     } catch {
       return '';
     }
@@ -1458,10 +1458,10 @@ export class CompanionShell implements ShellControl, AttachShell {
     const active = this.selectedGoal();
     if (!active) return { text: all.length === 0 ? '还没有目标。用 /goal set <目标> | <完成标准> 设一个。' : '当前没有进行中的目标。', receipt: true, data: { goals: all } };
     const progress = active.progress.slice(-3).map((item) => `- ${new Date(item.at).toISOString()}: ${item.note}`).join('\n');
-    const auto = this.lifeLoop.goalStatus(active.goalId);
+    const auto = this.lifeLoop.goalStatus(active.goalId); const weekText = this.goalWeekSummary();
     const autoLabel: Record<string, string> = { quiet: '静默时段，未推进', irrelevant: '相关性判定不相关，未推进', cooldown: '同目标冷却中，未推进', budget: '今日主动上限已满，未推进', duplicate: '重复候选，未推进', degraded: '同类多次忽略，降级未推进', judge_unavailable: '相关性判定不可用，保守未推进', delivered: '已推进' };
     const autoText = auto ? `最近调度：${autoLabel[auto.outcome] ?? auto.outcome}（${auto.note}）` : '';
-    return { text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, active.deadlineAt ? `截止：${new Date(active.deadlineAt).toISOString()}${active.deadlineAt < this.now() ? '（已过期）' : ''}` : '', progress ? `最近进展：\n${progress}` : '还没有进展记录。', ...(autoText ? [autoText] : [])].join('\n'), receipt: true, data: { goal: active } };
+    return { text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, active.deadlineAt ? `截止：${new Date(active.deadlineAt).toISOString()}${active.deadlineAt < this.now() ? '（已过期）' : ''}` : '', progress ? `最近进展：\n${progress}` : '还没有进展记录。', ...(autoText ? [autoText] : []), ...(weekText ? [weekText] : [])].join('\n'), receipt: true, data: { goal: active } };
   }
   private procedureSourceEventIds(query?: string): string[] {
     const assignment = this.machine.runtime.openAssignment;

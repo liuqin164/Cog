@@ -161,8 +161,8 @@ export class AgentTurnMemoryWriter {
   private restoreExcludedContent(turn: AgentTurnMemory, threadId: string, turnSeq: number, turnId: string, occurredAt: number, sourceId: string, requestEventId?: string): void {
     try {
       const db = this.kernel.eventStore.getDatabase();
-      const rows = db.query("SELECT event_id, role, payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role IN ('user','assistant') AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 1 AND COALESCE(json_extract(payload_json, '$.metadata.memoryExclusionAutoReply'), 0) = 0 AND event_id NOT IN (SELECT COALESCE(json_extract(payload_json, '$.metadata.restoredFrom'), '') FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED') ORDER BY occurred_at DESC, global_seq DESC LIMIT 50").all(turn.projectId, turn.projectId) as Array<{ event_id: string; role: string | null; payload_json: string }>;
-      const candidates = rows.map((row) => { const parsed = JSON.parse(row.payload_json) as { text?: string }; return { eventId: row.event_id, role: row.role ?? 'user', text: String(parsed.text ?? ''), payload: parsed }; });
+      const rows = db.query("SELECT event_id, role, payload_json, occurred_at FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role IN ('user','assistant') AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 1 AND COALESCE(json_extract(payload_json, '$.metadata.memoryExclusionAutoReply'), 0) = 0 AND event_id NOT IN (SELECT COALESCE(json_extract(payload_json, '$.metadata.restoredFrom'), '') FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED') ORDER BY occurred_at DESC, global_seq DESC LIMIT 50").all(turn.projectId, turn.projectId) as Array<{ event_id: string; role: string | null; payload_json: string; occurred_at: number }>;
+      const candidates = rows.map((row) => { const parsed = JSON.parse(row.payload_json) as { text?: string }; return { eventId: row.event_id, role: row.role ?? 'user', text: String(parsed.text ?? ''), payload: parsed, occurredAt: Number(row.occurred_at ?? occurredAt) }; });
       const directive = detectMemoryExclusionDirective(turn.userText);
       const pendingId = this.pendingRestoreEvent(turn.projectId);
       if (/(?:算了|不恢复|不用恢复|不要恢复|取消恢复|先不恢复)/u.test(turn.userText) && pendingId) {
@@ -178,10 +178,10 @@ export class AgentTurnMemoryWriter {
       const row = candidates.find((item) => item.eventId === selection.chosen!.eventId)!;
       const restoredText = restoreTextFromExcluded(row.text);
       if (!restoredText) return;
-      const restored = this.kernel.recordRawEvent({ projectId: turn.projectId, workspaceId: turn.workspaceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored`, turnSeq, role: row.role === 'assistant' ? 'assistant' : 'user', content: restoredText, eventOrdinal: 2, occurredAt, sourceId, metadata: { sourceAgent: turn.agentId, restoredFrom: row.eventId, captureLane: 'conversation' } });
+      const restored = this.kernel.recordRawEvent({ projectId: turn.projectId, workspaceId: turn.workspaceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored`, turnSeq, role: row.role === 'assistant' ? 'assistant' : 'user', content: restoredText, eventOrdinal: 2, occurredAt: row.occurredAt, sourceId, metadata: { sourceAgent: turn.agentId, restoredFrom: row.eventId, restoredAt: occurredAt, captureLane: 'conversation' } });
       if (pendingId) this.kernel.eventStore.setEventMetadata(pendingId, { pendingRestoreSelection: false });
       if (requestEventId) this.kernel.eventStore.setEventMetadata(requestEventId, { pendingRestoreSelection: false });
-      this.kernel.compileMemory({ content: restoredText, projectId: turn.projectId, createdAt: occurredAt, source: sourceId, sourceEventId: restored.eventId, sourceRefs: [{ eventId: restored.eventId, eventType: 'message', role: 'user', sourceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored` }], tags: [`agent:${turn.agentId}`, `session:${turn.sessionId}`] }, restored.eventId);
+      this.kernel.compileMemory({ content: restoredText, projectId: turn.projectId, createdAt: occurredAt, source: sourceId, sourceEventId: restored.eventId, sourceRefs: [{ eventId: restored.eventId, eventType: 'message', role: 'user', sourceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored` }], tags: [`agent:${turn.agentId}`, `session:${turn.sessionId}`] }, restored.eventId); this.kernel.commitments.compile({ projectId: turn.projectId, now: occurredAt });
     } catch {}
   }
   private finalizePrewrittenTurn(turn: AgentTurnMemory): AgentTurnMemoryResult {

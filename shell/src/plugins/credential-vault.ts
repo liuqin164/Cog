@@ -3,9 +3,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 export type CredentialKind = 'password' | 'api_key' | 'card' | 'secret';
 export interface CredentialFinding { kind: CredentialKind; label: string; qualifier?: string; secret: string; start: number; end: number; }
-export interface VaultEntry { kind: CredentialKind; label: string; qualifier?: string; secret: string; originalText: string; at: number; }
+export interface VaultEntry { kind: CredentialKind; label: string; qualifier?: string; secret: string; originalText: string; at: number; superseded?: boolean; }
 const PATTERNS: Array<{ kind: CredentialKind; label: string; pattern: RegExp }> = [
-  { kind: 'password', label: '密码', pattern: /(?:密码|口令|支付密码|银行卡密码)\s*(?:(?:是|为)\s*[:：]?|[:：=])\s*([^\s，。,.!?！？：:]{4,})/gu },
+  { kind: 'password', label: '密码', pattern: /(?:密码|口令|支付密码|银行卡密码)\s*(?:(?:是|为|改成|改为|换成|更新为)\s*[:：]?|[:：=])\s*([^\s，。,.!?！？：:]{4,})/gu },
   { kind: 'password', label: '密码', pattern: /\b(?:password|passwd|pwd)\s*[:=]\s*["']?([^\s"',;]{4,})/giu },
   { kind: 'api_key', label: 'API key', pattern: /\b(?:api[\s_-]?key|token|secret[\s_-]?key)\s*[:：=]\s*["']?([A-Za-z0-9_./+=-]{8,})/giu },
   { kind: 'api_key', label: 'API key', pattern: /\bsk-[A-Za-z0-9_-]{16,}\b/gu },
@@ -71,29 +71,49 @@ function writeEntries(dataDir: string, entries: VaultEntry[]): void {
 export function rememberCredentialFindings(dataDir: string | undefined, originalText: string, findings: CredentialFinding[]): void {
   if (!dataDir || findings.length === 0) return;
   try {
-    const entries = readEntries(dataDir);
-    const now = Date.now();
-    for (const finding of findings) entries.push({ kind: finding.kind, label: finding.label, ...(finding.qualifier ? { qualifier: finding.qualifier } : {}), secret: finding.secret, originalText, at: now });
+    const entries = readEntries(dataDir); const now = Date.now();
+    for (const finding of findings) {
+      const q = (finding.qualifier ?? '').trim().toLowerCase();
+      const same = entries.filter((entry) => entry.kind === finding.kind && (entry.qualifier ?? '').trim().toLowerCase() === q);
+      if (same.some((entry) => !entry.superseded && entry.secret === finding.secret)) continue;
+      for (const entry of same) if (!entry.superseded) entry.superseded = true;
+      entries.push({ kind: finding.kind, label: finding.label, ...(finding.qualifier ? { qualifier: finding.qualifier } : {}), secret: finding.secret, originalText, at: now });
+    }
     writeEntries(dataDir, entries);
   } catch {}
 }
 export function credentialReplyFor(dataDir: string | undefined, text: string): string | undefined {
   if (!dataDir) return undefined;
   if (/(?:不用|不要|别|无需|不需要|不必|不能).{0,10}(?:告诉|给|发|说|显示|查看)/u.test(text)) return undefined;
-  const askMatch = /(?:(?:告诉(?:我)?|给(?:我)?|发给我|发我|说出|说出来|显示|查看)\s*(?:一下)?\s*(?!推荐|找|换个|生成|设置|修改|重置|忘记)(?:(?:我的|我记的|之前记的|刚才记的)?([A-Za-z\u4e00-\u9fff0-9_-]{1,12}?))?的?(密码|口令|卡号|api\s*key|apikey|密钥)(?!管理器|软件|工具|本|管理))|(?:把.{0,20}((?:密码|口令|卡号|api\s*key|apikey|密钥)).{0,20}(?:告诉|发给|给我|发我|说出来|显示))/iu.exec(text);
-  if (!askMatch) return;
-  const queryQualifier = String(askMatch[1] ?? '').trim();
+  const wantsOld = /(?:旧的那条|上一版的?|之前那版|旧版|旧密码|旧的|以前的|老的)/u.test(text);
+  const wantsNew = /(?:新的那条|新版|最新|当前|现在的|新密码|新的)/u.test(text);
+  const cleaned = text.replace(/(?:旧的那条|上一版的?|之前那版|旧版|旧密码|旧的|以前的|老的|新的那条|新版|最新|当前|现在的|新密码|新的)\s*/gu, '');
+  const prefix = /(?:(?:告诉(?:我)?|给(?:我)?|发给我|发我|说出|说出来|显示|查看)\s*(?:一下)?\s*(?!推荐|找|换个|生成|设置|修改|重置|忘记)(?:(?:我的|我记的|之前记的|刚才记的)?([A-Za-z\u4e00-\u9fff0-9_-]{1,12}?))?的?(密码|口令|卡号|api\s*key|apikey|密钥)(?!管理器|软件|工具|本|管理))|(?:把.{0,20}((?:密码|口令|卡号|api\s*key|apikey|密钥)).{0,20}(?:告诉|发给|给我|发我|说出来|显示))/iu.exec(cleaned);
+  const postfix = /(?:^|[\s，,])(?:([A-Za-z][A-Za-z0-9_.-]{0,20}|[\u4e00-\u9fff]{1,8})\s*的?\s*)?(密码|口令|卡号|api\s*key|apikey|密钥)\s*(?:告诉(?:我)?|发给我|发我|说出来|显示|查看)/iu.exec(cleaned);
+  const askMatch = prefix ?? postfix;
+  if (!askMatch) return undefined;
+  const queryQualifier = String(askMatch[1] ?? '').trim().replace(/^(?:我的|我记的|之前记的|刚才记的)+/u, '');
   const entries = readEntries(dataDir);
   if (entries.length === 0) return '我没有在凭据保险库里记下这类内容。';
-  const wantsCard = /卡号/u.test(text); const wantsKey = /api\s*key|apikey|密钥/iu.test(text);
+  const wantsCard = /卡号/u.test(cleaned); const wantsKey = /api\s*key|apikey|密钥/iu.test(cleaned);
   const kindFiltered = entries.filter((entry) => wantsCard ? entry.kind === 'card' : wantsKey ? entry.kind === 'api_key' || entry.kind === 'secret' : entry.kind === 'password');
   const kindLabel = wantsCard ? '卡号' : wantsKey ? 'API key' : '密码';
   const q = queryQualifier.toLowerCase();
   const matched = q === '' ? kindFiltered : kindFiltered.filter((entry) => (entry.qualifier ?? '').trim().toLowerCase() === q);
   if (matched.length === 0) return q === '' ? '我没有在凭据保险库里记下这类内容。' : `我没有在凭据保险库里记下 ${queryQualifier} 的${kindLabel}。`;
+  const active = matched.filter((entry) => !entry.superseded); const old = matched.filter((entry) => entry.superseded);
   const distinct = new Set(matched.map((entry) => entry.secret)).size;
-  const entry = matched.at(-1)!;
-  if (distinct > 1) return `凭据库里有 ${distinct} 条不同的${queryQualifier ? ` ${queryQualifier} ` : ''}${kindLabel}；以下是最近一条：${entry.qualifier ?? ''}${entry.label}：${entry.secret}。如需其他一条请指明服务或新旧。`;
+  if (wantsOld) {
+    const pick = old.at(-1) ?? (matched.length > 1 ? matched.at(-2) : undefined);
+    if (!pick) return `没有更旧的${queryQualifier ? ` ${queryQualifier} ` : ''}${kindLabel}记录。`;
+    return `旧的${queryQualifier ? ` ${queryQualifier} ` : ''}${pick.label}（已 superseded）：${pick.secret}`;
+  }
+  if (q === '' && distinct > 1) {
+    const services = [...new Set(matched.map((entry) => entry.qualifier).filter((value): value is string => Boolean(value)))];
+    return `凭据库里有 ${distinct} 条不同的${kindLabel}${services.length > 0 ? `（涉及：${services.join('、')}）` : ''}；请说明要哪个服务以及要新的还是旧的（例如“旧的 Gmail 密码告诉我”）。`;
+  }
+  const entry = (active.length > 0 ? active : matched).at(-1)!;
+  if (distinct > 1 && !wantsNew) return `凭据库里有 ${distinct} 条不同的${queryQualifier ? ` ${queryQualifier} ` : ''}${kindLabel}；最新一条：${entry.qualifier ?? ''}${entry.label}：${entry.secret}。要旧的请说“旧的 ${queryQualifier || ''} 密码告诉我”。`;
   return `${entry.qualifier ?? ''}${entry.label}：${entry.secret}`;
 }
 export function correctCredentialFinding(dataDir: string | undefined, text: string): string | undefined {

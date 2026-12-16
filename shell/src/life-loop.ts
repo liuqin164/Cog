@@ -18,7 +18,7 @@ interface LifeState {
   day: string;
   spent: number;
   sourceIndex: number;
-  goalStatus?: Record<string, { at: number; outcome: string; delivered: boolean; note: string }>;
+  goalStatus?: Record<string, { at: number; outcome: string; delivered: boolean; note: string }>; goalHistory?: Array<{ goalId: string; at: number; outcome: string; delivered: boolean; note: string }>;
 }
 const ITEMS: LifeEntry['item'][] = ['diary', 'memory-review', 'notes', 'external'];
 const QUIET_ITEMS: LifeEntry['item'][] = ['diary', 'notes'];
@@ -129,8 +129,8 @@ export class LifeLoop {
     }
     state.entries.push({ at, item: 'external', summary: `生活记录：外部源都没连上（${failures.slice(0, 3).join('、')}）。`, tokens: 8 });
   }
-  goalStatus(goalId: string): { at: number; outcome: string; delivered: boolean; note: string } | undefined { return this.read().goalStatus?.[goalId]; }
-  private async advanceGoals(at: number, state: LifeState): Promise<void> { try { const decisions = await advanceActiveGoals({ goals: (this.shell as unknown as { goals(): import('cogmem').GoalBook }).goals(), projectId: this.shell.config.projectId, now: at, admit: (candidates) => this.shell.proactivity.admit(candidates, at) }); state.goalStatus ??= {}; for (const decision of decisions) { state.goalStatus[decision.goalId] = { at, outcome: decision.outcome, delivered: decision.delivered, note: decision.note }; this.shell.trace.append('goal_autonomy', { goalId: decision.goalId, outcome: decision.outcome, delivered: decision.delivered, note: decision.note }, at); if (decision.delivered) void this.shell.host.bus.emit('companion_emergence', { id: decision.goalId, reason: '自主目标推进', text: decision.note, strength: 'proactive', channelId: this.shell.currentChannelId() }); } } catch (error) { this.shell.trace.append('goal_autonomy_failed', { message: error instanceof Error ? error.message : String(error) }, at); } }
+  goalStatus(goalId: string): { at: number; outcome: string; delivered: boolean; note: string } | undefined { return this.read().goalStatus?.[goalId]; } goalHistory(): Array<{ goalId: string; at: number; outcome: string; delivered: boolean; note: string }> { return this.read().goalHistory ?? []; }
+  private async advanceGoals(at: number, state: LifeState): Promise<void> { try { const decisions = await advanceActiveGoals({ goals: (this.shell as unknown as { goals(): import('cogmem').GoalBook }).goals(), projectId: this.shell.config.projectId, now: at, admit: (candidates) => this.shell.proactivity.admit(candidates, at) }); state.goalStatus ??= {}; state.goalHistory ??= []; for (const decision of decisions) { state.goalStatus[decision.goalId] = { at, outcome: decision.outcome, delivered: decision.delivered, note: decision.note }; state.goalHistory.push({ goalId: decision.goalId, ...state.goalStatus[decision.goalId] }); if (state.goalHistory.length > 200) state.goalHistory = state.goalHistory.slice(-200); this.shell.trace.append('goal_autonomy', { goalId: decision.goalId, outcome: decision.outcome, delivered: decision.delivered, note: decision.note }, at); if (decision.delivered) void this.shell.host.bus.emit('companion_emergence', { id: decision.goalId, reason: '自主目标推进', text: decision.note, strength: 'proactive', channelId: this.shell.currentChannelId() }); } } catch (error) { this.shell.trace.append('goal_autonomy_failed', { message: error instanceof Error ? error.message : String(error) }, at); } }
   private quiet(at: number): boolean {
     const configured = this.shell.config.quiet;
     const window = configured && typeof configured === 'object' ? configured : { startHour: 22, endHour: 6 };
@@ -140,7 +140,7 @@ export class LifeLoop {
   private read(): LifeState {
     try {
       const parsed = existsSync(this.path) ? JSON.parse(readFileSync(this.path, 'utf8')) as Partial<LifeState> : {};
-      return { lastRunAt: Number(parsed.lastRunAt ?? 0), cursor: Number(parsed.cursor ?? 0), entries: Array.isArray(parsed.entries) ? parsed.entries : [], day: String(parsed.day ?? ''), spent: Number(parsed.spent ?? 0), sourceIndex: Number(parsed.sourceIndex ?? 0), ...(parsed.goalStatus && typeof parsed.goalStatus === 'object' ? { goalStatus: parsed.goalStatus } : {}) };
+      return { lastRunAt: Number(parsed.lastRunAt ?? 0), cursor: Number(parsed.cursor ?? 0), entries: Array.isArray(parsed.entries) ? parsed.entries : [], day: String(parsed.day ?? ''), spent: Number(parsed.spent ?? 0), sourceIndex: Number(parsed.sourceIndex ?? 0), ...(parsed.goalStatus && typeof parsed.goalStatus === 'object' ? { goalStatus: parsed.goalStatus } : {}), ...(Array.isArray(parsed.goalHistory) ? { goalHistory: parsed.goalHistory } : {}) };
     } catch {
       return { lastRunAt: 0, cursor: 0, entries: [], day: '', spent: 0, sourceIndex: 0 };
     }
