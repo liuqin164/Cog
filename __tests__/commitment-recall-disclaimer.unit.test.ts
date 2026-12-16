@@ -25,9 +25,28 @@ describe('a memory disclaimer is not a promise', () => {
     expect(recognizeCommitments({ text, role: 'assistant', occurredAt: NOW })).toEqual([]);
   });
 
+  test('negated conditions, interrogatives, and comma inheritance stay honest', () => {
+    const rec = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' });
+    expect(rec('没收到的话，我马上联系你。')[0]?.dueCondition).toContain('没收到的话');
+    expect(rec('不方便的话，我明天把合同寄给你。')[0]?.dueCondition).toContain('不方便的话');
+    expect(rec('你确认后，我就把合同寄给你。')[0]?.dueCondition).toContain('确认后');
+    expect(rec('确认后，我马上发货。')[0]?.dueCondition).toContain('确认后');
+    expect(rec('我明天有空的话，我把合同寄给你。')[0]?.dueCondition).toContain('有空的话');
+    expect(rec('你收到后我该怎么做')).toEqual([]);
+    expect(rec('你确认后我会收到哪些东西')).toEqual([]);
+    for (const text of ['你确认后我该不该发货', '你确认后我几点发货', '你确认后我几号发货', '你确认后我要发几份', '你确认后我要发几个']) expect(rec(text)).toEqual([]);
+    for (const text of ['你确认后我几个小时内发货', '你确认后我几个钟头内发货', '你确认后我几个工作日内发货']) expect(rec(text)[0]?.dueCondition).toContain('确认后');
+  });
+
   test('date or topic 的话 does not suppress a genuine promise', () => {
     for (const text of ['合同的话我周四寄给你。', '我明天的话会把合同寄给你。']) {
       expect(recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toHaveLength(1);
+    }
+  });
+
+  test('an assistant invitation to tell more is not a promise', () => {
+    for (const text of ['常客来了聊新书，是店里最舒服的那种热闹。聊到最后有落到哪几本上吗？要是有人推荐了哪本你也没读过的，回头也可以跟我说说。', '有需要的话随时找我。', '回头也可以跟我聊聊。']) {
+      expect(recognizeCommitments({ text, role: 'assistant', occurredAt: NOW })).toEqual([]);
     }
   });
 

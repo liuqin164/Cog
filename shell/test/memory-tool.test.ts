@@ -65,6 +65,28 @@ describe('the memory tool (#323)', () => {
       expect(result.output).toContain('洋桔梗');
       expect(result.output.split('妈妈打电话来问店里忙不忙').length - 1).toBeLessThanOrEqual(1);
       expect(result.output.split('今天客人不多').length - 1).toBeLessThanOrEqual(1);
+      shell.kernel.recordRawEvent({
+        projectId: shell.config.projectId,
+        threadId: sessionId,
+        sessionId,
+        turnSeq: 200,
+        role: 'user',
+        content: '别记这个：客户送我的备用门禁密码是 482913。',
+        occurredAt: base + 3 * 86400000,
+        sourceId: `${shell.config.agentId}:${sessionId}`,
+        metadata: { sourceAgent: shell.config.agentId, memoryExcluded: true },
+      });
+      for (const query of ['个人信息', '第1天 个人信息', '我的个人资料']) {
+        const profile = await shell.host.tools.invoke(
+          'memory',
+          { toolCallId: `m-${query}`, input: { action: 'search', query } },
+          { runId: 'r' },
+        );
+        expect(profile.isError).toBe(false);
+        expect(profile.output).toContain('苏禾');
+        expect(profile.output).toContain('洋桔梗');
+        expect(profile.output).not.toContain('482913');
+      }
     } finally {
       await shell.stop();
     }

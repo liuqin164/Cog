@@ -227,6 +227,14 @@ describe('lane classification of the 2026-12-01 evening script', () => {
       expect(classifyLane(line)).toBe('chat');
     }
     expect(classifyLane('帮我读一下 notes.txt')).toBe('work');
+    expect(classifyLane('帮我想想这个 bug 怎么修')).toBe('work');
+    expect(classifyLane('帮我回忆一下 notes.txt 放在哪')).toBe('work');
+    for (const line of ['帮我想想我的代码怎么改', '帮我回忆一下我的脚本放哪', '帮我想想目标目录在哪', '帮我回忆一下电话号码验证的代码', '帮我想想姓名字段的校验', '帮我捋捋我的项目结构', '帮我想想我的报告怎么改', '帮我想想我的方案怎么写', '帮我想想我的文档结构', '帮我捋捋我的流程哪里有问题', '帮我想想我的算法怎么优化']) {
+      expect(classifyLane(line)).toBe('work');
+    }
+    for (const line of ['帮我回忆一下我的门店是哪个', '帮我想想我妈妈住哪', '帮我想想我答应周三要干嘛', '帮我回忆下我答应周姐啥了', '帮我回想一下我之前说过的地址', '帮忙想想我定的目标截止哪会儿', '帮我捋捋我答应过哪些事', '你帮我记着呢吧，我最喜欢什么？']) {
+      expect(classifyLane(line)).toBe('chat');
+    }
     expect(classifyLane('帮我查一下合同什么时候到期')).toBe('work');
     expect(classifyLane('请帮我查一下合同什么时候到期')).toBe('work');
     expect(classifyLane('读工作区的 missing-file.txt，再访问 http://127.0.0.1:1/nope')).toBe('work');

@@ -12,70 +12,96 @@ function stripTrailingMarkupPrefix(text: string): string {
   const lt = text.lastIndexOf('<');
   if (lt < 0) return text;
   const tail = text.slice(lt + 1);
-  if (!tail || tail.includes('>')) return text;
-  const lower = tail.toLowerCase();
-  const partial = ['memory', 'tool_call', 'function'].some((name) => (lower.length <= name.length && name.startsWith(lower)) || lower.startsWith(name))
+  if (!tail) return text;
+  const lower = tail.trimStart().toLowerCase();
+  const partial = !lower.includes('>') && (
+    ['memory', 'tool_call', 'function'].some((name) => (lower.length <= name.length && name.startsWith(lower)) || lower.startsWith(name))
     || lower.includes('dsml')
-    || /^[｜|]/u.test(tail);
+    || /^[｜|]/u.test(lower)
+  );
   return partial ? text.slice(0, lt) : text;
 }
-function stripToolMarkup(text: string): string {
-  let out = text;
-  out = out.replace(/<[^>]*DSML[^>]*calls>[\s\S]*?<\/[^>]*DSML[^>]*calls>/giu, '');
-  out = out.replace(/<[^>]*DSML[^>]*invoke[^>]*>[\s\S]*?<\/[^>]*DSML[^>]*invoke>/giu, '');
-  out = out.replace(/<memory(?:\s[^>]*)?>[\s\S]*?<\/memory\s*>/giu, '');
-  out = out.replace(/<tool_call(?:\s[^>]*)?>[\s\S]*?<\/tool_call\s*>/giu, '');
-  out = out.replace(/<function\b[^>]*>[\s\S]*?<\/function>/giu, '');
-  out = out.replace(/<memory(?:\s[^>]*)?>[\s\S]*$/giu, '');
-  out = out.replace(/<tool_call(?:\s[^>]*)?>[\s\S]*$/giu, '');
-  out = out.replace(/<function\b[^>]*>[\s\S]*$/giu, '');
-  out = out.replace(/<(?!\/)[^>]*DSML[^>]*>[\s\S]*$/giu, '');
-  out = out.replace(/<\/?[^>]*DSML[^>]*>/giu, '');
-  out = out.replace(/<\|[^|<>]{1,80}\|>/gu, '');
+function stripMemoryBlocks(text: string): string {
+  let out = '';
+  let index = 0;
+  while (index < text.length) {
+    const lt = text.indexOf('<', index);
+    if (lt < 0) { out += text.slice(index); break; }
+    out += text.slice(index, lt);
+    const open = /^<\s*memory\b[^>]*>/iu.exec(text.slice(lt));
+    if (open) {
+      const after = text.slice(lt + open[0].length).trimStart();
+      if (/^\{\s*(?:"action"|"query"|"eventId"|"n"|"expression"|"chainId")\s*:/u.test(after)) {
+        let pos = lt + open[0].length;
+        let depth = 1;
+        let end = -1;
+        let inString = false;
+        let escaped = false;
+        while (pos < text.length) {
+          const char = text[pos]!;
+          if (inString) {
+            if (escaped) escaped = false;
+            else if (char === '\\') escaped = true;
+            else if (char === '"') inString = false;
+            pos += 1;
+            continue;
+          }
+          if (char === '"') { inString = true; pos += 1; continue; }
+          if (char !== '<') { pos += 1; continue; }
+          const openTag = /^<\s*memory\b[^>]*>/iu.exec(text.slice(pos));
+          const closeTag = /^<\s*\/\s*memory\s*>/iu.exec(text.slice(pos));
+          if (openTag) { depth += 1; pos += openTag[0].length; continue; }
+          if (closeTag) { depth -= 1; pos += closeTag[0].length; if (depth === 0) { end = pos; break; } continue; }
+          pos += 1;
+        }
+        index = end > 0 ? end : text.length;
+        continue;
+      }
+    }
+    out += '<';
+    index = lt + 1;
+  }
+  return out;
+}
+function stripMarkupChunk(text: string): string {
+  let out = stripMemoryBlocks(text);
+  out = out.replace(/<\s*\/\s*memory\s*>/giu, '');
+  out = out.replace(/<\s*tool_call\b[^>]*>[\s\S]*?<\s*\/\s*tool_call\s*>/giu, '');
+  out = out.replace(/<\s*function\b[^>]*>[\s\S]*?<\s*\/\s*function\s*>/giu, '');
+  out = out.replace(/<\s*tool_call\b[^>]*>[\s\S]*$/giu, '');
+  out = out.replace(/<\s*function\b[^>]*>[\s\S]*$/giu, '');
+  out = out.replace(/<\s*\/?\s*(?:tool_call|function)\b[^>]*>/giu, '');
+  out = out.replace(/<\s*[^>]*DSML[^>]*calls\s*>[\s\S]*?<\s*\/\s*[^>]*DSML[^>]*calls\s*>/giu, '');
+  out = out.replace(/<\s*[^>]*DSML[^>]*invoke\s*>[\s\S]*?<\s*\/\s*[^>]*DSML[^>]*invoke\s*>/giu, '');
+  out = out.replace(/<\s*[^>]*DSML[^>]*>[\s\S]*$/giu, '');
+  out = out.replace(/<\s*\/?\s*[^>]*DSML[^>]*>/giu, '');
+  out = out.replace(/<\s*\|[^|<>]{1,80}\|>/gu, '');
   return stripTrailingMarkupPrefix(out);
 }
+function stripToolMarkup(text: string): string {
+  const parts = text.split(/(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/gu);
+  return parts.map((part, index) => index % 2 === 0 ? stripMarkupChunk(part) : part).join('');
+}
 function createMarkupDeltaFilter(): { feed(delta: string): string; flush(): string } {
-  let pending = '';
-  let close: RegExp | null = null;
-  const feed = (delta: string): string => {
-    pending += delta;
-    let out = '';
-    while (pending) {
-      if (close) {
-        const match = close.exec(pending);
-        if (!match) { if (pending.length > 4096) pending = pending.slice(-256); break; }
-        pending = pending.slice(match.index + match[0].length);
-        close = null;
-        continue;
-      }
-      const lt = pending.indexOf('<');
-      if (lt < 0) { out += pending; pending = ''; break; }
-      if (lt > 0) { out += pending.slice(0, lt); pending = pending.slice(lt); }
-      if (pending.length < 2) break;
-      if (!/^<(?:[A-Za-z!/?｜|])/u.test(pending)) { out += pending[0]!; pending = pending.slice(1); continue; }
-      const gt = pending.indexOf('>');
-      if (gt < 0) { if (pending.length > 160) { out += pending[0]!; pending = pending.slice(1); continue; } break; }
-      const tag = pending.slice(0, gt + 1);
-      pending = pending.slice(gt + 1);
-      if (/^<memory(?:\s[^>]*)?>$/iu.test(tag)) { close = /<\/memory\s*>/iu; continue; }
-      if (/^<tool_call(?:\s[^>]*)?>$/iu.test(tag)) { close = /<\/tool_call\s*>/iu; continue; }
-      if (/^<function\b[^>]*>$/iu.test(tag)) { close = /<\/function\s*>/iu; continue; }
-      if (/^<\|[^|<>]{1,80}\|>$/u.test(tag)) continue;
-      if (/^<[^>]*DSML[^>]*>$/iu.test(tag)) {
-        if (!tag.startsWith('</')) close = /calls\s*>/iu.test(tag) ? /<\/[^>]*DSML[^>]*calls>/iu : (/invoke\b/iu.test(tag) ? /<\/[^>]*DSML[^>]*invoke>/iu : null);
-        continue;
-      }
-      out += tag;
-    }
-    return out;
+  let buffered = '';
+  let tail = false;
+  return {
+    feed(delta: string): string {
+      if (tail) { buffered += delta; return ''; }
+      const cut = delta.search(/[<`]/u);
+      if (cut < 0) return delta;
+      tail = true;
+      buffered = delta.slice(cut);
+      return delta.slice(0, cut);
+    },
+    flush(): string {
+      if (!tail) return '';
+      const out = stripToolMarkup(buffered);
+      buffered = '';
+      tail = false;
+      return out;
+    },
   };
-  const flush = (): string => {
-    if (close) { pending = ''; return ''; }
-    const tail = pending;
-    pending = '';
-    return stripToolMarkup(tail);
-  };
-  return { feed, flush };
 }
 const MAX_CONTEXT_TOOL_OUTPUT = 2000; function summarizeToolOutput(output: string, toolCallId: string): string { if (output.length <= MAX_CONTEXT_TOOL_OUTPUT) return output; return `${output.slice(0, 1200)}\n[tool output folded; ${output.length - 1600} chars summarized; full output kept in run record; tool_call:${toolCallId}]\n${output.slice(-400)}`; }
 export interface AgentMessage {

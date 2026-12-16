@@ -170,6 +170,36 @@ describe('mg provider streaming', () => {
     }
   });
 
+  test('nested, spaced, code, prose, and split markup stay consistent', async () => {
+    const cases: Array<{ name: string; chunks: string[]; expected: string }> = [
+      { name: 'nested memory', chunks: ['<memory>{"action":"search","query":"<memory>{\\"action\\":\\"search\\"}</memory>"}</memory>后文'], expected: '后文' },
+      { name: 'memory key order', chunks: ['<memory>{"query":"x","action":"search"}</memory>后文'], expected: '后文' },
+      { name: 'memory close in string', chunks: ['<memory>{"action":"search","query":"a</memory>b"}</memory>后文'], expected: '后文' },
+      { name: 'spaced memory', chunks: ['< memory >{"action":"search"}</ memory >后文'], expected: '后文' },
+      { name: 'split memory', chunks: ['前文<mem', 'ory>', '{"action":"search"}', '</mem', 'ory>后文'], expected: '前文后文' },
+      { name: 'prose tag', chunks: ['标签 <memory> 用来记东西'], expected: '标签 <memory> 用来记东西' },
+      { name: 'inline code', chunks: ['写法是 `<memory>{"action":"search"}</memory>` 这种'], expected: '写法是 `<memory>{"action":"search"}</memory>` 这种' },
+      { name: 'code fence', chunks: ['```\n<memory>{"action":"search"}</memory>\n```'], expected: '```\n<memory>{"action":"search"}</memory>\n```' },
+    ];
+    for (const [index, item] of cases.entries()) {
+      const endpoint = startSse([
+        ...item.chunks.map((chunk) => delta(chunk)),
+        JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+        '[DONE]',
+      ]);
+      const bus = new EventBus();
+      const updates = recordEvents(bus, ['message_update']);
+      const trace = new TraceLog(makeTempDir());
+      try {
+        const summary = await runtime(bus, providerAt(endpoint.baseUrl), trace).run({ runId: `r6-${index}`, sessionId: `s6-${index}`, userText: 'hi' });
+        expect(summary.assistantText).toBe(item.expected);
+        expect(updates.map((event) => event.payload.delta).join('')).toBe(item.expected);
+      } finally {
+        endpoint.stop();
+      }
+    }
+  });
+
   test('unclosed tool markup is removed and a markup-only reply falls back honestly', async () => {
     for (const [index, payload] of ['<memory>{"action":"search","query":"x"}', '<DSML calls>\n<DSML invoke name="x">y'].entries()) {
       const endpoint = startSse([

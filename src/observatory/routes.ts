@@ -290,8 +290,8 @@ export function createObservatoryRoutes(
     const avatar = options.companionAvatar?.() ?? 'C';
     const tokenPath = options.dataDir ? observatoryTokenPath(resolve(options.dataDir)) : undefined;
     const data = JSON.stringify({ name, avatar, ...(tokenPath ? { tokenPath } : {}) }).replace(/</gu, '\\u003c');
-    const tabs = (group: ObservatoryUiGroup) => grouped[group].map((slot) => `<button class="nav-item" id="tab-${slot.id}" role="tab" aria-controls="view-${slot.id}" aria-selected="false">${slot.label}</button>`).join('');
-    const tabbar = (group: ObservatoryUiGroup) => grouped[group].map((slot) => `<button${group === 'chat' ? ' class="tabbar-group" data-group="chat"' : ''} data-view="${slot.id}">${slot.label}</button>`).join('');
+    const tabs = (group: ObservatoryUiGroup) => grouped[group].map((slot) => `<button class="nav-item" id="tab-${slot.id}" role="tab" aria-controls="view-${slot.id}" aria-selected="false"><span data-i18n="slot_${slot.id}">${slot.label}</span></button>`).join('');
+    const tabbar = (group: ObservatoryUiGroup) => grouped[group].map((slot) => `<button${group === 'chat' ? ' class="tabbar-group" data-group="chat"' : ''} data-view="${slot.id}"><span data-i18n="slot_${slot.id}">${slot.label}</span></button>`).join('');
     html = html
       .replace(/<!--ui:(tabs|tabbar):(chat|memory|settings)-->/gu, (_, kind: string, group: ObservatoryUiGroup) => (kind === 'tabs' ? tabs : tabbar)(group))
       .replace('<!--ui:views-->', slots.map((slot) =>

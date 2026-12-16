@@ -129,7 +129,7 @@ describe('web channel plugin (F12)', () => {
       const mainViews = ['chat', 'starmap', 'classification', 'soul', 'channels'];
       const navGroups = Object.fromEntries([...shellPage.matchAll(/<div class="nav-group" data-group="([^"]+)">([\s\S]*?)<\/div>/gu)]
         .map((match) => [match[1], match[2]]));
-      expect(navGroups.chat).toContain('>对话</button>');
+      expect(navGroups.chat).toContain('data-i18n="slot_chat">对话</span>');
       expect(navGroups.memory).toContain('>记忆</span>');
       expect(navGroups.settings).toContain('>设置</span>');
       const navTabs = [navGroups.chat, navGroups.memory, navGroups.settings]
@@ -140,7 +140,7 @@ describe('web channel plugin (F12)', () => {
       expect([...navGroups.chat.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['chat']);
       expect([...navGroups.memory.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['life', 'emotion', 'profile', 'search', 'starmap', 'classification']);
       expect([...navGroups.settings.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['channels', 'soul']);
-      const tabbarGroups = [...shellPage.matchAll(/<button class="tabbar-group" data-group="([^"]+)"(?: data-view="([^"]+)")?>([^<]+)<\/button>/gu)]
+      const tabbarGroups = [...shellPage.matchAll(/<button class="tabbar-group" data-group="([^"]+)"(?: data-view="([^"]+)")?[^>]*>(?:<span[^>]*>)?([^<]+)(?:<\/span>)?<\/button>/gu)]
         .map((match) => ({ group: match[1], view: match[2] as string | undefined, label: match[3] }));
       expect(tabbarGroups).toEqual([
         { group: 'chat', view: 'chat', label: '对话' },

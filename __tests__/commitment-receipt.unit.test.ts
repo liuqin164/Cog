@@ -298,6 +298,26 @@ describe('the immediate commitment receipt', () => {
     expect(result.receipt?.owner).toBe('agent');
   });
 
+  test('a conditional promise receipt carries its condition and offers create none', async () => {
+    const { backend } = fresh();
+    const conditional = await say(backend, 'receipt-conditional-0314', '明天有空的话，我把合同寄给你。');
+    expect(conditional.receipt?.kind).toBe('commitment');
+    expect(conditional.receipt?.dueAt).toBeUndefined();
+    expect(conditional.receipt?.dueCondition).toContain('有空的话');
+    expect(conditional.receipt?.text).toContain('有空的话');
+    const arrived = await say(backend, 'receipt-condition-event-0314', '收到货款后我马上发货。');
+    expect(arrived.receipt?.dueCondition).toContain('收到货款后');
+    expect(arrived.receipt?.dueAt).toBeUndefined();
+    const cross = await say(backend, 'receipt-condition-cross-0314', '等审批通过后，我安排付款。');
+    expect(cross.receipt?.dueCondition).toContain('审批通过后');
+    expect(cross.receipt?.dueAt).toBeUndefined();
+    const listener = await say(backend, 'receipt-condition-listener-0314', '你确认后我就把合同寄给你。');
+    expect(listener.receipt?.dueCondition).toContain('确认后');
+    expect(listener.receipt?.dueAt).toBeUndefined();
+    const offer = await say(backend, 'receipt-offer-0314', '要不我帮你把合同寄了吧。');
+    expect(offer.receipt).toBeUndefined();
+  });
+
   test('a promise in its own sentence after a conditional still counts', async () => {
     const { backend } = fresh();
     const result = await say(backend, 'receipt-after-conditional', '如果这周来不及就算了。我明天把文件发你。');

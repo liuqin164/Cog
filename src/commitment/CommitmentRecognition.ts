@@ -36,13 +36,14 @@ const REQUEST = /(需要你|要你|请你|麻烦你|求你|^给我(?!们))/u;
 const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(?:没有|没找到)|没有关于.{0,20}的(?:记录|信息)|只有你之前让我记下的)/u;
 const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|我记着这件事|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|我这边只跟着|只跟着|时间和你确认|我把时间|我这边只看到|我就知道|下一条递|改字命令|两条都改完|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接)/u;
 const AMBIGUITY_ASIDE = /(?:日期|时间|哪一天).{0,8}先跟你确认/u;
-const OFFER_CUE = /(要的话|需要的话|想要的话|(?:要|想|需要)(?:问|看|说|聊|查|找|改|用)[^，。；;！？!?]{0,4}的话|有(?:什么|啥|问题|需要|事)[^，。；;！？!?]{0,4}的话)/u;
+const OFFER_CUE = /(要的话|需要的话|想要的话|(?:要|想|需要)(?:问|看|说|聊|查|找|改|用)[^，。；;！？!?]{0,4}的话|有(?:什么|啥|问题|需要|事)[^，。；;！？!?]{0,4}的话|要不(?:我|还是我|我来)|不如(?:我|让我))/u;
+const AGENT_LISTEN_OFFER = /(?:回头|以后|之后|随时|再|也可以|可以|有空|需要时)[^。！？!?]{0,12}(?:跟我说|跟我讲|告诉我|问我|找我|联系我|聊聊|说说)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
 const THIRD_PARTY = /(他|她|他们|她们|客服|对方|供应商|房东|同事|朋友|商家|银行|平台|卖家|买家)(说|答应|承诺|表示|称|会|将|said|promised)/i;
 const AGENT_RECEIVES_ACTION = /(?:发|交|送|寄|转|回复|答复|告诉|通知|上传|更新|补|还)(?:给)?我(?=$|[，,。.!！?？\s）)]|吧|啊|呢|啦|呀|哈|嘛|哦|噢|哟)/u;
 const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|告诉|还|退|付|赔|补|借|送|寄|转|交|send|reply|answer|contact)(我|你|me|you)/i;
 const RELATIVE_DURATION = /(?:(?:[\d一二三四五六七八九十两]+\s*)?半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*(?:分钟|分)|[\d一二三四五六七八九十两]+\s*个?\s*半\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*个?\s*(?:小时|钟头))(?:后|之后|以后|之内|以内)/u;
-const CONDITION = /(发货|到货|收到|收货|开(?:周会|会|工|庭)|开完会|会议结束|签约|审批通过|确认后)(之?后|以后|后)/;
+const CONDITION = /((?:发货|到货|收到|收货|开(?:周会|会|工|庭)|开完会|会议结束|签约|审批通过|确认)(?:[^，。；;！？!?]{0,8})?(?:之?后|以后|后)|(?:没|未|不)?(?:有空|方便|来得及|下雨|不下雨|确认|完成|结束|收到|到货|发货|通过|签约|有时间|忙完|回来|到家|成功|批准|批下来)[^，。；;！？!?]{0,8}的话)/u;
 const SUBJECTLESS_TIME = /^\s*(?:大后天|后天|明天|明早|明晚|下周[一二三四五六日天]?|下个?月|这周[一二三四五六日天]?|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|今晚|今早|上午|下午|晚上|每天|每日|每月|每个月|每年|\d{1,2}\s*点|\d+\s*分钟)/u;
 const JA_FUTURE = /(明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:月|火|水|木|金|土|日)曜日|までに|つもり|予定|します|する|後で|あとで|すぐ)/u;
 const JA_ACTION = /(送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告)/u;
@@ -102,8 +103,7 @@ function proseOf(clause: string): string { return clause
     .replace(/“[^”]*”/gu, '')
     .replace(/"[^"]*"/gu, '');
 }
-function isQuestion(clause: string): boolean { const text = clause.replace(/https?:\/\/[!-~]+/giu, ''); return /[？?]/u.test(text) || /(吗|呢|么|か)\s*$/u.test(text) || QUESTION_START.test(text);
-}
+function isQuestion(clause: string): boolean { const text = clause.replace(/https?:\/\/[!-~]+/giu, ''); if (/[？?]/.test(text) || /(吗|呢|么|か)\s*$/.test(text)) return true; if (QUESTION_START.test(text) && !/(?:怎|什么|哪|谁|为什么|几时|多少|如何|要不要|能不能|可不可以|是不是|好不好|该不该|有没有|行不行|对不对|几(?:点|号|份|时|次)|几个(?![^，。；;！？!?]{0,8}内)|几[天周月年](?!内))/u.test(text) && /(?:后|以后|之后|的话)\s*[，,]?\s*我/u.test(text)) return false; return QUESTION_START.test(text); }
 function isRefused(clause: string): boolean { return isQuestion(clause)
     || REQUEST.test(clause)
     || RECALL_DISCLAIMER.test(clause)
@@ -367,9 +367,12 @@ export function recognizeCommitments(input: { text: string;
   if (roleOwner === 'user' && /(?:不用|不要|别|无需)(?:再)?提醒(?:我)?\s*[。！!]?$/u.test(text.trim()) && !/(?:太早|提前|早了)/u.test(input.text)) return out; if (roleOwner === 'user' && /(?:膝盖|腿|脚|身体|年糕|猫)[^。！？!?]*(?:没事|没问题|正常|还好|不错)/u.test(text) && !/(?:提醒我|帮我记|记一下|记下|记着|记住)/u.test(input.text)) return out;
   const clauses = clausesOf(text);
   let inheritedDay: string | undefined;
+  let inheritedCondition: string | undefined;
   let lastSignalIndex = -1;
   let lastSignalClause = -1;
   for (let index = 0; index < clauses.length; index += 1) { const clause = clauses[index]!;
+    const priorCondition = inheritedCondition;
+    inheritedCondition = undefined;
     const prose = proseOf(clause);
     const previous = index > 0 ? clauses[index - 1]! : '';
     const merged = SUBJECTLESS_TIME.test(prose) && previous !== '' && !FUTURE.test(proseOf(previous)) && /\d/u.test(previous);
@@ -384,7 +387,12 @@ export function recognizeCommitments(input: { text: string;
     const screened = recordRequest
       ? prose.replace(/^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记得|记一下|记下|记着|记住|记录一下)\s*[：:，,]?\s*/u, '')
       : prose;
+    const clauseCondition = CONDITION.exec(dueText)?.[0];
+    const conditionRemainder = clauseCondition === undefined ? 'x' : prose.replace(CONDITION, '').replace(TIME_HEAD, '').replace(/[我你您咱\s，,、等到]|明天|今天|后天|大后天|今晚|明早|明晚|上午|下午|晚上|早上|本周|这周|下周|月底|下个月/gu, '');
+    const conditionOnly = clauseCondition !== undefined && /(?:后|以后|之后|的话)\s*$/u.test(prose) && conditionRemainder === '';
+    if (conditionOnly && !HYPOTHETICAL.test(prose) && index < clauses.length - 1) { inheritedCondition = clauseCondition; continue; }
     if (isRefused(screened)) continue;
+    const effectiveCondition = priorCondition && !CONDITION.test(dueText) ? priorCondition : undefined;
     const explicitFuture = /(?:明天|后天|下周|这周|本月|月底|下个月|今晚|明早|稍后|马上|待会|(?:这|本|下)(?:周|星期|礼拜)|\d{1,2}[:：]\d{2}|[一二三四五六七八九十两\d]{1,3}\s*点|上午|下午|早上|晚上)/u.test(prose);
     const explicitPast = /(?:上周|上星期|上礼拜|先週|先々週|昨天|前天|一昨日|去年|昨年|刚才|刚刚|那天|那次|当时|小时候)/u.test(prose) && !/(?:明天|后天|下周|这周|本月|月底|下个月|今晚|明早|稍后|马上|待会|(?:这|本|下)(?:周|星期|礼拜))/u.test(prose) && !/(?:打算|准备|计划|决定|安排|需要|必须|应该|将会|将要|提醒我|记得|答应|约(?:好)?|负责|要去|要交|要做|要发|要写|要寄|要整理|要见|要开|得去|得交|得做|得发|得写|得寄|得整理|会去|会交|会做|会发|会写|会寄|会整理|会开)/u.test(prose);
     const habitStatement = /(?:每(?:天|日|周|星期|礼拜|月|年)).{0,10}(?:都|总是|经常|通常|平时|一般|向来|一向|每逢)|^(?:每逢|平时|通常|一般|向来|一向|经常)/u.test(prose) && !/(?:要|得|会|必须|需要|答应|提醒我|记着|记下|记住)/u.test(prose);
@@ -415,7 +423,7 @@ export function recognizeCommitments(input: { text: string;
       continue;
     }
     if (roleOwner === 'agent' && /(?:了|过)(?:一遍|一下|完了)?[：:。！？!?]?\s*$/u.test(prose) && !/(?:会|将|打算|准备|明天|下周|回头|稍后|今晚|今夜|明早|明晚|本周|这周|月底|下个月|周[一二三四五六日天]|星期[一二三四五六日天]|待会|一会儿|马上|(?:^|[，,\s])我要)/u.test(prose)) continue;
-    if (roleOwner === 'agent' && (META_EXPLANATION.test(prose) || AMBIGUITY_ASIDE.test(prose))) continue;
+    if (roleOwner === 'agent' && (META_EXPLANATION.test(prose) || AMBIGUITY_ASIDE.test(prose) || AGENT_LISTEN_OFFER.test(prose))) continue;
     if (roleOwner === 'user' && THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       emit({ owner: 'third-party', content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: 'tentative', });
       continue;
@@ -425,7 +433,7 @@ export function recognizeCommitments(input: { text: string;
     const subjectDroppedChinese = roleOwner === 'user' && ((SUBJECTLESS_TIME.test(screened) && FUTURE.test(screened) && ACTION.test(screened)) || (RELATIVE_DURATION.test(prose) && ACTION.test(prose)) || (/^(?:每|每个)(?:周|星期|天|日|月|年)/u.test(prose) && ACTION.test(prose)));
     const firstPerson = FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose) || subjectDroppedJapanese || subjectDroppedChinese;
     if (roleOwner === 'agent' && AGENT_RECEIVES_ACTION.test(prose)) continue;
-    if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose) || RELATIVE_DURATION.test(prose)) && ACTION.test(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
+    if (firstPerson && (FUTURE.test(prose) || CONDITION.test(prose) || RELATIVE_DURATION.test(prose) || Boolean(effectiveCondition)) && ACTION.test(prose)) { const due = parseCommitmentDue(effectiveCondition ? `${effectiveCondition} ${dueText}` : dueText, input.occurredAt, input.timeZone);
       emit({ owner: roleOwner, content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: due.dueCondition ? 'tentative' : 'explicit', ...(/(?:每周|每星期|每个星期|每礼拜)/u.test(prose) ? { recurrenceDays: 7 } : (/(?:每天|每日|每早|每晚)/u.test(prose) ? { recurrenceDays: 1 } : (/(?:每月|每个月)/u.test(prose) ? { recurrenceMonths: 1, recurrenceDay: chineseNumber(/(?:每月|每个月)\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(prose)?.[1] ?? '1') } : (/(?:每年)/u.test(prose) ? { recurrenceYears: 1, recurrenceMonth: chineseNumber(/(?:每年)\s*([\d一二三四五六七八九十两]{1,2})\s*月/u.exec(prose)?.[1] ?? '1'), recurrenceDay: chineseNumber(/(?:每年)\s*[\d一二三四五六七八九十两]{1,2}\s*月\s*([\d一二三四五六七八九十两]{1,3})\s*[日号]/u.exec(prose)?.[1] ?? '1') } : {})))), ...(RELATIVE_DURATION.test(prose) ? { relativeMinutes: true } : {}), });
     } }
   return out.filter((signal) => !/^(?:(?:明天|今天|后天|下周|这周|回头|以后|改天|待会|稍后|晚点|等会)\s*)?(?:继续|再说|再聊|再弄|再看|看看|处理|弄|做|写|说)\s*(?:吧|啊|了)?$/u.test(signal.content.trim()) && !(/(?:提醒我|记着|记一下|记下|记住|帮我记)/u.test(signal.content) && signal.owner === 'user' && signal.dueAt !== undefined && /(?:下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天])/u.test(signal.content) && !/(?:\d{1,2}\s*[:：]\s*\d{2}|[一二三四五六七八九十两\d]+\s*点|分钟|小时)/u.test(signal.content)));

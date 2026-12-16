@@ -1,5 +1,4 @@
 import * as THREE from './three.bundle.js';
-
 const STAR_ROLES = [
   { id: 'rule', label: '规矩', color: '#e0655f' },
   { id: 'soul', label: '灵魂', color: '#e6c26e' },
@@ -15,7 +14,6 @@ const SOUL_KINDS = new Set(['identity', 'persona', 'belief']);
 const PROMISE_KINDS = new Set(['commitment', 'promise', 'commitments', 'promises']);
 const INTENT_KINDS = new Set(['intention', 'intent', 'plan', 'planning', 'goal', 'goals', 'task']);
 const EXPERIENCE_TYPES = new Set(['episode', 'action', 'raw_event', 'event', 'cluster', 'correction']);
-
 function roleOf(node) {
   if (node.role && ROLE_COLOR[node.role]) return node.role;
   const kind = String(node.memoryKind || (node.type === 'memoryKind' ? node.label : '') || '').trim().toLowerCase();
@@ -26,12 +24,10 @@ function roleOf(node) {
   if (EXPERIENCE_TYPES.has(node.type)) return 'experience';
   return 'ordinary';
 }
-
 const colorFor = (node) => ROLE_COLOR[roleOf(node)];
 const SERIES_COLORS = ['#e6c26e', '#4fb286', '#6aa8d8', '#e0655f', '#b08fd4', '#8fa3b8', '#d9a441', '#7fc7cf'];
 const DEMO_SOURCE = 'demo';
 const MOBILE_L1_LIMIT = 3000;
-
 const state = {
   demo: false,
   nodeIndex: new Map(),
@@ -66,7 +62,6 @@ const state = {
   mobile: matchMedia('(max-width: 900px)').matches,
   reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
-
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, children = []) => {
   const node = document.createElement(tag);
@@ -86,7 +81,6 @@ function soulTokens(text) {
   return Math.ceil(units);
 }
 const stamp = (ms) => (ms ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : '—');
-
 function api(path, params = {}) {
   const url = new URL(`./${path.replace(/^\//, '')}`, location.href);
   for (const [key, value] of Object.entries(params)) {
@@ -98,11 +92,9 @@ function api(path, params = {}) {
     return body;
   });
 }
-
 const WRITE_TOKEN_KEY = 'observatory-write-token';
 let writeToken = sessionStorage.getItem(WRITE_TOKEN_KEY) || null;
 const writeTokenHint = () => `配对码在安装或启动输出里；也可粘贴 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容。`;
-
 async function postJson(path, body) {
   if (!writeToken) throw new Error('没有写入令牌：把数据目录下 observatory-token 的内容粘贴到凭据或 Soul 页的令牌框。');
   const url = new URL(`./${path.replace(/^\//, '')}`, location.href);
@@ -122,7 +114,6 @@ async function postJson(path, body) {
   if (!response.ok) throw new Error(data.message || data.error || `HTTP ${response.status}`);
   return data;
 }
-
 const map = {
   ready: false,
   needsFrame: true,
@@ -134,7 +125,6 @@ const map = {
   focus: null,
   interacting: false,
 };
-
 function webglAvailable() {
   try {
     const canvas = document.createElement('canvas');
@@ -143,7 +133,6 @@ function webglAvailable() {
     return false;
   }
 }
-
 function spriteTexture(inner, outer) {
   const size = 64;
   const canvas = document.createElement('canvas');
@@ -159,7 +148,6 @@ function spriteTexture(inner, outer) {
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
-
 function ringTexture() {
   const size = 128;
   const canvas = document.createElement('canvas');
@@ -172,7 +160,6 @@ function ringTexture() {
   ctx.stroke();
   return new THREE.CanvasTexture(canvas);
 }
-
 const POINT_VERTEX = `
   attribute float size;
   attribute float weight;
@@ -199,13 +186,11 @@ const POINT_FRAGMENT = `
     float fog = exp(-uFogDensity * uFogDensity * vDepth * vDepth);
     gl_FragColor = vec4(vColor, clamp(alpha * vWeight * uFade * fog * 2.4, 0.0, 1.0));
   }`;
-
 function lodBands() {
   return state.mobile
     ? { 1: [430, 250], 2: [0, -1] }
     : { 1: [560, 300], 2: [170, 95] };
 }
-
 function lodFade(lod, distance) {
   if (lod > state.lodCap) return 0;
   if (lod === 0) return 1;
@@ -215,7 +200,6 @@ function lodFade(lod, distance) {
   const t = (starts - distance) / (starts - full);
   return t * t * (3 - 2 * t);
 }
-
 function initMap() {
   if (map.ready) return;
   const canvas = $('map');
@@ -249,7 +233,6 @@ function initMap() {
   map.controls.addEventListener('change', () => { map.needsFrame = true; });
   map.controls.addEventListener('start', () => { map.controls.autoRotate = false; map.interacting = true; });
   map.controls.addEventListener('end', () => { map.interacting = false; });
-
   map.dust = dustPoints();
   map.scene.add(map.dust);
   map.nebula = nebulaClouds();
@@ -271,7 +254,6 @@ function initMap() {
   );
   map.edgeHighlight.frustumCulled = false;
   map.scene.add(map.edgeHighlight);
-
   new ResizeObserver(() => { resizeMap(); applyWeights(); }).observe(canvas.parentElement);
   bindMapEvents(canvas);
   map.ready = true;
@@ -279,14 +261,12 @@ function initMap() {
   resizeMap();
   requestAnimationFrame(frame);
 }
-
 function bindMapEvents(canvas) {
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerleave', () => { $('hovercard').classList.remove('on'); });
   canvas.addEventListener('click', onCanvasClick);
   canvas.addEventListener('keydown', onKeyDown);
 }
-
 function nebulaClouds() {
   const group = new THREE.Group();
   const colors = [0x31559f, 0x2a6f8f, 0x7a4a86, 0x27655c, 0x6b4a9e];
@@ -307,7 +287,6 @@ function nebulaClouds() {
   }
   return group;
 }
-
 function dustPoints() {
   const count = state.mobile || state.reducedMotion ? 0 : 700;
   const positions = new Float32Array(Math.max(count, 1) * 3);
@@ -328,7 +307,6 @@ function dustPoints() {
     depthWrite: false, fog: false,
   }));
 }
-
 function initMap2d(canvas) {
   map.fallback = true;
   const ctx = canvas.getContext('2d');
@@ -403,7 +381,6 @@ function initMap2d(canvas) {
   resizeMap();
   requestAnimationFrame(frame);
 }
-
 function resizeMap2d(width, height) {
   const canvas = $('map');
   const devicePixelRatio = Math.min(window.devicePixelRatio || 1, state.mobile ? 1.5 : 2);
@@ -416,7 +393,6 @@ function resizeMap2d(width, height) {
   map.map2d.scale = Math.max(map.map2d.scale, map.map2d.minScale);
   map.needsFrame = true;
 }
-
 function frame2d() {
   if (!map.ready) return;
   const idle = state.mobile || state.reducedMotion || state.selectedNode;
@@ -426,7 +402,6 @@ function frame2d() {
     map.needsFrame = true;
   }
 }
-
 function project2d(x, y, z) {
   const view = map.map2d;
   const cosine = Math.cos(view.rotation);
@@ -439,7 +414,6 @@ function project2d(x, y, z) {
     depth: y,
   };
 }
-
 function nearestNode2d(clientX, clientY, limit = 14) {
   const rect = $('map').getBoundingClientRect();
   const x = clientX - rect.left;
@@ -457,7 +431,6 @@ function nearestNode2d(clientX, clientY, limit = 14) {
   }
   return best;
 }
-
 function weightFor(node) {
   let weight = 1;
   if (state.hiddenRoles.has(roleOf(node))) weight *= 0.06;
@@ -472,7 +445,6 @@ function weightFor(node) {
   }
   return weight;
 }
-
 function draw2d() {
   const view = map.map2d;
   const ctx = view.ctx;
@@ -489,7 +461,6 @@ function draw2d() {
     ctx.fillRect(star.x * view.width, star.y * view.height, star.size, star.size);
   }
   ctx.globalAlpha = 1;
-
   ctx.beginPath();
   for (const edge of map.edgeList) {
     const source = project2d(edge.sourceNode.x, edge.sourceNode.y, edge.sourceNode.z);
@@ -500,7 +471,6 @@ function draw2d() {
   ctx.strokeStyle = state.selectedNode ? 'rgba(96,122,155,0.05)' : 'rgba(96,122,155,0.18)';
   ctx.lineWidth = 1;
   ctx.stroke();
-
   if (state.selectedNode) {
     ctx.beginPath();
     for (const edge of map.edgeList) {
@@ -514,7 +484,6 @@ function draw2d() {
     ctx.lineWidth = 1.4;
     ctx.stroke();
   }
-
   const ordered = [];
   for (const lod of visibleGroups()) for (const node of map.groups[lod]) ordered.push(node);
   ordered.sort((left, right) => right.z - left.z);
@@ -547,7 +516,6 @@ function draw2d() {
   ctx.globalAlpha = 1;
   map.needsFrame = false;
 }
-
 function pointSizeFor(node) {
   const support = Math.log10(1 + Math.max(0, node.support)) * 2.1;
   const degree = Math.log10(1 + Math.max(0, node.degree ?? 0)) * 2.4;
@@ -556,7 +524,6 @@ function pointSizeFor(node) {
   const size = Math.min(Math.max(base + support + degree + activation, 1.5), 14);
   return state.mobile ? size * 0.5 : size;
 }
-
 function buildMap(snapshot) {
   initMap();
   map.groups = { 0: [], 1: [], 2: [] };
@@ -583,7 +550,6 @@ function buildMap(snapshot) {
     right.add(edge.source);
     map.adjacency.set(edge.target, right);
   }
-
   if (map.fallback) {
     map.map2d.snapshot = snapshot;
     map.map2d.nodes = snapshot.nodes.filter((node) => visible.has(node.id));
@@ -591,11 +557,9 @@ function buildMap(snapshot) {
     updateMapStats();
     return;
   }
-
   for (const lod of [0, 1, 2]) {
     if (map.layers[lod]) { map.scene.remove(map.layers[lod]); map.layers[lod].geometry.dispose(); }
   }
-
   for (const lod of [0, 1, 2]) {
     const nodes = map.groups[lod];
     const count = Math.max(nodes.length, 1);
@@ -650,7 +614,6 @@ function buildMap(snapshot) {
   map.needsFrame = true;
   updateMapStats();
 }
-
 function resizeMap() {
   const canvas = $('map');
   const width = canvas.clientWidth || canvas.parentElement.clientWidth;
@@ -664,7 +627,6 @@ function resizeMap() {
   updateProjection();
   map.needsFrame = true;
 }
-
 function frame() {
   requestAnimationFrame(frame);
   if (!map.ready) return;
@@ -678,7 +640,6 @@ function frame() {
   map.renderer.render(map.scene, map.camera);
   map.needsFrame = false;
 }
-
 function updateFocus() {
   if (!map.focus) return false;
   const progress = Math.min(1, (performance.now() - map.focus.started) / map.focus.duration);
@@ -689,7 +650,6 @@ function updateFocus() {
   if (progress >= 1) map.focus = null;
   return true;
 }
-
 function updateProjection() {
   map.camera.updateMatrixWorld();
   map.camera.matrixWorldInverse.copy(map.camera.matrixWorld).invert();
@@ -697,7 +657,6 @@ function updateProjection() {
     .multiplyMatrices(map.camera.projectionMatrix, map.camera.matrixWorldInverse)
     .elements;
 }
-
 function applyLodBands() {
   const distance = map.camera.position.distanceTo(map.controls.target);
   let changed = false;
@@ -717,7 +676,6 @@ function applyLodBands() {
   }
   if (changed) updateMapStats();
 }
-
 function applyWeights() {
   for (const lod of [0, 1, 2]) {
     const layer = map.layers[lod];
@@ -731,7 +689,6 @@ function applyWeights() {
   if (map.edges) map.edges.material.opacity = state.selectedNode ? 0.08 : 0.4;
   map.needsFrame = true;
 }
-
 function visibleGroups() {
   if (map.fallback) {
     return [0, 1, 2].filter((lod) => map.groups[lod].length > 0 && lod <= state.lodCap && !(state.mobile && lod === 2));
@@ -739,7 +696,6 @@ function visibleGroups() {
   const distance = map.camera.position.distanceTo(map.controls.target);
   return [0, 1, 2].filter((lod) => map.groups[lod].length > 0 && lodFade(lod, distance) > 0.02);
 }
-
 function projectToScreen(x, y, z) {
   if (map.fallback) return project2d(x, y, z);
   const matrix = map.projection;
@@ -750,7 +706,6 @@ function projectToScreen(x, y, z) {
   const canvas = $('map');
   return { x: (ndcX * 0.5 + 0.5) * canvas.clientWidth, y: (-ndcY * 0.5 + 0.5) * canvas.clientHeight };
 }
-
 function nearestNode(clientX, clientY, limit = 14) {
   if (map.fallback) return nearestNode2d(clientX, clientY, limit);
   if (!map.projection) return null;
@@ -773,7 +728,6 @@ function nearestNode(clientX, clientY, limit = 14) {
   }
   return best;
 }
-
 let hoverPending = 0;
 function onPointerMove(event) {
   if (hoverPending) return;
@@ -794,7 +748,6 @@ function onPointerMove(event) {
     card.style.top = `${Math.max(event.clientY - rect.top - 12, 8)}px`;
   }, 50);
 }
-
 function selectNode(node, options = {}) {
   state.selectedNode = node;
   renderMapCard(node);
@@ -837,7 +790,6 @@ function selectNode(node, options = {}) {
       .catch((error) => renderPanel({ node, error: error.message }));
   }
 }
-
 function demoDetail(node) {
   const neighbours = (state.snapshot.nodes ?? [])
     .filter((item) => item.id !== node.id && item.topicPath && item.topicPath === node.topicPath)
@@ -855,7 +807,6 @@ function demoDetail(node) {
     neighbors: neighbours.map((item) => ({ source: node.id, relation: 'RELATED_TO', target: item.id, confidence: 0.5, evidenceEventIds: [] })),
   };
 }
-
 function focusNode(node) {
   if (map.fallback) {
     const target = map.map2d;
@@ -878,7 +829,6 @@ function focusNode(node) {
     duration: 420,
   };
 }
-
 function drawHighlight(node, neighbors) {
   state.selectedNeighbors = new Set(neighbors);
   if (map.fallback) { map.needsFrame = true; return; }
@@ -892,7 +842,6 @@ function drawHighlight(node, neighbors) {
   geometry.computeBoundingSphere();
   map.needsFrame = true;
 }
-
 function clearHighlight() {
   state.selectedNeighbors = new Set();
   if (map.edgeHighlight) {
@@ -900,14 +849,12 @@ function clearHighlight() {
   }
   map.needsFrame = true;
 }
-
 function onCanvasClick(event) {
   if (map.fallback && map.map2d.dragged) { map.map2d.dragged = false; return; }
   const node = nearestNode(event.clientX, event.clientY);
   if (!node) { selectNode(null); return; }
   selectNode(node, { fromSnapshot: true });
 }
-
 function onKeyDown(event) {
   const canvas = $('map');
   if (map.fallback) {
@@ -953,22 +900,19 @@ function onKeyDown(event) {
     event.preventDefault();
   } else if (event.key === 'Escape') { selectNode(null); }
 }
-
 function updateMapStats() {
   const snapshot = state.snapshot;
   if (!snapshot) return;
   const bands = visibleGroups();
   const shown = bands.reduce((sum, lod) => sum + map.groups[lod].length, 0);
   const caps = [];
-  if (state.mobileDropped) caps.push(`移动端 L1 只画最活跃的 ${num(MOBILE_L1_LIMIT)} 个（省略 ${num(state.mobileDropped)}）`);
-  if (snapshot.truncation) caps.push(`快照上限 ${num(snapshot.truncation.limit)}`);
-  const mode = map.fallback ? '2D 降级' : '3D';
+  if (state.mobileDropped) caps.push(t('mobileCap').replace('{limit}', num(MOBILE_L1_LIMIT)).replace('{omitted}', num(state.mobileDropped)));
+  if (snapshot.truncation) caps.push(t('snapshotCap').replace('{limit}', num(snapshot.truncation.limit)));
+  const mode = map.fallback ? t('mode2d') : '3D';
   $('map-stats').textContent = `${mode} · ${num(shown)} / ${num(snapshot.nodes.length)} ${t('nodes')} · ${num(map.edgeList.length)} / ${num(snapshot.counts.edgesTotal)} ${t('edges')} · LOD ${bands.map((lod) => `L${lod}`).join('+') || t('none')}`
     + (caps.length ? ` · ${caps.join(' · ')}` : '');
 }
-
 /* ---------------------------------------------------------------- timeline */
-
 function renderTimeline() {
   const host = $('view-timeline');
   host.innerHTML = '';
@@ -991,13 +935,11 @@ function renderTimeline() {
   const step = plotWidth / days.length;
   const barWidth = Math.max(1, step - 0.6);
   const yFor = (value) => pad.top + plotHeight - (value / max) * plotHeight;
-
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svg.setAttribute('class', 'chart');
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', `按天的事件分布，共 ${num(days.length)} 天`);
-
   for (let tick = 0; tick <= 4; tick += 1) {
     const value = (max / 4) * tick;
     const y = yFor(value);
@@ -1012,7 +954,6 @@ function renderTimeline() {
     label.textContent = num(Math.round(value));
     svg.append(label);
   }
-
   const seriesColor = (index) => SERIES_COLORS[index % SERIES_COLORS.length];
   days.forEach((day, dayIndex) => {
     let cursor = pad.top + plotHeight;
@@ -1034,7 +975,6 @@ function renderTimeline() {
       svg.append(rect);
     });
   });
-
   const first = document.createElementNS('http://www.w3.org/2000/svg', 'text');
   first.setAttribute('x', pad.left); first.setAttribute('y', height - 12);
   first.setAttribute('class', 'axis'); first.textContent = days[0];
@@ -1044,7 +984,6 @@ function renderTimeline() {
   last.setAttribute('text-anchor', 'end'); last.setAttribute('class', 'axis');
   last.textContent = days[days.length - 1];
   svg.append(last);
-
   const brushRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
   brushRect.setAttribute('class', 'brush');
   brushRect.setAttribute('y', pad.top);
@@ -1052,7 +991,6 @@ function renderTimeline() {
   brushRect.setAttribute('width', 0);
   brushRect.setAttribute('visibility', 'hidden');
   svg.append(brushRect);
-
   const wrapper = el('div', { class: 'chart-wrap' });
   wrapper.append(svg);
   host.append(wrapper);
@@ -1063,7 +1001,6 @@ function renderTimeline() {
   const dayPanel = el('div', { class: 'day-panel' });
   host.append(dayPanel);
   renderDayPanel(dayPanel);
-
   let startX = null;
   const dayAt = (event) => {
     const rect = svg.getBoundingClientRect();
@@ -1103,7 +1040,6 @@ function renderTimeline() {
     renderPanel();
   });
 }
-
 function renderDayPanel(host) {
   host.innerHTML = '';
   const timeline = state.timeline;
@@ -1151,9 +1087,7 @@ function renderDayPanel(host) {
       : el('p', { class: 'dim', text: '当天没有新建的聚合节点。' }),
   ]));
 }
-
 /* ----------------------------------------------------------------- recalls */
-
 function renderRecalls() {
   const host = $('view-recalls');
   host.innerHTML = '';
@@ -1164,7 +1098,6 @@ function renderRecalls() {
   const detail = el('div', { class: 'trace', id: 'recall-detail' });
   split.append(list, detail);
   host.append(split);
-
   if (!recalls || !recalls.available) {
     list.append(emptyState(
       '这个库还没有存过召回决策',
@@ -1195,7 +1128,6 @@ function renderRecalls() {
   items[0].setAttribute('aria-current', 'true');
   showRecallDetail(detail, recalls.recalls[0].taskId || recalls.recalls[0].recallId);
 }
-
 function showRecallDetail(host, recallId) {
   host.innerHTML = '';
   if (state.demo) {
@@ -1212,7 +1144,6 @@ function showRecallDetail(host, recallId) {
       host.append(emptyState('这条 trace 打不开', error.message));
     });
 }
-
 function renderRecallDetail(host, detail) {
   host.innerHTML = '';
   const payload = detail.payload ?? {};
@@ -1239,13 +1170,11 @@ function renderRecallDetail(host, detail) {
   host.append(el('h2', { class: 'head', text: '完整 payload', style: 'margin-top:0.875rem' }));
   host.append(el('pre', { class: 'json', text: JSON.stringify(payload, null, 2) }));
 }
-
 function roleTotals() {
   const totals = Object.fromEntries(STAR_ROLES.map((role) => [role.id, 0]));
   for (const node of state.snapshot?.nodes ?? []) totals[roleOf(node)] += 1;
   return totals;
 }
-
 function roleTypes() {
   const result = Object.fromEntries(STAR_ROLES.map((role) => [role.id, new Map()]));
   for (const node of state.snapshot?.nodes ?? []) {
@@ -1254,7 +1183,6 @@ function roleTypes() {
   }
   return result;
 }
-
 function filterRole(roleId) {
   state.hiddenRoles = new Set(STAR_ROLES.filter((role) => role.id !== roleId).map((role) => role.id));
   showView('starmap');
@@ -1263,9 +1191,7 @@ function filterRole(roleId) {
   map.needsFrame = true;
   updateMapStats();
 }
-
 const CANDIDATE_ACTION_LABEL = { promote: '批准', reject: '拒绝', defer: '延期' };
-
 async function loadCandidates() {
   if (state.demo) {
     state.candidates = { candidates: [] };
@@ -1287,25 +1213,20 @@ async function loadCandidates() {
     if (state.view === 'classification') renderClassification();
   }
 }
-
 function candidateContent(candidate) {
   return typeof candidate.content === 'string' ? candidate.content : JSON.stringify(candidate.content ?? {}, null, 2);
 }
-
 function candidatePreview(candidate) {
   const lines = candidateContent(candidate).split('\n');
   return lines.length > 3 ? `${lines.slice(0, 3).join('\n')}\n…` : lines.join('\n');
 }
-
 function candidateBatchConfirm(label, selected) {
   return `对 ${selected.length} 条候选执行「${label}」？\n\n${selected.map((candidate) => `${candidate.candidateId}\n${candidatePreview(candidate)}`).join('\n\n')}`;
 }
-
 function candidateExpiry(candidate) {
   const left = Math.ceil((candidate.expiresAt - Date.now()) / 86_400_000);
   return left <= 0 ? '已逾期' : left <= 7 ? `${left} 天内过期` : `${stamp(candidate.expiresAt)} 过期`;
 }
-
 async function reviewCandidate(candidate, action) {
   let reviewAfter;
   if (action === 'defer') {
@@ -1328,7 +1249,6 @@ async function reviewCandidate(candidate, action) {
     renderClassification();
   }
 }
-
 async function reviewCandidateBatch(action) {
   const selected = (state.candidates?.candidates ?? []).filter((candidate) => state.selectedCandidates.has(candidate.candidateId));
   if (selected.length === 0) {
@@ -1366,7 +1286,6 @@ async function reviewCandidateBatch(action) {
     renderClassification();
   }
 }
-
 function candidateReviewSection() {
   const section = el('div', { class: 'section' });
   section.append(el('h2', { class: 'head', text: '候选审核' }));
@@ -1444,7 +1363,6 @@ function candidateReviewSection() {
   section.append(table);
   return section;
 }
-
 function renderClassification() {
   const host = $('view-classification');
   host.innerHTML = '';
@@ -1509,7 +1427,6 @@ function renderClassification() {
   audit.append(candidateReviewSection());
   host.append(audit);
 }
-
 function roundDetail(node) {
   const block = el('div');
   block.append(el('h3', { text: node.label || node.id }));
@@ -1528,7 +1445,6 @@ function roundDetail(node) {
   }));
   return block;
 }
-
 function renderRound() {
   const host = $('view-round');
   host.innerHTML = '';
@@ -1586,17 +1502,13 @@ function renderRound() {
   host.append(grid);
   open(nodes[0], list.querySelector('.round-item'));
 }
-
 /* ------------------------------------------------------------------- panel */
-
 function emptyState(title, body) {
   return el('div', { class: 'empty' }, [el('h3', { text: title }), el('p', { class: 'dim', text: body })]);
 }
-
 function panelHeader(title, sub) {
   return el('div', { class: 'section' }, [el('h3', { text: title }), sub ? el('p', { class: 'dim', text: sub }) : null]);
 }
-
 function renderPanel(options = {}) {
   const panel = $('panel');
   panel.innerHTML = '';
@@ -1610,7 +1522,6 @@ function renderPanel(options = {}) {
   if (state.selectedNode) { renderNodePanel(panel, options); return; }
   renderOverviewPanel(panel);
 }
-
 function renderSoulPanel(panel) {
   panel.append(panelHeader('灵魂', '每个智能体各自保存；每次保存追加一个版本。'));
   if (!state.agent) {
@@ -1627,7 +1538,6 @@ function renderSoulPanel(panel) {
   }
   panel.append(el('p', { class: 'hint', text: '保存会追加版本；回滚也是追加，不删除旧版本。智能体只能起草建议，不能保存。' }));
 }
-
 function renderSoul() {
   const root = $('view-soul');
   root.innerHTML = '';
@@ -1650,13 +1560,11 @@ function renderSoul() {
     ]));
     return;
   }
-
   const data = state.soul;
   const editor = el('div', { class: 'soul-editor' });
   editor.append(el('h2', { text: `Soul · ${data.agentId}` }));
   editor.append(el('p', { class: 'hint', text: '当前版本逐字注入钉死车道的身份+规矩层；保存会落一个新版本，旧版本仍可回滚。' }));
   if (state.soulError) editor.append(el('p', { class: 'soul-error', text: state.soulError }));
-
   const textarea = el('textarea', { class: 'soul-text', rows: '18', spellcheck: 'false' });
   textarea.value = data.current?.content ?? '';
   const counter = el('span', { class: 'soul-count' });
@@ -1682,7 +1590,6 @@ function renderSoul() {
   };
   textarea.addEventListener('input', updateCount);
   save.addEventListener('click', () => { void saveSoul(textarea.value); });
-
   if (data.proposal) {
     const proposal = el('div', { class: 'soul-proposal' });
     proposal.append(el('strong', { text: '智能体的修改建议' }));
@@ -1709,7 +1616,6 @@ function renderSoul() {
     proposal.append(use);
     editor.append(proposal);
   }
-
   editor.append(el('p', { class: 'hint', text: writeTokenHint() }));
   editor.append(tokenInput);
   editor.append(textarea);
@@ -1719,7 +1625,6 @@ function renderSoul() {
     el('span', { class: 'hint', text: '超过上限会被拒绝，不会截断。' }),
   ]));
   updateCount();
-
   editor.append(el('h2', { text: '版本史' }));
   const history = el('ul', { class: 'soul-history' });
   for (const row of data.versions) {
@@ -1740,7 +1645,6 @@ function renderSoul() {
   editor.append(history);
   root.append(editor);
 }
-
 function renderCredentialsPanel(panel) {
   panel.append(panelHeader('凭据', '请求在可信面输入；值直达 0600 保险库，不进对话、日志或模型上下文。'));
   const data = state.credentials;
@@ -1753,7 +1657,6 @@ function renderCredentialsPanel(panel) {
     el('dt', { text: '已保存引用' }), el('dd', { text: num(data.refs?.length ?? 0) }),
   ]));
 }
-
 function credentialTokenInput() {
   const input = el('input', {
     class: 'soul-token',
@@ -1770,7 +1673,6 @@ function credentialTokenInput() {
   });
   return input;
 }
-
 function renderCredentials() {
   const root = $('view-credentials');
   root.innerHTML = '';
@@ -1848,7 +1750,6 @@ function renderCredentials() {
   editor.append(history);
   root.append(editor);
 }
-
 async function loadCredentials() {
   state.credentialsLoading = true;
   state.credentialsError = null;
@@ -1864,7 +1765,6 @@ async function loadCredentials() {
     renderPanel();
   }
 }
-
 async function saveCredential(id, values, allowedOrigins) {
   state.credentialsError = null;
   try {
@@ -1876,7 +1776,6 @@ async function saveCredential(id, values, allowedOrigins) {
     renderPanel();
   }
 }
-
 async function cancelCredential(id) {
   state.credentialsError = null;
   try {
@@ -1888,7 +1787,6 @@ async function cancelCredential(id) {
     renderPanel();
   }
 }
-
 async function revokeCredential(ref) {
   state.credentialsError = null;
   try {
@@ -1900,7 +1798,6 @@ async function revokeCredential(ref) {
     renderPanel();
   }
 }
-
 async function loadSoul() {
   if (state.demo || !state.agent) {
     state.soul = null;
@@ -1924,7 +1821,6 @@ async function loadSoul() {
     renderPanel();
   }
 }
-
 function renderHealthPanel(panel) {
   panel.append(panelHeader('健康', '内核自检、最近做梦与编译、预算与异常。'));
   const health = state.health;
@@ -1940,7 +1836,6 @@ function renderHealthPanel(panel) {
   ]));
   panel.append(el('p', { class: 'hint', text: '健康页只读；自检由 cogmem doctor 或常驻进程写入。' }));
 }
-
 const SURFACING_GATE_LABELS = {
   keychain: '密钥标记',
   policy: '通道策略',
@@ -1950,13 +1845,11 @@ const SURFACING_GATE_LABELS = {
   occasion_third_party: '第三方场合',
   no_due_instant: '无到期时刻',
 };
-
 function surfacingChannelPolicy(policy) {
   return Object.entries(policy ?? {})
     .map(([tier, channels]) => `${tier} ${[channels?.proactive ? 'proactive' : '', channels?.asked ? 'asked' : ''].filter(Boolean).join('+') || 'none'}`)
     .join(' · ');
 }
-
 function renderHealth() {
   const root = $('view-health');
   root.innerHTML = '';
@@ -1991,7 +1884,6 @@ function renderHealth() {
     }
     wrap.append(checks);
   }
-
   wrap.append(el('h2', { text: '最近做梦', style: 'margin-top:0.875rem' }));
   if (!health.lastDream) {
     wrap.append(el('p', { class: 'dim', text: '还没有做梦记录。' }));
@@ -2003,13 +1895,11 @@ function renderHealth() {
       el('dt', { text: '处理' }), el('dd', { text: `${num(health.lastDream.episodeCount)} 集 / ${num(health.lastDream.candidateCount)} 候选 / 失败 ${num(health.lastDream.failedEpisodeCount)}` }),
     ]));
   }
-
   wrap.append(el('h2', { text: '最近编译', style: 'margin-top:0.875rem' }));
   wrap.append(el('dl', { class: 'kv' }, [
     el('dt', { text: '记忆帧' }), el('dd', { text: stamp(health.lastCompile?.framesUpdatedAt) }),
     el('dt', { text: '图谱' }), el('dd', { text: stamp(health.lastCompile?.atlasUpdatedAt) }),
   ]));
-
   wrap.append(el('h2', { text: '预算消耗', style: 'margin-top:0.875rem' }));
   if (!health.budget) {
     wrap.append(el('p', { class: 'dim', text: '还没有上下文预算回执。' }));
@@ -2020,13 +1910,11 @@ function renderHealth() {
       el('dt', { text: '时间' }), el('dd', { text: stamp(health.budget.createdAt) }),
     ]));
   }
-
   wrap.append(el('h2', { text: '异常计数（7 天）', style: 'margin-top:0.875rem' }));
   wrap.append(el('dl', { class: 'kv' }, [
     el('dt', { text: '降级转换' }), el('dd', { text: num(health.anomalies?.degradedTransitions) }),
     el('dt', { text: '做梦部分失败' }), el('dd', { text: num(health.anomalies?.failedDreamRuns) }),
   ]));
-
   wrap.append(el('h2', { text: '浮现反馈闸门', style: 'margin-top:0.875rem' }));
   const surfacing = health.surfacing;
   if (!surfacing) {
@@ -2075,7 +1963,6 @@ function renderHealth() {
       el('dt', { text: '闸门' }), el('dd', { text: (priors.gates ?? []).join('、') }),
     ]));
   }
-
   wrap.append(el('h2', { text: '最近快照', style: 'margin-top:0.875rem' }));
   if (!health.snapshot) {
     wrap.append(el('p', { class: 'dim', text: '还没有整脑快照。' }));
@@ -2088,7 +1975,6 @@ function renderHealth() {
   }
   root.append(wrap);
 }
-
 async function loadHealth() {
   if (state.demo) {
     state.health = null;
@@ -2112,7 +1998,6 @@ async function loadHealth() {
     renderPanel();
   }
 }
-
 async function saveSoul(content) {
   if (!state.agent) return;
   state.soulLoading = true;
@@ -2129,7 +2014,6 @@ async function saveSoul(content) {
     renderPanel();
   }
 }
-
 async function rollbackSoul(version) {
   if (!state.agent) return;
   state.soulLoading = true;
@@ -2146,47 +2030,43 @@ async function rollbackSoul(version) {
     renderPanel();
   }
 }
-
 function renderOverviewPanel(panel) {
   const snapshot = state.snapshot;
   if (!snapshot) { panel.append(loadingPanel()); return; }
-  panel.append(panelHeader('快照', `这份快照读的是事件 #${num(snapshot.watermark)} 那一刻的库。`));
+  panel.append(panelHeader(t('snapshotTitle'), t('snapshotNote').replace('{n}', num(snapshot.watermark))));
   const counts = el('div', { class: 'section' });
-  counts.append(el('h2', { class: 'head', text: '规模' }));
+  counts.append(el('h2', { class: 'head', text: t('scale') }));
   counts.append(el('dl', { class: 'kv' }, [
-    el('dt', { text: '节点' }), el('dd', { text: num(snapshot.counts.nodesTotal) }),
-    el('dt', { text: '边' }), el('dd', { text: num(snapshot.counts.edgesTotal) }),
-    el('dt', { text: '本视图节点' }), el('dd', { text: num(snapshot.nodes.length) + (state.agent ? ` / ${num(snapshot.counts.nodesTotal)}` : '') }),
-    el('dt', { text: '生成时刻' }), el('dd', { text: stamp(snapshot.generatedAt) }),
+    el('dt', { text: t('nodes') }), el('dd', { text: num(snapshot.counts.nodesTotal) }),
+    el('dt', { text: t('edges') }), el('dd', { text: num(snapshot.counts.edgesTotal) }),
+    el('dt', { text: t('viewNodes') }), el('dd', { text: num(snapshot.nodes.length) + (state.agent ? ` / ${num(snapshot.counts.nodesTotal)}` : '') }),
+    el('dt', { text: t('generatedAt') }), el('dd', { text: stamp(snapshot.generatedAt) }),
   ]));
   panel.append(counts);
-
   const types = Object.entries(snapshot.counts.nodesByType).sort((left, right) => right[1] - left[1]);
   const typeSection = el('div', { class: 'section' });
-  typeSection.append(el('h2', { class: 'head', text: state.agent ? '按类型（本视图）' : '按类型' }));
+  typeSection.append(el('h2', { class: 'head', text: state.agent ? t('byTypeView') : t('byType') }));
   typeSection.append(el('ul', { class: 'plain' }, types.map(([type, count]) => el('li', {}, [
     el('span', {}, [el('span', { class: 'swatch', style: `color:${colorFor({ type })};margin-right:0.375rem` }), type]),
     el('span', { class: 'num', text: num(count) }),
   ]))));
   panel.append(typeSection);
-
   const layout = el('div', { class: 'section' });
-  layout.append(el('h2', { class: 'head', text: '星图的编码' }));
+  layout.append(el('h2', { class: 'head', text: t('encodingTitle') }));
   layout.append(el('p', {
     class: 'dim prose',
     text: snapshot.layout.armRule === 'topic_path'
-      ? `力导向团簇 = 帧/图谱关系，颜色 = 六类角色（${num(snapshot.layout.arms.length)} 个顶层分组）。点大小 = 连边数、support 与 activation。`
-      : `这个项目没有主题节点，所以力导向从项目（${snapshot.projectId}）起算。颜色 = 六类角色，点大小 = 连边数、support 与 activation。`,
+      ? t('armEncoding').replace('{arms}', num(snapshot.layout.arms.length))
+      : t('noTopicEncoding').replace('{project}', snapshot.projectId),
   }));
   layout.append(el('ul', { class: 'plain' }, snapshot.layout.arms.slice(0, 12).map((arm) =>
     el('li', {}, [el('span', { text: arm.id }), el('span', { class: 'num', text: num(arm.nodes) })]))));
   panel.append(layout);
-
   const edges = Object.entries(snapshot.counts.edgesByRelation).sort((left, right) => right[1] - left[1]);
   if (edges.length) {
     const edgeSection = el('div', { class: 'section' });
-    edgeSection.append(el('h2', { class: 'head', text: '关系' }));
-    edgeSection.append(el('p', { class: 'dim', text: `本视图画 ${num(snapshot.edges?.length ?? 0)} 条边，账本共 ${num(snapshot.counts.edgesTotal)} 条。` }));
+    edgeSection.append(el('h2', { class: 'head', text: t('relations') }));
+    edgeSection.append(el('p', { class: 'dim', text: t('relationNote').replace('{shown}', num(snapshot.edges?.length ?? 0)).replace('{total}', num(snapshot.counts.edgesTotal)) }));
     edgeSection.append(el('ul', { class: 'plain' }, edges.slice(0, 12).map(([relation, count]) =>
       el('li', {}, [el('span', { text: relation }), el('span', { class: 'num', text: num(count) })]))));
     panel.append(edgeSection);
@@ -2203,7 +2083,6 @@ function renderOverviewPanel(panel) {
     ]));
   }
 }
-
 function renderNodePanel(panel, options) {
   const node = options.node ?? state.selectedNode;
   panel.append(panelHeader(node.label || node.id, `${ROLE_LABEL[roleOf(node)]} · ${node.type} · LOD ${node.lod}`));
@@ -2249,7 +2128,6 @@ function renderNodePanel(panel, options) {
     ]);
   })));
   panel.append(evidenceSection);
-
   const neighbors = detail?.neighbors ?? [];
   const edgeSection = el('div', { class: 'section' });
   edgeSection.append(el('h2', { class: 'head', text: `一跳邻域（${num(neighbors.length)}）` }));
@@ -2266,14 +2144,12 @@ function renderNodePanel(panel, options) {
   })));
   panel.append(edgeSection);
 }
-
 function copyCommand(event, text) {
   navigator.clipboard?.writeText(text).then(() => {
     event.target.textContent = '已复制';
     setTimeout(() => { event.target.textContent = '复制'; }, 1400);
   }).catch(() => {});
 }
-
 function renderTimelinePanel(panel) {
   panel.append(panelHeader('时间线', '按天 × 事件类型统计，来自 memory_events。'));
   if (state.range) {
@@ -2284,7 +2160,6 @@ function renderTimelinePanel(panel) {
     panel.append(el('div', { class: 'section' }, [el('p', { class: 'dim', text: '拖动刷选范围，或点一天看当天。' })]));
   }
 }
-
 function renderRecallsPanel(panel) {
   panel.append(panelHeader('召回检查', '只读已经落库的决策 trace，不在页面里现场跑 explain。'));
   const recalls = state.recalls;
@@ -2296,7 +2171,6 @@ function renderRecallsPanel(panel) {
   ]));
   panel.append(section);
 }
-
 function renderClassificationPanel(panel) {
   panel.append(panelHeader('分类审计', '六类角色来自快照的只读映射；点击角色卡片可在星图中单独查看。'));
   if (!state.snapshot) { panel.append(loadingPanel()); return; }
@@ -2316,7 +2190,6 @@ function renderClassificationPanel(panel) {
   ]))));
   panel.append(typeSection);
 }
-
 function renderRoundPanel(panel) {
   panel.append(panelHeader('本轮记忆', '最近写入的节点按时间倒序；点选后看右侧 inspector 或到星图读原文。'));
   if (!state.snapshot) { panel.append(loadingPanel()); return; }
@@ -2341,35 +2214,40 @@ function renderRoundPanel(panel) {
   ]));
   panel.append(scope);
 }
-
 function loadingPanel() {
   return el('div', { class: 'section' }, [
     el('div', { class: 'skeleton w60' }), el('div', { class: 'skeleton' }),
     el('div', { class: 'skeleton w80' }), el('div', { class: 'skeleton w40' }),
   ]);
 }
-
 /* ---------------------------------------------------------- scope and boot */
-
 const VIEW_META = {
-  chat: ['对话', '聊天、批提案、看它用了哪些记忆，都在这一个面里', 'chat'],
-  starmap: ['记忆星图', '六类记忆按关系聚成星团；点一颗星，看它的原文与出处', 'memory'],
-  classification: ['分类审计', '六类角色与类型映射的只读对照', 'memory'],
-  soul: ['灵魂', '同伴醒来时读到的自己；改动经你审阅后才生效', 'settings'],
-  timeline: ['时间线', '按日看写入与记忆增长'],
-  recalls: ['召回检查', '每一次召回的决策链与证据'],
-  round: ['本轮记忆', '按时间倒序的最近写入，来自当前只读快照'],
-  credentials: ['凭据', '待处理的保密输入请求与引用'],
-  channels: ['渠道', '连接、配对与断开同伴的对话渠道', 'settings'],
-  health: ['健康', '自检、最近做梦、预算与异常'],
+  chat: ['view_chat', 'viewNote_chat', 'chat'],
+  starmap: ['view_starmap', 'viewNote_starmap', 'memory'],
+  classification: ['view_classification', 'viewNote_classification', 'memory'],
+  soul: ['view_soul', 'viewNote_soul', 'settings'],
+  timeline: ['view_timeline', 'viewNote_timeline'],
+  recalls: ['view_recalls', 'viewNote_recalls'],
+  round: ['view_round', 'viewNote_round'],
+  credentials: ['view_credentials', 'viewNote_credentials'],
+  channels: ['view_channels', 'viewNote_channels', 'settings'],
+  health: ['view_health', 'viewNote_health'],
+  search: ['view_search', 'viewNote_search', 'memory'],
+  life: ['view_life', 'viewNote_life', 'memory'],
+  emotion: ['view_emotion', 'viewNote_emotion', 'memory'],
+  profile: ['view_profile', 'viewNote_profile', 'memory'],
 };
-
+function renderViewMeta(view) {
+  const meta = VIEW_META[view];
+  if (!meta) return;
+  $('view-title').textContent = t(meta[0]);
+  $('view-note').textContent = t(meta[1]);
+}
 function renderCompanion() {
   const companion = window.__COGMEM_COMPANION__ ?? { name: 'Cog', avatar: 'C' };
   for (const node of document.querySelectorAll('[data-companion-name]')) node.textContent = companion.name;
   for (const node of document.querySelectorAll('[data-companion-avatar]')) node.textContent = companion.avatar;
 }
-
 function renderSidebarBooks() {
   const host = $('sidebar-books');
   if (!host) return;
@@ -2385,7 +2263,6 @@ function renderSidebarBooks() {
     host.append(button);
   }
 }
-
 function drawMiniMap() {
   const canvas = $('mini-canvas');
   if (!canvas) return;
@@ -2399,7 +2276,7 @@ function drawMiniMap() {
   ctx.scale(ratio, ratio);
   ctx.clearRect(0, 0, width, height);
   const nodes = state.snapshot?.nodes ?? [];
-  $('mini-tag').textContent = `${num(nodes.length)} 条 · 6 类`;
+  $('mini-tag').textContent = t('miniTag').replace('{n}', num(nodes.length));
   if (!nodes.length) return;
   let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
   for (const node of nodes) {
@@ -2420,43 +2297,39 @@ function drawMiniMap() {
   }
   ctx.globalAlpha = 1;
 }
-
 function renderMapCard(node, detail) {
   const category = $('map-card-cat');
   if (!node) {
-    category.textContent = '记忆星图';
+    category.textContent = t('starmapTitle');
     category.style.color = 'var(--gold)';
-    $('map-card-title').textContent = '点一颗星，看它的原文与出处';
-    $('map-card-body').textContent = `${num(state.snapshot?.nodes?.length ?? 0)} ${t('nodes')}，按六类角色着色；拖拽旋转，滚轮缩放。`;
-    $('map-card-meta').textContent = state.agent ? `范围 ${state.agent}` : '范围 全部';
+    $('map-card-title').textContent = t('mapCardHint');
+    $('map-card-body').textContent = t('mapSummary').replace('{n}', num(state.snapshot?.nodes?.length ?? 0));
+    $('map-card-meta').textContent = `${t('scopeLabel')} ${state.agent ?? t('scopeAllShort')}`;
     return;
   }
   category.textContent = ROLE_LABEL[roleOf(node)];
   category.style.color = colorFor(node);
   $('map-card-title').textContent = node.label || node.id;
   $('map-card-body').textContent = detail?.summary || `${node.type} · support ${num(node.support)}`;
-  $('map-card-meta').textContent = `${stamp(node.occurredAt)} · ${node.type} · 连边 ${num(node.degree ?? 0)} · 证据 ${num(detail?.evidenceTotal ?? node.evidenceTotal ?? 0)}`;
+  $('map-card-meta').textContent = `${stamp(node.occurredAt)} · ${node.type} · ${t('links')} ${num(node.degree ?? 0)} · ${t('evidence')} ${num(detail?.evidenceTotal ?? node.evidenceTotal ?? 0)}`;
 }
-
 function renderHeader() {
   const snapshot = state.snapshot;
   const demo = state.demo || snapshot?.source === DEMO_SOURCE;
   const badge = $('source-badge');
   badge.className = `badge ${demo ? 'badge-demo' : 'badge-live'}`;
-  $('source-label').textContent = demo ? 'demo · 虚构' : 'live';
+  $('source-label').textContent = demo ? t('demoLabel') : 'live';
   $('waterline').innerHTML = demo
-    ? '演示数据 · <b>无真实数据</b>'
-    : `${t('dataThrough')} <b>#${num(snapshot?.watermark ?? 0)}</b> · 生成 <b>${stamp(snapshot?.generatedAt)}</b> · 范围 <b>${state.agent ? escapeHtml(state.agent) : '全部'}</b>`;
+    ? t('demoNote')
+    : `${t('dataThrough')} <b>#${num(snapshot?.watermark ?? 0)}</b> · ${t('generated')} <b>${stamp(snapshot?.generatedAt)}</b> · ${t('scopeLabel')} <b>${state.agent ? escapeHtml(state.agent) : t('scopeAllShort')}</b>`;
   const scope = $('legend-scope');
-  if (scope) scope.textContent = state.agent ? `范围 ${state.agent}` : '全部';
+  if (scope) scope.textContent = state.agent ? `${t('scopeLabel')} ${state.agent}` : t('scopeAllShort');
 }
-
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[character]));
 }
-
 function renderScope() {
   const snapshot = state.snapshot;
   const roster = $('roster');
@@ -2474,7 +2347,6 @@ function renderScope() {
     roster.append(chip);
   }
 }
-
 function renderLegend() {
   const snapshot = state.snapshot;
   const counts = snapshot?.counts.nodesByRole ?? STAR_ROLES.reduce((result, role) => {
@@ -2492,7 +2364,7 @@ function renderLegend() {
       renderLegend();
       map.needsFrame = true;
     },
-  }, ['全部']);
+  }, [t('allRoles')]);
   $('legend-items').append(el('li', {}, [all]));
   for (const role of STAR_ROLES) {
     const hidden = state.hiddenRoles.has(role.id);
@@ -2500,7 +2372,7 @@ function renderLegend() {
       class: 'legend-role',
       type: 'button',
       'aria-pressed': String(!hidden),
-      title: hidden ? `显示${role.label}` : `只暗下${role.label}`,
+      title: hidden ? t('showRole').replace('{role}', role.label) : t('dimRole').replace('{role}', role.label),
       onclick: () => {
         if (hidden) state.hiddenRoles.delete(role.id);
         else state.hiddenRoles.add(role.id);
@@ -2525,7 +2397,6 @@ function renderLegend() {
     notice.classList.add('hidden');
   }
 }
-
 function showView(view) {
   state.view = view;
   $('legend').classList.toggle('hidden', view !== 'starmap');
@@ -2541,8 +2412,7 @@ function showView(view) {
     button.setAttribute('aria-selected', String(button.dataset.view ? button.dataset.view === view : button.dataset.group === group));
   }
   for (const panel of document.querySelectorAll('.tabbar-sub[data-group-panel]')) panel.hidden = panel.dataset.groupPanel !== group;
-  const meta = VIEW_META[view];
-  if (meta) { $('view-title').textContent = meta[0]; $('view-note').textContent = meta[1]; }
+  renderViewMeta(view);
   if (view === 'recalls') renderRecalls();
   if (view === 'timeline') renderTimeline();
   if (view === 'classification') { void loadCandidates(); renderClassification(); }
@@ -2554,7 +2424,6 @@ function showView(view) {
   if (view === 'starmap') drawMiniMap();
   renderPanel();
 }
-
 async function loadDemo() {
   state.demo = true;
   const response = await fetch('./demo.json');
@@ -2565,7 +2434,6 @@ async function loadDemo() {
   state.recalls = { ...demo.recalls, source: DEMO_SOURCE };
   applyLoaded();
 }
-
 function applyLoaded() {
   state.selectedNode = null;
   state.selectedNeighbors = new Set();
@@ -2600,7 +2468,6 @@ function applyLoaded() {
   void loadGoals();
   applyHashTarget();
 }
-
 function applyHashTarget() {
   const hash = decodeURIComponent(location.hash.replace(/^#/u, ''));
   if (hash === 'credentials') { showView('credentials'); return; }
@@ -2609,7 +2476,6 @@ function applyHashTarget() {
   const node = state.nodeIndex.get(hash.slice('node='.length));
   if (node) selectNode(node, { fromSnapshot: true });
 }
-
 function syncScopeUrl() { if (state.demo) return; const params = new URLSearchParams(location.search); if (state.projectId) params.set('project', state.projectId); else params.delete('project'); if (state.agent) params.set('agent', state.agent); else params.delete('agent'); const query = params.toString(); history.replaceState(null, '', location.pathname + (query ? '?' + query : '') + location.hash); }
 async function reload() {
   if (state.demo) { state.agent = null; return; }
@@ -2627,7 +2493,6 @@ async function reload() {
   syncScopeUrl();
   applyLoaded();
 }
-
 const I18N = {
   zh: {
     title: 'Cog 记忆观测台', project: '项目', language: '语言', goal: '目标', memory: '记忆', settings: '设置',
@@ -2637,6 +2502,24 @@ const I18N = {
     goalNew: '设目标', goalProgress: '进展', goalDone: '完成', goalNone: '（无目标）', deadline: '截止', statusActive: '进行中', statusPaused: '已暂停', statusDone: '已完成', companionResident: '同伴 · 常驻', dataThrough: '数据截至', nodes: '节点', edges: '边', events: '事件',
     starmapTitle: '记忆星图', books: '记忆册', scopeAll: '全部', scopeLabel: '范围', channelsTitle: '渠道', diagnostics: '诊断', localHost: '本机 · v5.0',
     roleBook_rule: '规矩册', roleBook_soul: '灵魂册', roleBook_promise: '承诺册', roleBook_intent: '意图册', roleBook_experience: '经历册', roleBook_ordinary: '普通册',
+    slot_chat: '对话', slot_search: '搜索', slot_channels: '渠道', slot_life: '生活', slot_emotion: '情绪', slot_profile: '画像版本',
+    sixRoles: '6 类', roleLabel_rule: '规矩', roleLabel_soul: '灵魂', roleLabel_promise: '承诺', roleLabel_intent: '意图', roleLabel_experience: '经历', roleLabel_ordinary: '普通',
+    view_chat: '对话', viewNote_chat: '聊天、批提案、看它用了哪些记忆，都在这一个面里', view_starmap: '记忆星图', viewNote_starmap: '六类记忆按关系聚成星团；点一颗星，看它的原文与出处',
+    view_classification: '分类审计', viewNote_classification: '六类角色与类型映射的只读对照', view_soul: '灵魂', viewNote_soul: '同伴醒来时读到的自己；改动经你审阅后才生效',
+    view_timeline: '时间线', viewNote_timeline: '按日看写入与记忆增长', view_recalls: '召回检查', viewNote_recalls: '每一次召回的决策链与证据',
+    view_round: '本轮记忆', viewNote_round: '按时间倒序的最近写入，来自当前只读快照', view_credentials: '凭据', viewNote_credentials: '待处理的保密输入请求与引用',
+    view_channels: '渠道', viewNote_channels: '连接、配对与断开同伴的对话渠道', view_health: '健康', viewNote_health: '自检、最近做梦、预算与异常',
+    view_search: '记忆搜索', viewNote_search: '只读全文检索；使用现有账本搜索，不新建索引', view_life: '生活清单', viewNote_life: '只读：日记、清单执行与候选去向',
+    view_emotion: '情绪', viewNote_emotion: '只读：当前情绪、体力与变化历史', view_profile: '画像版本', viewNote_profile: '梦境编译快照历史；手动回滚需写入令牌并确认',
+    goalDefaultCriteria: '主人确认完成', mapCardHint: '点一颗星，看它的原文与出处', mapSummary: '{n} 个节点，按六类角色着色；拖拽旋转，滚轮缩放。',
+    miniTag: '{n} 条 · 6 类', scopeAllShort: '全部', showRole: '显示{role}', dimRole: '只暗下{role}',
+    brand: '星海', demoLabel: 'demo · 虚构', generated: '生成', mobileCap: '移动端 L1 只画最活跃的 {limit} 个（省略 {omitted}）', snapshotCap: '快照上限 {limit}', mode2d: '2D 降级',
+    snapshotTitle: '快照', snapshotNote: '这份快照读的是事件 #{n} 那一刻的库。', scale: '规模', viewNodes: '本视图节点', generatedAt: '生成时刻',
+    byType: '按类型', byTypeView: '按类型（本视图）', encodingTitle: '星图的编码', relations: '关系',
+    relationNote: '本视图画 {shown} 条边，账本共 {total} 条。', demoNote: '当前是虚构演示数据，不来自任何真实数据库。', allRoles: '全部',
+    noTopicEncoding: '这个项目没有主题节点，所以力导向从项目（{project}）起算。颜色 = 六类角色，点大小 = 连边数、support 与 activation。',
+    armEncoding: '力导向团簇 = 帧/图谱关系，颜色 = 六类角色（{arms} 个顶层分组）。点大小 = 连边数、support 与 activation。',
+    links: '连边', evidence: '证据',
   },
   ja: {
     title: 'Cog 記憶観測所', project: 'プロジェクト', language: '言語', goal: '目標', memory: '記憶', settings: '設定',
@@ -2646,6 +2529,24 @@ const I18N = {
     goalNew: '目標を設定', goalProgress: '進捗', goalDone: '完了', goalNone: '（目標なし）', deadline: '期限', statusActive: '進行中', statusPaused: '一時停止', statusDone: '完了', companionResident: '相棒 · 常駐', dataThrough: 'データ基準', nodes: 'ノード', edges: 'エッジ', events: 'イベント',
     starmapTitle: '記憶星図', books: '記憶帳', scopeAll: 'すべて', scopeLabel: '範囲', channelsTitle: 'チャネル', diagnostics: '診断', localHost: 'ローカル · v5.0',
     roleBook_rule: '規則帳', roleBook_soul: '魂帳', roleBook_promise: '約束帳', roleBook_intent: '意図帳', roleBook_experience: '経験帳', roleBook_ordinary: '通常帳',
+    slot_chat: '会話', slot_search: '検索', slot_channels: 'チャネル', slot_life: '暮らし', slot_emotion: '気分', slot_profile: 'プロフィール版',
+    sixRoles: '6種', roleLabel_rule: '規則', roleLabel_soul: '魂', roleLabel_promise: '約束', roleLabel_intent: '意図', roleLabel_experience: '経験', roleLabel_ordinary: '通常',
+    view_chat: '会話', viewNote_chat: '会話、提案の承認、使った記憶を一つの画面で', view_starmap: '記憶星図', viewNote_starmap: '六類の記憶を関係で星団に；星を押すと原文と出典',
+    view_classification: '分類監査', viewNote_classification: '六類の役割と型の対応を見る', view_soul: '魂', viewNote_soul: '起きたときに読む自分；変更は確認後に有効',
+    view_timeline: 'タイムライン', viewNote_timeline: '日ごとの書き込みと記憶の増え方', view_recalls: '想起検査', viewNote_recalls: '想起ごとの判断と根拠',
+    view_round: '今回の記憶', viewNote_round: '最近の書き込みを新しい順に、読み取り専用のスナップショットから', view_credentials: '認証情報', viewNote_credentials: '待機中の秘密入力と参照',
+    view_channels: 'チャネル', viewNote_channels: '相棒の会話チャネルの接続・ペアリング・切断', view_health: '健全性', viewNote_health: '自己診断、最近の夢、予算と異常',
+    view_search: '記憶検索', viewNote_search: '読み取り専用の全文検索；既存の台帳検索を使い、新しい索引は作りません', view_life: '暮らし一覧', viewNote_life: '読み取り専用：日記、チェック実行、候補の行方',
+    view_emotion: '気分', viewNote_emotion: '読み取り専用：現在の気分・体力・変化の履歴', view_profile: 'プロフィール版', viewNote_profile: '夢のコンパイル履歴；手動ロールバックは書き込みトークンと確認が必要',
+    goalDefaultCriteria: '本人の確認完了', mapCardHint: '星を押すと原文と出典を表示', mapSummary: '{n} ノード、六類の役割で色分け；ドラッグで回転、ホイールで拡大縮小。',
+    miniTag: '{n} 件 · 6種', scopeAllShort: 'すべて', showRole: '{role}を表示', dimRole: '{role}だけ暗くする',
+    brand: '星海', demoLabel: 'デモ · 架空', generated: '生成', mobileCap: 'モバイル L1 は最も活発な {limit} 件のみ（{omitted} 件省略）', snapshotCap: 'スナップショット上限 {limit}', mode2d: '2D フォールバック',
+    snapshotTitle: 'スナップショット', snapshotNote: 'このスナップショットはイベント #{n} 時点のデータベースを読みます。', scale: '規模', viewNodes: 'この表示のノード', generatedAt: '生成時刻',
+    byType: '種類別', byTypeView: '種類別（この表示）', encodingTitle: '星図のエンコーディング', relations: '関係',
+    relationNote: 'この表示は {shown} 本の辺を描き、台帳全体は {total} 本です。', demoNote: '現在は架空のデモデータで、実データベースではありません。', allRoles: 'すべて',
+    noTopicEncoding: 'このプロジェクトにはトピックノードがないため、力学配置はプロジェクト（{project}）から始まります。色 = 六類の役割、点の大きさ = 辺数、support、activation。',
+    armEncoding: '力学クラスタ = フレーム/グラフ関係、色 = 六類の役割（{arms} 個の上位グループ）。点の大きさ = 辺数、support、activation。',
+    links: '辺', evidence: '根拠',
   },
   en: {
     title: 'Cog Memory Observatory', project: 'Project', language: 'Language', goal: 'Goal', memory: 'Memory', settings: 'Settings',
@@ -2655,6 +2556,24 @@ const I18N = {
     goalNew: 'Set goal', goalProgress: 'Progress', goalDone: 'Done', goalNone: '(no goal)', deadline: 'Deadline', statusActive: 'Active', statusPaused: 'Paused', statusDone: 'Done', companionResident: 'Companion · resident', dataThrough: 'Data through', nodes: 'nodes', edges: 'edges', events: 'events',
     starmapTitle: 'Memory starmap', books: 'Memory books', scopeAll: 'All', scopeLabel: 'Scope', channelsTitle: 'Channels', diagnostics: 'Diagnostics', localHost: 'Local · v5.0',
     roleBook_rule: 'Rules', roleBook_soul: 'Soul', roleBook_promise: 'Promises', roleBook_intent: 'Intentions', roleBook_experience: 'Experience', roleBook_ordinary: 'Ordinary',
+    slot_chat: 'Chat', slot_search: 'Search', slot_channels: 'Channels', slot_life: 'Life', slot_emotion: 'Emotion', slot_profile: 'Profile versions',
+    sixRoles: '6 types', roleLabel_rule: 'Rule', roleLabel_soul: 'Soul', roleLabel_promise: 'Promise', roleLabel_intent: 'Intent', roleLabel_experience: 'Experience', roleLabel_ordinary: 'Ordinary',
+    view_chat: 'Chat', viewNote_chat: 'Chat, approve proposals, and see which memories it used, all in one face', view_starmap: 'Memory starmap', viewNote_starmap: 'Six memory kinds clustered by relation; select a star for its source and text',
+    view_classification: 'Classification audit', viewNote_classification: 'Read-only map of roles and memory kinds', view_soul: 'Soul', viewNote_soul: 'What the companion reads on waking; changes take effect only after your review',
+    view_timeline: 'Timeline', viewNote_timeline: 'Daily writes and memory growth', view_recalls: 'Recall check', viewNote_recalls: 'Decision chain and evidence for each recall',
+    view_round: 'This turn', viewNote_round: 'Recent writes newest first, from the current read-only snapshot', view_credentials: 'Credentials', viewNote_credentials: 'Pending secret input requests and references',
+    view_channels: 'Channels', viewNote_channels: 'Connect, pair and disconnect companion channels', view_health: 'Health', viewNote_health: 'Self-checks, recent dreams, budget and incidents',
+    view_search: 'Memory search', viewNote_search: 'Read-only full-text search over the existing ledger; no new index', view_life: 'Life log', viewNote_life: 'Read-only: diary, checklist runs and candidate outcomes',
+    view_emotion: 'Emotion', viewNote_emotion: 'Read-only: current mood, energy and change history', view_profile: 'Profile versions', viewNote_profile: 'Dream compile snapshots; manual rollback needs a write token and confirmation',
+    goalDefaultCriteria: 'Owner confirmation', mapCardHint: 'Select a star to see its text and origin', mapSummary: '{n} nodes coloured by six roles; drag to rotate, scroll to zoom.',
+    miniTag: '{n} nodes · 6 types', scopeAllShort: 'All', showRole: 'Show {role}', dimRole: 'Dim {role}',
+    brand: 'Star Map', demoLabel: 'demo · fictional', generated: 'generated', mobileCap: 'Mobile L1 draws only the {limit} most active (omits {omitted})', snapshotCap: 'Snapshot cap {limit}', mode2d: '2D fallback',
+    snapshotTitle: 'Snapshot', snapshotNote: 'This snapshot reads the database at event #{n}.', scale: 'Scale', viewNodes: 'Nodes in view', generatedAt: 'Generated at',
+    byType: 'By type', byTypeView: 'By type (this view)', encodingTitle: 'Starmap encoding', relations: 'Relations',
+    relationNote: 'This view draws {shown} edges; the ledger holds {total}.', demoNote: 'This is fictional demo data, not a real database.', allRoles: 'All',
+    noTopicEncoding: 'This project has no topic nodes, so the force layout starts from the project ({project}). Colour = six roles; size = edges, support and activation.',
+    armEncoding: 'Force clusters = frame/graph relations; colour = six roles ({arms} top groups). Size = edges, support and activation.',
+    links: 'links', evidence: 'evidence',
   },
 };
 const LANG_KEY = 'cog-observatory-lang';
@@ -2668,10 +2587,13 @@ function applyLanguage() {
   for (const node of document.querySelectorAll('[data-i18n]')) { const label = t(node.dataset.i18n); if (node.childElementCount > 0 && node.firstChild && node.firstChild.nodeType === Node.TEXT_NODE) node.firstChild.textContent = label; else node.textContent = label; }
   const select = $('language-select');
   if (select) select.value = lang;
+  for (const role of STAR_ROLES) { role.label = t(`roleLabel_${role.id}`); ROLE_LABEL[role.id] = role.label; }
+  renderViewMeta(state.view);
+  if (state.snapshot) { renderSidebarBooks(); renderLegend(); renderMapCard(state.selectedNode ?? null); drawMiniMap(); }
   const goalSelect = $('goal-select');
   if (goalSelect && state.goalActive === null) goalSelect.innerHTML = '';
+  document.dispatchEvent(new CustomEvent('observatory-language', { detail: lang }));
 }
-
 function renderGoals() {
   const select = $('goal-select');
   if (!select) return;
@@ -2699,7 +2621,6 @@ function renderGoals() {
     status.textContent = current ? `${t('goal')}: ${current.status === 'active' ? t('statusActive') : current.status === 'paused' ? t('statusPaused') : t('statusDone')}${current.deadlineLocal ? ` · ${t('deadline')} ${current.deadlineLocal}` : ''}` : '';
   }
 }
-
 async function loadGoals() {
   try {
     const data = await api('goal', { project: state.projectId });
@@ -2712,7 +2633,6 @@ async function loadGoals() {
     renderGoals();
   }
 }
-
 async function goalAction(action, body = {}) {
   try {
     const data = await postJson('goal', { projectId: state.projectId, goalId: $('goal-select').value || undefined, action, ...body });
@@ -2722,7 +2642,6 @@ async function goalAction(action, body = {}) {
     window.alert(error.message);
   }
 }
-
 async function boot() {
   if (new URLSearchParams(location.search).get('demo') === '1') {
     try { await loadDemo(); return; } catch (error) { /* fall through to the live path */ }
@@ -2734,7 +2653,6 @@ async function boot() {
     $('panel').append(emptyState('读不到记忆库', `${error.message}。确认 cogmem observatory 正在运行，并且这个工作区里有记忆数据库。`));
   }
 }
-
 for (const button of document.querySelectorAll('.nav-item[id^="tab-"]')) {
   button.addEventListener('click', () => showView(button.id.slice('tab-'.length)));
 }
@@ -2756,7 +2674,7 @@ $('goal-select').addEventListener('change', (event) => { state.goalActive = even
 $('goal-new').addEventListener('click', () => {
   const objective = window.prompt(t('goalNew'));
   if (!objective) return;
-  const criteria = window.prompt(t('goalDone')) || '主人确认完成';
+  const criteria = window.prompt(t('goalDone')) || t('goalDefaultCriteria');
   void goalAction('set', { objective, criteria });
 });
 $('goal-progress').addEventListener('click', () => {

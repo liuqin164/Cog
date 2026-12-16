@@ -68,29 +68,22 @@ function memoryTool(
       }
       if (action === 'search') {
         const query = requiredText(args, 'query');
-        const result = backend.recall({
+        const profileIntent = /(?:个人信息|个人资料|基本(?:信息|情况)|我是谁|关于我|我的资料|自我介绍|\bprofile\b|about me)/iu.test(query);
+        const searchQuery = profileIntent ? `${query} 我叫什么名字 住哪里 喜欢什么 妈妈` : query;
+        const recall = (text: string) => backend.recall({
           agentId: config.agentId,
           projectId: config.projectId,
-          query,
+          query: text,
           excludeSessionId: config.sessionId,
           excludeSessionTailTurns: config.tailTurns,
           limit: SEARCH_LIMIT,
-        });
+        }).items;
+        let items = recall(searchQuery);
         const withoutChange = query
           .replace(/(变过吗|改过吗|变了吗|改了吗|有没有变过?|有变化吗|有什么变化|变过|改过)/gu, ' ')
           .replace(/\s+/gu, ' ')
           .trim();
-        let items = result.items;
-        if (items.length === 0 && withoutChange !== '' && withoutChange !== query) {
-          items = backend.recall({
-            agentId: config.agentId,
-            projectId: config.projectId,
-            query: withoutChange,
-            excludeSessionId: config.sessionId,
-            excludeSessionTailTurns: config.tailTurns,
-            limit: SEARCH_LIMIT,
-          }).items;
-        }
+        if (items.length === 0 && withoutChange !== '' && withoutChange !== query) items = recall(profileIntent ? `${withoutChange} 我叫什么名字 住哪里 喜欢什么 妈妈` : withoutChange);
         const lines = entryLines(items);
         const suppressionTrace = kernel.placeSuppressionTrace(config.projectId);
         const suppressionLines = suppressionTrace.length === 0 ? [] : [`[place suppression trace: ${suppressionTrace.length}]`, ...suppressionTrace.slice(0, 5).map((entry) => `- sourceEventId=mem:${entry.sourceEventId} window=${new Date(entry.windowFrom).toISOString()}..${new Date(entry.windowTo).toISOString()}`)];
