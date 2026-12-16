@@ -40,7 +40,7 @@ function memoryTool(
   return {
     name: 'memory',
     description:
-      'Cogmem memory. action="search" query returns up to 5 lane-matched entries with mem:<eventId>. action="read" eventId opens that ledger row. action="recent" returns newest turns; action="commitments" n pages open commitments (5 per page). action="procedure" query returns compiled steps/tools; use it for "how did you do X". action="calc" evaluates arithmetic and records the step; calc_history recaps. Use search when the lane missed; say whether it found anything.',
+      'Cogmem memory. action="search" query returns up to 5 lane-matched entries with mem:<eventId>. action="read" eventId opens that ledger row. action="recent" newest turns; action="commitments" n=page lists open commitments+due (20/page). action="procedure" query returns compiled steps/tools; use it for "how did you do X". action="calc" evaluates arithmetic and records the step; calc_history recaps. Use search when the lane missed; say whether it found anything.',
     replay: 'safe',
     parameters: {
       type: 'object',
@@ -61,8 +61,10 @@ function memoryTool(
         const page = Math.max(1, Math.floor(Number(args?.n ?? 1) || 1));
         const all = kernel.commitments.list({ projectId: config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
         const pageSize = 20; const shown = all.slice((page - 1) * pageSize, page * pageSize);
+        const pages = Math.max(1, Math.ceil(all.length / pageSize));
+        const outOfRange = page > pages && all.length > 0 ? `; only ${pages} page(s), omit n or use n=1` : '';
         const fmt = (at: number): string => new Intl.DateTimeFormat('zh-CN', { timeZone: kernel.eventStore.getProjectTimeZone(), month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
-        return [`[commitments: total ${all.length}, page ${page}, showing ${shown.length}]`, ...shown.map((entry) => `- ${entry.dueAt === undefined ? '无日期' : fmt(entry.dueAt)} ${entry.status === 'overdue' || (entry.dueAt !== undefined && entry.dueAt < now) ? '[已过期]' : ''} · ${entry.content}`)].join('\n');
+        return [`[commitments: total ${all.length}, page ${page}, showing ${shown.length}${outOfRange}]`, ...shown.map((entry) => `- ${entry.dueAt === undefined ? '无日期' : fmt(entry.dueAt)} ${entry.status === 'overdue' || (entry.dueAt !== undefined && entry.dueAt < now) ? '[已过期]' : ''} · ${entry.content}`)].join('\n');
       }
       if (action === 'search') {
         const query = requiredText(args, 'query');

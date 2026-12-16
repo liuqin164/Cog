@@ -118,6 +118,7 @@ describe('open commitments in the prompt', () => {
       expect(one.output).toContain('total 7, page 1, showing 7');
       expect(one.output).toContain('[已过期]');
       expect(two.output).toContain('total 7, page 2, showing 0');
+      expect(two.output).toContain('only 1 page(s), omit n or use n=1');
       expect(two.output.split('\n')).toHaveLength(1);
       expect(one.output.split('\n')).toHaveLength(8);
       const tail = shell.systemPromptSections().tail;

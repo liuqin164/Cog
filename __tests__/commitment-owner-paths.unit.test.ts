@@ -60,6 +60,27 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('整理好了 closes a matching promise only with 已经 and no hedge, partial, or future wording', () => {
+    const open = () => {
+      const k = kernel();
+      record(k, '我答应月底前把夏季花艺课表整理好。', NOW);
+      k.commitments.compile({ projectId: PROJECT, now: NOW });
+      return k;
+    };
+    for (const text of ['夏季花艺课表好像整理好了。', '夏季花艺课表应该整理好了吧。', '夏季花艺课表可能已经整理好了。', '夏季花艺课表已经整理了一半。', '夏季花艺课表整理了一部分。', '明天把夏季花艺课表整理好了发给你。', '等我明天把夏季花艺课表整理好了告诉你。', '如果夏季花艺课表整理好了告诉我。', '夏季花艺课表还没整理好。']) {
+      const k = open();
+      record(k, text, NOW + 30_000);
+      k.commitments.compile({ projectId: PROJECT, now: NOW + 40_000 });
+      expect(k.commitments.list({ projectId: PROJECT, now: NOW + 40_000, limit: 20 }).find((entry) => entry.content.includes('答应') && entry.content.includes('夏季花艺课表'))!.status).toBe('pending');
+      k.close();
+    }
+    const k = open();
+    record(k, '夏季花艺课表已经整理好了。', NOW + 60_000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 70_000 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 70_000, limit: 20 }).find((entry) => entry.content.includes('答应') && entry.content.includes('夏季花艺课表'))!.status).toBe('completed');
+    k.close();
+  });
+
   test('tense ambiguity, partial completion, and rhetorical questions stay honest', () => {
     const N = Date.parse('2026-12-14T00:00:00Z');
     for (const text of ['上周六我是在梅田办公室整理旧合同的。', '每周六我都在梅田办公室整理旧合同。', '我周六在梅田办公室整理旧合同。']) {
