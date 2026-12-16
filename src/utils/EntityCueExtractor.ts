@@ -1,4 +1,39 @@
 import { DEFAULT_TAXONOMY, type MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
+const FREE_CUE_STOP_WORDS: Record<string, true> = Object.fromEntries('我们 你们 他们 她们 咱们 大家 自己 什么 怎么 哪里 这里 那里 这个 那个 这些 那些 这样 那样 时候 时间 事情 问题 方案 计划 项目 预算 报告 采购 设计 测试 发布 验收 确认 核对 负责 需要 应该 可以 可能 已经 正在 准备 开始 结束 完成 修改 更新 处理 整理 安排 联系 告诉 提醒 记得 知道 觉得 希望 打算 决定 如果 因为 所以 但是 而且 然后 还是 或者 以及 关于 对于 通过 根据 按照 一个 一些 一下 一直 一起 一般 有效 高效 重要 主要 只要 必要 明天 今天 昨天 后天 上周 下周 本周 目前 现在 刚才 马上 随后 之后 之前 以前 以后 年度 季度 月度 公司 团队 部门 所有 整个 全部 部分 工作 任务 订单 客户 同事 朋友 家里 活动 会议 现场 高级 高兴 管理 安全 安排 安装 例外 例如 历史 费用 健康 记录 经济 经常 解决 解释 应用 程序 过程 空间 能力 申请 连接 容易 方向 国家 文件 利用 老师 简单 曾经 必须 丰富 相关 查询 后来 权限 覆盖 正常 严格 严重 谢谢 施工 花费 任何 责任 方式 水平 水果 花园 颜色 江南 森林 房间 单独 包括 左右 陆续 优惠 阶段 富裕 山谷 车站 班级 风景 幸福 白色 索引 依赖 劳动 边界 温度 关注 关系 关键 有限'.split(' ').map((word) => [word, true]));
+const FREE_SURNAMES = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜戚谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳酆鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于时傅皮卞齐康伍余元卜顾孟平黄和穆萧尹姚邵湛汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯昝管卢莫经房裘缪干解应宗丁宣贲邓郁单杭洪包诸左石崔吉钮龚程嵇邢滑裴陆荣翁荀羊於惠甄曲家封芮羿储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯宓蓬全郗班仰秋仲伊宫宁仇栾暴甘钭厉戎祖武符刘景詹束龙叶幸司韶郜黎蓟薄印宿白怀蒲邰从鄂索咸籍赖卓蔺屠蒙池乔阴鬱胥能苍双闻莘党翟谭贡劳逄姬申扶堵冉宰郦雍卻璩桑桂濮牛寿通边扈燕冀郏浦尚农温别庄晏柴瞿阎充慕连茹习宦艾鱼容向古易慎戈廖庾终暨居衡步都耿满弘匡国文寇广禄阙东欧殳沃利蔚越夔隆师巩厍聂晁勾敖融冷訾辛阚那简饶空曾毋沙乜养鞠须丰巢关蒯相查后荆红游竺权逯盖益桓公';
+const FREE_PERSON_PATTERN = new RegExp(`(?:^|[，,。；;：:\\s]|和|跟|与|让|叫|找|问|给|通知|提醒|告诉|联系)([${FREE_SURNAMES}][\\u3400-\\u9fff]{1,2})(?=负责|说|问|告诉|提到|答应|确认|汇报|牵头|对接|联系|跟|和|与|把|让|要|会|得|在|去|来|的|已经|正在|帮|给|找|叫|通知|提醒|[，,。；;：:\\s]|$)`, 'gu');
+const FREE_TOPIC_SUFFIXES = '项目|计划|工程|方案|活动|产品|系统|平台|版本|合同|预算|报告|发布|验收|采购|设计|测试|相机|镜头|任务|订单|专题';
+const FREE_TOPIC_PATTERN = new RegExp(`([\\u3400-\\u9fffA-Za-z0-9]{2,12}?)(${FREE_TOPIC_SUFFIXES})`, 'gu');
+const FREE_CUE_SPLIT = /(?:负责|牵头|对接|联系|告诉|提到|说过?|讨论|确认|核对|安排|准备|完成|修改|更新|处理|采购|设计|测试|预算|发布|验收|我们|你们|他们|她们|明天|今天|昨天|后天|上周|下周|本周|这个|那个|这些|那些|一个|一些|一下|所有|整个|然后|后来|还是|或者|以及|但是|可是|不过|然而|而且|并且|关于|对于|通过|根据|按照|需要|应该|可以|可能|已经|正在|开始|结束|但|却|而|[的和与跟对给把被让在是有要会得说用做去来再后前先就也还都很最更不没无未别请帮了着过吧啊呢吗])/u;
+function freeCueExtractionEnabled(): boolean { const value = (process.env.COGMEM_FREE_CUE_EXTRACTION ?? '').trim().toLowerCase(); return value !== '0' && value !== 'false' && value !== 'off' && value !== 'no'; }
+function extractFreeCueLabels(text: string): string[] {
+  if (/^(?:刚才|刚刚|之前|以前|上次|前面|那个|这个|那件|这件)/u.test(text.trim())) return [];
+  const out: string[] = [];
+  const correction = /(?:不是|并非|并不是)[^。；;！!？?\n]{0,80}?(?:而是|，是|,是|\s是)([^。；;！!？?\n]+)/u.exec(text);
+  const source = correction?.[1] ?? text;
+  for (const match of source.matchAll(FREE_PERSON_PATTERN)) {
+    const candidate = match[1] ?? '';
+    if (candidate.length < 2 || candidate.length > 3 || /^(?:周|星期|礼拜)[一二三四五六日天末]/u.test(candidate) || Object.hasOwn(FREE_CUE_STOP_WORDS, candidate) || /(?:的|了|在|是|有|说|问|去|来|把|让|给|和|跟|与)$/u.test(candidate)) continue;
+    out.push(candidate);
+  }
+  for (const match of source.matchAll(FREE_TOPIC_PATTERN)) {
+    const prefix = (match[1] ?? '').split(FREE_CUE_SPLIT).filter(Boolean).at(-1) ?? '';
+    const candidate = `${prefix}${match[2] ?? ''}`;
+    if (prefix.length < 2 || prefix.length > 6 || Object.hasOwn(FREE_CUE_STOP_WORDS, prefix) || Object.hasOwn(FREE_CUE_STOP_WORDS, candidate) || /^(?:我们|你们|他们|这个|那个|这些|那些|所有|整个|公司|团队|部门|这里|那里|什么|怎么)/u.test(prefix)) continue;
+    out.push(candidate);
+  }
+  return Array.from(new Set(out));
+}
+export function extractFreeTopicLabels(text: string, limit = 6): string[] {
+  if (!freeCueExtractionEnabled()) return [];
+  const suffixes = FREE_TOPIC_SUFFIXES.split('|');
+  return extractFreeCueLabels(text).filter((label) => suffixes.some((suffix) => label.endsWith(suffix))).slice(0, limit);
+}
+export function freeCorrectionRemovedLabels(text: string): string[] {
+  if (!freeCueExtractionEnabled()) return [];
+  const match = /(?:不是|并非|并不是)([^。；;！!？?\n]{0,80}?)(?:而是|，是|,是|\s是)([^。；;！!？?\n]+)/u.exec(text);
+  return match?.[1] ? extractFreeCueLabels(match[1]) : [];
+}
 export interface EntityCue {
   label: string;
   id: string;
@@ -52,6 +87,15 @@ export function extractEntityCues(text: string, limit = 8): EntityCue[] {
     cues.push({ label, id });
     if (cues.length >= limit) break;
   }
+  if (freeCueExtractionEnabled()) {
+    for (const label of extractFreeCueLabels(normalized)) {
+      const id = normalizeEntityCueId(label);
+      if (!id || ENTITY_STOP_WORDS.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      cues.push({ label, id });
+      if (cues.length >= limit) break;
+    }
+  }
   return cues;
 }
 export function inferOperationalActionCue(text: string, taxonomy: MemoryTaxonomy = DEFAULT_TAXONOMY): OperationalActionCue | undefined {
@@ -63,6 +107,7 @@ export function inferActionKinds(text: string, taxonomy: MemoryTaxonomy = DEFAUL
 }
 export function normalizeEntityCueId(label: string): string {
   return String(label || '')
+    .normalize('NFKC')
     .trim()
     .toLocaleLowerCase()
     .replace(/['"“”‘’`]/g, '')

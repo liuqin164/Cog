@@ -5,7 +5,7 @@ import { MemoryAtlasStore } from '../store/MemoryAtlasStore.js';
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
 import type { MemoryEvent } from '../types/index.js';
 import { EpisodeTitleGenerator } from './EpisodeTitleGenerator.js';
-import { extractEntityCues, inferActionKinds, normalizeEntityCueId } from '../utils/EntityCueExtractor.js';
+import { extractEntityCues, freeCorrectionRemovedLabels, inferActionKinds, normalizeEntityCueId } from '../utils/EntityCueExtractor.js';
 import { DEFAULT_TAXONOMY, type MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
 import { localDateFor } from '../utils/LocalDateContext.js';
 import { eventHoldsSecretMark } from '../security/SecretMarks.js';
@@ -177,7 +177,7 @@ export class GraphCurator {
   private readonly titleGenerator: EpisodeTitleGenerator;
   private placeSuppressedAt = new Map<string, PlaceSuppressionRange[]>();
   private placeSuppressionCache = new Map<string, PlaceSuppressionCacheEntry>();
-  private placeSuppressedEpisodes = new Map<string, Map<string, PlaceSuppressedEntry[]>>();
+  private placeSuppressedEpisodes = new Map<string, Map<string, PlaceSuppressedEntry[]>>(); private freeRemoved = new Map<string, Set<string>>();
   private placeSuppressedThisRun = new Map<string, PlaceSuppressedEntry[]>();
 
   constructor(
@@ -191,7 +191,7 @@ export class GraphCurator {
   }
 
   rebuild(projectId: string, now = Date.now()): GraphCuratorResult {
-    this.placeSuppressedAt = this.placeSuppressions(projectId, true);
+    this.placeSuppressedAt = this.placeSuppressions(projectId, true); this.freeRemoved.set(projectId, this.freeRemovedFor(projectId));
     this.placeSuppressedThisRun = new Map();
     const staleEdgeIds = this.deleteFacetEdges(projectId, now);
     const rows = this.db.prepare(`
@@ -211,17 +211,17 @@ export class GraphCurator {
 
     for (const row of rows) {
       const eventIds = this.episodeEventIds(row.episode_id);
-      const events = eventIds.map((eventId) => this.eventStore.getEvent(eventId)).filter((event): event is MemoryEvent => Boolean(event));
+      const allEvents = eventIds.map((eventId) => this.eventStore.getEvent(eventId)).filter((event): event is MemoryEvent => Boolean(event)); const events = allEvents.filter((event) => !placeEventInactive(event));
       if (events.some(eventHoldsSecretMark)) continue;
       const title = this.titleGenerator.generate({
         episodeId: row.episode_id,
-        summary: row.summary,
+        summary: events.length === allEvents.length ? row.summary : '',
         topicPath: row.topic_path,
         episodeType: row.episode_type,
         startedAt: row.started_at,
         events,
       });
-      const evidenceEventIds = Array.from(new Set([...title.sourceEventIds, ...eventIds])).slice(0, 30);
+      const evidenceEventIds = Array.from(new Set([...title.sourceEventIds, ...events.map((event) => event.eventId)])).slice(0, 30);
       if (title.reviewNeeded) reviewNeeded += 1;
       this.atlasStore.upsertDocument({
         id: `episode:${row.episode_id}`,
@@ -261,7 +261,7 @@ export class GraphCurator {
 
       const projection: EpisodeProjection = {
         row,
-        eventIds,
+        eventIds: events.map((event) => event.eventId),
         events,
         issueHints: title.issueHints,
         topicHints: title.topicHints,
@@ -298,7 +298,7 @@ export class GraphCurator {
   }
 
   rebuildEpisodes(projectId: string, episodeIds: string[], now = Date.now()): GraphCuratorResult {
-    this.placeSuppressedAt = this.placeSuppressions(projectId);
+    this.placeSuppressedAt = this.placeSuppressions(projectId); this.freeRemoved.set(projectId, this.freeRemovedFor(projectId));
     const boundedSet = new Set(Array.from(new Set(episodeIds.filter(Boolean))));
     const carried: Map<string, PlaceSuppressedEntry[]> = new Map();
     const previous = this.placeSuppressedEpisodes.get(projectId);
@@ -365,17 +365,17 @@ export class GraphCurator {
 
   private projectEpisode(row: EpisodeRow, projectId: string, now: number): { projection?: EpisodeProjection; facetNodeCount: number; facetEdgeCount: number; reviewNeeded: number } {
     const eventIds = this.episodeEventIds(row.episode_id);
-    const events = eventIds.map((eventId) => this.eventStore.getEvent(eventId)).filter((event): event is MemoryEvent => Boolean(event));
+    const allEvents = eventIds.map((eventId) => this.eventStore.getEvent(eventId)).filter((event): event is MemoryEvent => Boolean(event)); const events = allEvents.filter((event) => !placeEventInactive(event));
     if (events.some(eventHoldsSecretMark)) return { facetNodeCount: 0, facetEdgeCount: 0, reviewNeeded: 0 };
     const title = this.titleGenerator.generate({
       episodeId: row.episode_id,
-      summary: row.summary,
+      summary: events.length === allEvents.length ? row.summary : '',
       topicPath: row.topic_path,
       episodeType: row.episode_type,
       startedAt: row.started_at,
       events,
     });
-    const evidenceEventIds = Array.from(new Set([...title.sourceEventIds, ...eventIds])).slice(0, 30);
+    const evidenceEventIds = Array.from(new Set([...title.sourceEventIds, ...events.map((event) => event.eventId)])).slice(0, 30);
     this.atlasStore.upsertDocument({
       id: `episode:${row.episode_id}`,
       projectId,
@@ -408,7 +408,7 @@ export class GraphCurator {
       updatedAt: now,
     });
     for (const event of events.slice(0, 30)) this.upsertRawEventNode(projectId, event, now);
-    const projection: EpisodeProjection = { row, eventIds, events, issueHints: title.issueHints, topicHints: title.topicHints, localDate: title.localDate };
+    const projection: EpisodeProjection = { row, eventIds: events.map((event) => event.eventId), events, issueHints: title.issueHints, topicHints: title.topicHints, localDate: title.localDate };
     let facetNodeCount = 0;
     let facetEdgeCount = 0;
     for (const target of this.facetTargetsFor(projection)) {
@@ -447,7 +447,7 @@ export class GraphCurator {
       targets.push({ type: 'time', id: month, nodeId: `time:${projection.row.project_id}:${month}`, label: month, relation: 'OCCURRED_IN', confidence: 1 });
       targets.push({ type: 'time', id: year, nodeId: `time:${projection.row.project_id}:${year}`, label: year, relation: 'OCCURRED_IN', confidence: 1 });
     }
-    for (const topicHint of normalizedHints(projection.topicHints)) {
+    for (const topicHint of normalizedHints(projection.topicHints)) { if (this.freeRemoved.get(projection.row.project_id)?.has(normalizeEntityCueId(topicHint))) continue;
       const topicPath = `PROJECT/${projection.row.project_id}/${topicHint}`;
       targets.push({ type: 'topic', id: topicPath, nodeId: `topic:${projection.row.project_id}:${topicPath}`, label: topicLabel(topicHint), relation: 'ABOUT_TOPIC', confidence: 0.86 });
     }
@@ -686,8 +686,10 @@ export class GraphCurator {
       `).all(projection.row.project_id, ...projection.eventIds) as Array<{ entity_name?: string | null }>;
       for (const row of rows) if (row.entity_name?.trim()) hints.add(row.entity_name.trim());
     }
-    return Array.from(hints);
+    return Array.from(hints).filter((hint) => !(this.freeRemoved.get(projection.row.project_id)?.has(normalizeEntityCueId(hint)) ?? false));
   }
+
+  private freeRemovedFor(projectId: string): Set<string> { const rows = this.db.prepare("SELECT payload_json FROM memory_events WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND role='user' AND (payload_json LIKE '%不是%' OR payload_json LIKE '%并非%')").all(projectId) as Array<{ payload_json: string }>; return new Set(rows.flatMap((row) => { try { const text = (JSON.parse(row.payload_json) as { text?: unknown })?.text; return typeof text === 'string' ? freeCorrectionRemovedLabels(text).map(normalizeEntityCueId) : []; } catch { return []; } })); }
 
   private deleteFacetEdges(projectId: string, now: number): string[] {
     const relations = Array.from(FACET_EDGE_RELATIONS);
@@ -750,7 +752,7 @@ function dateFromTimestamp(timestamp: number, timeZone?: string): string | undef
 }
 
 function normalizedHints(values: string[]): string[] {
-  return Array.from(new Set(values.map((value) => normalizeKind(value)).filter(Boolean)));
+  return Array.from(new Set(values.map((value) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/gu, '')).filter(Boolean)));
 }
 
 function normalizeKind(value: string): string {
@@ -785,7 +787,7 @@ function actionKindsFor(projection: EpisodeProjection, taxonomy: MemoryTaxonomy)
 }
 
 function entityHints(events: MemoryEvent[]): string[] {
-  const text = events.map(eventTextForMemory).join('\n');
+  const text = events.filter((event) => !placeEventInactive(event)).map(eventTextForMemory).join('\n');
   return extractEntityCues(text).map((entity) => entity.label);
 }
 

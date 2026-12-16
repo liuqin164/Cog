@@ -1063,4 +1063,17 @@ describe('owner commitment paths', () => {
     expect(k.commitments.list({ projectId: PROJECT, now: NOW + 2_000 })[0]!.status).not.toBe('completed');
     k.close();
   });
+
+  test('persona nuances keep meetings, third parties, past changes, and exclusion questions straight', () => {
+    const n = Date.parse('2027-03-01T01:00:00Z');
+    const meeting = recognizeCommitments({ text: '我周三下午两点要去春熙路的茶叶市场见供货商周姐。', role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' });
+    expect(meeting[0]?.owner).toBe('user');
+    expect(meeting[0]?.dueAt).toBe(Date.parse('2027-03-03T06:00:00Z'));
+    const thirdParty = recognizeCommitments({ text: '周姐答应周三前把样品价目表发给我。', role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' });
+    expect(thirdParty[0]?.owner).toBe('third-party');
+    expect(thirdParty[0]?.dueAt).toBe(Date.parse('2027-03-03T10:00:00Z'));
+    expect(recognizeCommitments({ text: '我把店里的会员日改到每周三了。', role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' })).toEqual([]);
+    expect(detectMemoryExclusionDirective('还有我让你别记的事是什么？')).toBeNull();
+    expect(detectMemoryExclusionDirective('别记这个：密码123。')).toBe('exclude');
+  });
 });

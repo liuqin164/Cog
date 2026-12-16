@@ -1,6 +1,6 @@
 import type { MemoryEvent } from '../types/index.js';
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
-import { extractEntityCues, inferOperationalActionCue } from '../utils/EntityCueExtractor.js';
+import { extractEntityCues, extractFreeTopicLabels, inferOperationalActionCue } from '../utils/EntityCueExtractor.js';
 import { DEFAULT_TAXONOMY, type MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
 
 export interface EpisodeTitleInput {
@@ -184,7 +184,7 @@ function inferOperationTitle(text: string, taxonomy: MemoryTaxonomy): { displayT
   return {
     displayTitle: `${entity.label} ${action.label}`,
     oneLineSummary: `用户要求对 ${entity.label} 执行${action.verb}相关操作。`,
-    topicHints: [entity.id],
+    topicHints: /^[a-z0-9-]+$/.test(entity.id) ? [entity.id] : extractFreeTopicLabels(text, 2),
   };
 }
 
@@ -232,7 +232,8 @@ function inferTopicHints(text: string): string[] {
   const hints = new Set<string>();
   if (/cogmem|记忆|memory/i.test(text)) hints.add('memory');
   if (/openclaw/i.test(text)) hints.add('openclaw');
-  for (const entity of extractEntityCues(text, 4)) hints.add(entity.id);
+  for (const entity of extractEntityCues(text, 4)) if (/^[a-z0-9-]+$/.test(entity.id)) hints.add(entity.id);
+  for (const topic of extractFreeTopicLabels(text, 4)) hints.add(topic);
   return Array.from(hints);
 }
 
