@@ -19,6 +19,8 @@ export interface CommandHost {
   promptCache(): { hit: number; miss: number; percent: number } | undefined;
   lastDream(): { localDate: string; eventCount: number; summary: string } | undefined;
   commitments(): Array<{ candidateId: string; title: string; status: string; updatedAt: number; dueAt?: number }>;
+  localTime?(at: number): string;
+  parseDeadline?(raw: string): number | undefined;
   rescheduleCommitment?(dueAt: number, target: string): CommandReply;
   cancelCommitment?(target: string): CommandReply;
   completeCommitment?(target: string): CommandReply;
@@ -214,9 +216,9 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       }
       if (verb !== '') {
         const query = args.trim();
-        const matches = items.filter((item) => item.title.includes(query) || (item.dueAt !== undefined && new Date(item.dueAt).toISOString().slice(0, 10) === query));
+        const matches = items.filter((item) => item.title.includes(query) || (item.dueAt !== undefined && (host.localTime?.(item.dueAt) ?? new Date(item.dueAt).toISOString()).slice(0, 10) === query));
         if (matches.length === 0) return { text: `没有匹配「${query}」的开放承诺。`, receipt: true };
-        return { text: [`匹配 ${matches.length} 条：`, ...matches.slice(0, 20).map((item) => `- ${item.dueAt ? new Date(item.dueAt).toISOString().slice(0, 16) : '无日期'} · ${item.title} · ${item.status}`)].join('\n'), receipt: true, data: { companion_commitments: { items: matches } } };
+        return { text: [`匹配 ${matches.length} 条：`, ...matches.slice(0, 20).map((item) => `- ${item.dueAt ? host.localTime?.(item.dueAt) ?? new Date(item.dueAt).toISOString().slice(0, 16) : '无日期'} · ${item.title} · ${item.status}`)].join('\n'), receipt: true, data: { companion_commitments: { items: matches } } };
       }
       return { text: `承诺册 ${items.length} 条开放承诺；/commitments page 1 查看前 20 条`, data: { companion_commitments: { items } } };
     },
@@ -321,7 +323,7 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       if (verb === 'set') {
         const [objective = '', criteria = '', rawDeadline = ''] = body.split('|').map((part) => part.trim());
         if (!objective) return { text: '用法：/goal set <目标> | <完成标准> | [截止日]', receipt: true };
-        const deadlineAt = rawDeadline === 'clear' ? null : rawDeadline ? Date.parse(rawDeadline) : undefined;
+        const deadlineAt = rawDeadline === 'clear' ? null : rawDeadline ? (host.parseDeadline?.(rawDeadline) ?? Date.parse(rawDeadline)) : undefined;
         if (rawDeadline && rawDeadline !== 'clear' && (!Number.isFinite(deadlineAt) || deadlineAt! <= 0)) return { text: '截止日看不懂：用 ISO 日期，如 2026-12-31，或 clear。', receipt: true };
         return host.goalSet?.(objective, criteria || '主人确认完成', deadlineAt) ?? { text: '目标簿不可用。', receipt: true };
       }

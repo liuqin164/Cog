@@ -66,7 +66,7 @@ export async function startObservatoryServer(options: ObservatoryServerOptions):
     candidates: createObservatoryCandidateFace(kernel, { readOnly: residentRunning(dataDir) }),
     channels: options.channels,
     goal: {
-      list: (projectId: string) => new GoalBook(kernel.eventStore).list(projectId),
+      list: (projectId: string) => { const timeZone = kernel.eventStore.getProjectTimeZone(); const format = new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); return new GoalBook(kernel.eventStore).list(projectId).map((goal) => { const deadlineAt = (goal as { deadlineAt?: unknown }).deadlineAt; return typeof deadlineAt === 'number' && Number.isFinite(deadlineAt) ? { ...goal, deadlineLocal: `${format.format(deadlineAt)}（${timeZone}）` } : goal; }); },
       open: (input) => new GoalBook(kernel.eventStore).open(input),
       progress: (input) => new GoalBook(kernel.eventStore).progress(input),
       status: (input) => new GoalBook(kernel.eventStore).setStatus(input),

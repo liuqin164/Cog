@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMemoryKernel } from '../src/factory.js';
 import { recognizeCommitments } from '../src/commitment/CommitmentRecognition.js';
+import { detectMemoryExclusionDirective } from '../src/agent/MemoryExclusion.js';
 
 const PROJECT = 'owner-paths';
 const NOW = Date.UTC(2026, 11, 12, 0, 0);
@@ -14,6 +15,20 @@ function record(k: ReturnType<typeof kernel>, text: string, occurredAt: number) 
 }
 
 describe('owner commitment paths', () => {
+  test('Japanese promise completion closes the matching promise and exclusion is recognized', () => {
+    const k = kernel();
+    record(k, '金曜日の午後3時に林さんにデザイン案を送ると約束します。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const later = NOW + 3 * 24 * 60 * 60 * 1000;
+    record(k, '今日デザイン案を送ったよ。', later);
+    k.commitments.compile({ projectId: PROJECT, now: later });
+    expect(k.commitments.list({ projectId: PROJECT, now: later, limit: 10 })[0]!.status).toBe('completed');
+    expect(detectMemoryExclusionDirective('これは覚えないで：健康診断の結果は書斎の引き出しにあります。')).toBe('exclude');
+    expect(detectMemoryExclusionDirective('料理を残さないで。')).toBeNull();
+    expect(detectMemoryExclusionDirective('このファイルを保存しないで。')).toBeNull();
+    k.close();
+  });
+
   test('special characters stay verbatim and a URL question mark is not a question', () => {
     const k = kernel();
     const content = '明天下午三点交报告🎉 #项目A @王芳 「终稿」 https://example.com/a?b=1&c=2';

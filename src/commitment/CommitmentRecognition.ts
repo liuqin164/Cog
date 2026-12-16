@@ -430,18 +430,17 @@ export function recognizeCommitment(input: { text: string;
 }): CommitmentSignal | null { return recognizeCommitments(input)[0] ?? null;
 }
 export type CompletionEvidenceKind = 'completed' | 'ambiguous';
-export function cancellationEvidence(text: string): boolean { return /(?:取消|不做了|不用了|不进行了|停办|不开了)/u.test(text) && !isQuestion(text);
-}
+export function cancellationEvidence(text: string): boolean { return /(?:取消|不做了|不用了|不进行了|停办|不开了|キャンセルした|キャンセルします|やめた|やめます|取り消した|取り消します|不要になった|中止した|中止します|しなくていい|やっぱりやめ)/u.test(text) && !isQuestion(text); }
 export function completionEvidence(text: string): CompletionEvidenceKind | null {
   const ambiguous = /(应该|好像|似乎|可能|大概|也许|不确定|记不清).{0,12}(发|回|交|提交|做完|弄完|搞定|完成|处理|办|续|签|订|送|寄)|(发|回|交|提交|完成|处理|办|续|签|订|送|寄)(过|了吧)|\b(should\s+have|might\s+have|probably)\b/iu;
   if (ambiguous.test(text)) return 'ambiguous';
-  const explicit = /(已经|早就|刚刚|刚|终于)\s*(把)?.{0,10}(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))|(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))(了|好啦|好了|完了)|\b(done|sent|finished|completed)\b/iu;
+  const explicit = /(已经|早就|刚刚|刚|终于)\s*(把)?.{0,10}(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))|(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))(了|好啦|好了|完了)|(?:送った|送りました|終わった|終わりました|完了した|完了しました|提出した|提出しました|連絡した|連絡しました|返信した|返信しました|確認した|確認しました|予約した|予約しました|キャンセルした|キャンセルしました|作った|作りました|書いた|書きました|読んだ|読みました|手配した|手配しました|共有した|共有しました|報告した|報告しました|済んだ|済みました|済ませた|済ませました)|\b(done|sent|finished|completed)\b/iu;
   if (explicit.test(text)) return 'completed';
   return null;
 }
 function completedStatement(text: string): boolean {
   if (completionEvidence(text) !== 'completed') return false;
-  const match = /(?:已经|早就|刚刚|刚|终于)\s*(?:把)?.{0,10}?(?:发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)?|接(?:回来|到家)?)|(?:发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)?|接(?:回来|到家)?)(?:了|好啦|好了|完了)|\b(?:done|sent|finished|completed)\b/iu.exec(text);
+  const match = /(?:已经|早就|刚刚|刚|终于)\s*(?:把)?.{0,10}?(?:发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)?|接(?:回来|到家)?)|(?:发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)?|接(?:回来|到家)?)(?:了|好啦|好了|完了)|(?:送った|送りました|終わった|終わりました|完了した|完了しました|提出した|提出しました|連絡した|連絡しました|返信した|返信しました|確認した|確認しました|予約した|予約しました|キャンセルした|キャンセルしました|作った|作りました|書いた|書きました|読んだ|読みました|手配した|手配しました|共有した|共有しました|報告した|報告しました|済んだ|済みました|済ませた|済ませました)|\b(?:done|sent|finished|completed)\b/iu.exec(text);
   if (!match) return false;
   const remainder = text.slice((match.index ?? 0) + (match[0]?.length ?? 0));
   const prefix = text.slice(0, match.index ?? 0);
@@ -459,5 +458,11 @@ export function commitmentContentCues(text: string): string[] { return profileCu
 }
 export function sharesCommitmentContent(promise: string, evidence: string): boolean { const wanted = new Set(commitmentContentCues(promise));
   if (wanted.size === 0) return true;
-  return commitmentContentCues(evidence).some((cue) => wanted.has(cue));
+  const evidenceCues = commitmentContentCues(evidence);
+  if (evidenceCues.some((cue) => wanted.has(cue))) return true;
+  const grams = (value: string) => { const out = new Set<string>(); for (const run of value.match(/[\u3040-\u30ff\u3400-\u9fff]+/gu) ?? []) for (let index = 0; index < run.length - 1; index += 1) out.add(run.slice(index, index + 2)); return out; };
+  const evidenceGrams = grams(evidence);
+  let hits = 0;
+  for (const gram of grams(promise)) if (evidenceGrams.has(gram)) hits += 1;
+  return hits >= 3;
 }
