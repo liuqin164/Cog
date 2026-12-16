@@ -7,7 +7,7 @@ export class AAAKGenerator {
       return summary;
     } catch (error) {
       logger.error('AAAK generation failed:', error);
-      return content; // 回退到原始内容
+      return content;
     }
   }
   generateSummarySync(content: string, type: string = 'chat', importance: number = 3): string {
@@ -29,7 +29,6 @@ export class AAAKGenerator {
     }
   }
   private compressCode(content: string, stars: string): string {
-    const lines = content.split('\n').filter(l => l.trim().length > 0);
     const functions = content.match(/(?:function|const|let|class|def|async)\s+(\w+)/g) || [];
     const imports = content.match(/import\s+.*?from\s+['"](.+?)['"]/g) || [];
     let summary = '';
@@ -50,7 +49,6 @@ export class AAAKGenerator {
     return summary ? `${summary} | ${stars}` : `${stars}`;
   }
   private compressChat(content: string, stars: string): string {
-    const lines = content.split('\n').filter(l => l.trim().length > 0);
     const users = content.match(/(?:^|\s)([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)(?=\s|$|:)/g) || [];
     const userMatches = users.map(u => u.trim()).filter(u => u.length > 2).slice(0, 3);
     const decisions = content.match(/(?:决定|决定|decision|decided|选择|choose|使用|using|采用|adopt)/gi) || [];

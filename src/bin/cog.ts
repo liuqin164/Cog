@@ -1,11 +1,4 @@
 #!/usr/bin/env bun
-/**
- * The product's own entry point: `cog`.
- *
- * `cog` is the companion itself: it attaches to the resident shell (or starts it) and opens the
- * terminal interface. The management surface — doctor, update, observatory, … — stays on `cogmem`.
- * This file is only the handoff; the shell entry ships at `dist/shell/cog.js` in the same package.
- */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';

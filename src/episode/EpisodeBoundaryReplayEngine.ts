@@ -96,7 +96,6 @@ export function replayEpisodeBoundaries(input: {
 
     const relation = user.link.relation;
     if (startedAfterClosure) {
-      // The closure-after boundary already started this segment.
     } else if (state.eventCount > 0 && isHardSwitch(relation)) {
       pushBoundary({
         beforeEventId: previousAcceptedEventId(input.pairs, turn),
@@ -170,7 +169,6 @@ export function replayEpisodeBoundaries(input: {
   };
 }
 
-/** Reduces accepted evidence without evaluating a new boundary. */
 export function replayEpisodeBoundaryState(input: {
   episode: { startedAt?: number };
   pairs: EpisodeReplayPair[];

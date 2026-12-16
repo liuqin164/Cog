@@ -22,8 +22,6 @@ interface EntityCandidate {
   aliases: string[];
 }
 
-/** Builds source-anchored action frames from raw events; bindings improve the
- * target/topic facets but are not a prerequisite for an action to exist. */
 export class ActionFrameExtractor {
   constructor(private db: Database, private eventStore: EventStore, private atlasStore: MemoryAtlasStore) {}
 
@@ -77,8 +75,6 @@ export class ActionFrameExtractor {
           });
           created += 1;
         }
-        // EventStore's localDate is the authoritative calendar date for the
-        // source event; do not derive a user's year from the host's UTC clock.
         const year = Number((event.localDate ?? localDateFor(event.occurredAt, this.eventStore.getProjectTimeZone())).slice(0, 4));
         const key = `${eventProjectId}\0${year}`;
         const aggregate = yearEvidence.get(key) || { projectId: eventProjectId, year, eventIds: new Set<string>() };
@@ -102,9 +98,6 @@ export class ActionFrameExtractor {
   }
 
   private clear(projectId?: string): void {
-    // A frame time document is the frame projector's; a full rebuild deletes it and the projector
-    // writes it back, but a bounded repair only touches the frames it names. Preserving it here is
-    // what keeps the other frames' documents from disappearing when Night repairs one of them.
     const notFrame = `AND COALESCE(json_extract(metadata_json, '$.projection'), '') <> 'memory_atlas.frame.v2'`;
     if (projectId !== undefined) {
       this.db.prepare(`DELETE FROM memory_action_frame_evidence WHERE project_id=?`).run(projectId);

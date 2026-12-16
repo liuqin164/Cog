@@ -912,7 +912,6 @@ function updateMapStats() {
   $('map-stats').textContent = `${mode} · ${num(shown)} / ${num(snapshot.nodes.length)} ${t('nodes')} · ${num(map.edgeList.length)} / ${num(snapshot.counts.edgesTotal)} ${t('edges')} · LOD ${bands.map((lod) => `L${lod}`).join('+') || t('none')}`
     + (caps.length ? ` · ${caps.join(' · ')}` : '');
 }
-/* ---------------------------------------------------------------- timeline */
 function renderTimeline() {
   const host = $('view-timeline');
   host.innerHTML = '';
@@ -1087,7 +1086,6 @@ function renderDayPanel(host) {
       : el('p', { class: 'dim', text: '当天没有新建的聚合节点。' }),
   ]));
 }
-/* ----------------------------------------------------------------- recalls */
 function renderRecalls() {
   const host = $('view-recalls');
   host.innerHTML = '';
@@ -1502,7 +1500,6 @@ function renderRound() {
   host.append(grid);
   open(nodes[0], list.querySelector('.round-item'));
 }
-/* ------------------------------------------------------------------- panel */
 function emptyState(title, body) {
   return el('div', { class: 'empty' }, [el('h3', { text: title }), el('p', { class: 'dim', text: body })]);
 }
@@ -2220,7 +2217,6 @@ function loadingPanel() {
     el('div', { class: 'skeleton w80' }), el('div', { class: 'skeleton w40' }),
   ]);
 }
-/* ---------------------------------------------------------- scope and boot */
 const VIEW_META = {
   chat: ['view_chat', 'viewNote_chat', 'chat'],
   starmap: ['view_starmap', 'viewNote_starmap', 'memory'],
@@ -2644,7 +2640,7 @@ async function goalAction(action, body = {}) {
 }
 async function boot() {
   if (new URLSearchParams(location.search).get('demo') === '1') {
-    try { await loadDemo(); return; } catch (error) { /* fall through to the live path */ }
+    try { await loadDemo(); return; } catch (error) {  }
   }
   try {
     await reload();

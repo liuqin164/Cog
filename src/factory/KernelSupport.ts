@@ -231,14 +231,6 @@ export interface AgentTurnClaim {
   replay: boolean;
 }
 
-/**
- * Identity for one message of a named turn.
- *
- * Stable inputs only — project, agent, session, the caller's turn id, and which
- * message of the turn it is. Not the clock, not the turn sequence, not the text:
- * those change between an attempt and its retry, which is how a retry became a
- * duplicate (#113).
- */
 export function agentTurnEventId(input: AgentTurnIdentityInput, ordinal: 1 | 2): string {
   return `evt-turn-${createHash('sha256')
     .update(JSON.stringify([input.projectId ?? '', input.agentId, input.sessionId, input.turnId, ordinal]))

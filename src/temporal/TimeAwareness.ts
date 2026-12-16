@@ -1,38 +1,20 @@
-/**
- * The time-awareness contract's code half (F2 of #156): the block the kernel hands a shell at
- * wake/turn start, and the schedule evaluation a shell's timer reads instead of polling.
- *
- * The written contract is `__tests__/time-awareness.contract.test.ts`;
- * it reads the tables and fails when the two disagree. Everything here is a pure function of an
- * injected `now` and a ledger slice — no `Date.now()`, no timer, no sleep — so the whole behaviour
- * is testable on a simulated clock, and a shell that ticks on its own clock gets the same answer.
- */
 
 import { localDateFor, nextCivilDate, resolveTimeZone } from '../utils/LocalDateContext.js';
 
-/** Bump when a frozen list below, or the context block's field set, changes incompatibly. */
 export const TIME_AWARENESS_CONTRACT_VERSION = 1;
 
-/** The one-day phases the context block names. Ordered as the clock meets them. */
 export const DAY_PHASES = ['night', 'morning', 'afternoon', 'evening'] as const;
 export type DayPhase = (typeof DAY_PHASES)[number];
 
-/** The coarse labels the ledger-density signal produces. Ordered from emptiest to busiest. */
 export const DENSITY_LABELS = ['blank', 'quiet', 'steady', 'busy'] as const;
 export type DensityLabel = (typeof DENSITY_LABELS)[number];
 
-/** The coarse owner-rhythm phases: an hour the ledger shows activity in, or one it does not. */
 export const RHYTHM_PHASES = ['active', 'quiet'] as const;
 export type RhythmPhase = (typeof RHYTHM_PHASES)[number];
 
-/** The two kinds of anchor the ledger can supply today. An anniversary has no producer yet. */
 export const ANCHOR_KINDS = ['wake-intention', 'prospective-memory'] as const;
 export type AnchorKind = (typeof ANCHOR_KINDS)[number];
 
-/**
- * The context block's top-level fields, frozen as a list. `__tests__/time-awareness.contract.test.ts`
- * compares this position by position, the way `docs/events.md`'s type table is compared.
- */
 export const TEMPORAL_CONTEXT_FIELDS = [
   'now',
   'timeZone',
@@ -52,25 +34,20 @@ export const TEMPORAL_CONTEXT_FIELDS = [
 
 export const DEFAULT_DENSITY_WINDOW_MS = 24 * 60 * 60_000;
 export const DEFAULT_RHYTHM_SAMPLE_DAYS = 14;
-/** How many turns in one local hour, across the sample, mark that hour as an active hour. */
 export const DEFAULT_RHYTHM_ACTIVE_HOUR_THRESHOLD = 2;
 
 const DAY_MS = 24 * 60 * 60_000;
 
 export interface TemporalAnchor {
   kind: AnchorKind;
-  /** The instant the anchor names. */
   at: number;
-  /** What the anchor is, in the words the record carried. Never ledger text. */
   label: string;
 }
 
 export interface NearestAnchor extends TemporalAnchor {
-  /** Absolute distance from `now` to `at`, in ms. Direction is read off the two instants. */
   distanceMs: number;
 }
 
-/** One conversational ledger row, reduced to what the time signals read. No text, no id. */
 export interface TemporalLedgerOccurrence {
   occurredAt: number;
   role?: string | null;
@@ -78,16 +55,13 @@ export interface TemporalLedgerOccurrence {
 
 export interface TemporalDensity {
   windowMs: number;
-  /** Interaction rows — `RAW_EVENT_RECORDED` — inside the window. */
   interactionCount: number;
-  /** First-to-last interaction inside the window; 0 when fewer than two. */
   spanMs: number;
   label: DensityLabel;
 }
 
 export interface TemporalRhythm {
   sampleDays: number;
-  /** Local hours (0-23) whose interaction count reached the threshold, ascending. */
   activeHours: number[];
   phase: RhythmPhase;
 }
@@ -96,17 +70,13 @@ export interface TemporalContext {
   now: number;
   timeZone: string;
   localDate: string;
-  /** HH:MM in the project timezone. */
   localTime: string;
-  /** ISO weekday, 1 = Monday .. 7 = Sunday. */
   weekday: number;
   hourOfDay: number;
   dayPhase: DayPhase;
   weekPhase: 'weekday' | 'weekend';
-  /** The most recent conversational turn at or before `now`, either side. `null` if none. */
   lastInteractionAt: number | null;
   sinceLastInteractionMs: number | null;
-  /** Since the most recent `user` turn: how long the owner has been quiet. `null` if none. */
   silenceMs: number | null;
   density: TemporalDensity;
   rhythm: TemporalRhythm;
@@ -116,11 +86,8 @@ export interface TemporalContext {
 export interface TemporalContextInput {
   now: number;
   timeZone: string;
-  /** Most recent conversational turn at or before `now`. The kernel queries it without a window. */
   lastInteractionAt?: number | null;
-  /** Most recent `user` turn at or before `now`. */
   lastUserTurnAt?: number | null;
-  /** `RAW_EVENT_RECORDED` rows inside the rhythm sample, used for density and rhythm only. */
   occurrences: TemporalLedgerOccurrence[];
   anchors?: TemporalAnchor[];
   densityWindowMs?: number;
@@ -129,9 +96,7 @@ export interface TemporalContextInput {
 }
 
 export interface DreamWindow {
-  /** Local hour the window opens at, 0-23. */
   startHour: number;
-  /** Local hour the window closes at, 0-23. Equal to `startHour` means open all day. */
   endHour: number;
 }
 
@@ -139,10 +104,8 @@ export interface DreamWindowEvaluation {
   open: boolean;
   timeZone: string;
   window: DreamWindow;
-  /** Start of the window containing `now`, or the most recent one that closed before it. */
   windowStartAt: number;
   windowEndAt: number;
-  /** The next instant at or after `now` at which the window opens. */
   nextOpenAt: number;
 }
 
@@ -155,10 +118,6 @@ interface ZonedParts {
   weekday: number;
 }
 
-/**
- * One formatter per timezone, reused. The rhythm signal renders one local hour per ledger row, and
- * building an `Intl.DateTimeFormat` per row made a 5,000-row sample pay 5,000 formatter builds.
- */
 const zonedFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function zonedFormatter(timeZone: string): Intl.DateTimeFormat {
@@ -193,14 +152,6 @@ function zonedParts(ms: number, timeZone: string): ZonedParts {
   };
 }
 
-/**
- * The instant at local hour `hour` on the civil date `localDate`.
- *
- * The guess/correct loop resolves the timezone offset instead of adding a fixed number of hours, so
- * a DST switch does not move the window. A skipped or doubled local hour has no single instant; the
- * loop settles on the nearest one after three passes rather than throwing, because a coarse window
- * boundary an hour off is not worth failing a wake-up over.
- */
 function localHourInstant(localDate: string, hour: number, timeZone: string): number {
   const [year, month, day] = localDate.split('-').map(Number);
   const target = Date.UTC(year!, month! - 1, day!, hour, 0, 0);
@@ -238,13 +189,6 @@ function assertHour(hour: number, name: string): number {
   return hour;
 }
 
-/**
- * The context block, computed from an injected clock and a ledger slice.
- *
- * `sinceLastInteractionMs` is the time since the conversation last moved either way;
- * `silenceMs` is the time since the *owner* last spoke. They differ exactly when the agent has
- * spoken into the silence, which is the case a resident companion needs to see.
- */
 export function computeTemporalContext(input: TemporalContextInput): TemporalContext {
   const now = requireFinite(input.now, 'now');
   const timeZone = resolveTimeZone(input.timeZone);
@@ -313,14 +257,6 @@ export function computeTemporalContext(input: TemporalContextInput): TemporalCon
   };
 }
 
-/**
- * Whether a coarse dream window is open at `now`, and when it next opens.
- *
- * This is the whole of the kernel's dream scheduling: a pure evaluation the shell's timer reads
- * before it calls `runDreamTick`. The kernel does not read the shell's own rhythm config, does not
- * hold a timer, and does not decide to run a Dream — it answers "is the window open" for the clock
- * it was handed. `startHour === endHour` means open all day rather than a zero-length window.
- */
 export function evaluateDreamWindow(input: { now: number; timeZone: string; window: DreamWindow }): DreamWindowEvaluation {
   const now = requireFinite(input.now, 'now');
   const timeZone = resolveTimeZone(input.timeZone);
@@ -338,9 +274,6 @@ export function evaluateDreamWindow(input: { now: number; timeZone: string; wind
     return { open: true, timeZone, window, windowStartAt, windowEndAt: windowStartAt + DAY_MS, nextOpenAt: windowStartAt + DAY_MS };
   }
 
-  // The window that either contains `now` or is the most recent one that closed: today's, unless it
-  // has not opened yet — then yesterday's, which is what keeps a wrap-past-midnight window open in
-  // the small hours after it started the night before.
   const startingAt = (date: string): { date: string; startAt: number; endAt: number } => {
     const startAt = localHourInstant(date, window.startHour, timeZone);
     const endOfSameDay = localHourInstant(date, window.endHour, timeZone);

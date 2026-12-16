@@ -2,10 +2,9 @@ import { cliArg } from './utils/CliArgument.js';
 import { describeSqliteTempDirectoryFailure, resolveSqliteTempDirectory, sqliteTempDirectoryIsWritable, vacuumTempStore } from './utils/SqliteTempDirectory.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import type { GraphEdgeStoreLike } from './types/ExtensionPoints.js';
 import {
-  MemoryBindingService,
   type MemoryBindingListOptions,
   type MemoryBindingRecord,
   type MemoryBindingStats,
@@ -16,111 +15,61 @@ import {
   type MemoryGraphRecallAnchor,
 } from './binding/index.js';
 import { NeuronFactory } from './core/Neuron.js';
-import { AtlasPathRetriever, MultidimensionalQueryPlanner } from './recall/index.js';
-import { ConsolidationPipeline } from './engine/ConsolidationPipeline.js';
-import { DeepWritePromotionPolicy, type DeepWritePromotionDecision } from './engine/DeepWritePromotionPolicy.js';
-import { DreamCuratorWorker, type DreamCuratorRunOptions, type DreamCuratorRunResult } from './engine/DreamCuratorWorker.js';
+import { MultidimensionalQueryPlanner } from './recall/index.js';
+import { type DeepWritePromotionDecision } from './engine/DeepWritePromotionPolicy.js';
+import { type DreamCuratorRunOptions, type DreamCuratorRunResult } from './engine/DreamCuratorWorker.js';
 import type { EmbeddingProvider } from './embedding/EmbeddingProvider.js';
 import { RECALL_TRACE_MAX_ROWS } from './observability/RecallDecisionTrace.js';
-import { TopicAliasRegistry, TopicGovernance, TopicPathRegistry as UserTopicPathRegistry, TopicRelationGraph } from './topic/index.js';
 import {
-  CandidateReviewService,
-  MemoryGovernanceExecutor,
-  MemoryGovernanceValidator,
-  PiiRedactor,
   type MemoryGovernanceExecutionResult,
   type MemoryGovernancePlan,
-  type RedactionPolicy,
   type CandidateReviewInput,
   type CandidateReviewResult,
 } from './governance/index.js';
-import {
-  LATEST_SCHEMA_VERSION,
-  assertSupportedDatabase,
-  createFinalSchema,
-  hasUserSchema,
-} from './migrations/v3_7_4/FinalSchema.js';
-import { DEFAULT_RHYTHM_SAMPLE_DAYS, TemporalMemoryService, WakeIntentionService, WakeScheduler, computeTemporalContext, evaluateDreamWindow as evaluateDreamWindowAt, type DreamWindow, type DreamWindowEvaluation, type TemporalAnchor, type TemporalContext, type WakeTickInput, type WakeTickResult } from './temporal/index.js';
-import { ConversationCaptureService, type ConversationTurnInput, type ConversationTurnQuery, type ConversationTurnRecord } from './conversation/index.js';
-import { SessionContextService, type SessionContextItem } from './session/index.js';
-import { SurfacingCandidates, SurfacingFeedback } from './surfacing/index.js';
-import { KernelEventStream, ledgerAppendEvent } from './events/index.js';
-import { ContextOutcomeStore, MemoryUseJudge, StrategyCortex } from './strategy/index.js';
-import { EpisodeAssembler, EpisodeStore, type EpisodeBoundaryDecisionRecord, type EpisodeClosureMode, type EpisodeClosureReceipt, type EpisodeDreamStatus, type EpisodeListOptions, type MemoryEpisode, type TurnRelationAdvisoryReviewer } from './episode/index.js';
-import { EpisodeBoundaryAuditService, type EpisodeBoundaryAuditResult } from './episode/EpisodeBoundaryAuditService.js';
-import { localDateFor, resolveProjectClockContext, type ProjectClockContext } from './utils/LocalDateContext.js';
-import { EpisodeBoundaryPolicy, normalizeEpisodeBoundaryConfig, type EpisodeBoundaryConfig } from './episode/EpisodeBoundaryPolicy.js';
-import { logicalTurnsFromPairs } from './episode/EpisodeBoundaryReplayEngine.js';
-import { EpisodeSplitPlanner, type EpisodeSplitPlan } from './episode/EpisodeSplitPlanner.js';
-import { DreamScheduler, type DreamTickOptions, type DreamTickResult } from './dream/index.js';
-import {
-  loadCogmemConfig,
-  resolveCogmemConfigPath,
-  type EnvLike,
-  type ConfigDiagnosticLike,
-} from './config/CogmemConfig.js';
-import { ModelRegistry } from './models/ModelRegistry.js';
-import { DeepWriteCandidateStore, type DeepWriteCandidateStatus } from './store/DeepWriteCandidateStore.js';
-import { CandidateReviewStore, type CandidateReviewRecord } from './store/CandidateReviewStore.js';
-import { CompilerConfidenceStore } from './store/CompilerConfidenceStore.js';
-import { DreamLedgerStore, type DreamBacklogStatus } from './store/DreamLedgerStore.js';
-import { EntityStore } from './store/EntityStore.js';
-import { EventStore, type RawEventOrder } from './store/EventStore.js';
-import { FactStore } from './store/FactStore.js';
-import { InteractionUnitStore } from './store/InteractionUnitStore.js';
-import { MemoryBindingStore } from './store/MemoryBindingStore.js';
-import { MemoryAtlasStore } from './store/MemoryAtlasStore.js';
-import { MemoryFrameStore, frameSourceFingerprint } from './store/MemoryFrameStore.js';
+import { DEFAULT_RHYTHM_SAMPLE_DAYS, computeTemporalContext, evaluateDreamWindow as evaluateDreamWindowAt, type DreamWindow, type DreamWindowEvaluation, type TemporalAnchor, type TemporalContext, type WakeTickInput, type WakeTickResult } from './temporal/index.js';
+import { type EpisodeBoundaryDecisionRecord, type EpisodeClosureMode, type EpisodeClosureReceipt, type EpisodeDreamStatus, type EpisodeListOptions, type MemoryEpisode } from './episode/index.js';
+import { type EpisodeBoundaryAuditResult } from './episode/EpisodeBoundaryAuditService.js';
+import { localDateFor } from './utils/LocalDateContext.js';
+import { type EpisodeSplitPlan } from './episode/EpisodeSplitPlanner.js';
+import { type DreamTickOptions, type DreamTickResult } from './dream/index.js';
+import { type CandidateReviewRecord } from './store/CandidateReviewStore.js';
+import { type DreamBacklogStatus } from './store/DreamLedgerStore.js';
+import { frameSourceFingerprint } from './store/MemoryFrameStore.js';
 import { deterministicFrameFallback } from './semantic/DeterministicFrameFallback.js';
 import type { MemoryFrameV1 } from './semantic/MemoryFrameTypes.js';
 import {
-  MemoryAtlasIndexer,
-  MemoryAtlasService,
   type MemoryAtlasNodeDetail,
   type MemoryAtlasPathResult,
   type MemoryAtlasQueryOptions,
   type MemoryAtlasSlice,
   type MemoryAtlasTimelineResult,
 } from './atlas/index.js';
-import { MemoryGovernanceStore } from './store/MemoryGovernanceStore.js';
-import { SummaryStore } from './store/SummaryStore.js';
-import { matchesProjectScope, projectScope } from './topology/ProjectScope.js';
+import { projectScope } from './topology/ProjectScope.js';
 import { deleteRegisteredProjectContent, deleteResidualProjectOwnedContent } from './governance/PrivacyDeletionRegistry.js';
 import { eraseDerivedOf } from './governance/DerivedErasureRegistry.js';
 import { checkpointTruncate } from './sovereignty/MemorySovereigntyService.js';
 import type {
   IngestInput,
   MemoryEvent,
-  MemoryEventCausalityType,
   MemoryEventContext,
-  MemoryRawEventType,
-  MemoryEventRole,
   Neuron,
   NeuronMetadata,
-  OrderingConfidence,
 } from './types/index.js';
 import { config } from './utils/Config.js';
 import {
-  BrainBackup,
-  BrainBundle,
   KernelRunningError,
   SnapshotExporter,
   SnapshotImporter,
-  type BrainConfig,
   type BrainManifest,
   type ImportOptions,
   type ImportResult,
   type SnapshotMeta,
 } from './snapshot/index.js';
-import { HealthService } from './health/index.js';
 import { CORE_VERSION } from './version.js';
-import { SqliteSharedMemory } from './adapters/sqlite/SqliteSharedMemory.js';
 import type { SharedCollection, SharedItem, SharedRetraction } from './ports/index.js';
-import { DEFAULT_TAXONOMY, type MemoryTaxonomy, type TaxonomyResolution } from './config/MemoryTaxonomy.js';
-import { setConfiguredLanguage } from './config/LanguagePacks.js';
+import { type MemoryTaxonomy, type TaxonomyResolution } from './config/MemoryTaxonomy.js';
 import { secretFindingsMetadata } from './security/SecretPatterns.js';
 import { lifeSensitivityMetadata, type LifeSensitivityTier } from './security/LifeSensitivity.js';
-import { MemorySovereigntyService } from './sovereignty/index.js';
 import { KernelServices } from './factory/KernelServices.js';
 import {
   resolveMemoryKernelOptionsFromConfig,
@@ -129,15 +78,9 @@ import {
 import {
   agentTurnEventId,
   changedFieldsForRepair,
-  eventPayloadText,
-  extractNavigationTerms,
-  optionalGovernancePayloadNumber,
-  optionalGovernancePayloadString,
   parseJsonObject,
-  parseJsonStringArray,
   rebuildCanonicalEntityAfterForget,
   requireProjectId,
-  requiredGovernancePayloadString,
   sameProvided,
   scrubEntityAliasConflicts,
   shellQuote,
@@ -150,7 +93,6 @@ import {
 import type {
   DreamCandidateListOptions,
   DreamCandidateRecord,
-  DreamCandidateStatus,
   DreamGovernanceRunOptions,
   DreamGovernanceRunResult,
   EpisodeMessageInput,
@@ -164,10 +106,8 @@ import type {
   MaintenanceTickResult,
   MemoryBindingBackfillOptions,
   MemoryBindingBackfillResult,
-  MemoryDataLane,
   MemoryKernelFromConfigOptions,
   MemoryMapOptions,
-  MemoryMapSection,
   MemorySelfMap,
   RawEventSearchOptions,
   RawMemoryEventInput,

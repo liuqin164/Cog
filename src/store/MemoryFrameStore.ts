@@ -117,8 +117,6 @@ export class MemoryFrameStore {
 
   listStaleFrames(options: { projectId?: string; statuses?: MemoryFrameStatus[]; limit?: number } = {}): { checked: number; total: number; stale: string[]; truncated: boolean } {
     const limit = Math.max(1, Math.min(Math.trunc(options.limit ?? 1000), 5000));
-    // `active` by default, because that is the set the projector projects. A caller may widen
-    // it to `needs_confirmation` to see frames that would be stale once they are approved.
     const statuses = options.statuses ?? ['active'];
     if (statuses.length === 0) return { checked: 0, total: 0, stale: [], truncated: false };
     const statusPlaceholders = statuses.map(() => '?').join(',');
@@ -142,8 +140,6 @@ export class MemoryFrameStore {
     if (!this.tableExists('memory_atlas_supports')) {
       return { ids: [...stale].slice(0, limit), stale: stale.size, unprojected: 0, truncated: scan.truncated || stale.size > limit };
     }
-    // One indexed EXISTS per active frame, not a scan of every support row: the projection may
-    // hold tens of thousands of supports and only the frame count should matter here.
     const unprojected = (this.db.prepare(`
       SELECT f.frame_id FROM memory_frames f
       WHERE f.project_id=? AND f.status='active'
@@ -174,15 +170,6 @@ export class MemoryFrameStore {
     for (const id of activated) this.notifyFrameActive(id, now);
   }
 
-  /**
-   * Told after a frame becomes active, outside the transaction that made it so.
-   *
-   * Outside, because the listener writes beliefs and `BeliefStore.upsert` opens its own
-   * transaction: nesting one inside this store's would fail on SQLite's single writer.
-   * One hook instead of one call per publisher, because the frame becomes active through
-   * three paths (`publish`, `publishStaged`, `review` approving) and a projection that
-   * remembers only two of them is the defect this class already has a name for.
-   */
   setFrameActiveListener(listener: (frame: MemoryFrameV1, now: number) => void): void {
     this.frameActiveListener = listener;
   }
@@ -192,17 +179,12 @@ export class MemoryFrameStore {
   private notifyFrameActive(frameId: string, now: number): void {
     if (!this.frameActiveListener) return;
     const frame = this.get(frameId);
-    // `publishUnsafe` also publishes to `needs_confirmation`, which is not a claim about
-    // the world yet; only an active frame is.
     if (!frame || frame.status !== 'active') return;
     this.frameActiveListener(frame, now);
   }
   review(frameId: string, projectId: string, action: 'approve' | 'reject', actor: string, reason: string, now = Date.now()): boolean {
     if (!actor.trim() || !reason.trim()) throw new Error('memory_frame_review_actor_reason_required');
     const row = this.db.prepare(`SELECT project_id,status FROM memory_frames WHERE frame_id=?`).get(frameId) as { project_id?: string; status?: MemoryFrameStatus } | null;
-    // The evidence and conflict cases below already throw named errors; this precondition was the
-    // one that answered `false`, so a caller could not tell "no such frame" from "not in the state
-    // that can be reviewed" — and `frame-review` reported `applied: false` with nothing else.
     if (!row || row.project_id !== projectId) throw new Error(`memory_frame_not_found:${frameId}`);
     if (row.status !== 'needs_confirmation') throw new Error(`memory_frame_review_not_applicable:${frameId}:${row.status}`);
     const reviewed = Boolean(this.db.transaction(() => {
@@ -225,8 +207,6 @@ export class MemoryFrameStore {
       this.markDirty(projectId, now);
       return true;
     })());
-    // Approving is the third way a frame becomes active; without this the reviewed
-    // frames would be the only ones whose relations never reached the belief layer.
     if (reviewed && action === 'approve') this.notifyFrameActive(frameId, now);
     return reviewed;
   }

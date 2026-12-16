@@ -1,22 +1,7 @@
-/**
- * Surfacing candidates (#160, F6): the kernel's half of emergence.
- *
- * The kernel answers with candidates and their reasons; the shell decides whether to speak, and
- * how. This face is a pull query — it owns no storage, holds no timer and calls no model. It reads
- * only products that already exist: F2's due wake intentions and prospective memories, F5's profile
- * entries, and the ledger's raw turns. The written contract is held by
- * `__tests__/surfacing-candidates.contract.test.ts`.
- *
- * Sensitivity is deterministic. A keychain mark is high and is hard-withheld from both channels,
- * because #142 already forbids that text from every read lane. Other high candidates are withheld
- * from `proactive` and allowed in `asked`; private candidates are withheld from `proactive` by
- * default and allowed when asked. The channel and occasion are recorded, never trusted: occasion
- * trust is F8's decision (#162), not this round's.
- */
-import type { ProfileCompiler, ProfileEntry, ProfileLedger } from '../profile/ProfileCompiler.js';
+import type { ProfileCompiler, ProfileLedger } from '../profile/ProfileCompiler.js';
 import type { ProcedureCompiler, ProcedureEntry } from '../procedure/ProcedureCompiler.js';
 import type { CommitmentBook } from '../commitment/CommitmentBook.js';
-import type { ProspectiveMemoryRecord, ProspectiveMemoryService } from '../prospective/ProspectiveMemoryService.js';
+import type { ProspectiveMemoryService } from '../prospective/ProspectiveMemoryService.js';
 import {
   containsLifeTextMarker,
   eventLifeSensitivityFindings,
@@ -25,7 +10,7 @@ import {
 } from '../security/LifeSensitivity.js';
 import { eventHoldsSecretMark } from '../security/SecretMarks.js';
 import type { EventStore } from '../store/EventStore.js';
-import type { WakeIntention, WakeIntentionService } from '../temporal/WakeIntentionService.js';
+import type { WakeIntentionService } from '../temporal/WakeIntentionService.js';
 import type { MemoryEvent, MemorySourceRef } from '../types/index.js';
 import {
   occasionMaterialOf,
@@ -36,33 +21,23 @@ import {
 } from '../occasion/index.js';
 import { surfacingModulationOutcome, type SurfacingFeedback, type SurfacingTypeState } from './SurfacingFeedback.js';
 
-/** Bump when a field, channel, tier, rule or error meaning changes incompatibly. Adding a tag source does not. */
 export const SURFACING_CONTRACT_VERSION = 2;
 
-/** The two channels a caller declares. Frozen; the document's table is the source. */
 export const SURFACING_CHANNELS = ['proactive', 'asked'] as const;
 export type SurfacingChannel = (typeof SURFACING_CHANNELS)[number];
 
-/** The landed products a candidate may come from. Frozen. */
 export const SURFACING_SOURCES = ['wake-intention', 'prospective-memory', 'profile', 'procedure', 'commitment', 'ledger'] as const;
 export type SurfacingSource = (typeof SURFACING_SOURCES)[number];
 
-/** The sensitivity tiers, lowest to highest. Frozen. */
 export const SENSITIVITY_TIERS = ['daily', 'private', 'high'] as const;
 export type SensitivityTier = (typeof SENSITIVITY_TIERS)[number];
 
-/**
- * The default channel policy, frozen by the document. `proactive` is the agent speaking first;
- * `asked` is a query the owner or shell made. A keychain mark is a hard withhold in both channels
- * and is checked before this table.
- */
 export const SURFACING_CHANNEL_POLICY: Readonly<Record<SensitivityTier, Readonly<Record<SurfacingChannel, boolean>>>> = {
   daily: { proactive: true, asked: true },
   private: { proactive: false, asked: true },
   high: { proactive: false, asked: true },
 };
 
-/** The face's methods. Frozen; adding one is additive, removing or renaming one is not. */
 export const SURFACING_API_METHODS = ['candidates', 'classify'] as const;
 
 export const SURFACING_RESULT_FIELDS = ['projectId', 'channel', 'occasion', 'now', 'candidates', 'withheld'] as const;
@@ -94,7 +69,6 @@ export const SURFACING_DECISION_STEP_FIELDS = ['rule', 'outcome', 'detail'] as c
 export const SENSITIVE_TAG_FIELDS = ['source', 'tier', 'reason', 'eventIds'] as const;
 export const SENSITIVE_TAG_QUERY_FIELDS = ['projectId', 'eventIds', 'text', 'sourceType', 'metadata'] as const;
 
-/** The refusals this face names. Frozen. */
 export const SURFACING_ERROR_CODES = [
   'project_id_required',
   'invalid_surfacing_channel',
@@ -105,7 +79,6 @@ export const SURFACING_ERROR_CODES = [
 ] as const;
 export type SurfacingErrorCode = (typeof SURFACING_ERROR_CODES)[number];
 
-/** Text markers that make a candidate high. Frozen; the document's table is the source. */
 export const SENSITIVITY_HIGH_MARKERS = [
   '病历',
   '诊断',
@@ -154,7 +127,6 @@ export const SENSITIVITY_HIGH_MARKERS = [
   'aids',
 ] as const;
 
-/** Text markers that make a candidate private. Frozen; the document's table is the source. */
 export const SENSITIVITY_PRIVATE_MARKERS = [
   '工资',
   '薪资',
@@ -184,7 +156,6 @@ export const SENSITIVITY_PRIVATE_MARKERS = [
   'pregnant',
 ] as const;
 
-/** Raw event types that make a candidate private. Frozen. */
 export const SOURCE_TYPE_PRIVATE_VALUES = ['tool_call', 'tool_result', 'action_result'] as const;
 
 export const SURFACING_DEFAULT_LIMIT = 20;
@@ -194,15 +165,7 @@ export const SURFACING_LEDGER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const SURFACING_ASKED_LEDGER_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 export const SURFACING_DUE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * The one narrow interface a sensitive mark enters through.
- *
- * F10's life-information marks will be another source with this shape; adding one is additive and
- * does not bump the contract version. `eventIds` empty means the tag applies to the whole
- * candidate; a non-empty list names the source refs it applies to.
- */
 export interface SensitiveTag {
-  /** Where the mark came from: `keychain`, `source-type`, and later `life-info`. */
   source: string;
   tier: SensitivityTier;
   reason: string;
@@ -223,16 +186,12 @@ export interface SensitivityTagSource {
 
 export interface SensitivityClassification {
   tier: SensitivityTier;
-  /** Every tag and text marker that fired, in the order it was evaluated. */
   matched: SensitiveTag[];
 }
 
 export interface SurfacingFreshness {
-  /** The source's own instant: a turn's occurrence, a due item's due time, a profile entry's evidence time. */
   observedAt: number;
-  /** `now - observedAt`; negative means the source is due in the future. */
   ageMs: number;
-  /** When the candidate stops being timely, or `null` for a long-lived profile entry. */
   expiresAt: number | null;
   expired: boolean;
 }
@@ -245,10 +204,6 @@ export interface SurfacingDecisionStep {
 
 export interface SurfacingDecisionTrace {
   version: 'surfacing_candidate_decision.v1';
-  /**
-   * The steps joined by `; `; a gate that withheld names its code
-   * (`channel=withheld:policy`, `occasion=withheld:occasion_private_tier`).
-   */
   reason: string;
   steps: SurfacingDecisionStep[];
 }
@@ -257,7 +212,6 @@ export interface SurfacingCandidate {
   candidateId: string;
   source: SurfacingSource;
   channel: SurfacingChannel;
-  /** The occasion the connection is bound to; never a caller declaration. */
   occasion: Occasion;
   content: string;
   sourceRefs: MemorySourceRef[];
@@ -268,7 +222,6 @@ export interface SurfacingCandidate {
   decisionTrace: SurfacingDecisionTrace;
 }
 
-/** A candidate the channel policy withheld. Ids and reasons only; never its content. */
 export interface SurfacingWithheld {
   candidateId: string;
   source: SurfacingSource;
@@ -291,12 +244,7 @@ export interface SurfacingResult {
 export interface SurfacingCandidatesInput {
   projectId: string;
   channel: SurfacingChannel;
-  /**
-   * Declared by the caller. Recorded only so a disagreement with the binding is visible in the
-   * trace; it never decides. F6's `occasion` declaration is absorbed here (#162).
-   */
   occasion?: string;
-  /** Cue text for the asked channel. Empty matches everything. */
   query?: string;
   now?: number;
   limit?: number;
@@ -305,31 +253,18 @@ export interface SurfacingCandidatesInput {
 export interface SurfacingCandidatesPorts {
   events: EventStore;
   profile: ProfileCompiler;
-  /** F15's procedure book. Absent until the shell passes it, so the source simply contributes none. */
   procedures?: ProcedureCompiler;
-  /** F16's commitment book. Absent until the shell passes it, so the source contributes none. */
   commitments?: CommitmentBook;
   wakeIntentions: WakeIntentionService;
   prospectiveMemories: ProspectiveMemoryService;
-  /** The kernel's channel → occasion registry (#162). */
   occasionScope: OccasionScope;
-  /** F7's feedback face. Absent means no modulation, which is F6's standalone behaviour. */
   feedback?: SurfacingFeedback;
-  /**
-   * Additional sources appended after the built-in keychain and source-type sources; F10 puts its
-   * life-info source here. Built-ins are unconditional so no caller can drop the #142 withhold.
-   */
   sensitiveTagSources?: readonly SensitivityTagSource[];
 }
 
 const TIER_RANK: Readonly<Record<SensitivityTier, number>> = { daily: 0, private: 1, high: 2 };
 const KEYCHAIN_SOURCE = 'keychain';
 
-/**
- * The summary names a gate's withhold code, not only its binding or classification outcome (#219).
- * The step keeps the frozen outcome (`bound`, `mismatch`, ...) so the trace still records what the
- * binding resolved to; only the human-readable reason says the gate said no.
- */
 function reasonOfStep(step: SurfacingDecisionStep): string {
   if (step.rule === 'channel' && step.outcome === 'withheld') {
     const detail = step.detail as {
@@ -371,7 +306,6 @@ const PROCEDURE_CONFIDENCE: Readonly<Record<ProcedureEntry['grade'], number>> = 
   established: 0.85,
   tentative: 0.65,
 };
-/** Imported guides share the procedure source rank, so a small penalty keeps them after own practice. */
 const PROCEDURE_ORIGIN_PENALTY: Readonly<Record<ProcedureEntry['origin'], number>> = {
   imported: 0.05,
   experience: 0,
@@ -416,15 +350,8 @@ function containsMarker(text: string, marker: string): boolean {
   return text.includes(marker);
 }
 
-/**
- * The deterministic classifier. It consumes the tags a source supplied and its own frozen text
- * markers; the highest tier wins. No model, no clock, no I/O.
- */
 export function classifySensitivity(input: { text: string; tags?: readonly SensitiveTag[] }): SensitivityClassification {
   const matched: SensitiveTag[] = [...(input.tags ?? [])];
-  // A `life-info` tag is the authoritative word on life-sensitivity for this candidate: the write
-  // path (or an owner correction) already judged it, so F6's own life text markers stay out of the
-  // way. Non-life markers (`密码`, `private key`) still apply.
   const lifeInfoSpoke = matched.some((tag) => tag.source === 'life-info');
   for (const marker of SENSITIVITY_HIGH_MARKERS) {
     if (lifeInfoSpoke && LIFE_TEXT_MARKERS.has(marker)) continue;
@@ -445,7 +372,6 @@ export function classifySensitivity(input: { text: string; tags?: readonly Sensi
   return { tier, matched };
 }
 
-/** The built-in keychain source: a secret-marked event is high, and the service hard-withholds it. */
 export function keychainTagSource(events: Pick<EventStore, 'getEvent'>): SensitivityTagSource {
   return {
     tagsFor(query) {
@@ -460,7 +386,6 @@ export function keychainTagSource(events: Pick<EventStore, 'getEvent'>): Sensiti
   };
 }
 
-/** The built-in source-type source: tool calls and results are at least private. */
 export const sourceTypeTagSource: SensitivityTagSource = {
   tagsFor(query) {
     const sourceType = query.sourceType;
@@ -474,12 +399,6 @@ export const sourceTypeTagSource: SensitivityTagSource = {
   },
 };
 
-/**
- * The life-information source (#164). It reads the mark the write path stored, never the text, so a
- * correction is the last word. When the text looks life-adjacent but no mark exists, it emits a
- * `daily` tag that keeps F6's broader marker table from re-marking a benign turn; the classifier
- * treats that tag as authoritative for life markers.
- */
 export function lifeInfoTagSource(events: Pick<EventStore, 'getEvent'>): SensitivityTagSource {
   return {
     tagsFor(query) {
@@ -543,7 +462,6 @@ function compareWithheld(a: SurfacingWithheld, b: SurfacingWithheld): number {
   return SOURCE_RANK[a.source] - SOURCE_RANK[b.source] || a.candidateId.localeCompare(b.candidateId);
 }
 
-/** F7's trace detail: the type's counts and cooldown, or why the channel is not modulated. */
 function modulationDetail(
   type: SurfacingSource,
   channel: SurfacingChannel,
@@ -588,12 +506,6 @@ export class SurfacingCandidates {
     ];
   }
 
-  /**
-   * The one deterministic classifier both faces use (#162).
-   *
-   * Recall's occasion gate and the candidate query must grade the same text the same way; two
-   * implementations would drift the day a tag source (F10's life-info) is added to one of them.
-   */
   classify(query: SensitivityTagQuery): SensitivityClassification {
     const eventIdSet = new Set(query.eventIds);
     const tags = this.tagSources.flatMap((source) => source.tagsFor(query))
@@ -601,10 +513,6 @@ export class SurfacingCandidates {
     return classifySensitivity({ text: query.text, tags });
   }
 
-  /**
-   * The candidate query. `proactive` is the agent speaking first; `asked` is a query the owner or
-   * shell made. The channel is declared; the occasion comes from the connection's binding.
-   */
   candidates(input: SurfacingCandidatesInput, binding?: ChannelBinding): SurfacingResult {
     const projectId = requireProjectId(input.projectId);
     const channel = requireChannel(input.channel);
@@ -624,7 +532,6 @@ export class SurfacingCandidates {
     const occasion = resolvedOccasion.occasion;
     const occasionMismatch = declaredOccasion !== undefined && declaredOccasion !== occasion;
     const query = input.query?.trim() ?? '';
-    // F7: one ledger read per proactive query; the asked channel is not modulated.
     const modulation = channel === 'proactive' && this.feedback
       ? new Map(this.feedback.state({ projectId, now }).types.map((entry) => [entry.type, entry]))
       : null;
@@ -645,8 +552,6 @@ export class SurfacingCandidates {
         .map((ref) => (ref.eventId ? this.events.getEvent(ref.eventId) : undefined))
         .filter((event): event is MemoryEvent => Boolean(event)));
       const occasionDecision = occasionVisibility(occasion, classification.tier, material);
-      // A keychain mark is the one hard withhold: #142 already keeps that text out of every read
-      // lane, and surfacing must not become the exception.
       const hardWithhold = classification.matched.some((tag) => tag.source === KEYCHAIN_SOURCE);
       const policy = SURFACING_CHANNEL_POLICY[classification.tier];
       const typeState = modulation?.get(item.source);
@@ -833,11 +738,6 @@ export class SurfacingCandidates {
     return out;
   }
 
-  /**
-   * The procedure lane. A procedure is recalled by the task description, so it contributes only
-   * when the caller supplied a cue — a proactive moment with no stated task has nothing to match.
-   * The candidate's text is the book's own steps; no skill name is added anywhere.
-   */
   private procedureCandidates(input: {
     projectId: string;
     query: string;
@@ -855,11 +755,6 @@ export class SurfacingCandidates {
     }));
   }
 
-  /**
-   * The commitment lane. Only the proactive channel announces an arrived commitment, and the
-   * book's `SURFACED` mark is what makes the announcement once per due instant — a second query is
-   * silent. The shell still decides whether to speak.
-   */
   private commitmentCandidates(input: {
     projectId: string;
     channel: SurfacingChannel;

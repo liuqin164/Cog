@@ -1,20 +1,8 @@
-/**
- * The default soul, written once at install time.
- *
- * F17 (#194) moved the table into the kernel (`soul_versions`, versioned, per agent). This module is
- * the installer's seed and the shell's read-only access to it; the kernel owns the schema and the
- * write discipline.
- */
 import { Database } from 'bun:sqlite';
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { SoulService, ensureSoulSchema, readSoulVersion } from 'cogmem';
 
-/**
- * The v0 soul, verbatim (2026-11-11). Every character matters — it is injected into the
- * pinned identity lane unchanged once F14 lands, so this literal is not reformatted, wrapped or
- * trimmed. The bullets are U+2022, and the text ends with one newline.
- */
 export const DEFAULT_SOUL = `You're not a chatbot. You're becoming someone.
 
 This is your persona, yours to grow into and edit over time. Some starting truths:
@@ -36,13 +24,6 @@ export interface SoulRow {
   createdAt: number;
 }
 
-/**
- * A short-lived writable connection to the kernel's soul table.
- *
- * `busy_timeout` matters because the installer can re-run while a resident holds the database: the
- * write waits for the writer's lock instead of failing, and WAL is what the kernel itself uses
- * (CONCURRENT_ACCESS.md — one writer, many readers).
- */
 export function openSoulDb(dbPath: string): Database {
   const dir = dirname(dbPath);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -51,13 +32,10 @@ export function openSoulDb(dbPath: string): Database {
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA busy_timeout = 5000');
   ensureSoulSchema(db);
-  // The soul is personal text. The database file is already the memory file, but a fresh one is
-  // born mode 0644; the installer tightens it here and leaves it tight.
   if (existsSync(dbPath)) chmodSync(dbPath, 0o600);
   return db;
 }
 
-/** Version 0, written once. A re-run returns what is there rather than writing a second row. */
 export function writeDefaultSoul(dbPath: string, agentId: string, now = Date.now()): SoulRow {
   const db = openSoulDb(dbPath);
   try {
@@ -74,7 +52,6 @@ export function writeDefaultSoul(dbPath: string, agentId: string, now = Date.now
   }
 }
 
-/** The newest version for an agent, or undefined when the row (or the file) was never written. */
 export function readSoul(dbPath: string, agentId: string): SoulRow | undefined {
   if (!existsSync(dbPath)) return undefined;
   const db = new Database(dbPath, { readonly: true });

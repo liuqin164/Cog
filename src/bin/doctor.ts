@@ -1,10 +1,4 @@
 #!/usr/bin/env bun
-/**
- * `cogmem doctor`: the shell's install gate.
- *
- * The shell doctor owns the checks; this file only hands the process over so the
- * management dispatcher does not take a source-tree dependency on the shell.
- */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';

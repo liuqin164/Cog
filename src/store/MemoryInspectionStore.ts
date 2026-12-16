@@ -41,15 +41,10 @@ export interface MemoryInspectionStatus {
   activeBeliefs: number;
 }
 
-/**
- * A query-only operational view. It deliberately does not initialize or migrate
- * schema, so status/candidate inspection can run beside a serving process without
- * acquiring a write lock or changing an empty database.
- */
 export class MemoryInspectionStore {
   private db?: Database;
 
-  constructor(private readonly dbPath: string) {
+  constructor(dbPath: string) {
     if (!existsSync(dbPath)) return;
     this.db = new Database(dbPath, { readonly: true, create: false });
     this.db.exec('PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;');

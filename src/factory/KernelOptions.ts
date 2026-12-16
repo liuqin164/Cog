@@ -14,15 +14,10 @@ import type { MemoryEventCausalityType, MemoryEventRole, MemoryRawEventType, Neu
 import { loadCogmemConfig, resolveCogmemConfigPath } from '../config/CogmemConfig.js';
 
 export interface MemoryKernelOptions {
-  /** Shared items one recall may append, on top of the private budget. Unset = a third of the limit. */
   sharedRecallLimit?: number;
-  /** Sharing between agents. Read from `[shared] enabled`, off unless it is true. */
   sharedEnabled?: boolean;
-  /** The project's classification vocabulary (#132); absent means the shipped one. */
   taxonomy?: TaxonomyResolution;
-  /** The project's language for host-facing vocabulary (#135); absent means the shipped default. */
   language?: string;
-  /** Phase projection (#130): a research sample, off unless a caller turns it on. */
   phaseProjectionEnabled?: boolean;
   dbPath?: string;
   vectorBackend?: string;
@@ -37,9 +32,7 @@ export interface MemoryKernelOptions {
   projectTimeZone?: string;
   receiptsEnabled?: boolean;
   configDiagnostics?: ConfigDiagnosticLike[];
-  /** F19 (#196): where nightly whole-brain snapshots are written. Unset takes none. */
   snapshotsDir?: string;
-  /** Where `/export` writes Markdown copies. Unset derives `<db dir>/exports`. */
   exportsDir?: string;
 }
 
@@ -75,7 +68,6 @@ export interface RawEventSearchOptions {
   endTime?: number;
   limit?: number;
   agentId?: string;
-  /** Declared once, in EventStore, where the two orders are explained. */
   orderBy?: RawEventOrder;
 }
 
@@ -115,11 +107,8 @@ export interface DreamGovernanceRunOptions {
 export interface DreamGovernanceRunResult {
   projectId?: string;
   decisions: DeepWritePromotionDecision[];
-  /** Candidates this run moved to a promoted status. */
   promotedCandidates: number;
-  /** Neurons created by this run — zero unless a candidate carries a source neuron. */
   neuronsWritten: number;
-  /** Candidate-status rows this run retired by TTL. */
   expiredCandidates: number;
   queue: {
     candidate: number;
@@ -207,14 +196,6 @@ export interface MaintenanceTickOptions {
   confirmationTtlMs?: number;
   now?: number;
   atlasAccessRetentionMs?: number;
-  /**
-   * Whether this tick runs the atlas reconciliation pass. Set false by a caller that
-   * finishes with its own pass over the work it did — the Night, whose run ends by
-   * reconciling what Dream just wrote. Without this the Night reconciled twice per
-   * run (#106): the tick's pass ran *before* Dream wrote the frames it was there to
-   * notice, so the run paid a corpus rebuild for work it had not done yet, and then
-   * paid for it again afterwards.
-   */
   atlasRefresh?: boolean;
 }
 
@@ -250,9 +231,8 @@ export interface MaintenanceTickResult {
     unassignedEpisodeRawEvents: number;
   };
   executed: {
-    /** Conversations the tick judged over: their episodes are sealed for Dream (#87). */
     episodeSealing: { idleGapMs: number; idleBefore: number; sealedEpisodes: number };
-    memoryAtlasRefresh: { documents: number; actions: number; refreshed: boolean; /** This tick was told not to run the pass. */ skipped?: boolean; errors?: Array<{ projectId: string; error: string }> };
+    memoryAtlasRefresh: { documents: number; actions: number; refreshed: boolean;  skipped?: boolean; errors?: Array<{ projectId: string; error: string }> };
     memoryAtlasActivationDecay: number;
     memoryAtlasAccessPruned: number;
     reviewQueueAging: {

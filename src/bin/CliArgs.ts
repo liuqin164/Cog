@@ -1,26 +1,9 @@
-/**
- * One strict argument parser for every entry point.
- *
- * The parser used to accept any `--flag` and silently ignore what it did not
- * understand, so `cogmem dream tick --promote` looked like it ran governance
- * (#105). A flag that is not part of an entry's published usage is now an
- * error, with the available flags listed.
- *
- * The allowed set is the entry's own usage text plus `extraFlags` for flags it
- * accepts but does not document. Not every entry has usage text: those pass
- * `usage: ''` and a hand-kept list, which is exactly where the sets drifted once
- * (`import-support.ts` validated argv for the bins that import it, with a
- * narrower list — the library module no longer validates at all).", 
- */
 
 export type CliArgs = Record<string, string | boolean> & { command?: string };
 
 export interface CliParseOptions {
-  /** The entry's usage text; every `--flag` in it is accepted. */
   usage: string;
-  /** Flags accepted without being listed in usage. */
   extraFlags?: readonly string[];
-  /** Commands this entry accepts; omit to accept any first positional. */
   commands?: readonly string[];
 }
 
@@ -37,8 +20,6 @@ export function knownFlags(usage: string, extraFlags: readonly string[] = []): S
 
 export function parseCliArgs(argv: readonly string[], options: CliParseOptions): CliArgs {
   const flags = knownFlags(options.usage, options.extraFlags);
-  // A leading `--flag` is a flag, not a command: `cogmem-dream --typo` used to
-  // take `--typo` as the command name and skip validation entirely.
   const leadingIsFlag = (argv[0] ?? '').startsWith('--');
   const command = leadingIsFlag ? undefined : argv[0];
   const rest = leadingIsFlag ? [...argv] : argv.slice(1);
@@ -64,21 +45,6 @@ export function parseCliArgs(argv: readonly string[], options: CliParseOptions):
   return args;
 }
 
-/**
- * Validate argv for an entry point that parses its own flags.
- *
- * Prints the error and exits non-zero, so a mistyped flag stops the command
- * instead of being ignored (#105).
- */
-/**
- * Answer `--help` here rather than in each entry point.
- *
- * The checker already allowed the flag; nothing acted on it, so five commands answered
- * `--help` by doing their work (`update` ran an update check, `prospective` and
- * `strategy` opened a database). Each entry point that
- * fixed this added its own branch, which is twenty-two chances to forget — one place every
- * entry point already routes through is where it belongs.
- */
 function answerHelpRequest(argv: readonly string[], usage: string): never | void {
   if (!argv.includes('--help') && !argv.includes('-h')) return;
   console.log(usage.trim() || 'Usage: cogmem <command> [args]');

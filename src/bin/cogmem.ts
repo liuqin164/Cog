@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 
 import { resolveCliBinDir } from '../install/InstallSteps.js';
 import { checkForUpdate, maybeStartVersionCheck, renderUpdateNotice } from '../install/VersionCheck.js';
-import { assertCliArgs } from './CliArgs.js';
 
 const COMMANDS: Record<string, string> = {
   doctor: 'doctor',
@@ -54,7 +53,6 @@ function siblingEntrypoint(command: string): string {
   return join(base, `${command}.ts`);
 }
 
-/** The version this installation reports, read from the manifest beside the entry point. */
 async function readVersion(): Promise<string> {
   const { readFile } = await import('node:fs/promises');
   const { fileURLToPath } = await import('node:url');
@@ -65,7 +63,7 @@ async function readVersion(): Promise<string> {
       const raw = await readFile(join(dir, 'package.json'), 'utf8');
       const version = (JSON.parse(raw) as { version?: string }).version;
       if (version) return version;
-    } catch { /* keep walking up: src/bin and dist/bin sit at different depths */ }
+    } catch {  }
     dir = dirname(dir);
   }
   return 'unknown';
@@ -77,8 +75,6 @@ async function main(): Promise<void> {
     console.log(usage());
     return;
   }
-  // A version flag is what a person types after installing, before anything else works.
-  // It used to answer "Unknown cogmem command: --version".
   if (command === '--version' || command === '-v' || command === 'version') {
     console.log(await readVersion());
     return;
@@ -94,21 +90,13 @@ async function main(): Promise<void> {
   const binDir = resolveCliBinDir(process.argv[1], env);
   if (binDir) env.COGMEM_BIN_DIR = binDir;
 
-  // #150: start the daily check in the background, never wait for it.
   if (maybeStartVersionCheck({ env, configPath: explicitConfig(rest) }).started) {
-    // A resident entrypoint started directly (systemd, a fixture) starts the check
-    // itself; this mark is how it knows the dispatcher already did.
     env.COGMEM_VERSION_CHECK_STARTED = '1';
   }
 
   const proc = Bun.spawn({
     cmd: [process.execPath || 'bun', siblingEntrypoint(entrypoint), ...rest],
     cwd: process.cwd(),
-    // Inherited, not piped. The dispatcher used to read the child's output to EOF and
-    // write it afterwards, which works for a command that exits and cannot work for
-    // one that does not: `cogmem observatory` serves until it is stopped, and piping
-    // its output would hold every line until the process exited. Inheriting the
-    // streams makes the child write to the terminal directly, as it is produced.
     stdin: 'inherit',
     stdout: 'inherit',
     stderr: 'inherit',
@@ -119,13 +107,6 @@ async function main(): Promise<void> {
   process.exit(exitCode);
 }
 
-/**
- * One line after a command's own output, and only where a person is reading (#150).
- *
- * stderr rather than stdout, because stdout is a machine contract on every command
- * that carries `--json`; the notice is suppressed there, on the long-running
- * `observatory`, and for `--help`, which a test asserts writes nothing to stderr.
- */
 function printUpdateNotice(command: string, rest: string[], env: Record<string, string | undefined>): void {
   if (command === 'observatory') return;
   if (rest.includes('--json') || rest.includes('--help') || rest.includes('-h')) return;
@@ -133,13 +114,6 @@ function printUpdateNotice(command: string, rest: string[], env: Record<string, 
   if (notice) process.stderr.write(`${notice}\n`);
 }
 
-/**
- * The `--config` this invocation named, if any.
- *
- * The check has to read the same config the command does: `[update] check` and the
- * automatic-upgrade switches in a file only reachable through the flag were
- * silently ignored, which is the shape the documented systemd unit uses.
- */
 function explicitConfig(rest: string[]): string | undefined {
   const index = rest.indexOf('--config');
   const value = index >= 0 ? rest[index + 1] : undefined;

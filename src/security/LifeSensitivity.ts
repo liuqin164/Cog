@@ -1,16 +1,3 @@
-/**
- * Life-information sensitivity marks (#164, F10).
- *
- * The keychain line keeps credentials out of recall; this is the separate line for what a companion
- * hears about a life: health, money, identity papers and family privacy. It follows the same shape
- * as the secret mark: the pattern table is the one detector, the write path stores a mark on the
- * ledger row, recall withholds marked turns from the default lanes, and the forensic intent still
- * reaches them. A mark is never inferred again at read time, so an owner's correction is the last
- * word rather than a hint a later text scan can overrule.
- *
- * Patterns are deliberately contextual. A bare `医院` or `收入` appears in ordinary conversation and
- * public news; only a personal frame (`我的工资`, `my salary`) or a concrete identifier is a finding.
- */
 export const LIFE_SENSITIVITY_CATEGORIES = ['health', 'finance', 'id', 'family'] as const;
 export type LifeSensitivityCategory = (typeof LIFE_SENSITIVITY_CATEGORIES)[number];
 
@@ -24,10 +11,6 @@ export interface LifeSensitivityPattern {
   pattern: RegExp;
 }
 
-/**
- * The one life-sensitivity pattern table. Frozen by `docs/life-sensitivity.md`; the contract test
- * reads `kind`, `category` and `tier` back from the document.
- */
 export const LIFE_SENSITIVITY_PATTERNS: LifeSensitivityPattern[] = [
   {
     category: 'health',
@@ -79,10 +62,6 @@ export const LIFE_SENSITIVITY_PATTERNS: LifeSensitivityPattern[] = [
   },
 ];
 
-/**
- * F6's own life markers. The classifier skips these when a `life-info` tag speaks for the candidate,
- * so the two tables cannot disagree about a turn the write path already judged.
- */
 export const LIFE_TEXT_MARKERS: ReadonlySet<string> = new Set([
   '病历', '诊断', '处方', '手术', '住院', '疾病', '癌症', '肿瘤', '高血压', '糖尿病', '心脏病',
   '哮喘', '抑郁', '焦虑症', '精神科', '心理治疗', '自杀', '自残', '家暴', '性侵', '艾滋病',
@@ -110,7 +89,6 @@ function emptyFindings(): LifeSensitivityFindings {
   return { total: 0, byCategory: {}, byTier: {}, byKind: {} };
 }
 
-/** How many life-sensitivity findings this text holds, by category, tier and kind. Detection only. */
 export function countLifeSensitivityFindings(text: string): LifeSensitivityFindings {
   const findings = emptyFindings();
   if (!text) return findings;
@@ -126,13 +104,11 @@ export function countLifeSensitivityFindings(text: string): LifeSensitivityFindi
   return findings;
 }
 
-/** The write-path mark, shaped like the secret mark: no findings add no field at all. */
 export function lifeSensitivityMetadata(text: string): Record<string, unknown> {
   const findings = countLifeSensitivityFindings(String(text ?? ''));
   return findings.total > 0 ? { lifeSensitivityFindings: findings } : {};
 }
 
-/** Whether a text carries any life-adjacent or life-sensitive marker, including F6's own table. */
 export function containsLifeTextMarker(text: string): boolean {
   if (!text) return false;
   for (const marker of LIFE_TEXT_MARKERS) {
@@ -168,10 +144,6 @@ export function eventLifeSensitivityCorrection(event: LifeMarkedEvent): LifeSens
     : undefined;
 }
 
-/**
- * The tier the ledger row currently asserts. A correction wins over the write-time findings, which is
- * what makes `daily` an immediate release rather than another hint.
- */
 export function eventLifeSensitivityTier(event: LifeMarkedEvent): LifeSensitivityTier | undefined {
   const correction = eventLifeSensitivityCorrection(event);
   if (correction) return correction.tier;
@@ -180,7 +152,6 @@ export function eventLifeSensitivityTier(event: LifeMarkedEvent): LifeSensitivit
   return Number(findings.byTier.high ?? 0) > 0 ? 'high' : 'private';
 }
 
-/** Whether an event carries a life mark at all. */
 export function eventHoldsLifeSensitivityMark(event: LifeMarkedEvent): boolean {
   const tier = eventLifeSensitivityTier(event);
   return tier === 'private' || tier === 'high';

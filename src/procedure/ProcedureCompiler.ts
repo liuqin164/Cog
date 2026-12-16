@@ -176,7 +176,6 @@ interface EntryGroup {
   versions: ProcedureEntry[];
   retired: boolean;
 }
-const MAX_TIME = 8_640_000_000_000_000;
 const LEDGER_PAGE_SIZE = 500;
 const RAW_EVENT_WINDOW = 4000;
 const MAX_STEPS = 16;
@@ -471,7 +470,7 @@ export class ProcedureCompiler {
       const candidate = this.ownCandidate(list, corrections.get(id));
       if (candidate) candidates.push(candidate);
     }
-    for (const [id, list] of imported) {
+    for (const [, list] of imported) {
       const candidate = this.importedCandidate(list);
       if (candidate) candidates.push(candidate);
     }

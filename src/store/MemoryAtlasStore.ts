@@ -19,7 +19,6 @@ import { localDateFor, localDateRange } from '../utils/LocalDateContext.js';
 export const MEMORY_ATLAS_PROJECTION_NAME = 'memory_atlas.v2';
 export const MEMORY_ATLAS_PROJECTION_SCHEMA_VERSION = '3.7.4';
 
-/** The relations that make two episodes "related but not selected". */
 const RELATED_EPISODE_RELATIONS = ['SAME_ISSUE', 'FOLLOWS_UP', 'REFINES', 'CORRECTS', 'CONTRADICTS', 'SUPERSEDES', 'RELATED_TO'];
 const RELATED_EPISODE_PRIORITY_SQL = `CASE related_edge.relation_type WHEN 'SAME_ISSUE' THEN 1 WHEN 'FOLLOWS_UP' THEN 2 WHEN 'REFINES' THEN 3 ELSE 4 END`;
 
@@ -74,7 +73,6 @@ export class MemoryAtlasStore {
     return row ? mapNode(row, 0) : null;
   }
 
-  /** Internal projector/governance read; ordinary recall must use getNode(). */
   getNodeIncludingInactive(nodeId: string, projectId: string): MemoryAtlasNode | null {
     const scopedNodeId = scopedEntityNodeId(this.db, nodeId, projectId);
     const row = this.db.prepare(`SELECT d.*, COALESCE(a.activation, 0) AS activation FROM memory_atlas_documents d LEFT JOIN memory_atlas_activation a ON a.project_id=d.project_id AND a.node_id=d.node_id WHERE d.node_id=? AND d.project_id=?`).get(scopedNodeId, projectId) as AtlasDocumentRow | null;
@@ -103,8 +101,6 @@ export class MemoryAtlasStore {
       .filter((item) => item.length > 1).slice(0, 12);
     const filters: string[] = [];
     const facetParams: Array<string | number> = [];
-    // Seed identities are scope anchors, not temporal facts. Temporal
-    // filtering is applied after bounded evidence-backed traversal.
     if (!facets.targetNodeIds && facets.from !== undefined) { filters.push('d.occurred_at>=?'); facetParams.push(facets.from); }
     if (!facets.targetNodeIds && facets.to !== undefined) { filters.push('d.occurred_at<?'); facetParams.push(facets.to); }
     if (facets.memoryKinds?.length) {
@@ -213,16 +209,6 @@ export class MemoryAtlasStore {
     return [...grouped.values()].filter((group) => group.length === 1).map((group) => group[0]!);
   }
 
-  /**
-   * Other episodes related to one episode card.
-   *
-   * Written as two indexed arms rather than one `OR`: with the `OR`, SQLite
-   * never used `idx_memory_edges_project_source`/`_target` and fell back to a
-   * scan of every edge in the project, which measured 34 ms per call on the
-   * 20k-event corpus. The caller asks this once per returned card, and with the
-   * atlas read once per recall (it was twice until `dd67a72`) that scan was the
-   * largest single cost in a 2.7 s recall.
-   */
   relatedEpisodeCards(projectId: string, canonicalId: string, selectedIds: Set<string>, limit: number): MemoryAtlasRelatedCard[] {
     const parsed = parseNodeId(canonicalId, projectId);
     if (!parsed || parsed.type !== 'episode') return [];
@@ -310,7 +296,7 @@ export class MemoryAtlasStore {
         const alias = String(row.normalized_alias ?? '');
         if (matchesAlias(alias)) matchedRows.push({ alias: normalizeAlias(alias), row });
       }
-    } catch { /* legacy databases may use document aliases only */ }
+    } catch {  }
     const seeds: Array<Record<string, unknown>> = [];
     const labels: string[] = [];
     const groups = new Map<string, Array<Record<string, unknown>>>();
@@ -319,7 +305,7 @@ export class MemoryAtlasStore {
       if (!group.some((row) => row.node_id === match.row.node_id)) group.push(match.row);
       groups.set(match.alias, group);
     }
-    for (const [alias, rows] of [...groups].sort((left, right) =>
+    for (const [, rows] of [...groups].sort((left, right) =>
       right[0].length - left[0].length || left[0].localeCompare(right[0]))) {
       if (rows.length !== 1) continue;
       const row = rows[0]!;
@@ -830,14 +816,6 @@ export class MemoryAtlasStore {
     return Number((row as { count?: number } | null)?.count || 0);
   }
 
-  /**
-   * Defer per-node FTS writes while a caller recomputes the whole index.
-   *
-   * `rebuild()` writes 14,271 documents on the year-scale corpus, and refreshing
-   * the FTS row inside each `upsertDocument` cost 71.8 s of a 90.4 s rebuild —
-   * ~5 ms per node, one statement pair each. A bulk rebuild writes the same rows
-   * in one pass, so the per-node path is turned off for its duration.
-   */
   deferFts<T>(run: () => T): T {
     const previous = this.ftsDeferred;
     this.ftsDeferred = true;
@@ -848,7 +826,6 @@ export class MemoryAtlasStore {
     }
   }
 
-  /** Rewrite one project's search index from its documents in a single pass. */
   refreshFtsProject(projectId: string): void {
     this.db.prepare(`DELETE FROM memory_atlas_fts WHERE project_id=?`).run(projectId);
     this.db.prepare(`INSERT INTO memory_atlas_fts(node_id,project_id,node_type,label,summary,topic_path) SELECT node_id,project_id,node_type,label,COALESCE(summary,''),COALESCE(topic_path,'') FROM memory_atlas_documents WHERE project_id=?`).run(projectId);
@@ -882,10 +859,6 @@ export class MemoryAtlasStore {
   }
 
   private episodeEdgesForFacet(projectId: string, facet: PlannedFacet): FacetEdgeRow[] {
-    // `state` and `place` are the two facets a reader names in words (#28). Their ids cannot be a cue —
-    // a state's id is a hash and a place's is its normalized name — so the cue is resolved through the
-    // alias index. `memory_edges` stores an endpoint as `<type>` plus the id with its type prefix
-    // stripped, which is what the resolved ids are reduced to before matching.
     const byAlias = facet.type === 'state' || facet.type === 'place';
     const resolvedIds = byAlias
       ? this.findAliasNodes(projectId, facet.type === 'place' ? 'location' : 'state', normalizeAlias(facet.value))
@@ -893,16 +866,10 @@ export class MemoryAtlasStore {
     const edgeKeys = resolvedIds.map((nodeId) => (nodeId.includes(':') ? nodeId.slice(nodeId.indexOf(':') + 1) : nodeId));
     if (byAlias && edgeKeys.length === 0) return [];
     if (byAlias) {
-      // Their edges hang off the event that was in that state or at that place, not off the episode, so
-      // the entrance is reversed — and it answers with the **episode**, because that is the id every
-      // caller of this method groups cards by. Two hops: the edge's source node is named by a document
-      // citing one of the episode's evidence events, and the episode is the edge that cites that event.
-      // Only these two facet types take this path.
       const placeholders = edgeKeys.map(() => '?').join(',');
       const relationFilter = facet.relation ? 'AND edge.relation_type=?' : '';
       const params: Array<string | number> = [projectId, ...edgeKeys];
       if (facet.relation) params.push(facet.relation);
-      // One more `project_id` for the document lookup inside the reverse entrance.
       params.push(projectId);
       return this.db.prepare(`
         SELECT episode_edge.source_id AS source_id, edge.relation_type, edge.target_type, edge.target_id,
@@ -929,8 +896,6 @@ export class MemoryAtlasStore {
       `).all(...params) as FacetEdgeRow[];
     }
     const relationFilter = facet.relation ? 'AND relation_type=?' : '';
-    // A person entrance stands for every name the person answers to (#214); every other facet is one
-    // target and the list is a one-element `IN`, so the query shape does not fork.
     const targetValues = facet.targetValues?.length ? facet.targetValues : [facet.value];
     const params: Array<string | number> = [projectId, facet.type, ...targetValues];
     if (facet.relation) params.push(facet.relation);
@@ -997,8 +962,6 @@ export class MemoryAtlasStore {
 function containsAlias(query: string, alias: string): boolean {
   if (alias.length < 2) return false;
   if (query.includes(alias)) {
-    // CJK phrases do not have whitespace word boundaries; contiguous matching
-    // is intentional there. Latin and numeric aliases require token edges.
     const cjk = /[\u3400-\u9fff\u3040-\u30ff]/u.test(alias);
     if (cjk) return query.includes(alias);
     const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1034,7 +997,7 @@ function lookupAliases(row: Record<string, unknown>): string[] {
       const value = metadata.aliases;
       const parsed = typeof value === 'string' ? JSON.parse(value) : value;
       if (Array.isArray(parsed)) aliases.push(...parsed.filter((item): item is string => typeof item === 'string'));
-    } catch { /* malformed legacy metadata is ignored */ }
+    } catch {  }
   }
   return Array.from(new Set(aliases.filter(Boolean)));
 }

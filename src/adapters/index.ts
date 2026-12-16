@@ -30,7 +30,6 @@ export { HermesStateDbAdapter } from './hermes/HermesStateDbAdapter.js';
 export { HermesWorkspaceProfile } from './hermes/HermesWorkspaceProfile.js';
 export type { HermesWorkspaceSourceOptions } from './hermes/HermesWorkspaceProfile.js';
 
-/** Every shipped source adapter, in one place so a new one cannot land in only two of three maps. */
 export function createSourceAdapterMap(): Map<SourceAdapterKind, SourceAdapter> {
   return new Map<SourceAdapterKind, SourceAdapter>([
     ['conversation_markdown', new ConversationMarkdownAdapter()],

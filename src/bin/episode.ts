@@ -12,9 +12,6 @@ import { emitRefusalDocument } from './RefusalDocument.js';
 type Args = Record<string, string | boolean> & { command?: string };
 
 function parseArgs(argv: string[]): Args {
-  // A leading flag is a flag, not a command. Taking argv[0] unconditionally made
-  // `episode --help` a command named "--help", which skipped the usage branch, opened a
-  // kernel and answered with a SQLite error — the help for this bin did not work at all.
   const command = argv[0] && !argv[0].startsWith('-') ? argv[0] : undefined;
   const args: Args = {};
   if (command) args.command = command;
@@ -90,11 +87,6 @@ async function main(): Promise<void> {
         threadId: stringArg(args, 'thread-id'), turnId: stringArg(args, 'turn-id'), turnSeq: numberArg(args, 'turn-seq'),
         localDate: stringArg(args, 'local-date'), eventOrdinal: numberArg(args, 'event-ordinal'),
       });
-      // The read path defaults its agent to the project id (`memory.ts`: `agentId ||
-      // projectId`), while this attributes the turn to --source-agent. Naming a different
-      // agent makes the turn invisible to a recall that does not name it, and the result is
-      // an empty answer with nothing to explain it. Say so where the mismatch is
-      // created; stderr, so `--json` output stays a single document on stdout.
       if (appendAgent !== appendProject) {
         console.error(`note: this turn is attributed to agent "${appendAgent}", but \`cogmem memory recall\` defaults --agent to the project id ("${appendProject}"). Pass --agent ${appendAgent} to read it back.`);
       }
@@ -220,8 +212,6 @@ async function importJsonl(kernel: MemoryKernel, args: Args) {
       break;
     }
     if (lineNumber <= resumeAfter || lineNumber < startLine) {
-      // Rebuild only the deterministic fallback identity state. A malformed
-      // skipped line must remain skipped during resume.
       try {
         const prior = JSON.parse(rawLine) as Record<string, unknown>;
         const priorText = typeof prior.text === 'string' ? prior.text : typeof prior.content === 'string' ? prior.content : undefined;
@@ -233,7 +223,6 @@ async function importJsonl(kernel: MemoryKernel, args: Args) {
           getIdentity(priorSession)({ role: priorRole, text: priorText, timestamp: priorTimestamp });
         }
       } catch {
-        // The checkpoint already records this line as skipped/failed.
       }
       continue;
     }
@@ -345,6 +334,4 @@ function timeValue(value: unknown): number | undefined {
 }
 
 main().catch((error) => {
-  // Every entry that can open a database emits the same refusal document under --json; without the
-  // flag the sentence on stderr is unchanged.
   if (emitRefusalDocument(error, 'episode')) return; console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });

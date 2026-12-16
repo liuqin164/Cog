@@ -89,14 +89,8 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
 export async function runOpenClawImport(argv: string[]): Promise<void> {
   const args = parseArgs(argv);
-  // Same derivation as `init`/`doctor`: the source workspace is the Workspace
-  // unless the operator names another one (ADR-0010).
   const workspaceRoot = resolve(stringArg(args, 'workspace') || resolveWorkspaceRoot({ configPath: stringArg(args, 'config') }));
   const profile = new OpenClawWorkspaceProfile(workspaceRoot);
-  // The default is the Workspace's own private scope (#79, #207): `basename(workspace)`
-  // produced a name nothing else derives, and a host literal landed imports where the
-  // product no longer looks. `memory recall` derives the same value, so an import is
-  // readable without hand-writing --project.
   const projectId = stringArg(args, 'project') || workspaceScope(workspaceRoot);
   const sources = profile.buildInstalledBatchSources({
     projectId,

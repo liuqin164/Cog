@@ -93,7 +93,6 @@ const TITLE_RULES: TitleRule[] = [
 ];
 
 export class EpisodeTitleGenerator {
-  /** The project's action vocabulary, so the operation title uses the project's label and verb (#182). */
   constructor(private readonly taxonomy: MemoryTaxonomy = DEFAULT_TAXONOMY) {}
 
   generate(input: EpisodeTitleInput): EpisodeTitleResult {

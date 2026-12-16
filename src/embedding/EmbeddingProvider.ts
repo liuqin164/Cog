@@ -1,8 +1,4 @@
 export interface EmbeddingProvider {
-  /**
-   * Vector dimensions. SQLite stores vectors in variable-size BLOB fields, so
-   * this is a runtime correctness contract rather than a schema allocation.
-   */
   readonly dimensions: number;
   readonly modelId: string;
   embedBatch(texts: string[]): Promise<Float32Array[]>;

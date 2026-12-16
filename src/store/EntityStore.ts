@@ -39,12 +39,6 @@ export interface EntityRelationRecord {
   relationId: string;
   sourceEntityId: string;
   targetEntityId: string;
-  /**
-   * An open label. The store's structural uses are `same_as` / `related_to` / `replaced_by` /
-   * `mentioned_with`, but the column has always been TEXT and a person edge needs a name the
-   * structural four cannot carry (`spouse_of`, …). Like `EpisodeType`, a closed union here would
-   * claim a vocabulary the database never enforced.
-   */
   relationType: string;
   sourceNeuronId?: string;
   createdAt: number;
@@ -359,11 +353,6 @@ export class EntityStore {
     return matches[0] || null;
   }
 
-  /**
-   * Instances a name is declared on. Active only by default; `inactiveOnly` is for the read that
-   * follows a merge redirect, where the alias rows deliberately stay on the archived source and the
-   * caller has to see them — and only them — to find the survivor.
-   */
   listByAlias(aliasText: string, type?: string, projectId?: string, options: { inactiveOnly?: boolean } = {}): EntityRecord[] {
     const normalizedAlias = this.normalizeAlias(aliasText);
     const statusClause = options.inactiveOnly ? `e.status <> 'active'` : `e.status = 'active'`;
@@ -500,10 +489,6 @@ export class EntityStore {
     if (relativeReference) {
       return this.resolveRelativeReference(relativeReference, typeHint || inferReferenceType(relativeReference, referenceText) || 'device', options);
     }
-    // Devices and projects answer to a bare type noun ("显示器", "那个项目"): unnamed means the newest
-    // one. A person does not. "老婆" with no alias declared is not the last person this kernel happened
-    // to write about, and attaching a memory to them on that guess is how the wrong-person bug starts.
-    // Explicit relatives ("最新那个人", "前一个") still take the branch above.
     if (typeHint && typeHint !== 'person') {
       return this.resolveRelativeReference('最新', typeHint, options);
     }
@@ -645,11 +630,6 @@ export class EntityStore {
     return record;
   }
 
-  /**
-   * The newest mention of one neuron by one entity, if any. The pair is the identity a caller has;
-   * a row id is not, and scanning a page of the timeline for the pair is wrong the moment a person
-   * has more mentions than the page holds.
-   */
   findMention(input: { entityId: string; neuronId: string; projectId: string }): EntityMentionRecord | null {
     const row = this.db.prepare(`
       SELECT * FROM entity_mentions
@@ -668,16 +648,6 @@ export class EntityStore {
     };
   }
 
-  /**
-   * Undo an attachment. `entity_mentions` is a join table, not an audit ledger: the row says "this
-   * memory is about this entity", and a row that is wrong has to stop saying it or the correction
-   * does not take effect until the next read is taught about a tombstone.
-   *
-   * Every row for the pair goes, whatever write path left it: the correction is about the pair, not
-   * about which caller wrote the row.
-   *
-   * Returns how many rows were removed, so a caller can tell "was attached" from "was not".
-   */
   removeMention(input: {
     entityId: string;
     neuronId: string;
@@ -1081,7 +1051,6 @@ export class EntityStore {
     this.upsertAliases(entityId, entity.type, [alias], projectId, updatedAt);
   }
 
-  /** Every alias written against an entity in this project, oldest row first. */
   listAliases(entityId: string, projectId?: string): string[] {
     const rows = projectId === undefined
       ? this.db.prepare(`SELECT alias_text FROM entity_aliases WHERE entity_id = ? ORDER BY created_at ASC, rowid ASC`).all(entityId)

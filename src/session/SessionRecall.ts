@@ -1,25 +1,9 @@
-/**
- * Session recall: the ledger, paged, verbatim (#191 primitive 2).
- *
- * This is recall in the session domain, not a second search engine. The scope is the agent's own
- * captured session; the answer is the ledger row's own text. A page is ordered newest first, so
- * "what did we just say" is the first page and the cursor walks backwards in time.
- *
- * Three modes, one shape:
- *
- * - `time` — no query; the cursor is the only filter.
- * - `keyword` — a case-insensitive substring match over the row's text. Substring, not FTS, because
- *   the acceptance is a literal word (including CJK) and FTS tokenisation is not the same question.
- * - `topic` — the session's episodes are the topic index; a turn belongs to the topic when its
- *   episode's `topic_path` contains the query.
- */
 import type Database from 'bun:sqlite';
 
 import type { ConversationSpeaker } from '../conversation/index.js';
 import type { MemoryEventRole } from '../types/index.js';
 import { requireSessionText, sessionError } from './SessionErrors.js';
 
-/** The retrieval modes, frozen by `__tests__/session-context.contract.test.ts`. */
 export const SESSION_RECALL_MODES = ['time', 'topic', 'keyword'] as const;
 export type SessionRecallMode = (typeof SESSION_RECALL_MODES)[number];
 
@@ -31,9 +15,7 @@ export interface SessionRecallInput {
   agentId: string;
   sessionId: string;
   mode: SessionRecallMode;
-  /** Required for `keyword` and `topic`; ignored by `time`. */
   query?: string;
-  /** The `nextCursor` of the previous page. Absent for the first page. */
   cursor?: string;
   limit?: number;
 }
@@ -43,7 +25,6 @@ export interface SessionRecallItem {
   speaker: ConversationSpeaker;
   role: MemoryEventRole;
   occurredAt: number;
-  /** The ledger's exact text. */
   text: string;
   sourceRefs: string[];
 }
@@ -52,7 +33,6 @@ export interface SessionRecallPage {
   sessionId: string;
   mode: SessionRecallMode;
   items: SessionRecallItem[];
-  /** The cursor for the next (older) page; null when this page is the last. */
   nextCursor: string | null;
   hasMore: boolean;
 }

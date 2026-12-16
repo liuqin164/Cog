@@ -104,8 +104,6 @@ function numberValue(values: Map<string, string[]>, key: string): number | undef
 }
 
 main().catch((error) => {
-  // Every entry that can open a database emits the same refusal document under --json; without the
-  // flag the sentence on stderr is unchanged.
   if (emitRefusalDocument(error, 'prospective')) return;
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);

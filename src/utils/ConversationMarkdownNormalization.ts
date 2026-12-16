@@ -213,7 +213,6 @@ export function normalizeAppPrivateMixedEventExport(inputPath: string): BridgeNo
     }, Date.now() + context.index * 1000),
     emitMarkers: (event) => {
       const actor = asLooseRecord(event.actor);
-      const kind = coerceText(event.kind) || coerceText(event.type) || coerceText(event.eventType);
       return [
         { key: 'cogmem-bridge-input-family', value: 'app_private_mixed_event_export' },
         { key: 'cogmem-bridge-event-selector', value: 'kind/type/eventType == message' },
@@ -393,18 +392,6 @@ function assertNormalizedMessages(messages: NormalizedMessage[], family: Normali
       throw new Error(`Normalization failed for ${family}: message ${index} has an invalid timestamp.`);
     }
   }
-}
-function readAnyMarker(markdown: string, ...markers: string[]): string | undefined {
-  for (const marker of markers) {
-    const value = readMarker(markdown, marker);
-    if (value) return value;
-  }
-  return undefined;
-}
-function readMarker(markdown: string, marker: string): string | undefined {
-  const pattern = new RegExp(`<!--\\s*${marker}:\\s*([^]+?)\\s*-->`, 'i');
-  const match = markdown.match(pattern);
-  return match?.[1]?.trim();
 }
 function escapeMarkerValue(value: string): string {
   return value.replace(/-->/g, '--&gt;').trim();

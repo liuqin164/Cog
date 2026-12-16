@@ -42,7 +42,7 @@ export class AttachClient {
       try {
         message = JSON.parse(line) as AttachServerMessage;
       } catch {
-        continue; // A malformed line is the resident's bug; dropping it must not kill the view.
+        continue;
       }
       if (message.t === 'snapshot' && this.snapshotResolve) {
         this.snapshot = message;

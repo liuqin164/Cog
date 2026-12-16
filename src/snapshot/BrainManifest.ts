@@ -1,14 +1,6 @@
-/**
- * The manifest a whole-brain snapshot and a moving bundle share (#196, F19).
- *
- * A snapshot is the existing `.snap` DB copy plus this JSON manifest; a bundle embeds the same
- * manifest beside the DB bytes. The counts and the verification are the part a machine reads back,
- * so both formats are held to `docs/health-backup.md` by one contract test.
- */
 import type Database from 'bun:sqlite';
 
 export const SNAPSHOT_RETENTION = 7;
-/** Weekly archives keep a clean point across the nightly window: four ISO weeks. */
 export const SNAPSHOT_WEEKLY_RETENTION = 4;
 export const SNAPSHOT_FORMAT = 'cogmem.brain-snapshot' as const;
 export const SNAPSHOT_MANIFEST_VERSION = 1;
@@ -62,7 +54,6 @@ export interface BrainManifest {
   verification: BrainVerification;
 }
 
-/** The five frozen counts. A missing table is 0: a brain that never used a face has none of it. */
 export function readBrainCounts(db: Database): BrainCounts {
   const count = (table: string): number => {
     try {
@@ -81,7 +72,6 @@ export function readBrainCounts(db: Database): BrainCounts {
   };
 }
 
-/** The current version per agent, which is what a restore has to reproduce. */
 export function readSoulVersions(db: Database): BrainSoulVersion[] {
   try {
     return (db.prepare(`

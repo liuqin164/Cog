@@ -27,7 +27,7 @@ export async function openProbeSession(socketPath: string, timeoutMs = 10_000): 
       try {
         message = JSON.parse(line) as typeof message;
       } catch {
-        continue; // A malformed line is not this client's to fix; it is not a probe reply either.
+        continue;
       }
       if (message.t !== 'probe') continue;
       const dimensions = typeof message.dimensions === 'number' ? message.dimensions : undefined;

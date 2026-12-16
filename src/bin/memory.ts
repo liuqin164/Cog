@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
 import { resolve } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import { KernelAgentMemoryBackend, type AgentRecallIntent } from '../agent/index.js';
 import { createMemoryKernel, createMemoryKernelFromConfig, type MemoryKernel } from '../factory.js';
@@ -56,7 +55,6 @@ interface MemoryArgs {
   sessionId?: string;
   excludeSessionId?: string;
   limit?: number;
-  /** The candidate limit `memory govern` applies when it promotes. */
   promoteLimit?: number;
   before?: number;
   after?: number;
@@ -609,17 +607,6 @@ function candidateNextActions(queueSummary: CandidateQueueSummary, projectId?: s
   return actions;
 }
 
-/**
- * One runnable shape per review action. A single shape cannot serve all five:
- * approve and relink require --confirmation-event, relink also requires an active
- * --target-belief, defer requires a future --review-after, and supersede requires the
- * candidate that replaces this one. Every flag printed here is required by the service;
- * a shape that omits one is not a shorter command, it is a rejection.
- * reject needs nothing beyond the audited reason.
- *
- * The replacement gets its own placeholder: reusing <candidate-id> for both --id and
- * --replacement made the printed line a self-supersede, which the service now rejects.
- */
 function reviewCommandsFor(projectArg: string): Array<{ action: NonNullable<MemoryArgs['reviewAction']>; command: string }> {
   return [
     { action: 'approve', command: `cogmem memory review${projectArg} --id <candidate-id> --action approve --actor <operator> --reason <reason> --confirmation-event <user-event-id> --json` },
@@ -695,7 +682,6 @@ function runSearch(kernel: MemoryKernel, args: MemoryArgs): Record<string, unkno
 
 function runRecall(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown> {
   if (!args.query) throw new Error(`Missing --query.\n${usage()}`);
-  // The CLI is the owner's own terminal: a private conversation (#162).
   const backend = new KernelAgentMemoryBackend(kernel, {
     binding: kernel.occasionScope.register({ channelId: 'cli', occasion: 'private' }),
   });
@@ -703,12 +689,6 @@ function runRecall(kernel: MemoryKernel, args: MemoryArgs): Record<string, unkno
   const companion = args.dbPath ? undefined : companionIdentityForConfig(resolvedConfig.path);
   const projectId = args.projectId || companion?.projectId
     || workspaceScope(resolveWorkspaceRoot({ configPath: args.configPath }));
-  // Asking for a project's memory asks as the agent that project's writes are recorded
-  // under, which is what the recall path already does (`agentId || projectId`): a
-  // record with no agent name is scoped to the project it is bound to (ADR-0006, #85).
-  // Defaulting to a literal instead meant the CLI could not read back a workspace's own
-  // writes — the memory was there, and `memory search` found it (#88). The default is
-  // now the Workspace's own scope, the same value `cogmem import` writes into (#207).
   const agentId = args.agentId
     || (companion && projectId === companion.projectId ? companion.agentId : undefined)
     || projectId;
@@ -739,8 +719,6 @@ function runRecall(kernel: MemoryKernel, args: MemoryArgs): Record<string, unkno
     projectId,
     collection: args.collection,
     recallMode: result.recallMode,
-    // Whether a semantic index existed for this answer, carried through rather than
-    // rebuilt: the CLI used to assemble this object by hand and silently drop fields.
     semanticIndex: result.semanticIndex,
     fallbackUsed: result.fallbackUsed,
     queryPlan: result.queryPlan,
@@ -785,10 +763,7 @@ function runFrame(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknow
       return { frameId: args.nodeId, action: args.reviewAction, applied: kernel.reviewMemoryFrame({ frameId: args.nodeId, projectId: args.projectId, action: args.reviewAction as 'approve' | 'reject', actor: args.actor, reason: args.reason }) };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      // A staged frame is not reviewable: the backfill's default mode stages, and only
-      // `--mode active` puts a frame in the state review acts on. Say which step applies.
       if (message.startsWith('memory_frame_review_not_applicable:')) {
-        const status = message.split(':').pop();
         throw new Error(`${message} — a frame can be reviewed in needs_confirmation only. Run \`cogmem memory frame-backfill --project <id> --mode active\` to move staged frames into it, or review the status that applies to this one.`);
       }
       throw error;
@@ -797,9 +772,6 @@ function runFrame(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknow
   if (!args.episodeId) throw new Error(`frame requires --episode.\n${usage()}`);
   const frame = kernel.getMemoryFrame(args.episodeId, args.projectId, { includeStaged: args.includeStaged });
   if (frame) return frame as unknown as Record<string, unknown>;
-  // A staged frame is not the same fact as no frame, and the default read hid the difference:
-  // `frame-backfill` reports `created` and `needsReview`, then this answered
-  // `memory_frame_not_found` — which reads as "the backfill did nothing" and names no next step.
   const staged = args.includeStaged ? undefined : kernel.getMemoryFrame(args.episodeId, args.projectId, { includeStaged: true });
   if (staged) {
     throw new Error(`memory_frame_not_active: this episode has a staged frame awaiting review. Pass --include-staged to read it, or approve it with \`cogmem memory frame-review --id <frameId> --project <id> --action approve --actor <name> --reason <text>\`.`);
@@ -810,7 +782,6 @@ function runFrame(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknow
 function runBeliefHistory(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown> {
   const key = args.key?.trim();
   if (!key) throw new Error(`belief-history requires --key <canonicalKey>.\n${usage()}`);
-  // Read the live belief table: that is what recall and belief touches use.
   const history = kernel.beliefStore.getBeliefHistoryForCanonicalKeys([key], {
     projectId: args.projectId,
     includeStatuses: ['active', 'superseded', 'suspect', 'expired', 'revoked'],
@@ -885,8 +856,6 @@ function runShow(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown
     after: afterCount,
   });
   if (!context) throw new Error(`No raw ledger event found for ${args.eventId}`);
-  // A project-bound drill-down must not reach into another project, and the
-  // failure must not confirm that the event exists somewhere else.
   if (args.projectId && context.event.projectId !== args.projectId) {
     throw new Error(`No raw ledger event found for ${args.eventId}`);
   }
@@ -1110,9 +1079,6 @@ function printHuman(command: NonNullable<MemoryArgs['command']>, payload: Record
       for (const event of rows) console.log(`- ${event.label || event.eventId} ${event.eventId} ${event.role || 'unknown'} ${event.text}`);
     }
   }
-  // Every branch above returns, so reaching here means this subcommand has no human
-  // rendering yet. Printing nothing looked like a command that failed silently; print the
-  // payload instead. Adding a branch for one command cannot make another silent again.
   console.log(JSON.stringify(payload, null, 2));
 }
 
@@ -1124,13 +1090,8 @@ async function main(): Promise<void> {
     return;
   }
   if (!args.command) {
-    // A typo is not a help request: `isMemoryCommand` rejects the name and leaves the command
-    // unset, so this is the only place that can tell "no subcommand" from "unknown subcommand"
-    // — and answering both with exit 0 made a mistyped or removed subcommand look successful.
     const given = process.argv.slice(2).find((arg) => !arg.startsWith('-'));
     if (given) throw new Error(`Unknown memory subcommand: ${given}\n${usage()}`);
-    // The other half of the same hole: no subcommand at all printed usage and exited 0, so a script
-    // could not tell a successful run from one that never named a command.
     throw new Error(`cogmem memory needs a subcommand\n${usage()}`);
   }
   if (args.command === 'status' || args.command === 'plan' || args.command === 'candidates') {
@@ -1194,8 +1155,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  // A refusal is the one error that carries a contract: under --json it answers with the document
-  // instead of the sentence, and the exit code stays non-zero.
   if (emitRefusalDocument(error, 'memory')) return;
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);

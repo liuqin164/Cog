@@ -5,7 +5,7 @@ import { normalizeEpisodeBoundaryConfig, resolveTrustedLocalDate } from './Episo
 import { replayEpisodeBoundaries, type EpisodeReplayPair } from './EpisodeBoundaryReplayEngine.js';
 import { validateEpisodeInvariants } from './EpisodeInvariantValidator.js';
 import type { EpisodeStore } from './EpisodeStore.js';
-import type { EpisodeEventLink, EpisodeStatus, TurnRelation } from './EpisodeTypes.js';
+import type { EpisodeStatus, TurnRelation } from './EpisodeTypes.js';
 
 export interface EpisodeBoundaryAuditItem {
   episodeId: string;

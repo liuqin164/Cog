@@ -20,12 +20,6 @@ export class SnapshotExporter {
     }
     mkdirSync(dirname(outputPath), { recursive: true });
     const tempPath = join(dirname(outputPath), `.snapshot-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
-    // Open a secondary read connection.  VACUUM INTO is used (not wal_checkpoint +
-    // copyFileSync) because it atomically materialises the full committed database
-    // state — including any WAL frames that the main MemoryKernel connection may
-    // still hold a read lock on — into a single, clean, WAL-free copy.
-    // wal_checkpoint(TRUNCATE) on a secondary connection would silently skip frames
-    // that are still referenced by the primary connection's read snapshot.
     const db = new Database(dbPath, { readonly: true });
     try {
       db.exec(`VACUUM INTO '${tempPath.replace(/'/g, "''")}'`);
@@ -64,9 +58,6 @@ export class SnapshotExporter {
       snapshotDb.exec(`PRAGMA temp_store = MEMORY`);
       snapshotDb.exec(`VACUUM`);
     } catch (error) {
-      // #64: VACUUM needs a temp file, and SQLite blames the database when it
-      // cannot get one. Say what actually failed before anything else looks at
-      // the message.
       const tempFailure = describeSqliteTempDirectoryFailure('exporting a snapshot', error);
       if (tempFailure) throw tempFailure;
       throw error;

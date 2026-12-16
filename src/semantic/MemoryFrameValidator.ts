@@ -1,5 +1,5 @@
 import { relationConstraintRegistry } from './RelationConstraintRegistry.js';
-import { isMemoryFrame, memoryFrameShapeError, MEMORY_DIMENSIONS, MEMORY_FRAME_LIMITS, MEMORY_FRAME_REQUIRED_DIMENSIONS } from './MemoryFrameSchema.js';
+import { memoryFrameShapeError, MEMORY_DIMENSIONS, MEMORY_FRAME_LIMITS, MEMORY_FRAME_REQUIRED_DIMENSIONS } from './MemoryFrameSchema.js';
 import type { MemoryFrameV1 } from './MemoryFrameTypes.js';
 import { DEFAULT_TAXONOMY, type MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
 

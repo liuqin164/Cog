@@ -158,8 +158,6 @@ export class EpisodeBoundaryPolicy {
     const guardCodes: EpisodeBoundaryGuardCode[] = [];
     if (shouldEvaluate && input.active) {
       if (input.active.eventCount >= this.config.maxEvents) guardCodes.push('max_events_exceeded');
-      // A late arrival belongs to historical/review handling. It must not
-      // retroactively seal the current segment through clock/date guards.
       if (!outOfOrderTimestamp) {
         if ((metrics.elapsedMs ?? 0) > this.config.maxDurationMs) guardCodes.push('max_duration_exceeded');
         if ((metrics.idleGapMs ?? 0) > this.config.maxIdleGapMs) guardCodes.push('max_idle_gap_exceeded');
@@ -237,7 +235,6 @@ export function resolveTrustedLocalDate(
     return { warning: { code: 'legacy_unknown_local_date_source', message: 'Legacy local date source is not trusted for boundary decisions.' } };
   }
   if (timezone && typeof event.occurredAt === 'number' && Number.isFinite(event.occurredAt)) {
-    const utcDate = new Date(event.occurredAt).toISOString().slice(0, 10);
     if (!event.localDate || localDateSource === 'generated_utc' || localDateSource === 'generated_utc_fallback') return { date: localDateInTimezone(event.occurredAt, timezone) };
   }
   if (event.localDate && (localDateSource === 'generated_utc' || localDateSource === 'generated_utc_fallback') && isTrustedLocalDate(event.localDate)) return { date: event.localDate };

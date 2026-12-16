@@ -1,30 +1,13 @@
-import { createHash } from 'node:crypto';
 import type Database from 'bun:sqlite';
 import {
   memoryEdgeId,
-  memoryEntityId,
 } from '../../binding/MemoryBindingIdentity.js';
-import { mergeMemoryEdge } from '../../binding/MemoryEdgeMerge.js';
 import {
   FINAL_AUXILIARY_OBJECTS,
   FINAL_TABLES,
-  type FinalSchemaObject,
 } from './FinalSchemaDefinition.js';
 import { tableExists } from '../../utils/Values.js';
 
-/**
- * Install the 4.0 final schema in a database that has none.
- *
- * Moved here from `0032_multidimensional_memory_graph_3_7_4.ts`, which was the
- * migration that also carried the 3.x upgrade path. This is only the part a new
- * database needs; the upgrade helpers that lived beside it are gone, and the
- * schema it produces is verified object-for-object against the old installer's
- * output (the pinned digest lives in `__tests__/schema-migration.unit.test.ts`).
- *
- * The postcondition check at the end is not decoration: it is what notices a
- * projection or auxiliary object that failed to install, and it runs on every
- * creation.
- */
 export function installFinalSchema(db: Database): void {
   db.exec('PRAGMA defer_foreign_keys=ON; PRAGMA legacy_alter_table=ON');
   const preservedAuxiliaryObjects = detachAuxiliaryObjects(db);
@@ -265,20 +248,6 @@ function parseEvidenceIds(value: unknown): string[] | null {
   }
 }
 
-function scopeForProjectRecord(
-  db: Database,
-  table: string,
-  idColumn: string,
-  id: string,
-): string[] | null {
-  if (!tableExists(db, table)) return null;
-  const row = db.prepare(`
-    SELECT COALESCE(project_id,'') AS scope FROM ${quoteIdentifier(table)}
-    WHERE ${quoteIdentifier(idColumn)}=?
-  `).get(id) as { scope: string } | null;
-  return row ? [row.scope] : null;
-}
-
 function dropRebuildableProjections(db: Database): void {
   if (tableExists(db, 'memory_edge_supports')) db.exec(`
     DELETE FROM memory_edge_supports
@@ -292,7 +261,6 @@ function dropRebuildableProjections(db: Database): void {
 }
 
 function initializeProjectionState(db: Database): void {
-  const now = Date.now();
   if (tableExists(db, 'memory_atlas_projection_state')) {
     db.exec(`
       INSERT OR REPLACE INTO memory_atlas_projection_state(

@@ -47,7 +47,6 @@ export class EpisodeAssembler {
     private readonly reviewer?: TurnRelationAdvisoryReviewer,
     private readonly resolveTopicContext?: (primary: MemoryEvent, episode?: MemoryEpisode) => Partial<TurnClassificationContext>,
     private readonly boundaryPolicy = new EpisodeBoundaryPolicy(),
-    /** The resolved `[taxonomy] episode_kinds`, which is what a reviewer-assigned kind is gated on (#184). */
     private readonly episodeTypes: readonly string[] = DEFAULT_EPISODE_TYPES,
   ) {}
 
@@ -604,9 +603,6 @@ function validateTurnBatch(events: MemoryEvent[], input: {
     const metadata = (event.payload as { metadata?: { sourceAgent?: unknown } } | undefined)?.metadata;
     if (input.sourceAgent) {
       const eventSourceAgent = typeof metadata?.sourceAgent === 'string' ? metadata.sourceAgent : undefined;
-      // Old raw ledgers without a source id are an explicit legacy-unscoped
-      // compatibility lane. Modern scoped evidence must carry exact source
-      // metadata and cannot silently join another agent's episode.
       if (!eventSourceAgent && event.sourceId) throw new Error(`episode_source_scope_missing:${event.eventId}`);
       if (eventSourceAgent && eventSourceAgent !== input.sourceAgent) throw new Error(`episode_source_scope_mismatch:${event.eventId}`);
     }

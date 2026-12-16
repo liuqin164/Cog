@@ -1,21 +1,10 @@
-/**
- * The session's ledger rows, read.
- *
- * A session is not a second store: it is the conversation lane of `memory_events`, scoped by
- * project, session and the agent that captured it. Every read here is verbatim — the row's own
- * `payload.text`, after exclusion and redaction, never a re-rendering of it.
- *
- * The write side is `ConversationCaptureService` (#157); this module only reads.
- */
 import type Database from 'bun:sqlite';
 
 import type { ConversationSpeaker } from '../conversation/index.js';
 import type { MemoryEventRole } from '../types/index.js';
 
-/** The most turns one assembly reads. Beyond it the digest says it is truncated rather than lying. */
 export const SESSION_LEDGER_MAX_TURNS = 5000;
 
-/** The newest turns the digest lane compiles (#322); older ones stay in the ledger for recall. */
 export const SESSION_DIGEST_MAX_TURNS = 512;
 
 export interface SessionTurn {
@@ -23,13 +12,11 @@ export interface SessionTurn {
   projectId: string;
   sessionId: string;
   threadId: string;
-  /** The named turn this row belongs to (`<runId>:0` for the shell's runs). */
   turnId: string;
   agentId: string;
   speaker: ConversationSpeaker;
   role: MemoryEventRole;
   channel: string;
-  /** The ledger's own text: never trimmed, never paraphrased. */
   text: string;
   occurredAt: number;
   globalSeq: number;
@@ -37,7 +24,6 @@ export interface SessionTurn {
 
 export interface SessionTurnRead {
   turns: SessionTurn[];
-  /** True when turns older than this page exist. */
   truncated: boolean;
 }
 
@@ -50,7 +36,6 @@ export interface SessionTurnReadInput {
   afterGlobalSeq?: number;
 }
 
-/** One `tool_call` row: the task's own trajectory, as captured, with no model summary. */
 export interface SessionToolCall {
   eventId: string;
   turnId: string;
@@ -62,7 +47,6 @@ export interface SessionToolCallReadInput {
   projectId: string;
   agentId: string;
   sessionId: string;
-  /** Only rows captured at or after this instant; the task's start boundary. */
   since: number;
 }
 
@@ -84,13 +68,6 @@ const TURN_COLUMNS = `
   json_extract(payload_json, '$.text') AS text, payload_json
 `;
 
-/**
- * The lane predicate: a captured conversation turn, scoped to the agent's own session.
- *
- * `source_id` is the capture face's `${agentId}:${sessionId}`. Requiring it is what keeps a second
- * agent's turns in the same session id out of this session's view, and keeps tool rows (which never
- * carry the lane marker) out of the digest.
- */
 const LANE_SQL = `
   event_type = 'RAW_EVENT_RECORDED'
   AND project_id = ?
@@ -133,7 +110,6 @@ export function readSessionTurns(db: Database, input: SessionTurnReadInput): Ses
   return { turns: (truncated ? rows.slice(rows.length - limit) : rows).map(mapTurn), truncated };
 }
 
-/** The tool calls a task made since `since`, in capture order (#262). No upper bound: rows land at `agent_end`. */
 export function readSessionToolCalls(db: Database, input: SessionToolCallReadInput): SessionToolCall[] {
   const rows = db
     .query(`
@@ -188,8 +164,6 @@ function mapTurn(row: TurnRow): SessionTurn {
     threadId: row.thread_id ?? '',
     turnId: row.turn_id ?? '',
     agentId: typeof metadata.sourceAgent === 'string' ? metadata.sourceAgent : '',
-    // The old turn writer marks the lane but has no per-event speaker (its metadata is shared by
-    // the user and assistant rows); the ledger's own role is the unambiguous fallback.
     speaker: (metadata.speaker as ConversationSpeaker | undefined)
       ?? (role === 'assistant' ? 'agent' : role === 'other' ? 'other' : 'owner'),
     role,

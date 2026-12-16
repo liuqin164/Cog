@@ -95,8 +95,6 @@ const MIGRATION_OPERATIONAL_NON_PERSONAL = [
   'pipeline_step_timings','event_sequence_counters',
   'memory_event_fts_state',
 ] as const;
-// `soul_versions` is the companion's own persona history, not user-derived content: a project
-// forget must not erase it, and the residual sweep only touches `project_owned` tables.
 const MIGRATION_IMMUTABLE_AUDIT = ['_schema_migrations','migration_repair_receipts','governance_audit_log','soul_versions'] as const;
 const MIGRATION_CLASSIFICATION = explicitClassification(MIGRATION_TABLES, {
   project_owned: MIGRATION_PROJECT_OWNED,
@@ -128,7 +126,6 @@ export interface PrivacyDeletionContext {
 
 export type PrivacyDeletionAudit = Record<string, number>;
 
-/** Child-first registry for user-derived content outside canonical neurons/events. */
 export function deleteRegisteredProjectContent(context: PrivacyDeletionContext): PrivacyDeletionAudit {
   const { scope, runDelete } = context;
   const persistentTables = new Set(context.listPersistentTables());
@@ -249,7 +246,6 @@ export function deleteRegisteredProjectContent(context: PrivacyDeletionContext):
   return audit;
 }
 
-/** Final exact-scope sweep for versioned project-owned tables not known to the core deletion order. */
 export function deleteResidualProjectOwnedContent(context: PrivacyDeletionContext): PrivacyDeletionAudit {
   const audit: PrivacyDeletionAudit = {};
   for (const table of context.listPersistentTables()) {

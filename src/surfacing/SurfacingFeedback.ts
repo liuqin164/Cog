@@ -1,27 +1,9 @@
-/**
- * Surfacing feedback (#161, F7): the owner's reaction to a surfaced candidate, and the
- * deterministic modulation it applies to the proactive channel.
- *
- * A reaction is a first-class ledger event on `surfacing-feedback:<projectId>`: `engaged`,
- * `ignored`, `stopped` or `snoozed`. State is derived from those rows, the way F2 and F5 store their state —
- * **no table, no column, no migration**. The rules are fixed and call no model: consecutive
- * ignores raise a type's level, a level doubles the cooldown before that type may surface again,
- * a stop holds the type until the owner explicitly resumes it, and an engaged reaction clears the
- * counts so frequency can recover. The written contract is held by
- * `__tests__/surfacing-feedback.contract.test.ts`.
- */
 import type { EventStore } from '../store/EventStore.js';
 import type { MemoryEvent, MemorySourceRef } from '../types/index.js';
 import type { SurfacingSource } from './SurfacingCandidates.js';
 
-/** Bump when a field, type, outcome, rule or error meaning changes incompatibly. */
 export const SURFACING_FEEDBACK_CONTRACT_VERSION = 1;
 
-/**
- * The type dimension is F6's source dimension, frozen by the feedback contract. It is a literal
- * list rather than an import so this module stays free of a runtime cycle with the candidate
- * query; the contract test asserts it equals `SURFACING_SOURCES`.
- */
 export const SURFACING_FEEDBACK_TYPES = ['wake-intention', 'prospective-memory', 'profile', 'procedure', 'commitment', 'ledger'] as const;
 
 export const SURFACING_FEEDBACK_OUTCOMES = ['engaged', 'ignored', 'stopped', 'snoozed'] as const;
@@ -32,11 +14,6 @@ export type SurfacingFeedbackEventType = (typeof SURFACING_FEEDBACK_EVENT_TYPES)
 
 export const SURFACING_FEEDBACK_API_METHODS = ['record', 'state', 'resume', 'audit', 'deliver', 'pending'] as const;
 
-/**
- * The frozen rule parameters. `level` is `floor(consecutiveIgnored / ignoredThreshold)`, capped at
- * `maxLevel`; at level 1 or above the type is withheld until `lastIgnoredAt + baseCooldownMs ×
- * 2^(level - 1)`.
- */
 export const SURFACING_FEEDBACK_RULES = {
   ignoredThreshold: 3,
   maxLevel: 3,
@@ -77,7 +54,6 @@ export const SURFACING_FEEDBACK_TYPE_FIELDS = [
   'cooldownUntil',
 ] as const;
 
-/** The refusals this face names. Frozen. */
 export const SURFACING_FEEDBACK_ERROR_CODES = [
   'project_id_required',
   'surfacing_candidate_id_required',
@@ -90,10 +66,8 @@ export type SurfacingFeedbackErrorCode = (typeof SURFACING_FEEDBACK_ERROR_CODES)
 
 export interface RecordSurfacingFeedbackInput {
   projectId: string;
-  /** `surfacing:<type>:<sourceId>`; the type is the candidate's F6 source. */
   candidateId: string;
   outcome: SurfacingFeedbackOutcome;
-  /** The candidate's source refs, carried into the event so the reaction is replayable. */
   sourceRefs?: MemorySourceRef[];
   now?: number;
 }
@@ -139,18 +113,13 @@ export interface SurfacingResumeRecord {
 
 export interface SurfacingTypeState {
   type: SurfacingSource;
-  /** Ignores since the last engaged reaction or resume. */
   consecutiveIgnored: number;
-  /** `min(floor(consecutiveIgnored / ignoredThreshold), maxLevel)`. */
   level: number;
-  /** Total ignores, for audit. */
   ignoredCount: number;
-  /** Total engaged reactions, for audit. */
   engagedCount: number;
   stopped: boolean;
   stoppedAt: number | null;
   lastIgnoredAt: number | null;
-  /** `lastIgnoredAt + baseCooldownMs × 2^(level - 1)`, or `null` at level 0. */
   cooldownUntil: number | null;
 }
 
@@ -158,7 +127,6 @@ export interface SurfacingFeedbackState {
   projectId: string;
   now: number;
   rules: typeof SURFACING_FEEDBACK_RULES;
-  /** Every type, zeroed when it has no feedback; no hidden state. */
   types: SurfacingTypeState[];
   stoppedTypes: SurfacingSource[];
 }
@@ -195,7 +163,6 @@ function isType(value: unknown): value is SurfacingSource {
   return (SURFACING_FEEDBACK_TYPES as readonly string[]).includes(String(value));
 }
 
-/** `surfacing:<type>:<sourceId>` → its type. The candidate id is the one classification input. */
 function typeOfCandidate(candidateId: string): SurfacingSource {
   const [prefix, type, ...rest] = candidateId.split(':');
   if (prefix !== 'surfacing' || !isType(type) || rest.join(':').length === 0) {
@@ -224,7 +191,6 @@ function emptyTypeState(type: SurfacingSource): SurfacingTypeState {
   };
 }
 
-/** The one place the modulation rule is read. Deterministic; no clock, no model. */
 export function surfacingModulationOutcome(typeState: SurfacingTypeState, now: number): SurfacingModulationOutcome {
   if (typeState.stopped) return 'stopped';
   if (typeState.cooldownUntil !== null && now < typeState.cooldownUntil) return 'throttled';
@@ -238,7 +204,6 @@ export class SurfacingFeedback {
     this.events = ports.events;
   }
 
-  /** Record one owner reaction as a ledger row. `sourceRefs` ride along so it can be replayed. */
   record(input: RecordSurfacingFeedbackInput): SurfacingFeedbackRecord {
     const projectId = requireText(input.projectId, 'project_id_required');
     const candidateId = requireText(input.candidateId, 'surfacing_candidate_id_required');
@@ -306,7 +271,6 @@ export class SurfacingFeedback {
     return [...entries.values()];
   }
 
-  /** The owner explicitly restarts a stopped type: the only way out of a stop. */
   resume(input: ResumeSurfacingTypeInput): SurfacingResumeRecord {
     const projectId = requireText(input.projectId, 'project_id_required');
     if (!isType(input.type)) throw feedbackError('invalid_surfacing_feedback_type', String(input.type));
@@ -323,7 +287,6 @@ export class SurfacingFeedback {
     return { eventId: event.eventId, projectId, type: input.type, occurredAt: now };
   }
 
-  /** Every type's counts and current level, derived from the ledger at an injected instant. */
   state(input: { projectId: string; now?: number }): SurfacingFeedbackState {
     const projectId = requireText(input.projectId, 'project_id_required');
     const now = requireNow(input.now);
@@ -375,7 +338,6 @@ export class SurfacingFeedback {
     };
   }
 
-  /** Every feedback and resume row for the project, oldest first: the audit and replay source. */
   audit(input: { projectId: string }): SurfacingFeedbackAuditEntry[] {
     const projectId = requireText(input.projectId, 'project_id_required');
     return this.loadRows(projectId).filter((row) => row.type !== null).map((row) => ({

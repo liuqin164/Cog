@@ -1,9 +1,5 @@
 import { EmbeddingUnavailableError, embedOne, type EmbeddingProvider } from './EmbeddingProvider.js';
 
-/**
- * @deprecated Use an OpenAI-compatible embedding endpoint through TOML config.
- * This core export remains only for source compatibility with older builds.
- */
 export interface QwenAPIEmbeddingConfig {
   apiKey: string;
   model?: string;
@@ -11,9 +7,6 @@ export interface QwenAPIEmbeddingConfig {
   baseUrl?: string;
 }
 
-/**
- * @deprecated Use an OpenAI-compatible embedding endpoint through TOML config.
- */
 export class QwenAPIEmbeddingProvider implements EmbeddingProvider {
   readonly dimensions = 1024;
   readonly modelId: string;

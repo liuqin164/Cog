@@ -1,6 +1,5 @@
 import type { MemoryEvent } from '../types/index.js';
 import type {
-  MemoryBindingAction,
   MemoryBindingInput,
   MemoryBindingRecord,
   MemoryEntityType,

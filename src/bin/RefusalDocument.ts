@@ -1,15 +1,5 @@
 import { printCliJson } from './CliJson.js';
 
-/**
- * The machine-readable form of a refusal, and the single source of its next steps.
- *
- * A refusal used to be a sentence on stdout even under `--json`, so an agent got a diagnosis and no
- * way forward while a human got both. The envelope is the one doctor already emits (`cogmem.cli.v1`);
- * `message` is the human sentence verbatim, and the human output is unchanged.
- *
- * The steps live here and only here: doctor's failing gate and this document describe the same
- * situation, so they share one definition rather than drifting apart later.
- */
 export interface RefusalNextStep {
   id: string;
   action: string;
@@ -17,11 +7,9 @@ export interface RefusalNextStep {
   safeForAutomation: boolean;
 }
 
-/** The two refusals, by the bare reason code the contract carries. */
 export type RefusalReason = 'unsupported_database_identity' | 'no_upgrade_path';
 
 export const REFUSAL_NEXT_STEPS: Record<RefusalReason, RefusalNextStep[]> = {
-  // The remedy the message names: a new database path, or checking the path was the one meant.
   unsupported_database_identity: [
     {
       id: 'use_new_database',
@@ -35,8 +23,6 @@ export const REFUSAL_NEXT_STEPS: Record<RefusalReason, RefusalNextStep[]> = {
       safeForAutomation: false,
     },
   ],
-  // A pre-4.0 database is kept for the install that created it; a new database starts beside it
-  // and receives history exported from that install.
   no_upgrade_path: [
     {
       id: 'keep_with_3x',
@@ -52,7 +38,6 @@ export const REFUSAL_NEXT_STEPS: Record<RefusalReason, RefusalNextStep[]> = {
   ],
 };
 
-/** Which refusal this error is, if it is one. The version detail stays in the message. */
 export function refusalReasonOf(error: unknown): RefusalReason | undefined {
   const message = error instanceof Error ? error.message : String(error);
   if (message.startsWith('unsupported_database_identity')) return 'unsupported_database_identity';
@@ -60,10 +45,6 @@ export function refusalReasonOf(error: unknown): RefusalReason | undefined {
   return undefined;
 }
 
-/**
- * The document to print instead of the bare message under `--json`, or undefined when this is not a
- * refusal — a non-refusal error keeps whatever behaviour it had.
- */
 export function refusalDocumentFor(error: unknown, command: string): Record<string, unknown> | undefined {
   const reason = refusalReasonOf(error);
   if (!reason) return undefined;
@@ -78,11 +59,6 @@ export function refusalDocumentFor(error: unknown, command: string): Record<stri
   };
 }
 
-/**
- * Print the refusal document for this error and exit, or return false so the caller keeps its own
- * error handling. Every entry that can open a database calls this at its error exit, so the shape is
- * written here once instead of in each of them.
- */
 export function emitRefusalDocument(error: unknown, command: string, json = process.argv.includes('--json')): boolean {
   const document = json ? refusalDocumentFor(error, command) : undefined;
   if (!document) return false;

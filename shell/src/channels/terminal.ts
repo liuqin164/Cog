@@ -65,7 +65,7 @@ export class TerminalChannel {
   }
   private takeReceiptAction(line: string): { sourceEventId: string; action: 'confirm' | 'intention' | 'forget' } | undefined {
     const pending = this.pendingReceipt;
-    this.pendingReceipt = undefined; // only the line immediately after the receipt counts
+    this.pendingReceipt = undefined;
     if (!pending) return undefined;
     for (const action of pending.actions) {
       const label = RECEIPT_ACTION_LABELS[action];

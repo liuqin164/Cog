@@ -1,15 +1,3 @@
-/**
- * Wake intentions: the agent's own "wake me at T because R, about X" (F2 of #156).
- *
- * A wake intention is a first-class ledger record, not a config value and not a scratch table. Its
- * whole lifecycle — set, cancelled, fired — is immutable rows in `memory_events`, so the audit is
- * the ledger, "fire once" is "no fired row exists yet", and a restart cannot forget either. The
- * record carries `sourceRefs` because it is the intention tier's first artifact and names what it
- * is about.
- *
- * Ledger rows are the state; this service only reads them and appends the next transition. It holds
- * no `Date.now()` and no timer — every call takes the instant from its caller.
- */
 
 import { randomUUID } from 'node:crypto';
 
@@ -26,7 +14,6 @@ export type WakeIntentionEventType = (typeof WAKE_INTENTION_EVENT_TYPES)[number]
 export const WAKE_INTENTION_STATUSES = ['pending', 'fired', 'cancelled'] as const;
 export type WakeIntentionStatus = (typeof WAKE_INTENTION_STATUSES)[number];
 
-/** One ledger row in an intention's audit, in the order it was written. */
 export interface WakeIntentionAuditEntry {
   intentionId: string;
   projectId?: string;
@@ -40,7 +27,6 @@ export interface WakeIntention {
   intentionId: string;
   projectId: string;
   agentId: string;
-  /** The instant the agent asked to be woken at. */
   at: number;
   reason: string;
   sourceRefs: MemorySourceRef[];
@@ -48,7 +34,6 @@ export interface WakeIntention {
   status: WakeIntentionStatus;
   firedAt?: number;
   cancelledAt?: number;
-  /** How late the fire was: `firedAt - at`, 0 when it was on time. */
   missedByMs?: number;
 }
 
@@ -80,11 +65,6 @@ const LEDGER_PAGE_SIZE = 500;
 export class WakeIntentionService {
   constructor(private readonly eventStore: EventStore) {}
 
-  /**
-   * Register a wake intention. The next wake instant, the reason, and at least one reference to
-   * what it is about are all required: an intention that names nothing is a heartbeat, which is the
-   * thing this whole face exists to replace.
-   */
   register(input: RegisterWakeIntentionInput): WakeIntention {
     const projectId = requireNonEmpty(input.projectId, 'project_id_required');
     const agentId = requireNonEmpty(input.agentId, 'agent_id_required');
@@ -117,7 +97,6 @@ export class WakeIntentionService {
     return this.get(intentionId, projectId)!;
   }
 
-  /** Cancel a pending intention. Cancelling an already-cancelled one is a no-op; a fired one cannot be undone. */
   cancel(intentionId: string, input: { projectId: string; now: number; reason?: string }): WakeIntention {
     const projectId = requireNonEmpty(input.projectId, 'project_id_required');
     const current = this.get(intentionId, projectId);
@@ -151,7 +130,6 @@ export class WakeIntentionService {
       .filter((intention) => !statuses || statuses.includes(intention.status));
   }
 
-  /** Every transition row, oldest first. The audit is the ledger itself, not a derived summary. */
   audit(input: { projectId: string; intentionId?: string; agentId?: string }): WakeIntentionAuditEntry[] {
     const projectId = requireNonEmpty(input.projectId, 'project_id_required');
     const rows = input.intentionId
@@ -173,11 +151,6 @@ export class WakeIntentionService {
       });
   }
 
-  /**
-   * Claim every pending intention whose instant has arrived, marking each fired in the same ledger
-   * append that proves it. Calling this twice with the same `now` fires nothing the second time:
-   * the fired row is the once-only guard, and it survives a restart.
-   */
   claimDue(input: ClaimDueWakeIntentionsInput): WakeIntention[] {
     const projectId = requireNonEmpty(input.projectId, 'project_id_required');
     if (!Number.isFinite(input.now)) throw new Error('invalid_wake_intention_now');
@@ -219,8 +192,6 @@ export class WakeIntentionService {
       occurredAt: input.now,
       payload: {
         ...input.payload,
-        // The scope rule reads a name from the payload's metadata, and the event stream's agent
-        // dimension reads the same metadata, so one field keeps both faces scoped to the agent.
         metadata: { sourceAgent: input.agentId, tags: [`agent:${input.agentId}`] },
       },
     });
@@ -259,7 +230,6 @@ function intentionIdOfStream(streamId: string): string {
   return streamId.startsWith('wake-intention:') ? streamId.slice('wake-intention:'.length) : streamId;
 }
 
-/** Fold one intention's transition rows into its current state. Rows must be oldest first. */
 function deriveIntention(rows: MemoryEvent[]): WakeIntention | null {
   let intention: WakeIntention | null = null;
   for (const event of rows) {

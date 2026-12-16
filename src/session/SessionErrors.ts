@@ -1,4 +1,3 @@
-/** The refusals the session-context face names, frozen by `__tests__/session-context.contract.test.ts`. */
 export const SESSION_CONTEXT_ERROR_CODES = [
   'project_id_required',
   'agent_id_required',

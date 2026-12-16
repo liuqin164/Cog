@@ -2,17 +2,6 @@ import { statSync, existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
-/**
- * Where a config lives, and nothing else.
- *
- * This is split out of `CogmemConfig.ts` because the CLI dispatcher has to know
- * whether `[update] check` is off before it decides to start a version check, and
- * loading the config module for one boolean pulls in the kernel, the model
- * registry and the encryption provider — measured on this machine, `cogmem
- * --version` went from 30 ms to 70 ms. The resolution itself is four file-system
- * calls, so it lives where a hot path can afford it, and `CogmemConfig` re-exports
- * it so every existing caller keeps its import (#150).
- */
 
 export type EnvLike = Record<string, string | undefined>;
 
@@ -33,14 +22,6 @@ export function defaultCogmemHome(env: EnvLike = process.env): string {
   return join(env.HOME || homedir(), '.cogmem');
 }
 
-/**
- * The home of the account running this process, ignoring `$HOME`.
- *
- * Both `os.homedir()` and `os.userInfo()` honour `$HOME` on POSIX, so neither
- * can tell a test with an overridden HOME from the real user. The password
- * database can, which is what makes it usable as a boundary for the
- * project-config walk: a config under the account's home is a global config.
- */
 function osUserHome(): string | undefined {
   const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
   if (uid === undefined) return undefined;
@@ -53,7 +34,6 @@ function osUserHome(): string | undefined {
       return fields[5] || undefined;
     }
   } catch {
-    // No passwd database (or not readable): fall back to no extra boundary.
   }
   return undefined;
 }
@@ -118,16 +98,10 @@ export function resolveCogmemConfigPath(options: CogmemConfigResolutionOptions =
   const explicit = options.configPath;
   if (explicit?.trim()) {
     const path = resolvePath(explicit.trim(), cwd, env);
-    // An explicit path that is not a readable file is not a config. Returning it as one let commands
-    // that tolerate a missing config carry on against whatever database they found instead, and made
-    // the ones that read the file fail with `invalid_toml: ENOENT` — a typo that looks like success or
-    // like a malformed file, never like a typo.
     const isFile = existsSync(path) && (() => { try { return statSync(path).isFile(); } catch { return false; } })();
     return isFile ? { kind: 'toml', path } : { kind: 'missing', path };
   }
 
-  // A resident companion sets this for its own tool processes: the CLI must resolve the companion's
-  // database, not the operator's global or project config (#277).
   const fromEnv = env.COGMEM_CONFIG?.trim();
   if (fromEnv) {
     const path = resolvePath(fromEnv, cwd, env);
@@ -136,10 +110,6 @@ export function resolveCogmemConfigPath(options: CogmemConfigResolutionOptions =
   }
 
   const globalConfig = defaultCogmemConfigPath(env);
-  // The walk up for a project config stops at every home it could reach:
-  // `<home>/.cogmem/config.toml` is that home's *global* config, never a project
-  // one. Without the stop, a run with an overridden HOME adopts another user's
-  // config, and any test that meant to isolate itself inherits the developer's.
   const projectConfig = findUp(cwd, join('.cogmem', 'config.toml'), [dirname(globalConfig), osUserHome()]);
   if (projectConfig) return { kind: 'toml', path: projectConfig };
 

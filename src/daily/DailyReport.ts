@@ -1,12 +1,3 @@
-/**
- * The daily self-use report (#297): what surfaced, what was gated, what it cost, and how the night's
- * Dream ended.
- *
- * It reads two existing records and writes nothing to either: `memory.sqlite` (the ledger, the
- * surfacing feedback rows and `episode_dream_runs`) and the shell trace (`shell-events.jsonl` plus
- * its `.1` rotation). It calls no model and imports no provider; a report is seconds of file and
- * SQLite reads.
- */
 import Database from 'bun:sqlite';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -122,7 +113,6 @@ function readGates(gates: Array<{ gate: SurfacingObservabilityGate; count: numbe
 function readTrace(tracePath: string, from: number, to: number): { records: TraceEntry[]; readable: boolean } {
   let readable = false;
   const records: TraceEntry[] = [];
-  // The shell rotates one generation to `.1`; a day can span both files.
   for (const path of [`${tracePath}.1`, tracePath]) {
     let raw: string;
     try {
@@ -137,7 +127,6 @@ function readTrace(tracePath: string, from: number, to: number): { records: Trac
       try {
         entry = JSON.parse(line) as TraceEntry;
       } catch {
-        // The trace is damage-tolerant; one torn line must not hide the rest.
         continue;
       }
       if (typeof entry.at !== 'number' || entry.at < from || entry.at >= to) continue;
@@ -215,7 +204,6 @@ function readRss(
     const lock = JSON.parse(readFileSync(join(dataDir, 'runtime.lock'), 'utf8')) as { pid?: unknown };
     if (typeof lock.pid === 'number' && Number.isInteger(lock.pid) && lock.pid > 0) pid = lock.pid;
   } catch {
-    // No lock: the resident is not running from this data directory.
   }
   if (pid && isCompanionProcess(pid)) {
     const cgroup = readCgroupPath(pid);
@@ -254,7 +242,6 @@ function readCgroupPath(pid: number): string | undefined {
       if (match) return match[1];
     }
   } catch {
-    // Not cgroup v2, or not Linux.
   }
   return undefined;
 }
@@ -285,7 +272,6 @@ function readDream(db: Database, records: TraceEntry[], from: number, to: number
       rows = db.query(`SELECT created_at, status, candidate_ids_json, error FROM episode_dream_runs WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT 1`).all(to - 36 * 60 * 60 * 1000, to) as DreamRow[];
     }
   } catch {
-    // An older ledger without the episode Dream tables simply has no Dream line.
   }
   const failedTrace = records.some((entry) => entry.kind === 'dream_failed' || entry.kind === 'dream_kernel_night_failed');
   const degraded = records.find((entry) => entry.kind === 'dream_model_degraded');
@@ -334,8 +320,6 @@ export function buildDailyReport(options: DailyReportOptions): DailyReport {
   const { records, readable } = readTrace(tracePath, window.from, window.to);
   const db = new Database(dbPath, { readonly: true });
   try {
-    // The report reads raw tables, so a foreign or pre-4.0 file would otherwise
-    // produce a convincing all-zero report instead of the shared refusal.
     assertSupportedDatabase(db);
     const surfacing = readSurfacingObservability(db, {
       now: window.to,

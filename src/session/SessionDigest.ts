@@ -1,24 +1,7 @@
-/**
- * The session digest: the compiled document the context window is a view of (#191).
- *
- * Two feeds:
- *
- * - **Mechanical, at the turn boundary.** A turn that slides out of the verbatim tail becomes a
- *   digest entry. No model, no summary: the entry quotes the ledger row exactly. The entry's
- *   `sourceRefs` point back at the row, so the digest is an index rather than a claim to trust.
- * - **Deep, at the DREAMING boundary.** {@link SessionDeepCompiler} runs once per closed work
- *   segment and stores one episode card; `SessionDeepCards` owns the segment plan and persistence.
- *
- * Anchor discipline: a decision, a number or a name may appear in a digest entry only as the exact
- * text the ledger holds. The mechanical builder cannot paraphrase because it never rewrites the
- * text; the anchor list below is how a reader (and the contract test) checks that the risky
- * fragments are still there verbatim.
- */
 
 import type { ConversationSpeaker } from '../conversation/index.js';
 import type { SessionTurn } from './SessionLedger.js';
 
-/** The entry's field set, frozen by `__tests__/session-context.contract.test.ts`. */
 export const SESSION_DIGEST_ENTRY_FIELDS = [
   'entryId',
   'kind',
@@ -33,7 +16,6 @@ export const SESSION_DIGEST_ENTRY_FIELDS = [
 export const SESSION_DIGEST_ENTRY_KINDS = ['turn', 'deep'] as const;
 export type SessionDigestEntryKind = (typeof SESSION_DIGEST_ENTRY_KINDS)[number];
 
-/** How many recent turns stay verbatim when the caller does not say. */
 export const SESSION_DIGEST_TAIL_TURNS = 8;
 
 export interface SessionDigestEntry {
@@ -44,16 +26,13 @@ export interface SessionDigestEntry {
   speaker: ConversationSpeaker;
   text: string;
   sourceRefs: string[];
-  /** True when `text` contains a number, a quoted span or a named person. */
   anchor: boolean;
 }
 
 export interface SessionDigest {
   sessionId: string;
   entries: SessionDigestEntry[];
-  /** The most recent turns, kept verbatim rather than folded into the digest. */
   tail: SessionTurn[];
-  /** True when the ledger read itself was truncated before the digest was built. */
   truncated: boolean;
 }
 
@@ -61,7 +40,6 @@ export interface SessionDeepCompileInput {
   projectId: string;
   agentId: string;
   sessionId: string;
-  /** The mechanical entries the deep compiler may enrich; it must keep their sourceRefs. */
   entries: SessionDigestEntry[];
   now: number;
 }
@@ -70,11 +48,6 @@ export interface SessionDeepCompiler {
   compile(input: SessionDeepCompileInput): Promise<SessionDigestEntry[]>;
 }
 
-/**
- * The risky fragments that must survive verbatim: numbers (with their separators), quoted spans,
- * and a person introduced by 叫/名叫/名字是. A hit means the entry is an anchor and the contract
- * test can compare it against the ledger text.
- */
 export function digestAnchors(text: string): string[] {
   const anchors = new Set<string>();
   for (const match of text.matchAll(/[0-9][0-9.,:%+\-/]*/gu)) anchors.add(match[0]!);

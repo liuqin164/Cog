@@ -60,6 +60,7 @@ const CARRIER_WINDOW = 220;
 
 function isCommandTemplate(text: string, code: string, start: number): boolean {
   if (!text.startsWith('cogmem ') && !text.startsWith('${base} ')) return false;
+  if (text.includes('\n') || text.includes('${usage()}')) return false;
   return CARRIERS.test(code.slice(Math.max(0, start - CARRIER_WINDOW), start));
 }
 

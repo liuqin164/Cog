@@ -6,9 +6,6 @@ import {
   memoryEventLabel,
   memoryEventSourceRange,
   normalizeSourceContextWindow,
-  type MemoryEventCharRange,
-  type MemoryEventSourceRange,
-  type SourceContextWindowMetadata,
 } from '../recall/SourceContextMetadata.js';
 import { filterSuperseded, type SupersessionView } from '../recall/SupersessionFilter.js';
 import { isOperationalNoiseText } from '../recall/RecallGovernance.js';
@@ -44,7 +41,6 @@ import type {
   AgentRecallSourceContext,
   AgentRecallSourceContextEvent,
   RecallCoreResult,
-  RecallDecisionTraceRead,
   RecallSuppressionReason,
   ZeroExplanation,
 } from './AgentMemoryTypes.js';
@@ -53,7 +49,7 @@ import {
   TOOL_OBSERVATION_TRUST,
   TOOL_OBSERVATION_WHY_MATCHED,
 } from './AgentMemoryTypes.js';
-import { isAllowedRawEventCollection, normalizeCollection } from './AgentMemoryScope.js';
+import { isAllowedRawEventCollection } from './AgentMemoryScope.js';
 import {
   contentCueOverlap,
   contentCues,
@@ -268,7 +264,7 @@ export class AgentRecallEngine {
           eventId: episode.startEventId,
         });
       }
-    } catch { /* an older kernel without episodes contributes none */ }
+    } catch {  }
     try {
       for (const entry of this.kernel.commitments.list({ projectId, now, limit: 8 })) {
         if (entry.status === 'completed' || entry.status === 'cancelled') continue;
@@ -276,14 +272,14 @@ export class AgentRecallEngine {
         if (!inScope(eventId)) continue;
         live.push({ kind: 'commitment', text: entry.content, cues: cuesOf(entry.content), occurredAt: entry.openedAt, eventId });
       }
-    } catch { /* no commitment book */ }
+    } catch {  }
     try {
       for (const entry of this.kernel.intentions.list({ projectId, now, statuses: ['active'], limit: 8 })) {
         const eventId = entry.sourceRefs[0]?.eventId;
         if (!inScope(eventId)) continue;
         live.push({ kind: 'intention', text: entry.content, cues: cuesOf(entry.content), occurredAt: entry.openedAt, eventId });
       }
-    } catch { /* no intention book */ }
+    } catch {  }
     const seen = new Set<string>();
     return (live.length > 0 ? live : episodes)
       .sort((left, right) => right.occurredAt - left.occurredAt)
@@ -350,7 +346,7 @@ export class AgentRecallEngine {
         if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
         lines.push(`承诺「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」：${statusLabel[entry.status] ?? entry.status}`);
       }
-    } catch { /* no commitment book */ }
+    } catch {  }
     try {
       for (const entry of this.kernel.intentions.list({ projectId, now, limit: 50, statuses: ['active', 'done', 'abandoned', 'converted', 'stale'] })) {
         if (!matches(entry.content)) continue;
@@ -358,7 +354,7 @@ export class AgentRecallEngine {
         if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
         lines.push(`打算「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」：${statusLabel[entry.status] ?? entry.status}`);
       }
-    } catch { /* no intention book */ }
+    } catch {  }
     return lines.slice(0, 3);
   }
   private finishBackReference(

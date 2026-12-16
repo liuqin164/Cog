@@ -69,8 +69,6 @@ function defaultSnapshotPath(loaded: LoadedCogmemConfig): string {
 }
 
 async function main(): Promise<void> {
-  // The command's own usage, so `--help` answers with it rather than with the dispatcher's
-// generic line. The throw below keeps the same text for a bad verb.
 const USAGE = 'Usage: cogmem snapshot export [--config <config.toml>|--db <db>] [--out <snap>] | import --snap <snap> [--config <config.toml>|--db <db>] [--dry-run] [--overwrite] [--json]';
 assertCliArgs(process.argv.slice(2), { usage: USAGE, extraFlags: ['config', 'db', 'dimension', 'dry-run', 'json', 'out', 'overwrite', 'project', 'snap'] });
   const [command, ...rest] = process.argv.slice(2);
@@ -84,7 +82,6 @@ assertCliArgs(process.argv.slice(2), { usage: USAGE, extraFlags: ['config', 'db'
       : createMemoryKernel({ dbPath });
     const meta = await kernel.exportSnapshot(outputPath);
     kernel.close();
-    // `--out` here is the snapshot file itself, so the JSON report stays on stdout.
     printCliJson('snapshot.export', meta, { outExempt: true });
     return;
   }
@@ -92,7 +89,6 @@ assertCliArgs(process.argv.slice(2), { usage: USAGE, extraFlags: ['config', 'db'
     const snapshotPath = requireString(args, 'snap');
     const dbPath = configuredDbPath(args, loaded);
     const importer = new SnapshotImporter({
-      // Use the dimension declared in config rather than instantiating a VectorStore.
       expectedEmbeddingDimension: optionalPositiveIntegerArg(args, 'dimension') ?? config.vector.dimension,
     });
     const result = await importer.import(snapshotPath, dbPath, {
@@ -106,8 +102,6 @@ assertCliArgs(process.argv.slice(2), { usage: USAGE, extraFlags: ['config', 'db'
 }
 
 main().catch((error) => {
-  // Every entry that can open a database emits the same refusal document under --json; without the
-  // flag the sentence on stderr is unchanged.
   if (emitRefusalDocument(error, 'snapshot')) return;
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);

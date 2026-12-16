@@ -7,48 +7,24 @@ import { CORE_VERSION } from '../version.js';
 
 const DEFAULT_NPM_PACKAGE = 'cogmem';
 
-/**
- * The version check behind the one-line update notice (#150).
- *
- * Four properties, all of them requirements rather than polish:
- *  - **It never blocks.** A caller reads the cache and moves on; the network
- *    round trip happens in a detached child (`version-check-refresh`) that the
- *    command does not wait for. A recall that has to wait for npm is a recall
- *    that is slow because someone else released a package.
- *  - **It is cached for about a day.** One registry read per machine per day,
- *    in `~/.cogmem/update-check.json`. A failed read is cached too, for an hour,
- *    so an offline machine retries tomorrow rather than on every command.
- *  - **It is silent on failure.** No error, no warning, no non-zero exit: the
- *    only thing a failed check changes is that no notice appears.
- *  - **It can be switched off.** `[update] check = false` in the config, or
- *    `COGMEM_UPDATE_CHECK=0` in the environment.
- *
- * It reads version metadata only. Nothing about this machine, the ledger or the
- * operator is sent — that is a promise in the ticket, and the reason this module
- * has no telemetry-shaped parameter at all.
- */
 
 const DEFAULT_UPDATE_REGISTRY = 'https://registry.npmjs.org';
 const DEFAULT_UPDATE_CHECK_TTL_MS = 24 * 60 * 60 * 1000;
-/** A failed read retries on this cadence rather than the full day. */
 export const UPDATE_CHECK_FAILURE_RETRY_MS = 60 * 60 * 1000;
 const UPDATE_CACHE_FILENAME = 'update-check.json';
 const REQUEST_TIMEOUT_MS = 3000;
 
 export interface UpdateSettings {
-  /** `[update] check`, on unless turned off. */
   check: boolean;
   registryUrl: string;
   packageName: string;
   cachePath: string;
-  /** The config that was actually read, so the detached child reads the same one. */
   configPath?: string;
 }
 
 export interface UpdateCache {
   checkedAt: number;
   latestVersion?: string;
-  /** Present when the read failed; the reason is never surfaced, only cached. */
   error?: string;
 }
 
@@ -58,7 +34,6 @@ export interface UpdateStatus {
   latestVersion?: string;
   updateAvailable: boolean;
   checkedAt?: number;
-  /** The cache is missing or past its cadence, so a refresh is owed. */
   stale: boolean;
 }
 
@@ -70,18 +45,9 @@ export interface UpdateCheckOptions {
   cachePath?: string;
 }
 
-/**
- * The `[update]` section, read on its own.
- *
- * Deliberately not `loadCogmemConfig`: this runs in the CLI dispatcher, which is
- * the hot path, and the full config load pulls the kernel in with it. Only four
- * file-system calls and one TOML parse belong here.
- */
 export function loadUpdateSettings(options: UpdateCheckOptions = {}): UpdateSettings {
   const env = options.env ?? process.env;
   const homeDir = defaultCogmemHome(env);
-  // `COGMEM_UPDATE_CONFIG` is how the detached child is told which config its
-  // parent used; it is this module's own handshake, not a general override.
   const explicitConfig = options.configPath ?? env.COGMEM_UPDATE_CONFIG?.trim() ?? undefined;
   const resolution = resolveCogmemConfigPath({ env, cwd: options.cwd, configPath: explicitConfig });
   let update: Record<string, unknown> = {};
@@ -91,9 +57,6 @@ export function loadUpdateSettings(options: UpdateCheckOptions = {}): UpdateSett
       const section = root.update;
       if (section && typeof section === 'object' && !Array.isArray(section)) update = section as Record<string, unknown>;
     } catch {
-      // An unreadable config is not this module's failure to report: `doctor` owns
-      // that, and a version check that refuses to run because the file has a typo
-      // would be the loudest thing in the install.
     }
   }
   const registry = env.COGMEM_UPDATE_REGISTRY?.trim() || DEFAULT_UPDATE_REGISTRY;
@@ -125,12 +88,6 @@ export function readUpdateCache(cachePath: string): UpdateCache | undefined {
   }
 }
 
-/**
- * Whether the cache can still answer for today.
- *
- * A successful read is good for a day; a failed one for an hour, so a transient
- * outage does not cost a day of no notices.
- */
 export function isUpdateCacheFresh(cache: UpdateCache | undefined, now: number): boolean {
   if (!cache) return false;
   const window = cache.latestVersion ? DEFAULT_UPDATE_CHECK_TTL_MS : UPDATE_CHECK_FAILURE_RETRY_MS;
@@ -140,17 +97,13 @@ export function isUpdateCacheFresh(cache: UpdateCache | undefined, now: number):
 function writeUpdateCache(cachePath: string, cache: UpdateCache): void {
   try {
     mkdirSync(dirname(cachePath), { recursive: true });
-    // Written beside the target and renamed: a command that reads the cache while a
-    // refresh is writing it must never see half a JSON document.
     const temporary = `${cachePath}.${process.pid}.tmp`;
     writeFileSync(temporary, `${JSON.stringify(cache, null, 2)}\n`, 'utf8');
     renameSync(temporary, cachePath);
   } catch {
-    // A cache that cannot be written only means the check runs again next time.
   }
 }
 
-/** The answer today's command should show, from the cache and nothing else. */
 export function checkForUpdate(options: UpdateCheckOptions = {}): UpdateStatus {
   const settings = loadUpdateSettings(options);
   const now = options.now ?? Date.now();
@@ -177,7 +130,6 @@ export interface FetchLatestOptions {
   fetchImpl?: typeof fetch;
 }
 
-/** The registry's `latest` version, or undefined. Never throws. */
 export async function fetchLatestVersion(options: FetchLatestOptions = {}): Promise<string | undefined> {
   const registryUrl = (options.registryUrl ?? DEFAULT_UPDATE_REGISTRY).replace(/\/+$/u, '');
   const packageName = options.packageName ?? DEFAULT_NPM_PACKAGE;
@@ -186,8 +138,6 @@ export async function fetchLatestVersion(options: FetchLatestOptions = {}): Prom
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? REQUEST_TIMEOUT_MS);
   try {
     const response = await doFetch(`${registryUrl}/${encodeURIComponent(packageName)}/latest`, {
-      // No version and no machine detail: the ticket forbids sending anything about
-      // this install, and a User-Agent carrying `cogmem/<version>` is exactly that.
       headers: { Accept: 'application/json', 'User-Agent': 'cogmem-update' },
       signal: controller.signal,
     });
@@ -202,7 +152,6 @@ export async function fetchLatestVersion(options: FetchLatestOptions = {}): Prom
   }
 }
 
-/** Read the registry and record the answer — success or failure — in the cache. */
 export async function refreshUpdateCache(options: UpdateCheckOptions & FetchLatestOptions = {}): Promise<UpdateCache> {
   const settings = loadUpdateSettings(options);
   const cachePath = settings.cachePath;
@@ -219,13 +168,6 @@ export async function refreshUpdateCache(options: UpdateCheckOptions & FetchLate
   return cache;
 }
 
-/**
- * Compare two dotted versions.
- *
- * Numeric segments only, and a pre-release suffix is dropped: the registry's
- * `latest` tag is what this compares, and that is a stable release. A version
- * this cannot parse compares as equal, which is the quiet answer.
- */
 export function compareVersions(a: string, b: string): number {
   const left = versionSegments(a);
   const right = versionSegments(b);
@@ -245,24 +187,11 @@ export function isNewerVersion(candidate: string, current: string): boolean {
   return compareVersions(candidate, current) > 0;
 }
 
-/**
- * The one line the CLI adds after a normal command's output.
- *
- * A hint, not a nag: it names both versions, the command that fixes it, and the
- * one step a service manager still owns. `undefined` when there is nothing to say.
- */
 export function renderUpdateNotice(status: UpdateStatus): string | undefined {
   if (!status.enabled || !status.updateAvailable || !status.latestVersion) return undefined;
   return `cogmem ${status.latestVersion} is available (you have ${status.currentVersion}). Run \`/upgrade\` in cog; it stops the resident, swaps the package, verifies it and starts it again.`;
 }
 
-/**
- * Start the detached refresh if one is owed, and return immediately.
- *
- * The caller is a command that is about to do its real work; this must not add a
- * network round trip to it. The child is `version-check-refresh`, which reads the
- * registry, writes the cache and (when opted in) stages an upgrade.
- */
 export function maybeStartVersionCheck(options: UpdateCheckOptions = {}): { started: boolean; reason: string } {
   const settings = loadUpdateSettings(options);
   if (!settings.check) return { started: false, reason: 'check_disabled' };
@@ -274,9 +203,6 @@ export function maybeStartVersionCheck(options: UpdateCheckOptions = {}): { star
   if (!entry) return { started: false, reason: 'entrypoint_missing' };
   try {
     const env = { ...(options.env ?? process.env) };
-    // The child resolves the config by walking up from the cwd, which is a different
-    // answer from the one `--config` gave the command that started it. Handing the
-    // path over is what keeps `[update] check` in that file in effect (#150).
     if (settings.configPath) env.COGMEM_UPDATE_CONFIG = settings.configPath;
     const child = Bun.spawn({
       cmd: [process.execPath || 'bun', entry],
@@ -284,8 +210,6 @@ export function maybeStartVersionCheck(options: UpdateCheckOptions = {}): { star
       env,
       stdio: ['ignore', 'ignore', 'ignore'],
     });
-    // Detached from this process's event loop: the command must be able to exit
-    // without waiting for a package registry.
     (child as { unref?: () => void }).unref?.();
     return { started: true, reason: 'started' };
   } catch {
@@ -293,13 +217,6 @@ export function maybeStartVersionCheck(options: UpdateCheckOptions = {}): { star
   }
 }
 
-/**
- * A bin beside this module: `name.js` in the build, `name.ts` in the checkout.
- *
- * One helper rather than one resolver per entry, because the build and the
- * checkout differ only in the extension and a second copy is a second place to
- * forget it.
- */
 export function resolveSiblingBin(name: string): string | undefined {
   const binDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'bin');
   const compiled = join(binDir, `${name}.js`);

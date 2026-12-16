@@ -1,11 +1,4 @@
 #!/usr/bin/env bun
-/**
- * `cogmem install`: the six-step companion installer, shipped in this package.
- *
- * It lives in the shell's install module, which is compiled to `dist/shell/install/installer.js` in
- * the published package. This shim only hands the process over, so the management dispatcher does
- * not take a source-tree dependency on the shell.
- */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';

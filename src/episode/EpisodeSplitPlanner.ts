@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { MemoryEvent } from '../types/index.js';
 import type { EpisodeStore } from './EpisodeStore.js';
-import type { EpisodeEventLink, TurnRelation } from './EpisodeTypes.js';
+import type { TurnRelation } from './EpisodeTypes.js';
 import type { EpisodeBoundaryConfig } from './EpisodeBoundaryPolicy.js';
 import { normalizeEpisodeBoundaryConfig, resolveTrustedLocalDate } from './EpisodeBoundaryPolicy.js';
 import { replayEpisodeBoundaries, type EpisodeReplayPair } from './EpisodeBoundaryReplayEngine.js';

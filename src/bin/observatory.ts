@@ -1,12 +1,4 @@
 #!/usr/bin/env bun
-/**
- * The resident observatory: one loopback HTTP process serving the zero-write pages and the soul
- * editor, the one governance write (#194).
- *
- * It is the process #150 stops and starts on upgrade. It records itself as a resident session with
- * `transport: 'http'` so `doctor` can report the version the serving process loaded and `update` can
- * swap the package under it — the same contract the MCP process carried before this round.
- */
 import { resolve } from 'node:path';
 
 import { startObservatoryServer } from '../observatory/HttpServer.js';
@@ -101,12 +93,9 @@ async function main(): Promise<void> {
   const runtime = {
     dbPath: args.dbPath ? resolve(args.dbPath) : undefined,
     configPath: args.configPath ? resolve(args.configPath) : undefined,
-    // The same Workspace every other command derives, so the page and `doctor` answer about one directory (ADR-0010).
     cwd: args.cwd ? resolve(args.cwd) : resolveWorkspaceRoot({ configPath: args.configPath }),
   };
 
-  // #150: started directly (systemd, a fixture) rather than through the dispatcher, the daily check
-  // has to start here too — detached, and skipped when the dispatcher already started one.
   if (!process.env.COGMEM_VERSION_CHECK_STARTED) {
     maybeStartVersionCheck({ env: process.env, configPath: runtime.configPath, cwd: runtime.cwd });
   }
@@ -139,8 +128,6 @@ async function main(): Promise<void> {
     port: handle.port,
   });
 
-  // Deliberately a concatenation, not a template literal: this is a status line naming the URL,
-  // and the command-template guard would try to resolve anything that reads like a `cogmem …` line.
   console.error('cogmem memory observatory (read-only; soul editor is the one write) on ' + handle.url);
 
   const shutdown = (): void => {

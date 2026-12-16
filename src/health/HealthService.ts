@@ -1,14 +1,3 @@
-/**
- * The kernel's own health face (#196, F19).
- *
- * Four checks — model route, Dream streak, database writability, kernel integrity — answer whether
- * the companion is well enough to keep its promises. A state change is recorded once: a
- * `governance_audit_log` row and a `health-changed` kernel event. The contract is
- * `docs/health-backup.md`; `__tests__/health-backup.contract.test.ts` holds the frozen tables.
- *
- * The check is deliberately not a model call. Reachability is the configuration's answer; a Dream
- * that cannot reach the provider already reports that in its own result and in the streak.
- */
 import { randomUUID } from 'node:crypto';
 import Database from 'bun:sqlite';
 
@@ -19,7 +8,6 @@ import type { Occasion } from '../occasion/index.js';
 
 export const HEALTH_CONTRACT_VERSION = 2;
 
-/** The four self-checks, in the order the document freezes. */
 export const HEALTH_CHECK_IDS = ['model_route', 'dream_streak', 'db_writable', 'kernel_integrity'] as const;
 export type HealthCheckId = (typeof HEALTH_CHECK_IDS)[number];
 
@@ -37,7 +25,6 @@ export const HEALTH_DEGRADATIONS = [
 ] as const;
 export type HealthDegradation = (typeof HEALTH_DEGRADATIONS)[number];
 
-/** Consecutive failed nights before one health notice. Frozen. */
 export const DREAM_FAILURE_NIGHTS = 3;
 
 export const HEALTH_EVENT_TYPE = 'health-changed';
@@ -50,10 +37,8 @@ export const HEALTH_NOTICE_SOURCE = 'wake-intention' as const;
 export const HEALTH_NOTICE_SENSITIVITY = 'daily' as const;
 export const HEALTH_NOTICE_CONFIDENCE = 1;
 
-/** The face's methods. Frozen. */
 export const HEALTH_API_METHODS = ['check', 'lastReport', 'notice', 'assertWritable'] as const;
 
-/** The refusals this face names. Frozen. */
 export const HEALTH_ERROR_CODES = ['health_read_only'] as const;
 export type HealthErrorCode = (typeof HEALTH_ERROR_CODES)[number];
 
@@ -115,10 +100,6 @@ export class HealthService {
     this.now = deps.now ?? Date.now;
   }
 
-  /**
-   * Run the four checks. `record: false` is the observatory-safe form: it reads and probes but
-   * writes no transition, so a read page stays zero-write.
-   */
   check(options: { record?: boolean; now?: number } = {}): HealthReport {
     const checkedAt = options.now ?? this.now();
     const checks: HealthCheck[] = [
@@ -145,7 +126,6 @@ export class HealthService {
     return report;
   }
 
-  /** The last persisted report, or undefined when no check has ever run. */
   lastReport(): HealthReport | undefined {
     const raw = readMeta(this.deps.db, HEALTH_STATE_KEY);
     if (!raw) return undefined;
@@ -158,11 +138,6 @@ export class HealthService {
     }
   }
 
-  /**
-   * The Dream-streak notice, once per failed streak. The candidate is a due `wake-intention`, so
-   * F18 derives urgency `high`; the caller's user state and channel decide whether that highest tier
-   * is delivered now or queued.
-   */
   notice(input: HealthNoticeInput): HealthNotice {
     const now = input.now ?? this.now();
     const { streak, latestNight } = this.dreamStreak();
@@ -195,14 +170,10 @@ export class HealthService {
     try {
       writeMeta(this.deps.db, HEALTH_NOTICE_KEY, key);
     } catch {
-      // A read-only database cannot hold the mark; the in-process key still makes this process
-      // announce once. The next process re-announces, which is the honest trade for a mode whose
-      // whole point is that writes are refused.
     }
     return { due: true, reason: 'dream_streak', streak, candidate, decision };
   }
 
-  /** The write guard for agent-facing paths. Reads are never guarded. */
   assertWritable(): void {
     if (this.lastMode === 'read_only') throw new HealthReadOnlyError();
   }
@@ -233,7 +204,6 @@ export class HealthService {
         payload: { checkId: check.id, status: check.status, mode: report.mode },
       });
     }
-    // The baseline report is persisted once; an unchanged report is not rewritten on every check.
     if (changed || previous === undefined) {
       writeMeta(this.deps.db, HEALTH_STATE_KEY, JSON.stringify(report));
     }
@@ -317,7 +287,7 @@ export class HealthService {
         degradation: 'db_read_only',
       };
     } finally {
-      try { probe?.close(); } catch { /* the probe failed; the diagnosis is already built */ }
+      try { probe?.close(); } catch {  }
     }
   }
 

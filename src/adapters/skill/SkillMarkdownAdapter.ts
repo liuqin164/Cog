@@ -1,12 +1,3 @@
-/**
- * A SKILL.md guide entering through the import channel (#266).
- *
- * The file is read as a document, not as a turn: its frontmatter supplies the procedure descriptor
- * (`name` → key, optional `domain`/`key`, `description` → title, `allowed-tools` → tools) and the
- * body's list items are the quoted steps. The import path adds `metadata.imported: true`, so the
- * procedure book compiles the row as an `imported` guide — recallable, and outranked by an own
- * practice. Nothing is mounted or scanned: the caller names the file.
- */
 import { basename, dirname, resolve } from 'node:path';
 
 import type {
@@ -36,7 +27,6 @@ function frontmatterOf(content: string): { fields: Record<string, string>; body:
     if (separator === -1) continue;
     const key = line.slice(0, separator).trim().toLowerCase();
     let value = line.slice(separator + 1).trim();
-    // A folded (`>`) or literal (`|`) scalar is the indented block that follows it.
     if (value === '>' || value === '|') {
       const block: string[] = [];
       while (index + 1 < lines.length && /^\s+\S/.test(lines[index + 1]!)) {
@@ -50,7 +40,6 @@ function frontmatterOf(content: string): { fields: Record<string, string>; body:
   return { fields, body: content.slice(match[0].length).trim() };
 }
 
-/** The guide's steps, quoted: list items when present, otherwise its paragraphs. */
 function stepsOf(body: string): string[] {
   const items = body.split('\n')
     .map((line) => LIST_ITEM_RE.exec(line)?.[1]?.trim())

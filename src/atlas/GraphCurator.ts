@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type Database from 'bun:sqlite';
 import type { EventStore } from '../store/EventStore.js';
 import { MemoryAtlasStore } from '../store/MemoryAtlasStore.js';
@@ -172,7 +171,6 @@ export class GraphCurator {
     private readonly atlasStore: MemoryAtlasStore,
     private readonly taxonomy: MemoryTaxonomy = DEFAULT_TAXONOMY,
   ) {
-    // The episode title's action cue is the project's, not the shipped registry's (#182).
     this.titleGenerator = new EpisodeTitleGenerator(taxonomy);
   }
   rebuild(projectId: string, now = Date.now()): GraphCuratorResult {

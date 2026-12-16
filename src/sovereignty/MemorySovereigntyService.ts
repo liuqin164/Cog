@@ -1,21 +1,3 @@
-/**
- * Memory sovereignty (#163, F9): the owner's controls over what is recorded, what is forgotten by
- * time, what leaves the machine, and what the control actions themselves left behind.
- *
- * Three of the four are deliberately small:
- *
- * - **Pause** is a kernel state, checked where the ledger is appended. A paused project writes no
- *   raw row at all; the host is refused rather than handed a filtered result later.
- * - **Range deletion** removes the ledger rows in a half-open window, the compiled-book rows whose
- *   `sourceRefs` point into that window, and the graph/episodes derived from them, then recompiles
- *   the books and rebuilds the Atlas from what is left.
- * - **Export** is a Markdown archive read from the current ledger and books, never a database dump.
- *
- * Every action writes one `governance_audit_log` row. The audit row carries the range, the counts
- * and the time; it never carries the deleted text or the exported content.
- *
- * The written contract is `docs/memory-sovereignty.md`.
- */
 import type Database from 'bun:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeSync } from 'node:fs';
@@ -34,7 +16,6 @@ import { projectScope } from '../topology/ProjectScope.js';
 
 export const SOVEREIGNTY_CONTRACT_VERSION = 1;
 
-/** The control actions this face records. Frozen by the contract document. */
 export const SOVEREIGNTY_ACTIONS = [
   'pause_recording',
   'resume_recording',
@@ -43,10 +24,8 @@ export const SOVEREIGNTY_ACTIONS = [
 ] as const;
 export type SovereigntyAction = (typeof SOVEREIGNTY_ACTIONS)[number];
 
-/** The methods on the face. Frozen by the contract document. */
 export const SOVEREIGNTY_API_METHODS = ['status', 'pause', 'resume', 'deleteRange', 'exportArchive', 'audit'] as const;
 
-/** The fields an audit read returns. Frozen. */
 export const SOVEREIGNTY_AUDIT_FIELDS = [
   'auditId',
   'action',
@@ -56,10 +35,8 @@ export const SOVEREIGNTY_AUDIT_FIELDS = [
   'createdAt',
 ] as const;
 
-/** The fields the pause status read returns. Frozen. */
 export const SOVEREIGNTY_STATUS_FIELDS = ['projectId', 'paused', 'since'] as const;
 
-/** The sections every exported archive carries, in order. Frozen. */
 export const SOVEREIGNTY_EXPORT_SECTIONS = [
   'Conversations',
   'Profile',
@@ -68,7 +45,6 @@ export const SOVEREIGNTY_EXPORT_SECTIONS = [
   'Memory graph',
 ] as const;
 
-/** The counts a range deletion reports. Frozen. */
 export const SOVEREIGNTY_DELETE_COUNT_FIELDS = [
   'events',
   'derivedEntries',
@@ -86,7 +62,6 @@ export const SOVEREIGNTY_DELETE_COUNT_FIELDS = [
   'traceEvents',
 ] as const;
 
-/** The counts an export reports. Frozen. */
 export const SOVEREIGNTY_EXPORT_COUNT_FIELDS = [
   'events',
   'profile',
@@ -95,7 +70,6 @@ export const SOVEREIGNTY_EXPORT_COUNT_FIELDS = [
   'graph',
 ] as const;
 
-/** The refusals this face names. Frozen. */
 export const SOVEREIGNTY_ERROR_CODES = [
   'project_id_required',
   'recording_paused',
@@ -143,10 +117,6 @@ export interface SovereigntyDeleteResult extends SovereigntyDeleteInput {
   recovered?: SovereigntyRecoveredErase;
 }
 
-/**
- * The copies outside the live database that a range deletion handled. The receipt states these
- * numbers and what stayed out of reach, so "deleted" never means more than it did.
- */
 export interface SovereigntyArtifactCoverage {
   snapshotsRemoved: number;
   archivesRemoved: number;
@@ -191,9 +161,7 @@ export interface MemorySovereigntyPorts {
   procedures: ProcedureCompiler;
   commitments: CommitmentBook;
   intentions: IntentionBook;
-  /** Nightly snapshots and weekly archives; unset means this kernel writes none. */
   snapshotsDir?: string;
-  /** Markdown exports written by `/export`; unset means none are scanned. */
   exportsDir?: string;
   rebuildAtlas?: (projectId: string) => unknown;
   now?: () => number;
@@ -319,7 +287,6 @@ export class MemorySovereigntyService {
     } catch {}
   }
 
-  /** Whether the project is paused. The write path asks this before appending a raw row. */
   recordingPaused(projectId: string | undefined): boolean {
     const scope = projectScope(projectId);
     return this.readPause(scope) !== undefined;
@@ -519,13 +486,10 @@ export class MemorySovereigntyService {
     };
   }
 
-  /** Write the human-readable archive. The current ledger is the source, so deleted ranges are absent. */
   exportArchive(input: SovereigntyExportInput): SovereigntyExportResult {
     const scope = requiredProject(input.projectId);
     const path = typeof input.outputPath === 'string' ? input.outputPath.trim() : '';
     if (!path) throw error('invalid_sovereignty_path');
-    // Count first, write second: both passes are paged, so a decade ledger never sits in memory as
-    // one array of parsed events plus one array of rendered lines.
     let eventCount = 0;
     this.eachEvent(scope, (event) => {
       if (eventText(event).trim()) eventCount += 1;
@@ -552,8 +516,6 @@ export class MemorySovereigntyService {
     let firstChunk = true;
     const write = () => {
       if (buffer.length === 0) return;
-      // A newline belongs *between* chunks, not after the last line; otherwise every flush
-      // (and the final one) adds a blank line the reader did not ask for.
       const body = `${firstChunk ? '' : '\n'}${buffer.join('\n')}`;
       writeSync(fd, body);
       bytes += Buffer.byteLength(body, 'utf8');
@@ -599,13 +561,11 @@ export class MemorySovereigntyService {
     buffer.push('');
     write();
     } catch (error) {
-      // A failed export must not leave half an archive that looks complete.
       closeSync(fd);
       rmSync(path, { force: true });
       throw error;
     }
     closeSync(fd);
-    // mode only applies on create: a re-export over an older 0644 file must tighten it too.
     chmodSync(path, 0o600);
     const counts = Object.fromEntries(SOVEREIGNTY_EXPORT_COUNT_FIELDS.map((field) => [field, 0])) as Record<string, number>;
     Object.assign(counts, { events: eventCount, profile: profile.length, procedures: procedures.length, commitments: commitments.length, graph: graph.length });
@@ -613,7 +573,6 @@ export class MemorySovereigntyService {
     return { projectId: scope, path, counts, bytes, auditId };
   }
 
-  /** The owner's read: what was paused, deleted and exported, with range, counts and time. */
   audit(projectId: string, limit = 50): SovereigntyAuditRecord[] {
     const scope = requiredProject(projectId);
     if (!Number.isInteger(limit) || limit <= 0) throw error('invalid_limit');
@@ -659,7 +618,6 @@ export class MemorySovereigntyService {
     lines.push('');
   }
 
-  /** Stream the project ledger once; the caller accumulates only what it must keep. */
   private eachEvent(
     scope: string,
     visit: (event: MemoryEvent) => void,
@@ -703,11 +661,6 @@ export class MemorySovereigntyService {
     return checkpointTruncate(this.ports.db);
   }
 
-  /**
-   * Whole-copy artifacts made after the earliest deleted row was recorded can contain it. They are
-   * removed, not rewritten: a snapshot is a verification chain of checksum + manifest, and
-   * re-creating an old point in time would silently change what that day held.
-   */
   private removeAffectedArtifacts(cutoff: number, remove = true): SovereigntyArtifactCoverage {
     const coverage = emptyCoverage();
     const snapshotsDir = this.ports.snapshotsDir;

@@ -15,7 +15,6 @@ import type {
   MemoryTopicRecord,
 } from '../binding/MemoryBindingTypes.js';
 import {
-  memoryEdgeId,
   memoryEntityId,
 } from '../binding/MemoryBindingIdentity.js';
 import { mergeMemoryEdge, reduceMemoryEdges } from '../binding/MemoryEdgeMerge.js';

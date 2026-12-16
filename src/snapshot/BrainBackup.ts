@@ -1,13 +1,3 @@
-/**
- * The nightly whole-brain snapshot (#196, F19).
- *
- * It reuses `SnapshotExporter` — the one `.snap` DB copy format — and writes a JSON manifest beside
- * it with the soul versions, the key configuration and the five counts. Every snapshot is verified
- * (checksum, opens, counts) and the newest `SNAPSHOT_RETENTION` are kept. The first verified
- * snapshot of an ISO week is also copied to a weekly archive, so a slow contamination that takes
- * more than seven nights to notice still leaves a clean point; the newest
- * `SNAPSHOT_WEEKLY_RETENTION` archives are kept. The contract is `docs/health-backup.md`.
- */
 import { createHash } from 'node:crypto';
 import Database from 'bun:sqlite';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -32,7 +22,6 @@ import {
 export interface BrainBackupOptions {
   dbPath: string;
   db?: Database;
-  /** Unset means "this kernel does not take nightly snapshots" (a bare test kernel). */
   snapshotsDir?: string;
   embeddingDimension: number;
   coreVersion: string;
@@ -47,7 +36,6 @@ export class BrainBackup {
     this.now = options.now ?? Date.now;
   }
 
-  /** Write, verify and rotate one snapshot. `undefined` when no snapshots directory is configured. */
   async snapshot(): Promise<BrainManifest | undefined> {
     const dir = this.options.snapshotsDir;
     if (!dir || this.options.dbPath === ':memory:' || this.options.dbPath.startsWith('file:')) return undefined;
@@ -100,7 +88,6 @@ export class BrainBackup {
     return manifest;
   }
 
-  /** The retained snapshots, newest first. */
   list(): BrainManifest[] {
     const dir = this.options.snapshotsDir;
     if (!dir || !existsSync(dir)) return [];
@@ -110,15 +97,12 @@ export class BrainBackup {
       try {
         manifests.push(JSON.parse(readFileSync(join(dir, file), 'utf8')) as BrainManifest);
       } catch {
-        // A half-written manifest is not a snapshot; it is ignored by the list and left on disk for
-        // the operator to see, not silently deleted.
       }
     }
     return manifests.sort((left, right) => right.createdAt.localeCompare(left.createdAt)
       || right.snapshot.file.localeCompare(left.snapshot.file));
   }
 
-  /** Re-verify one manifest's snapshot and return the manifest with the fresh result. */
   verify(manifestPath: string): BrainManifest {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as BrainManifest;
     const snapshotPath = join(dirname(manifestPath), manifest.snapshot.file);
@@ -213,7 +197,6 @@ export class BrainBackup {
     }
   }
 
-  /** Copy the week's first verified snapshot, then keep only the newest weekly archives. */
   private archive(dir: string, snapshotPath: string, manifest: BrainManifest, createdAt: string): void {
     const week = isoWeekKey(createdAt);
     const archiveFile = `archive-${week}.snap`;
@@ -254,7 +237,6 @@ export class BrainBackup {
   }
 }
 
-/** ISO-8601 week key, e.g. `2026-W01`. Weeks start on Monday; the year is the week's own. */
 function isoWeekKey(iso: string): string {
   const date = new Date(iso);
   const day = (date.getUTCDay() + 6) % 7;

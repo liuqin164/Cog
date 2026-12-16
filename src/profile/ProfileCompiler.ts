@@ -10,11 +10,9 @@ import { PERSON_RELATION_TYPES } from '../person/index.js';
 
 export const PROFILE_CONTRACT_VERSION = 1;
 
-/** The four ledgers a profile is compiled into. Frozen; the document's table is the source. */
 export const PROFILE_LEDGERS = ['facts', 'preferences', 'relations', 'ongoing'] as const;
 export type ProfileLedger = (typeof PROFILE_LEDGERS)[number];
 
-/** The ledger event types this face writes. Frozen. */
 export const PROFILE_EVENT_TYPES = [
   'PROFILE_ENTRY_COMPILED',
   'PROFILE_ENTRY_CORRECTED',
@@ -23,7 +21,6 @@ export const PROFILE_EVENT_TYPES = [
 ] as const;
 export type ProfileEventType = (typeof PROFILE_EVENT_TYPES)[number];
 
-/** The face's methods. Frozen; adding one is additive, removing or renaming one is not. */
 export const PROFILE_API_METHODS = [
   'compile',
   'entries',
@@ -33,7 +30,6 @@ export const PROFILE_API_METHODS = [
   'audit',
 ] as const;
 
-/** `ProfileEntry`'s field set, frozen by the contract document. */
 export const PROFILE_ENTRY_FIELDS = [
   'entryId',
   'ledger',
@@ -46,7 +42,6 @@ export const PROFILE_ENTRY_FIELDS = [
   'status',
 ] as const;
 
-/** The refusals this face names, frozen by the contract document. */
 export const PROFILE_ERROR_CODES = [
   'project_id_required',
   'invalid_profile_ledger',
@@ -59,18 +54,8 @@ export const PROFILE_ERROR_CODES = [
 ] as const;
 export type ProfileErrorCode = (typeof PROFILE_ERROR_CODES)[number];
 
-/**
- * Recall priority per ledger, highest first. This is the "单独成规" half: a profile entry is not
- * ranked against compiled memory, and the four ledgers are not ranked against each other by the
- * compiled lane's rules.
- *
- * `ongoing` leads because a commitment has an instant attached to it; `relations` next because the
- * people around the owner frame what a memory is about; `preferences` next because they shape how
- * the agent should behave; `facts` last because they are background.
- */
 export const PROFILE_RECALL_PRIORITY = ['ongoing', 'relations', 'preferences', 'facts'] as const;
 
-/** The weight each ledger contributes to a recall score; derived from the frozen order above. */
 export const PROFILE_LEDGER_WEIGHT: Readonly<Record<ProfileLedger, number>> = {
   ongoing: PROFILE_RECALL_PRIORITY.length,
   relations: PROFILE_RECALL_PRIORITY.length - 1,
@@ -78,38 +63,19 @@ export const PROFILE_LEDGER_WEIGHT: Readonly<Record<ProfileLedger, number>> = {
   facts: PROFILE_RECALL_PRIORITY.length - 3,
 };
 
-/** How old evidence may get before half its recall weight is gone. Frozen. */
 export const PROFILE_DECAY_HALF_LIFE_MS = 90 * 24 * 60 * 60 * 1000;
 
-/** The most entries one compile or one recall reads; beyond it the caller raises the bound. */
 export const PROFILE_EVIDENCE_LIMIT = 500;
 export const PROFILE_RECALL_LIMIT = 3;
 
-/**
- * Predicates that mean a preference. A `fact` carries the family; a `belief` carries an open-text
- * predicate and is matched against this set.
- */
 export const PROFILE_PREFERENCE_PREDICATES = ['likes', 'dislikes', 'prefers', 'avoids', 'loves', 'hates'] as const;
 
-/**
- * A one-off problem is not a long-term understanding. `has_issue` / `issue_correction` describe what
- * happened once, so they are not compiled into any ledger — the ticket's "一次性情绪不进偏好册"
- * made a named rule rather than a hope.
- */
 export const PROFILE_TRANSIENT_PREDICATES = ['has_issue', 'issue_correction'] as const;
 
 export const PROFILE_LIVE_FACT_STATUSES = ['verified', 'provisional', 'provisional_enriched'] as const;
 
-/**
- * An ongoing item is the owner's, so a machine's candidate (`pending`) and every terminal status are
- * out. This is F2's rule read the same way: a pending candidate is not yet the owner's.
- */
 export const PROFILE_ONGOING_STATUSES = ['confirmed', 'deferred'] as const;
 
-/**
- * The four ledgers' exclusion rules, frozen and each one held by a discriminating test. The
- * document's table is the source; this array is what the contract test compares it with.
- */
 export const PROFILE_EXCLUSION_RULES = [
   { ledger: 'facts', rule: 'evidence_required' },
   { ledger: 'facts', rule: 'transient_predicate' },
@@ -126,25 +92,20 @@ export interface ProfileEntry {
   ledger: ProfileLedger;
   key: string;
   value: string;
-  /** The raw events this version was compiled from. An entry is never compiled without at least one. */
   sourceRefs: MemorySourceRef[];
-  /** When the evidence behind this version was recorded, the decay clock. */
   recordedAt: number;
-  /** When this version was written. */
   compiledAt: number;
   version: number;
   status: ProfileEntryStatus;
 }
 
 export interface ProfileRecallEntry extends ProfileEntry {
-  /** `ledgerWeight × 2^(-age/halfLife)`, the frozen profile score. */
   score: number;
 }
 
 export interface ProfileCompileResult {
   projectId: string;
   ledgers: ProfileLedger[];
-  /** Versions written this compile, one per entry that changed. */
   written: number;
   entries: number;
   compiledAt: number; snapshotVersion?: number; rolledBack?: boolean;
@@ -153,7 +114,6 @@ export interface ProfileSnapshot { version: number; createdAt: number; status: '
 
 export interface ProfileCompileInput {
   projectId: string;
-  /** One ledger, or all four when omitted. */
   ledger?: ProfileLedger;
   now?: number;
 }
@@ -182,7 +142,6 @@ export interface ProfileCorrectInput {
   ledger: ProfileLedger;
   key: string;
   value: string;
-  /** The owner's turn that corrects the entry. Must be a `user` event in this project. */
   correctionEventId: string;
   now?: number;
 }
@@ -210,9 +169,7 @@ export interface ProfileCompilerPorts {
   facts: FactStore;
   beliefs: BeliefStore;
   entities: EntityStore;
-  /** The raw event a compiled neuron came from; the evidence chain ends here. */
   sourceEventOfNeuron: (neuronId: string | undefined) => string | undefined;
-  /** Every prospective memory in the project; this face applies the status rule itself. */
   listOngoing: (projectId: string) => ProspectiveMemoryRecord[];
   supersedeFrames?: (projectId: string, eventIds: string[], now: number) => number;
   countCorrectedCards?: (projectId: string, eventIds: readonly string[]) => number;
@@ -226,7 +183,6 @@ interface Candidate {
   recordedAt: number;
 }
 
-/** One entry's versions, oldest first, and how the newest row left it. */
 interface EntryGroup {
   versions: ProfileEntry[];
   lastEventType: ProfileEventType;
@@ -255,7 +211,6 @@ function entryIdOf(projectId: string, ledger: ProfileLedger, key: string): strin
   return `profile-${digest}`;
 }
 
-/** Only the first sixteen refs are walked, the same bound the recall chain uses. */
 function uniqRefs(refs: MemorySourceRef[]): MemorySourceRef[] {
   const seen = new Set<string>();
   const out: MemorySourceRef[] = [];
@@ -405,7 +360,6 @@ export class ProfileCompiler {
     return { ...entries.find((entry) => entry.entryId === entryId)!, replaced: { profile: 1, ...replaced } };
   }
 
-  /** Every profile row for the project, oldest first. The audit is the ledger itself. */
   audit(input: { projectId: string; entryId?: string; ledger?: ProfileLedger }): ProfileAuditEntry[] {
     const projectId = requiredText(input.projectId, 'project_id_required');
     const ledger = input.ledger === undefined ? undefined : this.requireLedger(input.ledger);
@@ -428,7 +382,6 @@ export class ProfileCompiler {
     return value;
   }
 
-  /** All four ledgers' candidates, each already filtered by its exclusion rules. */
   private derive(projectId: string, ledgers: ProfileLedger[]): Candidate[] {
     const wanted = new Set<ProfileLedger>(ledgers);
     const candidates: Candidate[] = [];
@@ -517,11 +470,9 @@ export class ProfileCompiler {
           ...this.relationWitnessRefs(from.entityId, projectId),
           ...this.relationWitnessRefs(to.entityId, projectId),
         ]);
-        if (sourceRefs.length === 0) continue; // evidence_required: a relation nothing backs is not compiled
+        if (sourceRefs.length === 0) continue;
         out.push({
           ledger: 'relations',
-          // Both ends and the label are the identity: a person has several children, friends and
-          // colleagues, and a key of `from.label` would collapse them into whichever came last.
           key: `${from.canonicalName}.${relation.relationType}.${to.canonicalName}`,
           value: to.canonicalName,
           sourceRefs,
@@ -552,7 +503,7 @@ export class ProfileCompiler {
   }
 
   private candidate(ledger: ProfileLedger, key: string, value: string, sourceRefs: MemorySourceRef[], recordedAt: number): Candidate | null {
-    if (!key || !value || sourceRefs.length === 0) return null; // evidence_required
+    if (!key || !value || sourceRefs.length === 0) return null;
     return { ledger, key, value, sourceRefs: uniqRefs(sourceRefs), recordedAt };
   }
 
@@ -579,10 +530,6 @@ export class ProfileCompiler {
     }];
   }
 
-  /**
-   * The memories attached to one person, as evidence that the relation exists. A person with no
-   * attached memory contributes nothing, which is why a relation nothing backs is not compiled.
-   */
   private relationWitnessRefs(entityId: string, projectId: string): MemorySourceRef[] {
     const refs: MemorySourceRef[] = [];
     for (const mention of this.entities.listTimeline({ entityId, projectId, limit: 4 })) {
@@ -592,7 +539,6 @@ export class ProfileCompiler {
     return refs.slice(0, 4);
   }
 
-  /** Write a version only when the value changed and the evidence is newer than what is current. */
   private writeIfChanged(index: Map<string, EntryGroup>, projectId: string, candidate: Candidate, now: number): boolean {
     const entryId = entryIdOf(projectId, candidate.ledger, candidate.key);
     const group = index.get(entryId);
@@ -818,7 +764,6 @@ export class ProfileCompiler {
     return { beliefs: beliefsReplaced, facts: factsReplaced, frames, cards };
   }
 
-  /** entryId → its versions oldest first, plus how the newest row left it. */
   private entryGroups(projectId: string): Map<string, EntryGroup> {
     const byEntry = new Map<string, EntryGroup>();
     for (const row of this.loadProjectRows(projectId)) {
@@ -847,7 +792,6 @@ export class ProfileCompiler {
   }
 }
 
-/** The live version of one entry, or null when it is retired or absent. */
 function currentIn(index: Map<string, EntryGroup>, entryId: string): ProfileEntry | null {
   const group = index.get(entryId);
   const current = group?.versions[group.versions.length - 1];
@@ -873,11 +817,6 @@ function entryFromPayload(payload: Record<string, unknown>, event: MemoryEvent):
   };
 }
 
-/**
- * The cue tokens a profile entry is matched against: CJK bigrams and whole runs, latin words of two
- * or more, numbers — the same shape the recall discriminators use, local so this module does not
- * import the recall hot path.
- */
 export function profileCues(text: string): string[] {
   const cues = new Set<string>();
   for (const run of text.match(/[\p{Script=Han}]+/gu) ?? []) {
@@ -889,7 +828,6 @@ export function profileCues(text: string): string[] {
   return [...cues];
 }
 
-/** The frozen profile score: ledger weight, halved every half-life of evidence age. */
 export function profileScore(entry: ProfileEntry, now: number): number {
   const age = Math.max(0, now - entry.recordedAt);
   return PROFILE_LEDGER_WEIGHT[entry.ledger] * Math.pow(0.5, age / PROFILE_DECAY_HALF_LIFE_MS);

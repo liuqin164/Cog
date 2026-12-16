@@ -29,27 +29,16 @@ import {
   type EnvLike,
 } from './ConfigPath.js';
 
-// The path resolution is split out so the CLI hot path can read `[update]` without
-// loading this module (#150). Re-exported here so every existing caller keeps the
-// import it already had.
 export { defaultCogmemConfigPath, defaultCogmemHome, findUp, resolveCogmemConfigPath };
 export type { CogmemConfigKind, CogmemConfigResolution, CogmemConfigResolutionOptions, EnvLike };
 
 export interface LoadedCogmemConfig {
-  /** Shared items one recall may append, from `[shared] recall_limit`. */
   sharedRecallLimit?: number;
-  /** The `[shared] enabled` switch. Off unless the operator turned it on. */
   sharedEnabled?: boolean;
-  /** Where the classification vocabulary came from, and why it fell back if it did (#132). */
   taxonomyStatus?: TaxonomyResolution;
-  /** The project's declared language for host-facing vocabulary (#135). */
   language?: string;
   configPath: string;
   homeDir: string;
-  /**
-   * The directory that contains `.cogmem/` — derived, never declared (ADR-0010).
-   * `homeDir` is the config's parent (`<ws>/.cogmem`); this is the Workspace.
-   */
   workspaceRoot: string;
   options: MemoryKernelOptions;
   modelRegistry: ModelRegistry;
@@ -65,19 +54,6 @@ export interface LoadCogmemConfigOptions extends CogmemConfigResolutionOptions {
 
 type UnknownRecord = Record<string, unknown>;
 
-/**
- * The Workspace: the directory that contains `.cogmem/`.
- *
- * Derived, never declared (ADR-0010). Every command that needs to know where it
- * is asks here, so two commands cannot derive two different answers.
- *
- * `--config` decides it when given: the Workspace is the directory whose
- * `.cogmem/` holds that config. Otherwise it is the nearest ancestor with a
- * `.cogmem/config.toml`, then the account's global one — which is the same walk
- * `resolveCogmemConfigPath` performs, deliberately not a second copy of it. Only
- * when no config exists anywhere is it the current directory, where `init` will
- * create one.
- */
 export function resolveWorkspaceRoot(options: CogmemConfigResolutionOptions = {}): string {
   const resolution = resolveCogmemConfigPath(options);
   if (resolution.kind === 'toml') return workspaceOfConfigPath(resolution.path);
@@ -121,19 +97,13 @@ export function loadCogmemConfig(options: LoadCogmemConfigOptions = {}): LoadedC
   const reasoningModel = section(root, 'reasoning_model');
   const governance = section(root, 'governance');
   const episodeBoundary = section(root, 'episode_boundary');
-  // Sharing between agents is off unless the operator turns it on: the default install shares
-  // nothing, and a host only becomes a reader by an explicit grant.
   const shared = section(root, 'shared');
   const project = section(root, 'project');
 
   const optionsOut: MemoryKernelOptions = {};
 
-  // A project's own vocabulary (#132): validated here, and a broken one falls back to the default with the
-  // reasons carried through to `doctor` rather than stopping the install.
   optionsOut.taxonomy = resolveTaxonomy(section(root, 'taxonomy'));
 
-  // The language host-facing vocabulary is generated in (#135). A project config carries it, like the
-  // timezone, and `zh` stays the default so an install that says nothing behaves as it did.
   const projectLanguage = stringValue(project.language) || stringValue(root.language);
   if (projectLanguage) optionsOut.language = projectLanguage;
   const projectTimeZone = stringValue(project.timezone) || stringValue(root.timezone);
@@ -243,8 +213,6 @@ export function loadCogmemConfig(options: LoadCogmemConfigOptions = {}): LoadedC
     homeDir,
     env
   );
-  // F19 (#196): the nightly whole-brain snapshot writes here. It is the same directory
-  // `cogmem snapshot export` defaults to, so there is one snapshot location.
   optionsOut.snapshotsDir = snapshotsDir;
   const logsDir = resolvePath(
     interpolate(stringValue(paths.logs_dir) || 'logs', env, diagnostics),
@@ -257,8 +225,6 @@ export function loadCogmemConfig(options: LoadCogmemConfigOptions = {}): LoadedC
     homeDir,
     workspaceRoot,
     options: optionsOut,
-    // These four were declared on the interface and never filled, so `doctor` read `undefined` for all of
-    // them: the shared switch was reported off whatever the config said, and the recall limit was unreadable.
     sharedEnabled: optionsOut.sharedEnabled,
     sharedRecallLimit: optionsOut.sharedRecallLimit,
     taxonomyStatus: optionsOut.taxonomy,
@@ -329,25 +295,11 @@ function defaultRoleModel(role: ModelRoleName): string {
   return role === 'embedding' ? 'deterministic_local' : 'rule_only';
 }
 
-/**
- * A frame is one long call: measured on the box, a reasoning model needed
- * 150–300 s for one two-turn episode, so a 60 s default aborts the reading
- * mid-response (the body then fails to parse as `Unexpected EOF`, which reads
- * like a model defect instead of a deadline).
- */
 function defaultRoleTimeout(role: ModelRoleName): number {
   if (role === 'embedding') return 30000;
   return role === 'memory' ? 300000 : 60000;
 }
 
-/**
- * The memory role returns a `memory_frame.v1` document — nodes, relations,
- * temporal references and their evidence ids, plus whatever preamble a
- * reasoning model emits first. Left at the client's 512-token default the answer
- * is cut off mid-string; measured on the box, a real model needed 3.8k for the
- * frame alone and overran 8k on the pipeline's own prompt; 16384 is the measured ceiling it
- * fits in (5337 tokens for one two-turn episode).
- */
 function defaultRoleMaxTokens(role: ModelRoleName): number {
   return role === 'memory' ? 16384 : 1024;
 }

@@ -1,20 +1,10 @@
-/**
- * The versioned soul table (#194, F17).
- *
- * A soul is the companion's own persona text. It is stored per agent, appended rather than updated,
- * and the current version is the highest version for that agent. The owner writes through the
- * observatory; the agent may read its own soul and propose an edit, but it has no save face. The
- * written contract is held by `__tests__/soul-storage.contract.test.ts`.
- */
 import type Database from 'bun:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 
 export const SOUL_CONTRACT_VERSION = 1;
 
-/** The editor's live estimate and the save's hard limit. Over the limit is rejected, never truncated. */
 export const SOUL_MAX_TOKENS = 2000;
 
-/** The version record's field set, frozen by the contract document. */
 export const SOUL_VERSION_FIELDS = [
   'agentId',
   'version',
@@ -26,11 +16,9 @@ export const SOUL_VERSION_FIELDS = [
   'tokenCount',
 ] as const;
 
-/** The audit actions this face writes. Frozen. */
 export const SOUL_AUDIT_ACTIONS = ['soul_save', 'soul_rollback', 'soul_edit_proposed'] as const;
 export type SoulAuditAction = (typeof SOUL_AUDIT_ACTIONS)[number];
 
-/** The audit read's field set. Frozen. */
 export const SOUL_AUDIT_FIELDS = [
   'auditId',
   'action',
@@ -45,17 +33,14 @@ export const SOUL_AUDIT_FIELDS = [
   'createdAt',
 ] as const;
 
-/** The pinned-lane injection rules, frozen by the contract document. */
 export const SOUL_INJECTION_RULES = ['position', 'verbatim', 'stability', 'effective', 'cache'] as const;
 
-/** The observatory endpoints, frozen. `GET` reads; the two `POST`s are the one write exception. */
 export const SOUL_ENDPOINTS = [
   'GET /observatory/soul',
   'POST /observatory/soul',
   'POST /observatory/soul/rollback',
 ] as const;
 
-/** The face's methods. */
 export const SOUL_API_METHODS = [
   'read',
   'history',
@@ -68,7 +53,6 @@ export const SOUL_API_METHODS = [
   'ensureDefault',
 ] as const;
 
-/** The refusals this face names, frozen. */
 export const SOUL_ERROR_CODES = [
   'agent_id_required',
   'soul_content_required',
@@ -95,7 +79,6 @@ export interface SoulVersion {
   createdAt: number;
   createdBy: SoulCreatedBy;
   reason?: string;
-  /** Derived on read; never stored. */
   tokenCount: number;
 }
 
@@ -172,22 +155,12 @@ export class SoulError extends Error {
 
 const CJK_RE = /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]/u;
 
-/**
- * A rough token estimate for the editor and the limit: one CJK character, four Latin characters.
- * The exact tokenizer belongs to the provider; this is the same order of magnitude the ticket asks
- * the editor to display, and the contract calls it an estimate rather than a measurement.
- */
 export function soulTokens(text: string): number {
   let units = 0;
   for (const char of text) units += CJK_RE.test(char) ? 1 : 0.25;
   return Math.ceil(units);
 }
 
-/**
- * The line difference between the current soul and a proposal (#237). Common leading and trailing
- * lines are omitted; every line inside the changed span is shown as removed then added. Linear in
- * the number of lines — an LCS table over a 2,000-token soul is not worth its memory.
- */
 export function soulDiff(before: string, after: string): string {
   const a = before === '' ? [] : before.split('\n');
   const b = after === '' ? [] : after.split('\n');
@@ -246,7 +219,6 @@ function toVersion(row: SoulRow): SoulVersion {
   };
 }
 
-/** The newest version for an agent, read without opening a writable handle. */
 export function readSoulVersion(db: Database, agentId: string): SoulVersion | undefined {
   if (typeof agentId !== 'string' || agentId.trim() === '') return undefined;
   try {
@@ -284,7 +256,6 @@ export class SoulService {
     return rows.map(toVersion);
   }
 
-  /** Append version 0 once. The installer's seed, not an owner edit; no audit row. */
   ensureDefault(agentId: string, content: string, now = this.now()): SoulVersion {
     const scope = requireAgent(agentId);
     const text = requireContent(content);
@@ -357,7 +328,6 @@ export class SoulService {
     })();
   }
 
-  /** The agent's draft. It is an audit row, not a version; the owner still has to approve it. */
   propose(input: SoulProposeInput): SoulProposal {
     const scope = requireAgent(input.agentId);
     const content = requireContent(input.content);
@@ -425,7 +395,6 @@ export class SoulService {
       const noCounterexampleScope = typeof details.noCounterexampleScope === 'string' && details.noCounterexampleScope.trim() !== ''
         ? details.noCounterexampleScope
         : undefined;
-      // A pre-#237 row has no evidence. It is not a reviewable proposal, so it is not surfaced.
       if (sourceRefs.length === 0 || diff === '' || (!counterexample && !noCounterexampleScope)) return undefined;
       return {
         agentId: scope,
@@ -576,11 +545,6 @@ function requireContent(content: unknown): string {
   return content;
 }
 
-/**
- * The proposal's basis must name at least one ledger entry. Refs are stored verbatim, not resolved:
- * the model-facing recall does not expose event ids, so a citation may be a turn's text.
- * shortcut: unresolved refs, upgrade when recall surfaces event ids to the model.
- */
 function requireSourceRefs(refs: unknown): string[] {
   if (!Array.isArray(refs) || refs.length === 0) throw new SoulError('soul_source_refs_required');
   const clean: string[] = [];

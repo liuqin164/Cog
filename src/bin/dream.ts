@@ -41,12 +41,6 @@ async function main(): Promise<void> {
   try {
     const projectId = stringArg(args, 'project');
 
-  /**
-   * The payload the removed `memory dream` alias returned, kept because it is the useful
-   * part: the run, the queue state after it, and the counters a host watches. The alias's
-   * `--promote` is deliberately *not* kept — the canonical command refuses it, because
-   * governance is its own step, and that refusal is the boundary the alias had drifted past.
-   */
   const tickPayload = (tick: unknown): Record<string, unknown> => ({
     ...(tick as Record<string, unknown>),
     processedEventCount: 0,
@@ -55,8 +49,6 @@ async function main(): Promise<void> {
     candidates: (tick as { candidateIds?: string[] }).candidateIds,
   });
 
-    // The watch loop used to live on `memory dream`, which was the same tick behind a
-    // second name. One entry point, one operation: the loop moves here and the alias goes.
     if (args.command === 'tick' && args.watch === true) {
       const intervalMs = numberArg(args, 'interval-ms') ?? 300_000;
       const maxRuns = numberArg(args, 'max-runs');
@@ -87,6 +79,4 @@ function numberArg(args: Args, key: string): number | undefined { const value = 
 function modeArg(value?: string): 'auto' | 'micro' | 'normal' | 'deep' | undefined { if (!value) return undefined; if (value === 'auto' || value === 'micro' || value === 'normal' || value === 'deep') return value; throw new Error('mode must be auto, micro, normal, or deep'); }
 
 main().catch((error) => {
-  // Every entry that can open a database emits the same refusal document under --json; without the
-  // flag the sentence on stderr is unchanged.
   if (emitRefusalDocument(error, 'dream')) return; console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });

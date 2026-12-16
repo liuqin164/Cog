@@ -23,13 +23,6 @@ export class MemoryAtlasIndexer {
   placeSuppressionTrace(projectId: string): Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> {
     return this.curator.placeSuppressionTrace(projectId);
   }
-  /**
-   * `frameMode: 'repair'` keeps the canonical and action layers on this batch path but re-projects
-   * only the frames that need it (#110): the double-stamp stale set plus active frames the
-   * projection does not carry. Frame-owned documents are left in place for the same reason — the
-   * projector is no longer rewriting every frame, so deleting theirs would lose them. The default
-   * `'full'` stays the consistency guarantee an operator asks for explicitly.
-   */
   rebuild(options: { projectId?: string; frameMode?: 'full' | 'repair' } = {}): { documents: number; actions: number; curatedEpisodes: number; facetEdges: number; reviewNeeded: number } {
     const projectId = options.projectId;
     const repair = options.frameMode === 'repair';
@@ -78,8 +71,6 @@ export class MemoryAtlasIndexer {
           metadata: { projection: MEMORY_ATLAS_PROJECTION_NAME, projectionSchemaVersion: MEMORY_ATLAS_PROJECTION_SCHEMA_VERSION },
         });
       }
-      // Every document exists now, so the index is written once per project
-      // instead of once per node (see MemoryAtlasStore.deferFts).
       for (const id of projects) this.store.refreshFtsProject(id);
       if (projectId !== undefined) {
         this.store.markProjectionClean(projectId, { actions, curatedEpisodes, facetEdges, reviewNeeded, projectionVersion: 'v2', frameSchemaVersion: 'memory_frame.v1' });
@@ -101,30 +92,11 @@ export class MemoryAtlasIndexer {
     return { ...this.rebuild(options), refreshed: true };
   }
 
-  /**
-   * Add these episodes to the graph without recomputing the corpus.
-   *
-   * `GraphCurator.rebuildEpisodes` already deletes and re-projects exactly these
-   * episodes' edges and facet nodes; the full rebuild was used instead because a
-   * frame revision can change shared canonical nodes. That is still true for the
-   * frame and action layers, which stay batch-level (a full rebuild is 17.4 s
-   * after the index fix and remains the consistency backstop). What is gained
-   * here is the canonical layer — the nodes and edges facet recall reads —
-   * landing immediately, for ~30 nodes instead of 14,271.
-   *
-   * Shared-node support counts are aggregated once per batch by the caller
-   * (`aggregateFacetNodeSupport`), not per episode: it is a project-wide pass.
-   */
   projectEpisodes(projectId: string, episodeIds: string[]): { episodeCount: number; facetNodeCount: number; facetEdgeCount: number; reviewNeeded: number } {
     const bounded = Array.from(new Set(episodeIds.filter(Boolean)));
     if (!bounded.length) return { episodeCount: 0, facetNodeCount: 0, facetEdgeCount: 0, reviewNeeded: 0 };
     try {
       const result = this.db.transaction(() => this.curator.rebuildEpisodes(projectId, bounded))();
-      // Only the canonical layer is touched here. Nothing is owed: this path
-      // re-projects episodes that were already projected, and the frame and
-      // action layers it does not touch stay as they were. A caller that just
-      // Dreamed new frames (the nightly run) is what owes a full refresh, and it
-      // finishes with one.
       return {
         episodeCount: result.episodeCount,
         facetNodeCount: result.facetNodeCount,
@@ -132,28 +104,11 @@ export class MemoryAtlasIndexer {
         reviewNeeded: result.reviewNeeded,
       };
     } catch (error) {
-      // A failed projection must be retried by the next batch rather than
-      // reported as clean.
       this.store.markProjectionDirty(projectId, { dirtyBecause: 'incremental_projection_failed' });
       throw error;
     }
   }
 
-  /**
-   * Project the canonical layer for the episodes addressed here, then report whether the
-   * whole projection is current.
-   *
-   * It covers **the canonical layer for these episodes only**: frames, curated items and
-   * the relation/action-frame guarantees a full pass restores are not touched, and the
-   * dirty flag is left exactly as it was found. `projectionCurrent: false` is therefore a
-   * fact about the project, not a failure of this call — the caller that needs the whole
-   * projection current calls `ensureFresh`, the only path whose `refreshed` means "this
-   * run rebuilt it".
-   *
-   * One field, because "current" and "refresh owed" are the same fact: the first version
-   * returned `refreshed` and `refreshOwed` as exact complements, and named the state with
-   * a word for an action.
-   */
   reindex(options: { projectId: string; eventId?: string; episodeId?: string }): { projectId: string; episodeIds: string[]; projectionCurrent: boolean; curatedEpisodes: number; facetEdges: number; reviewNeeded: number } {
     const episodeIds = new Set<string>();
     if (options.episodeId) episodeIds.add(options.episodeId);

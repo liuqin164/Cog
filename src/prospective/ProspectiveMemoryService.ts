@@ -59,7 +59,6 @@ export interface ProspectiveMemoryListOptions {
   projectId: string;
   statuses?: ProspectiveMemoryStatus[];
   limit?: number;
-  /** Drop memories already announced for their current due instant. Default false. */
   excludeNotified?: boolean;
 }
 
@@ -77,8 +76,6 @@ export class ProspectiveMemoryService {
   private proposeInTransaction(input: ProposeProspectiveMemoryInput): ProspectiveMemoryRecord {
     const projectId = requireProjectId(input.projectId);
     if (!PROSPECTIVE_MEMORY_TYPES.includes(input.candidateType)) {
-      // The caller of this CLI is usually a model holding one shot: a bare code sends it back
-      // for another round-trip, or into a guess. Name the set.
       throw new Error(`invalid_prospective_memory_type: expected one of ${PROSPECTIVE_MEMORY_TYPES.join(', ')}`);
     }
     if (!PROSPECTIVE_MEMORY_PROPOSERS.includes(input.proposedBy)) throw new Error('invalid_prospective_memory_proposer');
@@ -230,22 +227,12 @@ export class ProspectiveMemoryService {
     return rows.map((row) => this.mapRow(row));
   }
 
-  /**
-   * Record that a due memory was announced, so a restart does not announce it again (#213).
-   *
-   * The marker is a `notified` transition whose `to_status` stays the current business status: the
-   * business state machine is untouched, and the append-only audit says who was told when. It
-   * belongs to one due instant — a later `defer` moves `deferred_until` past this row's timestamp
-   * and the memory is due again, which is exactly the once-per-occurrence semantics.
-   */
   markNotified(candidateId: string, projectId: string, now: number): void {
     this.db.transaction(() => {
       const scoped = requireProjectId(projectId);
       const current = this.getUnscoped(candidateId);
       if (!current) throw new Error('prospective_memory_not_found');
       if (current.projectId !== scoped) throw new Error('project_boundary_violation');
-      // Nothing changes but the audit row, so there is no updated record to return: the business
-      // status, `version` and `updatedAt` are all exactly what they were.
       this.recordTransition(candidateId, current.status, current.status, 'notified', undefined, now);
     }).immediate();
   }
@@ -343,12 +330,6 @@ function boundedLimit(value: number | undefined, fallback: number, maximum: numb
   return Math.min(maximum, limit);
 }
 
-/**
- * The "already announced for this due instant" predicate. A marker is stale once the effective due
- * instant moves past it — a `defer` after an announcement — so it compares the same
- * `COALESCE(deferred_until, due_at)` the ordering does. Covered by
- * `idx_prospective_transitions_candidate`.
- */
 function notNotifiedPredicate(excludeNotified: boolean | undefined): string {
   if (!excludeNotified) return '';
   return `AND NOT EXISTS (

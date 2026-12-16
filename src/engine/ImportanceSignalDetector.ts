@@ -1,5 +1,4 @@
 import type { MemoryImportanceLevel } from '../types/index.js';
-import { IMPORTANCE_STABILITY_MAP } from '../core/ImportanceLevels.js';
 export const PERMANENT_SIGNALS: readonly RegExp[] = [
   /永远(记住|不能忘|不要忘|不能违反)/,
   /永久(记住|保留)/,

@@ -94,7 +94,7 @@ export class KeyDecoder {
     }
     const match = /^([0-9;]*)([A-Za-z~])/u.exec(rest);
     if (!match) {
-      if (/^[0-9;]*$/u.test(rest)) return undefined; // still collecting parameters
+      if (/^[0-9;]*$/u.test(rest)) return undefined;
       this.buffer = rest.slice(1);
       return { keys: [{ name: 'esc' }], consumed: true };
     }

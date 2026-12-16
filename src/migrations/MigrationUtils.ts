@@ -1,12 +1,6 @@
 import type Database from 'bun:sqlite';
 import { tableExists } from '../utils/Values.js';
 
-/**
- * v0.5 baseline tables - used for privacy classification.
- * These are the tables that existed in the v0.5 schema snapshot.
- * 4.0 fresh installs don't have legacy data, but this list is used
- * by PrivacyDeletionRegistry to classify operational tables.
- */
 export const V0_5_BASELINE_TABLES = [
   'agent_approval_queue',
   'agent_task_records',
@@ -47,14 +41,6 @@ export const V0_5_BASELINE_TABLES = [
   'user_sessions',
 ] as const;
 
-/**
- * Checks if a table exists in the database.
- */
-/**
- * Backfills memory_atlas_documents from source tables.
- * Used by MemoryAtlasIndexer for reindexing.
- * Column names match the 0032 final schema (3.7.4).
- */
 export function backfillAtlasDocuments(db: Database, projectId?: string): void {
   const now = Date.now();
   const scoped = projectId !== undefined;
@@ -87,7 +73,6 @@ export function backfillAtlasDocuments(db: Database, projectId?: string): void {
     `).run(now, ...projectParams);
   }
   if (tableExists(db, 'topic_nodes')) {
-    // topic_nodes exists in 0032 schema with different columns than old 0025
     const legacySummary = tableExists(db, 'memory_topics')
       ? `(SELECT mt.summary FROM memory_topics mt WHERE mt.project_id=topic_nodes.project_id AND mt.topic_path=topic_nodes.topic_path LIMIT 1)`
       : 'NULL';
@@ -135,7 +120,6 @@ export function backfillAtlasDocuments(db: Database, projectId?: string): void {
     `).run(...projectParams);
   }
   if (tableExists(db, 'beliefs')) {
-    // beliefs table in 0032 has different columns: id, subject, predicate, object_value, etc.
     db.prepare(`
       INSERT OR REPLACE INTO memory_atlas_documents (
         node_id, project_id, node_type, source_id, label, summary, confidence,
@@ -149,7 +133,6 @@ export function backfillAtlasDocuments(db: Database, projectId?: string): void {
     `).run(now, ...projectParams);
   }
   if (tableExists(db, 'entity_aliases')) {
-    // entity_aliases in 0032: alias_id, entity_id, project_id, alias_text, normalized_alias, created_at, updated_at
     db.prepare(`
       INSERT OR REPLACE INTO memory_atlas_documents (
         node_id, project_id, node_type, source_id, label, summary, confidence,
@@ -162,7 +145,6 @@ export function backfillAtlasDocuments(db: Database, projectId?: string): void {
     `).run(...projectParams);
   }
   if (tableExists(db, 'entity_relations')) {
-    // entity_relations in 0032: relation_id, project_id, source_entity_id, target_entity_id, relation_type, source_neuron_id, created_at
     db.prepare(`
       INSERT OR REPLACE INTO memory_atlas_documents (
         node_id, project_id, node_type, source_id, label, summary, confidence,
@@ -174,7 +156,6 @@ export function backfillAtlasDocuments(db: Database, projectId?: string): void {
       FROM entity_relations${projectWhere}
     `).run(...projectParams);
   }
-  // Rebuild FTS index
   if (tableExists(db, 'memory_atlas_fts')) {
     if (projectId !== undefined) db.prepare(`DELETE FROM memory_atlas_fts WHERE project_id=?`).run(projectId);
     else db.exec(`DELETE FROM memory_atlas_fts;`);

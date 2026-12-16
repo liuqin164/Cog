@@ -1,5 +1,4 @@
 import type { EventStore } from '../store/EventStore.js';
-import { productFacetFor } from './ProductFacet.js';
 import { MEMORY_ATLAS_PROJECTION_NAME, type MemoryAtlasStore } from '../store/MemoryAtlasStore.js';
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
 import { FacetQueryPlanner, type FacetQueryPlan, type PersonFacetNamer } from './FacetQueryPlanner.js';
@@ -17,9 +16,6 @@ export class MemoryAtlasService {
     taxonomy: MemoryTaxonomy = DEFAULT_TAXONOMY,
     namePerson?: PersonFacetNamer,
   ) {
-    // The planner reads the project's vocabulary, not the shipped one (#170): it is built here, where the atlas
-    // service already holds everything a query needs, rather than reading a module constant at the call site.
-    // `namePerson` is what makes the `person` facet reach `PersonDirectory` (#214).
     this.facetPlanner = new FacetQueryPlanner(taxonomy, namePerson);
   }
 
@@ -42,12 +38,6 @@ export class MemoryAtlasService {
     const edges = this.edgesFor(nodes, projectId);
     const result = slice(projectId, nodes, edges);
     if (edges.length === 0) {
-      // The node budget is spent before any relation becomes visible. It is not a rare shape:
-      // every edge of a frame-sourced projection starts at an episode, and an episode ranks
-      // last on support_count, so `memory graph --limit 8` reported `nodes: 8, edges: 0` on a
-      // project that reports `nodes: 19, edges: 24` at `--limit 20`. An edgeless scatter is a
-      // wrong answer to "show me this project's graph", so the fact goes in `warnings` — the
-      // field that exists for it — rather than being inferred from an empty array.
       const listed = this.store.listEdges(projectId);
       const available = this.safeEdges(listed.edges, projectId).length;
       if (available > 0) {
@@ -87,8 +77,6 @@ export class MemoryAtlasService {
     const seedNodeIds = [...new Set([...(target.nodeIds ?? []), ...(options.seedNodeIds ?? [])])];
     const hasExplicitSeeds = seedNodeIds.length > 0;
     let nodes = this.store.searchFaceted(query, projectId, limit, {
-      // A canonical seed is an identity anchor, not a temporal fact. Apply
-      // time constraints after traversing to evidence-bearing nodes.
       from: hasExplicitSeeds ? undefined : compiled.range?.from, to: hasExplicitSeeds ? undefined : compiled.range?.to, memoryKinds: compiled.memoryKinds,
       keywords: seedNodeIds.length ? [] : compiled.tokens,
       targetNodeIds: seedNodeIds.length ? seedNodeIds : undefined,
@@ -303,8 +291,6 @@ export class MemoryAtlasService {
     truncation?: NonNullable<MemoryAtlasSlice['edgeTruncation']>;
   } {
     const ids = new Set(nodes.map((node) => node.id));
-    // ponytail: seeded traversal needs the complete bounded candidate set for
-    // correctness; unseeded overview/search keeps the small display budget.
     const limit = priorityIds.size > 0 ? 4000 : 60;
     const candidates = this.safeEdges(this.store.listEdgesWithinNodes(projectId, [...ids], 4000)
       .filter((edge) => ids.has(edge.source) && ids.has(edge.target)), projectId);
@@ -382,10 +368,6 @@ function chunked<T>(values: T[], size: number): T[][] {
 }
 function slice(projectId: string, nodes: MemoryAtlasNode[], edges: MemoryAtlasEdge[], query?: string): MemoryAtlasSlice { return { version: MEMORY_ATLAS_PROJECTION_NAME, projectId, query, nodes, edges, nextActions: nodes.slice(0, 5).map((node) => ({ label: `Inspect ${node.label}`, tool: 'cogmem_graph_node', args: { id: node.id, projectId } })), warnings: [] }; }
 function facetsForPlan(plan: FacetQueryPlan): NonNullable<MemoryAtlasSlice['facets']> {
-  const labelled = plan.facets.map((facet) => {
-    const productFacet = productFacetFor(facet.type, facet.value);
-    return productFacet ? { ...facet, productFacet } : { ...facet, internal: true };
-  });
   return {
     planner: {
       intent: plan.intent,

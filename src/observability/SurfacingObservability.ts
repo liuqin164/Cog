@@ -1,19 +1,3 @@
-/**
- * The surfacing feedback gate, as counts (#239).
- *
- * The kernel's surfacing query returns candidates and withheld entries but persists neither. So this
- * face reads the two records that already exist: the owner's reactions in `memory_events`, and the
- * shell's `emergence_decision` / `emergence_consumed` / `emergence_run` rows in
- * `shell-events.jsonl` and its rotated `.1` generation. It writes nothing, adds no event and
- * leaves `SurfacingCandidates` / `SurfacingFeedback` untouched.
- *
- * `attempted` is consumed minus held for absence: the shell consumes a candidate before deciding
- * whether anyone is there, and the `emergence_accumulated` row is the one it put in the away queue
- * instead of speaking. A `run_error` after consumption is not a surfaced reply, so `surfaced`
- * counts only the run rows the shell marked successful. A gate count can exceed the withheld total
- * because one entry may fail both the channel and occasion gates; that overlap is the point of
- * counting by gate.
- */
 import { readFileSync } from 'node:fs';
 
 import type Database from 'bun:sqlite';
@@ -26,7 +10,6 @@ import {
 
 export const SURFACING_OBSERVABILITY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** The gates the emergence trace names, plus the shell's own due-instant filter. */
 export const SURFACING_OBSERVABILITY_GATES = [
   'keychain',
   'policy',
@@ -49,18 +32,13 @@ export interface SurfacingObservability {
   window: { from: number; to: number; windowMs: number };
   counts: {
     decisions: number;
-    /** Every kernel result: returned candidates, first-class withheld entries, and shell-excluded ones. */
     considered: number;
     candidates: number;
     withheld: number;
     excluded: number;
-    /** Consumed and not held for absence. */
     attempted: number;
-    /** Attempted and ended in a successful run. */
     surfaced: number;
-    /** Attempted but the run errored, aborted or hit budget. */
     runFailed: number;
-    /** Consumed while the owner was away, so queued rather than spoken. */
     held: number;
     engaged: number;
     ignored: number;
@@ -139,8 +117,6 @@ function readTrace(tracePath: string | undefined, projectId: string | undefined,
   const gates = new Map<SurfacingObservabilityGate, number>();
   if (!tracePath) return { counts, gates: [], readable: false };
 
-  let readable = false;
-  // The shell rotates one generation to `.1`, so a seven-day window can span two files.
   for (const path of [`${tracePath}.1`, tracePath]) {
     let raw: string;
     try {
@@ -148,14 +124,12 @@ function readTrace(tracePath: string | undefined, projectId: string | undefined,
     } catch {
       continue;
     }
-    readable = true;
     for (const line of raw.split('\n')) {
       if (!line) continue;
       let entry: TraceEntry;
       try {
         entry = JSON.parse(line) as TraceEntry;
       } catch {
-        // The shell's trace is damage-tolerant; one torn line must not hide the rest.
         continue;
       }
       if (typeof entry.at !== 'number' || entry.at < from || entry.at > to) continue;

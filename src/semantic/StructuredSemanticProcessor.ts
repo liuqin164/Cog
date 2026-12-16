@@ -11,8 +11,6 @@ export class StructuredSemanticProcessor {
   constructor(private readonly generate: StructuredFrameGenerator, private readonly taxonomy?: MemoryTaxonomy) {}
 
   async process(input: StructuredSemanticProcessorInput): Promise<MemoryFrameV1> {
-    // Normalise before validating: one word outside the vocabulary must not
-    // cost the whole reading (see normalizeFrameRelations).
     const allowed = new Set(input.events.map((event) => event.eventId));
     const result = validateMemoryFrame(normalizeFrameEvidence(normalizeFrameRelations(await this.generate(input)), allowed), { taxonomy: this.taxonomy });
     if (!result.valid || !result.frame) throw new Error(`invalid_memory_frame_output:${result.errors.join(',')}`);

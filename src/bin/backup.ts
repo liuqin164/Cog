@@ -60,7 +60,6 @@ async function main(): Promise<void> {
   if (command === 'restore') {
     const bundlePath = requireString(args, 'bundle');
     const targetDb = requireString(args, 'db');
-    // Restore does not open a kernel: it stages the bundle, verifies its counts, then moves it into place.
     const result = restoreBrainBundle(bundlePath, targetDb, { overwrite: args.overwrite === true });
     printCliJson('backup.restore', result, { outExempt: true });
     return;

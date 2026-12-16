@@ -1,14 +1,3 @@
-/**
- * Channel contract v1 (#166, F12): the one shape a shell and a channel share.
- *
- * A channel is registered once, at connection setup, with an occasion binding, the accounts it
- * carries, and its reachability/interruptibility. Messages come in through `ingest`; surfacing goes
- * out through `deliver` with one of three strengths. The occasion is always the one F8's registry
- * issued for the channel — a caller's declaration is recorded only so a mismatch is visible.
- *
- * The contract is `docs/channel-contract.md`, held by `__tests__/channel-contract.contract.test.ts`.
- * The first implementation is the shell's local terminal channel (`shell/src/channels/terminal.ts`).
- */
 import {
   OCCASIONS,
   OccasionScope,
@@ -16,37 +5,29 @@ import {
   type Occasion,
 } from '../occasion/index.js';
 
-/** Bump when a field, value, rule or error meaning changes incompatibly. */
 export const CHANNEL_CONTRACT_VERSION = 1;
 
-/** The version field carried by every contract result. Format is frozen by the contract test. */
 export function channelContractVersionTag(version = CHANNEL_CONTRACT_VERSION): string {
   return `channel_contract.v${version}`;
 }
 
 export const CHANNEL_CONTRACT_VERSION_TAG = channelContractVersionTag();
 
-/** The three surfacing strengths, most to least intrusive. Frozen. */
 export const CHANNEL_SURFACING_STRENGTHS = ['proactive', 'incidental', 'silence'] as const;
 export type ChannelSurfacingStrength = (typeof CHANNEL_SURFACING_STRENGTHS)[number];
 
-/** Whether the channel can carry a message now. Frozen. */
 export const CHANNEL_REACHABILITY_STATES = ['online', 'offline'] as const;
 export type ChannelReachability = (typeof CHANNEL_REACHABILITY_STATES)[number];
 
-/** The owner's coarse activity signal on this channel. Frozen. */
 export const CHANNEL_OWNER_ACTIVITY = ['active', 'idle', 'away'] as const;
 export type ChannelOwnerActivity = (typeof CHANNEL_OWNER_ACTIVITY)[number];
 
-/** How much the channel may interrupt. Frozen. */
 export const CHANNEL_INTERRUPTIBILITY = ['high', 'normal', 'low'] as const;
 export type ChannelInterruptibility = (typeof CHANNEL_INTERRUPTIBILITY)[number];
 
-/** Who a channel account belongs to. Frozen. */
 export const CHANNEL_ACCOUNT_ROLES = ['owner', 'other'] as const;
 export type ChannelAccountRole = (typeof CHANNEL_ACCOUNT_ROLES)[number];
 
-/** The four faces this contract covers. Frozen. */
 export const CHANNEL_FACES = ['message-in', 'surfacing-out', 'presence', 'identity'] as const;
 
 export const CHANNEL_REGISTRATION_FIELDS = [
@@ -97,18 +78,14 @@ export const CHANNEL_PRESENCE_FIELDS = [
 export const CHANNEL_DECISION_TRACE_FIELDS = ['version', 'reason', 'steps'] as const;
 export const CHANNEL_DECISION_STEP_FIELDS = ['rule', 'outcome', 'detail'] as const;
 
-/** The occasion trace outcomes. Frozen; same meanings as F8's table. */
 export const CHANNEL_TRACE_OUTCOMES = ['bound', 'unbound', 'mismatch'] as const;
 export type ChannelTraceOutcome = (typeof CHANNEL_TRACE_OUTCOMES)[number];
 
-/** What `deliver` did. Frozen. */
 export const CHANNEL_DELIVERY_OUTCOMES = ['delivered', 'silenced'] as const;
 export type ChannelDeliveryOutcome = (typeof CHANNEL_DELIVERY_OUTCOMES)[number];
 
-/** The face's methods. Frozen. */
 export const CHANNEL_API_METHODS = ['register', 'ingest', 'presence', 'deliver', 'currentChannel'] as const;
 
-/** The refusals this face names. Frozen. */
 export const CHANNEL_ERROR_CODES = [
   'invalid_channel_registration',
   'invalid_channel_message',
@@ -131,7 +108,6 @@ export interface ChannelRegistrationInput {
   interruptibility?: ChannelInterruptibility;
 }
 
-/** An issued registration. Opaque by identity, like F8's binding. */
 export interface ChannelSession {
   readonly contractVersion: string;
   readonly channelId: string;
@@ -161,7 +137,6 @@ export interface ChannelIngressInput {
   accountId: string;
   text: string;
   at?: number;
-  /** Recorded only; the registered binding decides. */
   declaredOccasion?: string;
 }
 
@@ -182,9 +157,7 @@ export interface ChannelSurfacingInput {
   candidateId: string;
   strength: ChannelSurfacingStrength;
   text?: string;
-  /** Why the router chose this strength; carried into the trace. */
   reason?: string;
-  /** Recorded only; the registered binding decides. */
   declaredOccasion?: string;
 }
 
@@ -233,13 +206,6 @@ function requireText(value: unknown, code: ChannelErrorCode, field: string): str
   return text;
 }
 
-/**
- * The channel registry and its four faces.
- *
- * `register` is the only way to obtain a session the contract honours. A session issued for a
- * channel resolves to that channel's current registration, so re-registering replaces the accounts
- * and occasion an older session sees. Presence is in-process state, like F8's binding registry.
- */
 export class ChannelContract {
   private readonly issued = new WeakSet<ChannelSession>();
   private readonly sessions = new Map<string, ChannelSession>();

@@ -13,11 +13,6 @@ interface TraceEventRow {
 }
 
 export class TraceStore {
-  /**
-   * A read-only store never initializes the schema and refuses every write. The observatory opens
-   * the database `readonly: true` and may not create the table it is about to read (#206); a
-   * factory makes that promise explicit instead of relying on the caller not to call `initSchema`.
-   */
   static readOnly(db: Database): TraceStore {
     return new TraceStore(db, { readonly: true });
   }
@@ -74,13 +69,6 @@ export class TraceStore {
     );
   }
 
-  /**
-   * Keep the newest `maxRows` events and delete the rest.
-   *
-   * The trace is append-only by nature and nothing else trims it, so without this the table the
-   * observatory lists grows without bound. One statement; the writer that owns the retention policy
-   * runs it in the background of its own appends rather than on every recall.
-   */
   pruneToLimit(maxRows: number): number {
     this.assertWritable();
     const result = this.db.prepare(`
@@ -124,13 +112,6 @@ export class TraceStore {
     return rows.map((row) => this.mapRow(row));
   }
 
-  /**
-   * Walk `parent_event_id` from `eventId` up to the root.
-   *
-   * `limit` is the display layer's payload bound, not a traversal rule: the chain keeps the nearest
-   * `limit` events (the leaf side) and is returned root-first like the unbounded call. Callers that
-   * need the full chain omit it, which is what `TraceQuery.decisionChain` does.
-   */
   getDecisionChain(eventId: string, limit?: number): TraceEvent[] {
     const max = limit === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(limit));
     const chain: TraceEvent[] = [];

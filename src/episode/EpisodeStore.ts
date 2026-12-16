@@ -125,9 +125,6 @@ export class EpisodeStore {
     const exact = this.findActiveEpisodeRow(projectId, sessionId, sourceAgent, conversationThreadId);
     if (exact) return mapEpisode(exact);
 
-    // Episodes created before source/thread scoping have both fields unset. Reuse
-    // only that legacy shape so an upgrade does not split an in-flight episode or
-    // merge modern episodes that already carry explicit ownership metadata.
     if (!sourceAgent && !conversationThreadId) return undefined;
     const legacy = this.db.prepare(`
       SELECT * FROM memory_episodes
@@ -1006,7 +1003,6 @@ export class EpisodeStore {
   }
 
   private initializeSchemaUnsafe(): void {
-    // Migration 22 is authoritative. This keeps direct store construction compatible in tests and embeddings.
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS memory_episodes (
         episode_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, session_id TEXT NOT NULL, source_agent TEXT,

@@ -21,10 +21,6 @@ export interface SnapshotImporterOptions {
   expectedEmbeddingDimension: number;
 }
 
-/**
- * Read the framing without importing. The nightly snapshot's verification opens the embedded
- * database, and the bundle writer reuses the bytes; both need the same parse the importer uses.
- */
 export function readSnapshotFile(snapshotPath: string): { header: SnapshotHeader; dbBytes: Buffer } {
   const bytes = readFileSync(snapshotPath);
   if (bytes.byteLength < 5) throw new SnapshotVersionError('truncated');

@@ -8,7 +8,6 @@ import type { BeliefRecord, MemoryEvent } from '../types/index.js';
 import type { ChannelBinding, Occasion } from '../occasion/index.js';
 import type { StrategyRetrievalPolicy } from '../strategy/StrategyCapsule.js';
 import type { AgentRecallIntent, AgentRecallQueryPlan } from './AgentRecallQueryCompiler.js';
-import type { RecallDecisionTrace, RecallTraceSuppression } from '../observability/RecallDecisionTrace.js';
 export const TOOL_OBSERVATION_TRUST = 'tool_observation' as const;
 export const TOOL_OBSERVATION_WHY_MATCHED = 'tool observation (untrusted)';
 export const TOOL_OBSERVATION_PROMOTED_KEY = 'toolObservationPromoted';

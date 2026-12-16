@@ -1,6 +1,3 @@
-// ============================================
-// IntentParser - 意图解析器（轻量级规则/正则）
-// ============================================
 
 import type { QueryIR, IntentType, QuerySemanticHints, TemporalConstraint, SpatialConstraint } from '../types/query-ir.js';
 
@@ -83,7 +80,6 @@ export class IntentParser {
     for (const [kw, constraint] of Object.entries(TEMPORAL_KEYWORDS)) {
       if (query.includes(kw.toLowerCase())) return constraint;
     }
-    // 尝试解析具体日期（YYYY-MM-DD）
     const dateMatch = query.match(/(\d{4}-\d{2}-\d{2})/);
     if (dateMatch) {
       const ts = new Date(dateMatch[1]).getTime();
@@ -94,20 +90,16 @@ export class IntentParser {
 
   private static extractSpatial(query: string): SpatialConstraint {
     const result: SpatialConstraint = {};
-    // 提取项目ID（project:xxx）
     const projectMatch = query.match(/project[:：]\s*([\w.-]+)/i);
     if (projectMatch) result.projectId = projectMatch[1];
-    // 提取文件类型（.ts, .js）
     const extMatch = query.match(/\.(\w+)$/);
     if (extMatch) result.fileType = extMatch[1];
     return result;
   }
 
   private static extractConstraints(query: string, entities: string[]): { mustMatch: string[]; shouldMatch: string[] } {
-    // 引号内容为硬约束
     const quoted = query.match(/["「『]([^"」』]+)["」』]/g) || [];
     const mustMatch = quoted.map(q => q.replace(/["「」『』]/g, ''));
-    // 其他实体为软约束
     const shouldMatch = entities.filter(e => !mustMatch.includes(e));
     return { mustMatch, shouldMatch };
   }

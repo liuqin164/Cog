@@ -66,7 +66,6 @@ function classifyTurnRelationBase(input: string | TurnClassificationContext): Tu
   const context = typeof input === 'string' ? { currentUserText: input } : input;
   const text = String(context.currentUserText || '').trim();
   const previousAssistant = String(context.previousAssistantText || '').trim();
-  const signals: string[] = [];
 
   if (SHORT_ACCEPT.test(text) && previousAssistant) {
     if (ASSISTANT_PROPOSAL.test(previousAssistant)) {
@@ -134,7 +133,6 @@ export function classifyAssistantRelation(text: string, role: string = 'assistan
   return 'assistant_response';
 }
 
-/** Background-only semantic review. The reviewer can suggest classification fields but cannot mutate memory. */
 export async function classifyTurnRelationHybrid(
   context: TurnClassificationContext,
   reviewer?: TurnRelationAdvisoryReviewer,
@@ -143,11 +141,6 @@ export async function classifyTurnRelationHybrid(
   return (await classifyTurnRelationHybridTrace(context, reviewer, episodeTypes)).finalDecision;
 }
 
-/**
- * `episodeTypes` is the project's `[taxonomy] episode_kinds` when it declared one, else the shipped nine (#184).
- * A reviewer is a producer of kinds, and it may only name one the project declares; anything else keeps the
- * deterministic classification, which is the same fallback the closed union used to give.
- */
 export async function classifyTurnRelationHybridTrace(
   context: TurnClassificationContext,
   reviewer?: TurnRelationAdvisoryReviewer,

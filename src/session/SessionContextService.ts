@@ -30,7 +30,6 @@ export interface SessionDigestInput {
   agentId: string;
   sessionId: string;
   previousSessionId?: string;
-  /** How many recent turns stay verbatim. */
   tailTurns?: number;
 }
 

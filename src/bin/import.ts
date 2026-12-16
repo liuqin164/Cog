@@ -3,9 +3,6 @@ import { emitRefusalDocument } from './RefusalDocument.js';
 import { assertCliArgs } from './CliArgs.js';
 import { runHermesImport, runOpenClawImport } from './import-support.js';
 
-// One command, one host argument. The two entry points this replaces were identical
-// apart from the host name, including a duplicated thirty-eight-entry flag list, and
-// both shipped as their own `cogmem-import-*` bin.
 const USAGE = [
   'Usage: cogmem import <openclaw|hermes> [--workspace <dir>] [--project <id>]',
   '                    [--db <memory.db>|--config <config.toml>] [--skill <SKILL.md>...]',
@@ -27,8 +24,6 @@ assertCliArgs(process.argv.slice(2), {
 const [host, ...rest] = process.argv.slice(2);
 const run = HOSTS[host as keyof typeof HOSTS];
 if (!run) {
-  // Not a help request: a named host that is not one of the two is a mistake, and exit 0 there
-  // would read as "imported nothing, successfully".
   console.error(`Unknown import host: ${host ?? '(none)'} — use openclaw or hermes.\n${USAGE}`);
   process.exit(1);
 }

@@ -1,14 +1,8 @@
-// ============================================
-// 神经元类 - 核心数据结构
-// ============================================
 
 import type { Neuron, NeuronMetadata, NeuronCoordinates, Synapse } from '../types/index.js';
 import { HashUtils } from '../utils/hash.js';
 
 export class NeuronFactory {
-  /**
-   * 创建新神经元
-   */
   static create(
     content: string,
     prevHash: string,
@@ -33,16 +27,10 @@ export class NeuronFactory {
     };
   }
 
-  /**
-   * 验证神经元完整性
-   */
   static verify(neuron: Neuron): boolean {
     return HashUtils.verifyNeuronHash(neuron);
   }
 
-  /**
-   * 标记神经元为可疑状态
-   */
   static markSuspect(neuron: Neuron): Neuron {
     return {
       ...neuron,
@@ -53,9 +41,6 @@ export class NeuronFactory {
     };
   }
 
-  /**
-   * 激活神经元（更新 lastActivated 时间戳）
-   */
   static activate(neuron: Neuron): Neuron {
     return {
       ...neuron,

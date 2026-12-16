@@ -1,21 +1,4 @@
 import { socialTurnResources } from '../config/LanguagePacks.js';
-/**
- * Social-turn gating: does this message carry anything to look up?
- *
- * The judgement is about content, not phrasing. Chinese small talk has unbounded variants — 这次谢谢你啦,
- * 太感谢了, 辛苦了, 麻烦你了, 不客气, 好的收到, 嗯嗯, 回头聊 — so a list of complete phrases always leaks.
- * What can be listed are the two ends: the fillers to strip (thanks, greetings, acknowledgements,
- * apologies, farewells, particles) and the cues that prove there is something to find (entities,
- * numbers, dates, content questions, memory cues, task verbs). Strip the fillers, then let the
- * residue decide: empty residue is small talk, a cue in the residue is a real turn, anything else is
- * the grey zone the caller handles with a relevance floor.
- *
- * This file is the canonical source: `ContextCortex` and `AgentMemoryBackend` classify with it
- * (`social` intent, no layers), and the callers that need the residue share this vocabulary.
- *
- * Fail-open by construction, because the costs are asymmetric: suppressing a real question is an
- * incident, injecting one extra pleasantry is not. Anything the residue cannot disprove stays real.
- */
 
 const SKIPPABLE = /[\s\p{P}\p{S}]/u;
 
@@ -23,11 +6,6 @@ function isPunctuationOnly(text: string): boolean {
   return /^[\s\p{P}\p{S}]*$/u.test(text);
 }
 
-/**
- * Longest-match segmentation over the filler vocabulary, with backtracking, so a word is only
- * removed when the whole message can be covered by fillers. 「好看」 therefore survives (看 is not a
- * filler) while 「这次谢谢你啦」 dissolves completely — the property that makes a token list safe here.
- */
 function fillerSpans(text: string, fillerTokens: readonly string[]): Array<{ start: number; end: number }> {
   const lowered = text.toLowerCase();
   const length = text.length;
@@ -36,8 +14,6 @@ function fillerSpans(text: string, fillerTokens: readonly string[]): Array<{ sta
   reachable[0] = true;
   for (let index = 0; index < length; index += 1) {
     if (!reachable[index]) continue;
-    // Punctuation, symbols and spaces are not content: a comma between two fillers must not turn
-    // 「好的，就这样吧」 into a turn with a residue.
     if (SKIPPABLE.test(text[index]!)) {
       reachable[index + 1] = true;
       from[index + 1] = index;
@@ -60,9 +36,6 @@ function fillerSpans(text: string, fillerTokens: readonly string[]): Array<{ sta
     }
     return spans.reverse();
   }
-  // A message with real content in it cannot be covered by fillers, and that is the normal case.
-  // Longest-match from the left still removes the fillers around it; being greedy can only leave a
-  // filler behind, never eat a content word, which is the direction this gate is allowed to fail in.
   const greedy: Array<{ start: number; end: number }> = [];
   let index = 0;
   while (index < length) {
@@ -80,7 +53,6 @@ function fillerSpans(text: string, fillerTokens: readonly string[]): Array<{ sta
   return greedy;
 }
 
-/** The message with its social fillers removed, and the cue that survived, if any. */
 export function socialTurnResidue(text: string, language?: string): { residue: string; cue?: string } {
   const resource = socialTurnResources(language);
   const spans = fillerSpans(text, resource.fillerTokens);
@@ -95,14 +67,6 @@ export function socialTurnResidue(text: string, language?: string): { residue: s
   return cue === undefined ? { residue } : { residue, cue };
 }
 
-/**
- * Whether the turn is an acknowledgement pointing back at what is already on the table.
- *
- * 「好的，就按上次那个方案」 refers to the conversation, not to history: it should stay in the session
- * layer instead of dredging every past plan. The test is deliberately narrow — the only cue may be a
- * back-reference, and nothing new (number, date, latin entity, task verb) may come with it — so
- * 「上次部署时间改了吗」 remains a real question and keeps normal recall.
- */
 
 export function isContinuationReference(text: string, language?: string): boolean {
   const resource = socialTurnResources(language);
@@ -115,11 +79,6 @@ export function isContinuationReference(text: string, language?: string): boolea
 
 export type SocialTurnVerdict = 'social' | 'real' | 'grey';
 
-/**
- * `social` — nothing but fillers is left, so there is nothing to look up.
- * `real`   — a cue survived, so the turn is about something.
- * `grey`   — words are left that prove nothing either way; the caller decides with a relevance floor.
- */
 export function classifySocialTurn(text: string, language?: string): SocialTurnVerdict {
   const { residue, cue } = socialTurnResidue(text, language);
   if (cue !== undefined) return 'real';
@@ -127,7 +86,6 @@ export function classifySocialTurn(text: string, language?: string): SocialTurnV
   return 'grey';
 }
 
-/** Whether the turn is pure small talk — the verdict that suppresses recall entirely. */
 export function isSocialTurn(text: string, language?: string): boolean {
   return classifySocialTurn(text, language) === 'social';
 }

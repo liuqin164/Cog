@@ -56,11 +56,8 @@ export interface MemoryAtlasNode {
   activation: number;
   score: number;
   evidenceCount: number;
-  /** Total source evidence known for this node. */
   evidenceTotal: number;
-  /** Number of evidence records returned in this response. */
   evidenceReturned?: number;
-  /** Bounded first-hop raw evidence locators for agent-facing graph search/explore responses. */
   evidence?: MemoryAtlasEvidence[];
 }
 
@@ -72,9 +69,7 @@ export interface MemoryAtlasMatchedFacet {
   label: string;
   nodeId: string;
   relation: string;
-  /** Present only when this entrance is one of the six product facets. */
   productFacet?: ProductFacet;
-  /** True for an entrance that is not one of the six: storage-only vocabulary. */
   internal?: boolean;
 }
 

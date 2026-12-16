@@ -33,7 +33,6 @@ export const MEMORY_FRAME_JSON_SCHEMA = {
     revisionId: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.id, pattern: NON_WHITESPACE_PATTERN }, revisionNumber: { type: 'integer', minimum: 1 }, supersedesFrameId: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.id, pattern: NON_WHITESPACE_PATTERN },
     title: { type: 'string', maxLength: MEMORY_FRAME_LIMITS.text }, summary: { type: 'string', maxLength: MEMORY_FRAME_LIMITS.text }, confidence: { type: 'number', minimum: 0, maximum: 1 },
     evidenceEventIds: { type: 'array', minItems: 1, maxItems: MEMORY_FRAME_LIMITS.evidence, items: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.id, pattern: NON_WHITESPACE_PATTERN } },
-    // One list of kinds, read from the taxonomy (#132) rather than restated here.
     episodeKind: { type: 'string', enum: DEFAULT_TAXONOMY.episodeKinds.map((kind) => kind.id) },
     nodes: { type: 'array', minItems: 1, maxItems: MEMORY_FRAME_LIMITS.nodes, items: { type: 'object', additionalProperties: false, required: ['frameNodeId','dimension','label','confidence','evidenceEventIds'], properties: { frameNodeId: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.id, pattern: NON_WHITESPACE_PATTERN }, dimension: { type: 'string', enum: MEMORY_DIMENSIONS }, label: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.text, pattern: NON_WHITESPACE_PATTERN }, description: { type: 'string', maxLength: MEMORY_FRAME_LIMITS.text }, aliases: { type: 'array', maxItems: MEMORY_FRAME_LIMITS.aliases, items: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.alias, pattern: NON_WHITESPACE_PATTERN } }, canonicalHint: { type: 'object', additionalProperties: false, properties: { nodeId: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.id, pattern: NON_WHITESPACE_PATTERN }, canonicalLabel: { type: 'string', maxLength: MEMORY_FRAME_LIMITS.text }, confidence: { type: 'number', minimum: 0, maximum: 1 } } }, confidence: { type: 'number', minimum: 0, maximum: 1 }, evidenceEventIds: { type: 'array', minItems: 1, maxItems: MEMORY_FRAME_LIMITS.evidence, items: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.id, pattern: NON_WHITESPACE_PATTERN } } } } },
     relations: { type: 'array', maxItems: MEMORY_FRAME_LIMITS.relations, items: { type: 'object', additionalProperties: false, required: ['sourceFrameNodeId','relationType','targetFrameNodeId','confidence','evidenceEventIds'], properties: { sourceFrameNodeId: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.id, pattern: NON_WHITESPACE_PATTERN }, relationType: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.id, pattern: NON_WHITESPACE_PATTERN }, targetFrameNodeId: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.id, pattern: NON_WHITESPACE_PATTERN }, confidence: { type: 'number', minimum: 0, maximum: 1 }, evidenceEventIds: { type: 'array', minItems: 1, maxItems: MEMORY_FRAME_LIMITS.evidence, items: { type: 'string', minLength: 1, maxLength: MEMORY_FRAME_LIMITS.id, pattern: NON_WHITESPACE_PATTERN } }, validFrom: { type: 'number' }, validTo: { type: 'number' } } } },
@@ -49,8 +48,6 @@ export const MEMORY_FRAME_JSON_SCHEMA = {
 export function memoryFrameJsonSchema(options: { allowEmptyEvidence?: boolean; taxonomy?: MemoryTaxonomy } = {}): Record<string, unknown> {
   if (!options.allowEmptyEvidence && !options.taxonomy) return MEMORY_FRAME_JSON_SCHEMA as unknown as Record<string, unknown>;
   const schema = structuredClone(MEMORY_FRAME_JSON_SCHEMA) as any;
-  // A project's own vocabulary has to pass this schema too, or a custom kind would be rejected by the very
-  // validation that is supposed to accept it (#132).
   if (options.taxonomy) schema.properties.episodeKind.enum = options.taxonomy.episodeKinds.map((kind) => kind.id);
   if (!options.allowEmptyEvidence) return schema as Record<string, unknown>;
   schema.properties.evidenceEventIds.minItems = 0;
@@ -60,15 +57,6 @@ export function memoryFrameJsonSchema(options: { allowEmptyEvidence?: boolean; t
   return schema;
 }
 
-/**
- * Why a value is not a frame, in one word per defect.
- *
- * `isMemoryFrame` answers yes or no, and a no is what the pipeline used to
- * report — leaving a reading model's mistake indistinguishable from a
- * truncated answer (measured on the box: the model returned every required key
- * with `processor` as a string, and the log said only
- * `invalid_memory_frame_shape`).
- */
 export function memoryFrameShapeError(value: unknown): string | undefined {
   if (!value || typeof value !== 'object') return 'not_an_object';
   const frame = value as Partial<MemoryFrameV1>;
@@ -100,11 +88,6 @@ export function memoryFrameShapeError(value: unknown): string | undefined {
   const processor = frame.processor;
   if (processor === undefined || processor === null) return 'processor_missing';
   if (typeof processor !== 'object' || Array.isArray(processor)) return `processor_not_object:${typeof processor}`;
-  // The processor bag is provenance the pipeline overwrites with its own
-  // (worker: `{...frame.processor, ...resolveProviderConfig(), promptVersion,
-  // generatedAt}`), so a key the model invented there costs nothing — while
-  // rejecting it cost a whole frame on the box
-  // (`invalid_memory_frame_shape:processor_has_unknown_key`).
   const promptVersion = (processor as { promptVersion?: unknown }).promptVersion;
   if (typeof promptVersion !== 'string' || !promptVersion.trim()) return 'processor_promptVersion_missing';
   if (!Number.isFinite((processor as { generatedAt?: unknown }).generatedAt)) return 'processor_generatedAt_missing';

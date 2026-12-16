@@ -22,8 +22,6 @@ export class BeliefStore {
     verified_fact: 1.0,
     external_tool: 0.9,
     user_input: 0.85,
-    // A deterministic rule over the owner's ledger is not a model claim, but it is not the
-    // owner's own words either; it sits between the two.
     rule_extraction: 0.7,
     llm_inference: 0.55
   };
@@ -447,11 +445,6 @@ export class BeliefStore {
     return { belief, decision };
   }
 
-  /**
-   * The owner's correction is final for a single-valued claim: any active row with the same
-   * canonical key other than the correction's new row is superseded, regardless of the strength
-   * comparison `upsert` would otherwise apply. History stays; only the current row changes.
-   */
   supersedeActiveForCorrection(canonicalKey: string, projectId: string, supersededById: string, now: number): number {
     const result = this.db.prepare(`
       UPDATE beliefs
@@ -790,14 +783,6 @@ export class BeliefStore {
     return (a.normalized || a.raw) === (b.normalized || b.raw);
   }
 
-  /**
-   * When the event behind a claim happened, or `undefined` when it is not here.
-   *
-   * A belief's `validFrom` has to be the episode's time, not the moment it was
-   * projected: republishing an old frame would otherwise make a stale preference look
-   * newer than the one that replaced it, and the supersession rule would then pick the
-   * stale one.
-   */
   eventOccurredAt(eventId: string | undefined): number | undefined {
     if (!eventId) return undefined;
     const row = this.db.prepare(`SELECT occurred_at FROM memory_events WHERE event_id=?`)
@@ -805,15 +790,6 @@ export class BeliefStore {
     return typeof row?.occurred_at === 'number' ? row.occurred_at : undefined;
   }
 
-  /**
-   * Whether an event exists in this project, i.e. whether a belief may name it as
-   * evidence.
-   *
-   * `attachEvidence` refuses an event outside the belief's scope, and it does so inside
-   * `upsert`'s transaction — so an unvetted id does not weaken the provenance, it throws
-   * away the whole belief. A frame can outlive the event it was read from (a forget, a
-   * prune), which makes this a real case and not a defensive one.
-   */
   eventInProject(eventId: string | undefined, projectId?: string): boolean {
     if (!eventId) return false;
     const row = this.db.prepare(`SELECT COALESCE(project_id,'') AS scope FROM memory_events WHERE event_id=?`)
@@ -821,12 +797,6 @@ export class BeliefStore {
     return Boolean(row) && (row?.scope ?? '') === (projectId ?? '');
   }
 
-  /**
-   * The active row that already carries this claim, if one does.
-   *
-   * The frame projection runs once per publication and must not pile up duplicates:
-   * `upsert` treats a same-value restatement as a coexistence and inserts another row.
-   */
   findActiveEquivalent(candidate: BeliefCandidate): BeliefRecord[] {
     const key = this.toCanonicalKey(candidate.subject, candidate.predicate, candidate.scope, candidate.canonicalKeyDiscriminator);
     return this.findByCanonicalKey(key, candidate.projectId ?? '')
@@ -842,26 +812,12 @@ export class BeliefStore {
     ));
   }
 
-  /**
-   * The identity of a claim.
-   *
-   * A `discriminator` makes the claim multi-valued: `张三 FRIEND_OF 李四` and
-   * `张三 FRIEND_OF 王五` are two claims, not one value that replaced another. A
-   * predicate without one is single-valued, which is what lets a preference supersede
-   * the value it replaced (#102).
-   */
   private toCanonicalKey(subject: string, predicate: string, scope: ScopeType, discriminator?: string): string {
     return discriminator === undefined
       ? `${subject}|${predicate}|${scope}`
       : `${subject}|${predicate}|${scope}|${discriminator}`;
   }
 
-  /**
-   * Whether a predicate is a preference.
-   *
-   * One predicate, three sites (revision rule, weight matrix, decay). They had drifted
-   * before: `LIKES` was added to one and the other two still scored it as a fact.
-   */
   private isPreferencePredicate(predicate: string): boolean {
     return predicate.startsWith('preference.');
   }
@@ -1045,10 +1001,6 @@ export class BeliefStore {
       target.predicatePrefix = 'decision.';
       target.expectedValue = 'selected';
     } else if (/(喜欢|讨厌|偏好|prefer|dislike|\blike\b)/i.test(query)) {
-      // A question that says "like" is asking about preferences whatever intent the
-      // caller passed. Host recall passes `recall`, so keying this on
-      // `preference_lookup` alone meant a projected preference could never be reached
-      // from the one path a host actually uses (#102).
       target.predicatePrefix = 'preference.';
       if (/(喜欢|prefer|\blike\b)/i.test(query)) target.expectedValue = 'like';
       if (/(讨厌|dislike|不喜欢)/i.test(query)) target.expectedValue = 'dislike';

@@ -1,10 +1,3 @@
-/**
- * The machine-restorable moving bundle (#196, F19).
- *
- * A bundle is the same `VACUUM INTO` DB copy and sha256 the nightly snapshot uses, with its manifest
- * embedded in front of the bytes. It is deliberately not F9's Markdown archive: that one is for a
- * person to read, this one is for a machine to restore. The contract is `docs/health-backup.md`.
- */
 import { createHash } from 'node:crypto';
 import Database from 'bun:sqlite';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -138,10 +131,6 @@ export class BrainBundle {
   }
 }
 
-/**
- * Restore a bundle without an instance: it needs no source database or config, only the file.
- * `BrainBundle.restoreBundle` delegates here so the CLI can restore into a clean directory.
- */
 export function restoreBrainBundle(
   bundlePath: string,
   targetDbPath: string,
@@ -169,9 +158,6 @@ export function restoreBrainBundle(
   if (existsSync(targetDbPath) && options.overwrite !== true) {
     throw new BrainBundleError('bundle_target_exists', targetDbPath);
   }
-  // Restore into a temporary file first: a bundle whose counts disagree must not leave a
-  // half-written brain at the operator's target, and an overwrite must not destroy the old one
-  // before the new one is known to be complete.
   mkdirSync(dirname(targetDbPath), { recursive: true });
   const stagedPath = join(dirname(targetDbPath), `.restore-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
   try {

@@ -162,8 +162,6 @@ function main(): void {
         scanned: events.length,
         newlyMarked: eventIds.length,
         byKind,
-        // Ids of the events this run stamped, so the operator has a record of what changed. The text itself is never
-        // printed: the mark exists precisely so the value stays out of logs.
         eventIds,
       };
       if (hasFlag('--json')) console.log(JSON.stringify(payload));
@@ -188,11 +186,6 @@ function main(): void {
       existingProjectIds: nonEmptyProjectIds(db, table),
     })).filter((row) => row.fromCount > 0);
     const nonEmpty = new Set(counts.flatMap((row) => row.existingProjectIds));
-    // Rewriting the unscoped id into a named project absorbs rows that were deliberately
-    // recorded with no project. That is only safe while no other named project exists:
-    // when one does, the rewrite would merge two scopes and nothing downstream can undo
-    // it. This guard used to name the host literal `openclaw`, the one target the legacy
-    // default wrote (#207); the danger was never specific to that name.
     if (from === '') {
       for (const projectId of nonEmpty) {
         if (projectId !== to) {
@@ -204,9 +197,6 @@ function main(): void {
     const changed = 0;
     const payload = {
       schemaVersion: 'cogmem.cli.v1',
-      // The `command` field is dot-separated everywhere else a multi-word command reports
-      // (`memory.graph-search`, `strategy.plan`, `snapshot.export`, `dream.tick`); this was the
-      // one that used a space, so a consumer keying on it had to special-case one command.
       command: 'repair.project-scope',
       dbPath,
       dryRun: !apply,

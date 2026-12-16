@@ -13,7 +13,6 @@ import type {
   OrderingConfidence,
   StreamType,
 } from '../types/index.js';
-import { eventsVisibleToAgent } from '../agent/AgentScopeRules.js';
 import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
 import { assertLocalDate, localDateFor, resolveProjectClockContext } from '../utils/LocalDateContext.js';
 
@@ -78,18 +77,6 @@ const MEMORY_EVENT_COLUMNS = `
   occurred_at, payload_json, payload_hash, created_at
 `;
 
-/**
- * How the events a raw-event search matched are ordered.
- *
- * Chronological is for replay and audit: reading a thread back, the order is the
- * point. Relevance is for recall, where the caller wants the event that answers the
- * question and the sequence it sat in is incidental. Ordering every match by
- * `global_seq` made the oldest hit the best hit, so the newest and most apt answer
- * never reached the caller.
- *
- * Declared once. It was written out in full in two files, and a union that means one
- * thing should not have two definitions to drift apart.
- */
 export type RawEventOrder = 'chronological' | 'relevance';
 
 export class EventStore {
@@ -284,14 +271,6 @@ export class EventStore {
     this.rebuildCjkTermsIfNeeded();
   }
 
-  /**
-   * Observe committed appends. Returns the off switch.
-   *
-   * Notified after the transaction commits, so a listener never sees a row that a rollback removed.
-   * A listener that throws is swallowed: the ledger write is already durable and an observer's bug
-   * must not turn it into a caller's error. Only new rows are announced — an import-anchor conflict
-   * returns the row already in the ledger, which was announced when it was written.
-   */
   onAppend(listener: (event: MemoryEvent) => void): () => void {
     this.appendListeners.add(listener);
     return () => {
@@ -306,7 +285,6 @@ export class EventStore {
         try {
           listener(event as MemoryEvent);
         } catch {
-          // Deliberately swallowed; see onAppend().
         }
       }
       return event;
@@ -341,9 +319,6 @@ export class EventStore {
     const threadSeq = input.threadSeq ?? (threadId ? this.getNextThreadSeq(threadId, input.projectId ?? '') : undefined);
     const globalSeq = this.getNextGlobalSeq();
     const createdAt = Date.now();
-    // A caller-provided date is evidence supplied by the caller, never the
-    // clock used to prove a generated date. Compute the clock independently
-    // so generated provenance cannot be forged by self-comparison.
     if (input.localDateSource && input.localDateSource !== 'explicit' && input.localDateSource !== 'legacy_unknown') {
       throw new Error('invalid_local_date_source');
     }
@@ -362,9 +337,6 @@ export class EventStore {
             ? 'generated_host_timezone'
             : 'generated_utc_fallback');
     if (localDateSource === 'explicit' && !input.localDate) throw new Error('explicit_local_date_required');
-    // Resolver validation already covers generated dates. Re-check only data
-    // supplied by a caller so bulk ingestion does not pay the civil-date
-    // round-trip cost twice for every event.
     if (input.localDate) {
       this.assertExplicitLocalDate(localDate, clock.timeZone);
       if (localDateSource === 'explicit' && localDate !== localDateFor(occurredAt, clock.timeZone)) throw new Error('explicit_local_date_timestamp_mismatch');
@@ -476,7 +448,6 @@ export class EventStore {
     const key = `${timeZone}\0${localDate}`;
     if (this.validatedLocalDates.has(key)) return;
     assertLocalDate(localDate, timeZone);
-    // Keep the cache bounded for long-lived import processes.
     if (this.validatedLocalDates.size >= 512) this.validatedLocalDates.clear();
     this.validatedLocalDates.add(key);
   }
@@ -635,11 +606,6 @@ export class EventStore {
     return this.mapRow(row);
   }
 
-  /**
-   * The conversational rows the time-awareness block reads (F2 of #156), reduced to what a time
-   * signal needs: when a turn happened and which side spoke. No payload and no text — the context
-   * block is not a second read path for the ledger's words.
-   */
   listRawEventOccurrences(options: {
     projectId?: string;
     from?: number;
@@ -675,7 +641,6 @@ export class EventStore {
     }));
   }
 
-  /** The most recent conversational row at or before an instant, optionally by speaker. */
   getLatestRawEventOccurrence(options: {
     projectId?: string;
     atOrBefore?: number;
@@ -889,10 +854,6 @@ export class EventStore {
     };
   }
 
-  /**
-   * Stream one project's ledger in chronological order (#307). `queryEvents` pages with OFFSET,
-   * which re-scans the prefix for every page; a decade-size forget or export should read once.
-   */
   *iterateProjectEvents(projectId: string, startTime?: number, endTime?: number): IterableIterator<MemoryEvent> {
     const conditions = [`COALESCE(project_id, '') = ?`];
     const params: Array<string | number> = [projectId];
@@ -977,18 +938,6 @@ export class EventStore {
     return rows.map((row) => row.session_id);
   }
 
-  /**
-   * One thread's events in thread order.
-   *
-   * Two indexed arms instead of one `OR`. The `OR` kept SQLite off
-   * `idx_memory_events_thread_order` — the index built for exactly this read,
-   * and off `idx_memory_events_stream` for the stream-spelled thread — so every
-   * call scanned the whole event table and sorted it in a temp B-tree: 6.5 ms to
-   * return a 60-event thread from a 20k-event store, on a path recall calls once
-   * per returned memory. `project_scope` is the indexed spelling of
-   * `COALESCE(project_id, '')`, which is how every writer stores it and how
-   * `getEventsByStreamId` already reads it.
-   */
   getThreadEvents(
     threadId: string,
     options: {
@@ -1317,8 +1266,6 @@ export class EventStore {
       INSERT OR IGNORE INTO memory_event_cjk_terms (term, event_id, global_seq) VALUES (?, ?, ?)
     `);
     for (const term of this.cjkTermKeys(text)) insertTerm.run(term, event.eventId, event.globalSeq ?? 0);
-    // The term index now covers every row this connection has written, so an
-    // empty two-character answer is final instead of a reason to scan.
     this.db.prepare(`
       INSERT INTO memory_event_fts_state (key, value)
       VALUES ('cjk_indexed_rowid', (SELECT COALESCE(MAX(rowid), 0) FROM memory_events))
@@ -1341,11 +1288,6 @@ export class EventStore {
       this.writeFtsState(maxRowid, ftsCount);
       return;
     }
-    // A short index is expected and permanent: events with no indexable text
-    // (state transitions, boundaries) never get a row, so counting rows against
-    // events can never converge and would re-index the whole database on every
-    // open. The recorded row count is what separates "short by design" from
-    // "truncated", which still has to be repaired.
     if (state !== null && state.rowid === maxRowid && state.ftsRows === ftsCount) return;
 
     const truncated = ftsCount === 0 && eventCount > 0;
@@ -1447,7 +1389,6 @@ export class EventStore {
     })();
   }
 
-  /** Whether every event the ledger holds has already been read for CJK terms. */
   private cjkIndexComplete(): boolean {
     const maxRowid = Number((this.db.prepare(`SELECT COALESCE(MAX(rowid), 0) AS value FROM memory_events`).get() as { value: number } | null)?.value || 0);
     const state = this.readCjkState();
@@ -1482,7 +1423,6 @@ export class EventStore {
     this.writeCjkState(maxRowid, terms);
   }
 
-  /** Capped per-term document count, routed through the search path recall itself uses. */
   countRawEventMatches(token: string, options: { projectId?: string; workspaceId?: string; threadId?: string; cap?: number } = {}): number {
     const cap = Math.max(1, Math.min(options.cap ?? 64, 500));
     const ftsQuery = this.toRawEventFtsQuery(token);
@@ -1502,10 +1442,6 @@ export class EventStore {
       const rows = this.cjkPostingRows(this.rawTextSearchTokens(token), { ...options, orderBy: 'relevance' }, cap);
       if (rows) return rows.length;
     }
-    // Only the cap matters: whether a word is held by three events or by the
-    // whole ledger is a frequency question, not a ranking one. Asking the
-    // ranked search answered it by sorting every match, which is exactly the
-    // cost this check exists to avoid (#243).
     const found = this.db.prepare(`
       SELECT 1 FROM memory_events_fts
       JOIN memory_events e ON e.event_id = memory_events_fts.event_id
@@ -1513,8 +1449,6 @@ export class EventStore {
       LIMIT ?
     `).all(ftsQuery, ...scope.params, cap) as any[];
     if (found.length > 0 || this.encryptionProvider) return found.length;
-    // The index cannot split a CJK run, so the fallback scan is the only
-    // evidence left. It stops at the cap the same way.
     return this.db.prepare(`
       SELECT 1 FROM memory_events_fts
       JOIN memory_events e ON e.event_id = memory_events_fts.event_id
@@ -1531,7 +1465,6 @@ export class EventStore {
 
   private rawEventFtsOrTokens(query: string): string[] {
     const meaningful = this.rawEventFtsTokens(query).filter((token) => !QUERY_STOP_WORDS.has(token));
-    // Every word was a question word; the query still has to search for them.
     return meaningful.length > 0 ? meaningful : this.rawEventFtsTokens(query);
   }
 
@@ -1594,9 +1527,6 @@ export class EventStore {
 
   private rawEventFtsTokens(query: string): string[] {
     return query
-      // A hyphen separates words for the index too: `unicode61` indexes
-      // `CODE-10-7000` as three tokens, so keeping the hyphen here made the
-      // phrase `"CODE-10-7000"` the one query the index could never answer.
       .split(/[^\p{L}\p{N}_]+/u)
       .map((token) => token.trim().replace(/"/g, ''))
       .filter((token) => token.length > 0)
@@ -1731,12 +1661,6 @@ export class EventStore {
     return [...new Set(tokens)].slice(0, 48);
   }
 
-  /**
-   * The events a one-time back-scan looks at (#142): id, role and text, nothing else.
-   *
-   * Narrow on purpose. A repair walks the whole ledger, and handing it the ordinary query surface would invite it to
-   * grow into a second reader with its own ideas about scope.
-   */
   listEventsForSecretBackScan(): Array<{ eventId: string; role: string; text: string }> {
     const rows = this.db.prepare('SELECT event_id, role, payload_json FROM memory_events').all() as Array<{ event_id: string; role: string | null; payload_json: string }>;
     return rows.map((row) => {
@@ -1746,14 +1670,6 @@ export class EventStore {
     });
   }
 
-  /**
-   * Stamp the write-path secret mark onto an existing event (#142), leaving its text untouched.
-   *
-   * The mark has to be byte-for-byte the shape `recordRawEvent` writes, because the reader that withholds the event
-   * reads exactly those fields. Idempotent: an event already carrying the key is left alone and reports false.
-   * `payload_hash` is recomputed because it tracks the payload; `content_hash` is deliberately left alone — it
-   * describes the text, the text is not changing, and rewriting it would change the record's content identity.
-   */
   setEventMetadata(eventId: string, patch: Record<string, unknown>): boolean {
     const row = this.db.prepare('SELECT payload_json FROM memory_events WHERE event_id=?').get(eventId) as { payload_json: string } | null;
     if (!row) return false;
@@ -1805,13 +1721,6 @@ export class EventStore {
     return true;
   }
 
-  /**
-   * Correct the life-sensitivity mark on one event (#164), or clear the correction with `null`.
-   *
-   * The correction is stored beside the write-time findings rather than rewriting them, so clearing
-   * it restores the original judgement. A `daily` correction is an explicit "not sensitive" and wins
-   * over the findings; recall and surfacing read the event every time and hold no cache.
-   */
   correctLifeSensitivity(eventId: string, tier: LifeSensitivityTier | null): boolean {
     const row = this.db.prepare('SELECT payload_json FROM memory_events WHERE event_id=?').get(eventId) as { payload_json: string } | undefined;
     if (!row) return false;
@@ -1843,14 +1752,6 @@ function escapeSqlLike(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
-/**
- * Words that ask rather than say.
- *
- * A question and the statement answering it share the words that carry meaning
- * and nothing else. Left in, "the" and "is" match almost every event, and a
- * loose search returns the whole ledger ranked by how often it says "the".
- * Dropped, the question matches on the words that distinguish it.
- */
 const QUERY_STOP_WORDS = new Set([
   'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'but', 'by', 'can', 'could', 'did', 'do',
   'does', 'for', 'from', 'had', 'has', 'have', 'how', 'i', 'if', 'in', 'is', 'it', 'its', 'me',

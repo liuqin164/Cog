@@ -28,15 +28,6 @@ export class MemoryFrameProjector {
     return this.db.transaction(() => this.rebuildUnsafe(projectId, now, options))();
   }
 
-  /**
-   * Re-project only the frames named here (#110). The per-frame work is the same code a full
-   * rebuild runs, so the two paths cannot drift; the difference is what they touch: supports,
-   * aliases and edges belonging to these frames, not the project's.
-   *
-   * The caller gets the set from the double-stamp scan (`listStaleFrames`) plus active frames
-   * the projection does not carry yet. Cost is k × one frame, independent of how many frames
-   * the project holds — the whole point of splitting this from the nightly batch rebuild.
-   */
   repair(projectId: string, frameIds: readonly string[], now = Date.now(), options: { canonicalDocumentsRebuilt?: boolean } = {}): MemoryFrameProjectionResult {
     const ids = new Set(frameIds.filter(Boolean));
     if (!ids.size) return { frames: 0, nodes: 0, edges: 0, needsReview: 0 };
@@ -73,10 +64,6 @@ export class MemoryFrameProjector {
       for (const row of previous) this.affectedNodeIds.add(row.node_id);
     }
     const staleSupportIds = (scoped
-      // shortcut: `support_source_id` has no index, so this reads the project's frame-edge
-      // supports and filters in SQLite (~0.2 ms per 100 frames measured). Upgrade with an index on
-      // memory_edge_supports(project_id,support_source_id,support_status) if the frame count makes
-      // that read visible next to the per-frame projection.
       ? this.db.prepare(`SELECT support_id FROM memory_edge_supports WHERE project_id=? AND source_authority='memory_frame_projector' AND support_status='active' AND support_source_type='frame' AND support_source_id IN (${framePlaceholders})`).all(projectId, ...frameIdList)
       : this.db.prepare(`SELECT support_id FROM memory_edge_supports WHERE project_id=? AND source_authority='memory_frame_projector' AND support_status='active'`).all(projectId)) as Array<{ support_id: string }>;
     const staleSupportIdList = staleSupportIds.map((row) => row.support_id);
@@ -95,8 +82,6 @@ export class MemoryFrameProjector {
       this.db.prepare(`UPDATE memory_atlas_supports SET status='invalidated', invalidated_at=? WHERE project_id=? AND source_type='frame' AND status='active'`).run(now, projectId);
       if (this.tableExists('memory_atlas_alias_supports')) this.db.prepare(`UPDATE memory_atlas_alias_supports SET status='invalidated', invalidated_at=? WHERE project_id=? AND status='active'`).run(now, projectId);
     }
-    // Resolve only governed/legacy aliases from the stable pre-projection
-    // state. Newly written Frame aliases must not become their own resolver.
     this.rebuildAliasIndex = scoped ? this.loadStableAliasIndex(projectId, frames) : this.loadActiveAliasIndex(projectId);
     const stateFrames = scoped ? [...frames, ...this.framesSharingSubjects(projectId, frames)] : frames;
     const nodeIdsByFrame = new Map(stateFrames.map((frame) => [frame.frameId,
@@ -185,9 +170,6 @@ export class MemoryFrameProjector {
             confidence: transition.confidence, supportCount: 1, status: 'active', evidenceEventIds: transition.evidenceEventIds,
             metadata: { projection: 'memory_atlas.frame.v2', frameId: frame.frameId }, updatedAt: now });
           this.contributeSupport(nodeSnapshots, stateId, frame, transition.evidenceEventIds, { label: transition.to, confidence: transition.confidence, kind: 'state' });
-          // A state is named in words too, so it goes into the same alias index places use (#28). Its id
-          // is a hash, and the only other name for it lived in the frame's transition — which a reader's
-          // cue can never reach. This is what makes `state` resolvable at all.
           this.contributeAlias(aliasSnapshots, projectId, stateId, { dimension: 'state', evidenceEventIds: transition.evidenceEventIds, confidence: transition.confidence }, transition.to);
           if (isCurrentState) this.contributeEdge(edgeSnapshots, projectId, subject, stateId, { sourceFrameNodeId: transition.subjectFrameNodeId, relationType: 'HAS_STATE', targetFrameNodeId: stateId,
             confidence: transition.confidence, evidenceEventIds: transition.evidenceEventIds }, frame, now, currentStateStatus);
@@ -209,8 +191,6 @@ export class MemoryFrameProjector {
     }
     if (scoped) this.invalidateUnsupportedAliases(projectId, now);
     else this.db.prepare(`UPDATE memory_atlas_aliases SET status='invalidated', updated_at=? WHERE project_id=? AND source_frame_id IS NOT NULL AND status='active' AND NOT EXISTS (SELECT 1 FROM memory_atlas_alias_supports s WHERE s.alias_id=memory_atlas_aliases.alias_id AND s.status='active')`).run(now, projectId);
-    // Include legacy canonical documents that received Frame supports, while
-    // preserving counts maintained by older Atlas authorities.
     this.reduceAffectedDocuments(projectId, now);
     reduceMemoryEdges(this.db, staleEdgeIds, now);
     this.rebuildAliasIndex.clear();
@@ -239,20 +219,9 @@ export class MemoryFrameProjector {
     return index;
   }
 
-  /**
-   * The alias index a full rebuild actually resolves against.
-   *
-   * A full rebuild invalidates every frame-backed alias support before it loads the index, so the
-   * join above only keeps aliases whose `source_frame_id` is null. Repair invalidates one frame's
-   * supports, so it must not accidentally start resolving against another frame's aliases; this is
-   * the same set with one query and no project-wide invalidation.
-   */
   private loadStableAliasIndex(projectId: string, frames: MemoryFrameV1[]): Map<string, string[]> {
     const index = new Map<string, string[]>();
     if (!this.tableExists('memory_atlas_alias_supports')) return index;
-    // Only the labels these frames can resolve against: the alias table is per project and grows
-    // with the corpus, while one frame's node set is fixed. Every other key cannot be looked up
-    // by this repair, so loading it would only make the cost scale with the corpus.
     const labelsByDimension = new Map<string, Set<string>>();
     for (const frame of frames) for (const node of frame.nodes) {
       if (node.dimension === 'episode' || node.dimension === 'location' || node.dimension === 'project'
@@ -283,11 +252,6 @@ export class MemoryFrameProjector {
     return index;
   }
 
-  /**
-   * Frames whose state transitions share a subject with the frames being repaired. A subject's
-   * "current state" is decided across every frame that names it, so a bounded repair has to look at
-   * those frames while it decides HAS_STATE — but only those, not the corpus.
-   */
   private framesSharingSubjects(projectId: string, frames: MemoryFrameV1[]): MemoryFrameV1[] {
     const pairs = new Set<string>();
     const labels = new Set<string>();
@@ -318,15 +282,12 @@ export class MemoryFrameProjector {
       .filter((frame): frame is MemoryFrameV1 => Boolean(frame && frame.projectId === projectId && frame.status === 'active'));
   }
 
-  /** Archived frame documents for the nodes this repair touches, not the whole project. */
   private deleteArchivedFrameDocuments(projectId: string): void {
     const ids = [...this.affectedNodeIds];
     const archived: string[] = [];
     for (let offset = 0; offset < ids.length; offset += 400) {
       const chunk = ids.slice(offset, offset + 400);
       const placeholders = chunk.map(() => '?').join(',');
-      // Read by node_id (the primary key) and filter in JS: adding `project_id=` invites a scan of
-      // the project's documents, whose size is the corpus.
       const rows = this.db.prepare(`SELECT node_id,project_id,status,metadata_json FROM memory_atlas_documents WHERE node_id IN (${placeholders})`).all(...chunk) as Array<{ node_id: string; project_id: string; status: string; metadata_json?: string }>;
       const hit = rows.filter((row) => row.project_id === projectId && row.status === 'archived' && frameProjection(row.metadata_json));
       if (!hit.length) continue;
@@ -338,13 +299,10 @@ export class MemoryFrameProjector {
 
   private invalidateUnsupportedAliases(projectId: string, now: number): void {
     if (!this.tableExists('memory_atlas_alias_supports')) return;
-    // Read the aliases through the alias-support index on (project_id,node_id,status) and then
-    // check each by its primary key; `node_id` is not indexed on the alias table itself.
     const candidates = new Set<string>();
     const ids = [...this.affectedNodeIds];
     for (let offset = 0; offset < ids.length; offset += 400) {
       const chunk = ids.slice(offset, offset + 400);
-      // `INDEXED BY`: without the hint SQLite reads the whole project through the reduction index.
       const rows = this.db.prepare(`SELECT DISTINCT alias_id FROM memory_atlas_alias_supports INDEXED BY idx_memory_atlas_alias_support_lookup WHERE project_id=? AND node_id IN (${chunk.map(() => '?').join(',')})`).all(projectId, ...chunk) as Array<{ alias_id: string }>;
       for (const row of rows) candidates.add(row.alias_id);
     }
@@ -353,7 +311,6 @@ export class MemoryFrameProjector {
     for (const aliasId of candidates) if (!activeSupport.get(aliasId)) invalidate.run(now, aliasId);
   }
 
-  /** Invalidate one frame's alias supports through the (project_id,node_id,status) index. */
   private invalidateFrameAliasSupports(projectId: string, frameIds: string[], now: number): void {
     if (!this.tableExists('memory_atlas_alias_supports')) return;
     const ids = [...this.affectedNodeIds];
@@ -382,10 +339,6 @@ export class MemoryFrameProjector {
 
   private nodeId(projectId: string, node: MemoryFrameNode, frame: MemoryFrameV1, now: number): string | undefined {
     if (node.dimension === 'episode') return encodeAtlasNodeId('episode', frame.episodeId, projectId);
-    // A place is keyed by its normalized name rather than by the frame's own node id (#28). State ids
-    // are hashes and stay that way — a migration of existing ids is the one thing this ticket forbids —
-    // but a place is new, and a textual cue ("Tokyo office") has to be able to name the node the
-    // projection wrote. The alias index already resolves normalized names to node ids.
     if (node.dimension === 'location') {
       const place = normalizeAlias(node.label);
       if (!place) return undefined;
@@ -396,8 +349,6 @@ export class MemoryFrameProjector {
       if (node.evidenceEventIds.length !== 1) throw new Error(`raw_event_identity_requires_one_evidence:${node.frameNodeId}`);
       return encodeAtlasNodeId('raw_event', node.evidenceEventIds[0]!, projectId);
     }
-    // Mutable canonical identities are resolved by the CPU resolver and
-    // governance tables. Model-provided node IDs are never trusted here.
     const normalizedLabel = normalizeAlias(node.label);
     const aliasNodes = this.rebuildAliasIndex.get(`${node.dimension}\0${normalizedLabel}`) ?? [];
     if (aliasNodes.length > 1) {
@@ -408,9 +359,6 @@ export class MemoryFrameProjector {
         VALUES(?,?,?,?,?,?,'pending',?)
         ON CONFLICT(candidate_id) DO UPDATE SET node_ids_json=excluded.node_ids_json,status=CASE WHEN memory_atlas_alias_ambiguities.status IN ('resolved','rejected') THEN memory_atlas_alias_ambiguities.status ELSE 'pending' END
       `).run(candidateId, projectId, node.dimension, normalizedAlias, JSON.stringify([...aliasNodes].sort()), frame.frameId, now);
-      // A disputed alias must not silently bind evidence to an arbitrary
-      // canonical node. Keep this frame's evidence visible under a provisional
-      // identity until governance resolves the ambiguity.
       return encodeAtlasNodeId(node.dimension, `provisional:${candidateId}`, projectId);
     }
     if (aliasNodes.length === 1) return aliasNodes[0]!;
@@ -468,8 +416,6 @@ export class MemoryFrameProjector {
     }
   }
 
-  /** Preserve legacy/governed document fields as an authority support before
-   * Frame reduction can touch a shared canonical node. */
   private ensureCanonicalBaselineSupport(projectId: string, nodeId: string, now: number, refresh = false): void {
     if (!this.hasColumn('memory_atlas_supports', 'payload_json')) return;
     const existing = this.db.prepare(`SELECT 1 FROM memory_atlas_supports WHERE project_id=? AND node_id=? AND source_type='canonical_baseline' LIMIT 1`).get(projectId, nodeId);
@@ -479,7 +425,7 @@ export class MemoryFrameProjector {
     } | null;
     if (!document) return;
     let metadata: Record<string, unknown> = {};
-    try { const value = JSON.parse(document.metadata_json ?? '{}'); if (value && typeof value === 'object') metadata = value as Record<string, unknown>; } catch { /* corrupt legacy metadata has no baseline authority */ }
+    try { const value = JSON.parse(document.metadata_json ?? '{}'); if (value && typeof value === 'object') metadata = value as Record<string, unknown>; } catch {  }
     if (metadata.projection === 'memory_atlas.frame.v2') return;
     const sourceId = `baseline:${nodeId}`;
     const supportId = createHash('sha256').update(`${nodeId}\0canonical\0${sourceId}`).digest('hex');
@@ -516,7 +462,6 @@ export class MemoryFrameProjector {
     for (const row of rows) this.refreshCanonicalBaselineSupport(projectId, row.node_id, now);
   }
 
-  /** The same refresh, for the nodes a bounded repair can touch. */
   private refreshCanonicalBaselineSupportsFor(projectId: string, now: number): void {
     if (!this.hasColumn('memory_atlas_supports', 'payload_json')) return;
     for (const nodeId of [...this.affectedNodeIds]) this.refreshCanonicalBaselineSupport(projectId, nodeId, now);
@@ -684,7 +629,7 @@ export class MemoryFrameProjector {
       if (!current) continue;
       const parsed = supports.map((support) => {
         let payload: Record<string, unknown> = {};
-        try { const value = JSON.parse(String(support.payload_json ?? '{}')); if (value && typeof value === 'object') payload = value as Record<string, unknown>; } catch { /* legacy support */ }
+        try { const value = JSON.parse(String(support.payload_json ?? '{}')); if (value && typeof value === 'object') payload = value as Record<string, unknown>; } catch {  }
         return { support, payload };
       }).sort((a, b) => (authorityRank[String(b.support.source_authority ?? '')] ?? 0) - (authorityRank[String(a.support.source_authority ?? '')] ?? 0)
         || Number(b.support.confidence ?? 0) - Number(a.support.confidence ?? 0) || b.support.created_at - a.support.created_at
@@ -692,8 +637,6 @@ export class MemoryFrameProjector {
       const winner = parsed[0]!;
       const label = typeof winner.payload.label === 'string' ? winner.payload.label : current.label;
       const rawSummary = typeof winner.payload.summary === 'string' ? winner.payload.summary : current.summary ?? null;
-      // The frame-derived body carries its own qualification (#129); the helper is idempotent so a
-      // re-projection of the same supports neither stacks the sentence nor looks like a change.
       const summary = frameProjection(current.metadata_json)
         ? withConsolidationDisclosure(rawSummary, Number(current.occurred_at ?? now))
         : rawSummary;
@@ -719,8 +662,6 @@ export class MemoryFrameProjector {
         .run(supportCount, confidence, label, summary, occurredAt, evidenceJson, status, metadataJson, now, projectId, nodeId);
       changed.push(nodeId);
     }
-    // One scan for every touched row instead of one per node: FTS5 has no index on node_id, so a
-    // per-node delete walks the whole index and the repair's cost would follow the corpus.
     this.deleteFtsNodes(projectId, [...deleted, ...changed]);
     this.insertFtsNodes(projectId, changed);
   }

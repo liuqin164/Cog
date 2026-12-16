@@ -134,7 +134,6 @@ export function buildDeepCardEntry(
   origin: 'rule' | 'model' = 'rule',
 ): SessionDigestEntry {
   const first = input.entries[0]!;
-  const last = input.entries[input.entries.length - 1]!;
   const sourceRefs = [...new Set(input.entries.flatMap((entry) => entry.sourceRefs))];
   const text = renderCardText(input.entries, did, open, origin);
   return {

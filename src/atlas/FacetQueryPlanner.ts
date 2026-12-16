@@ -16,19 +16,9 @@ export interface PlannedFacet {
   granularity?: 'year' | 'month' | 'day';
   from?: number;
   to?: number;
-  /**
-   * Extra node targets one entrance stands for, beyond `value`. Only a person facet uses it (#214):
-   * the atlas keys a person's memories by the name each episode used, and a person answers to
-   * several, so the entrance is the union of every name the resolved person is known by.
-   */
   targetValues?: string[];
 }
 
-/**
- * Resolve a reference to the names of the person it answers as, or `undefined` when it is not a
- * person this project knows. Injected so the planner reads person identity through
- * `PersonDirectory` instead of guessing from text (#214).
- */
 export type PersonFacetNamer = (reference: string, projectId: string) => string[] | undefined;
 
 export interface FacetQueryPlan {
@@ -126,8 +116,6 @@ export class FacetQueryPlanner {
 
     for (const entity of extractEntityCues(normalized)) {
       if (!actionHistory && isConceptFacetEntity(entity, facets)) continue;
-      // A cue that names a person is answered by the person directory, not by a literal text node:
-      // the person answers to several names and a merge moves all of them to the survivor (#214).
       const personFacet = personEntityFacet(this.namePerson?.(entity.label, options.projectId), options.projectId);
       if (personFacet) {
         facets.push(personFacet);
@@ -139,8 +127,6 @@ export class FacetQueryPlanner {
         facets.push(withNodeId({ type: 'topic', value: `PROJECT/${options.projectId}/${entity.id}`, label: entity.label, relation: 'ABOUT_TOPIC' }, options.projectId));
       }
     }
-    // A bare name is not a cue the extractor sees ("芳芳" / "Ally" with no verb). Ask the directory
-    // about the whole query so a person's nickname can still be an entrance on its own.
     if (!personFacetAdded) {
       const personFacet = personEntityFacet(this.namePerson?.(normalized, options.projectId), options.projectId);
       if (personFacet) facets.push(personFacet);
@@ -149,9 +135,6 @@ export class FacetQueryPlanner {
     for (const facet of this.parseKindFacets(normalized, options.projectId)) facets.push(facet);
     for (const facet of parseStatePlaceFacets(normalized, options.projectId)) facets.push(facet);
     if (actionHistory && (!facets.some((facet) => facet.type === 'actionKind') || !hasSpecificActionCue(normalized))) {
-      // "What did I have you do" with no verb of its own means every action kind this project knows (#170): the
-      // list comes from the project's taxonomy, not from the shipped registry, so a project that replaced its
-      // action vocabulary is asked about its own.
       for (const rule of this.taxonomy.actionKinds) {
         facets.push(withNodeId({ type: 'actionKind', value: rule.kind, label: rule.kind, relation: 'HAS_ACTION_KIND' }, options.projectId));
       }
@@ -170,14 +153,6 @@ export class FacetQueryPlanner {
     };
   }
 
-  /**
-   * The kind facets a query names: the memory-kind rules and the action vocabulary, both read from the taxonomy
-   * this planner was built with (#132, #170).
-   *
-   * The planner used to reach for `DEFAULT_TAXONOMY.memoryKindRules` and the global `ACTION_KIND_RULES`, so a
-   * project's `[taxonomy]` never reached it however the rest of the pipeline was wired; `MemoryAtlasService` now
-   * hands it the resolved taxonomy.
-   */
   private parseKindFacets(query: string, projectId: string): PlannedFacet[] {
     const facets: PlannedFacet[] = [];
     for (const rule of this.taxonomy.memoryKindRules) {
@@ -213,29 +188,18 @@ function isConceptFacetEntity(entity: { label: string; id: string }, facets: Pla
   });
 }
 
-/**
- * Where and in what state (#28): two facets a person says out loud.
- *
- * The planner emits the **cue text** rather than a node id, because these two facets are matched by
- * alias resolution — a place is keyed by its normalized name and a state's id is a hash, so equality
- * against a textual cue could never work. The value is what the reader reaches for the node with.
- */
 function parseStatePlaceFacets(query: string, projectId: string): PlannedFacet[] {
   const facets: PlannedFacet[] = [];
-  // "while still on SQLite" / "当时还是 SQLite" — the state a subject was in, not the time it happened.
   const stateCue = /\bwhile\s+(?:still\s+)?(?:on|using|in)\s+([\w'.-]+(?:\s+[\w'.-]+){0,3})/i.exec(query)
     ?? /(?:当时|当时还是|那会儿|那时候)(?:还是|用的|在)?\s*([\u4e00-\u9fa5A-Za-z0-9_.-]{2,24})/u.exec(query);
   if (stateCue?.[1]) {
     const value = stateCue[1].trim();
     facets.push({ type: 'state', value, label: value, relation: 'HAS_STATE' });
   }
-  // "at the Tokyo office" / "在东京办公室". A trailing locative word is kept: it is part of the place's
-  // name as it was stored, and the alias lookup is exact on the normalized form.
   const placeCue = /\b(?:at|in)\s+(?:the\s+)?([A-Z][\w'.-]*(?:\s+(?:[A-Z][\w'.-]*|office|store|branch)){0,3})/.exec(query)
     ?? /在([\u4e00-\u9fa5]{2,12}?(?:办公室|会议室|门店|分部|总部|现场))/u.exec(query);
   if (placeCue?.[1]) {
     const value = placeCue[1].trim();
-    // "at 2:00" and "in July" are time cues the time facet already owns.
     if (!/^(?:the\s+)?(?:\d|january|february|march|april|may|june|july|august|september|october|november|december)/i.test(value)) {
       facets.push({ type: 'place', value, label: value, relation: 'LOCATED_AT' });
     }
@@ -310,12 +274,6 @@ function withNodeId(facet: PlannedFacet, projectId: string): PlannedFacet {
   };
 }
 
-/**
- * One entity entrance for a person, keyed by every name the person answers to. The atlas indexed
- * each memory under the name its episode used, so the entrance is the union (`targetValues`) and the
- * first name — the canonical one — is what the facet reports as its value. `undefined` when no name
- * normalizes to a cue, so the caller keeps the literal text entrance instead.
- */
 function personEntityFacet(names: string[] | undefined, projectId: string): PlannedFacet | undefined {
   const values = Array.from(new Set((names ?? []).map((name) => normalizeEntityCueId(name)).filter(Boolean))).map((id) => `facet:${id}`);
   if (!values.length) return undefined;

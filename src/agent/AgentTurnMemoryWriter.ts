@@ -262,7 +262,7 @@ export class AgentTurnMemoryWriter {
     turnId: string;
     memoryExcluded?: boolean;
   }): AgentTurnMemoryResult {
-    const { turn, userEvent, assistantEvents, mode, sourceId, threadId, userText, assistantText, occurredAt, turnId, memoryExcluded } = input;
+    const { turn, userEvent, assistantEvents, mode, sourceId, threadId, userText, occurredAt, turnId, memoryExcluded } = input;
     if (memoryExcluded) return { mode: 'raw_archive_only', reason: 'raw_archive_only', compiled: false, rawEventIds: [userEvent, ...assistantEvents].map((event) => event.eventId), ...(turn.turnId ? { turnId: turn.turnId } : {}) };
     try {
       this.kernel.bindMemoryEvent(userEvent);

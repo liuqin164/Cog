@@ -1,11 +1,3 @@
-/**
- * SQLite implementation of the shared memory region.
- *
- * The shared region is a single table on the same database file. Publishing is
- * idempotent on `item_hash`, retraction is soft so a subscriber's earlier
- * reasoning stays explainable, and only the publishing host may retract its own
- * item.
- */
 
 import type { Database } from 'bun:sqlite';
 
@@ -38,11 +30,6 @@ export class SqliteSharedMemory implements SharedMemoryPort {
 
   constructor(private readonly db: Database) {}
 
-  /**
-   * Tables are created on first use, not on construction: a kernel that never shares must leave a
-   * database exactly as 4.0 left it — no shared tables at all — and `#68`'s fresh-database guard
-   * asserts precisely that. Idempotent, and paid once per adapter instance.
-   */
   private ensureSchema(): void {
     if (this.schemaReady) return;
     this.db.exec(`
@@ -80,8 +67,6 @@ export class SqliteSharedMemory implements SharedMemoryPort {
     this.ensureSchema();
     if (items.length === 0) return 0;
 
-    // Ownership first: a publisher that does not own the collection must not get as far as writing an
-    // item, and the first publisher of a collection becomes its owner.
     for (const item of items) {
       if (item.collection && item.sourceHost) this.claimCollection(item.collection, item.sourceHost);
     }
@@ -116,15 +101,12 @@ export class SqliteSharedMemory implements SharedMemoryPort {
           );
           inserted += result.changes;
         } catch (err) {
-          // SQLite constraint violation (UNIQUE constraint on item_hash)
           const existing = selectExisting.get(item.itemHash) as
             | { source_host: string; source_item: string; collection: string; payload_json: string }
             | null;
           if (!existing) {
-            // Race condition: row disappeared? Re-throw original error
             throw err;
           }
-          // Compare immutable fields - if identical, treat as idempotent success
           const existingPayload = JSON.parse(existing.payload_json);
           const payloadMatches = JSON.stringify(existingPayload) === JSON.stringify(item.payload);
           const fieldsMatch =
@@ -135,7 +117,6 @@ export class SqliteSharedMemory implements SharedMemoryPort {
           if (!fieldsMatch) {
             throw new Error(`shared_item_hash_conflict:${item.itemHash}`);
           }
-          // Identical - idempotent, don't count as inserted
         }
       }
       return inserted;
@@ -163,11 +144,9 @@ export class SqliteSharedMemory implements SharedMemoryPort {
     return this.subscribeSync(collections, options);
   }
 
-  /** Sync entry point for the recall path, which is synchronous; the async one delegates here. */
   subscribeSync(collections: string[], options: { readerHost?: string; limit?: number } = {}): SharedItem[] {
     this.ensureSchema();
     if (collections.length === 0) return [];
-    // No identity, nothing to authorize: fail closed rather than hand over every collection.
     if (!options.readerHost) return [];
     const limit = options.limit ?? 100;
     const placeholders = collections.map(() => '?').join(', ');
@@ -180,16 +159,11 @@ export class SqliteSharedMemory implements SharedMemoryPort {
         ORDER BY s.published_at DESC
         LIMIT ?
       `)
-      // Reading is not gated per reader (#146, 2026-11-06): while sharing is enabled, every agent that can
-      // connect reads every shared collection. `shared_collection_readers` and the owner column stay in the schema
-      // and are deliberately not consulted — a future multi-user deployment can turn the check back on, and until
-      // then there is no branch here to keep in step. Publishing and retraction are still owner-bound.
       .all(...collections, limit) as SharedRow[];
 
     return rows.map(toItem);
   }
 
-  /** The first publisher of a collection owns it, which is what publishing into it and retracting from it check. */
   private claimCollection(collection: string, publisherHost: string): void {
     const row = this.db
       .prepare('SELECT owner_host FROM shared_collections WHERE collection = ?')
@@ -201,7 +175,6 @@ export class SqliteSharedMemory implements SharedMemoryPort {
       return;
     }
     if (row.owner_host !== publisherHost) {
-      // Same shape as `shared_item_not_owned`: the code names the thing that was refused.
       throw new Error(`shared_collection_not_owned:${collection}`);
     }
   }
@@ -226,7 +199,6 @@ export class SqliteSharedMemory implements SharedMemoryPort {
   async revokeReader(collection: string, readerHost: string, actorHost: string): Promise<void> {
     this.ensureSchema();
     this.requireOwner(collection, actorHost);
-    // Grants already delivered into someone's session are not recalled; this stops the next read.
     this.db
       .prepare('DELETE FROM shared_collection_readers WHERE collection = ? AND reader_host = ?')
       .run(collection, readerHost);

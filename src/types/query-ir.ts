@@ -1,7 +1,7 @@
 export type IntentType = 'recall' | 'trace' | 'update';
 export interface TemporalConstraint {
-  start?: number;       // 开始时间戳
-  end?: number;         // 结束时间戳
+  start?: number;
+  end?: number;
   relative?: 'today' | 'yesterday' | 'this_week' | 'this_month' | 'last_week' | 'last_month' | 'this_year' | 'last_year' | 'past_six_months' | 'past_year' | 'around_half_year_ago';
 }
 export interface SpatialConstraint {
@@ -62,8 +62,8 @@ export interface QueryIR {
   intentType: IntentType;
   temporal: TemporalConstraint;
   spatial: SpatialConstraint;
-  mustMatch: string[];      // 硬约束：必须匹配
-  shouldMatch: string[];    // 软约束：加分项
+  mustMatch: string[];
+  shouldMatch: string[];
   semantics: QuerySemanticHints;
   nativeDirectives?: NativeQueryDirectives;
   nativeQueryDebug?: NativeQueryDebugInfo;

@@ -916,7 +916,7 @@ export class Installer {
         env: { ...process.env, ...parseEnvFile(this.envPath), COG_ATTACH: 'on' },
       });
       child.unref();
-      this.resident = { pid: child.pid ?? 0, kill: () => { try { child.kill('SIGTERM'); } catch { /* already gone */ } } };
+      this.resident = { pid: child.pid ?? 0, kill: () => { try { child.kill('SIGTERM'); } catch {  } } };
     }
     this.state.pid = this.resident.pid;
   }
