@@ -58,6 +58,7 @@ describe('the general relevance floor (#321)', () => {
         query: '谁签字放行数据导出？',
         limit: 3,
         now: NOW,
+        pulse2: false,
       });
       const text = result.items.map((item) => item.text).join('\n');
       expect(text).toContain('客户数据');

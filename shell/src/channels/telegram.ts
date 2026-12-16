@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { AgentTurnReceipt, ChannelContract, ChannelSession } from 'cogmem';
@@ -7,8 +7,10 @@ import type { CredentialService } from '../credentials.ts';
 import type { NativePlugin } from '../plugins/host.ts';
 import type { TraceLog } from '../trace.ts';
 import type { ChannelRegistry } from './registry.ts';
+import type { AttachmentInput } from './multimodal.ts';
+import { transcribeAudio } from './asr.ts';
 export interface TelegramShell {
-  submit(text: string, channel?: string, onRunStart?: (runId: string) => void): Promise<unknown>;
+  submit(text: string, channel?: string, onRunStart?: (runId: string) => void): Promise<unknown>; submitWithAttachments?(text: string, attachments: AttachmentInput[], channel?: string, onRunStart?: (runId: string) => void): Promise<unknown>;
   runCommand(name: string, args?: string): Promise<{ text: string }>;
   resendFailedInbound?(id?: string, onRunStart?: (runId: string) => void): { ok: boolean; text: string };
   confirmProposal(id: string): Promise<{ ok: boolean; reason?: string; proposal?: { resultText?: string } }>;
@@ -46,7 +48,7 @@ interface TelegramConfig {
   apiBase: string;
 }
 interface TelegramMessage {
-  text?: string;
+  text?: string; caption?: string; photo?: Array<{ file_id?: string; file_size?: number }>; voice?: { file_id?: string; file_size?: number; mime_type?: string };
   chat?: { id?: number | string; type?: string };
   from?: { id?: number | string };
 }
@@ -103,6 +105,8 @@ class TelegramApi {
     if (!response.ok || body.ok !== true) throw new Error(`telegram_${method}_failed: ${body.description ?? response.status}`);
     return body.result;
   }
+  async getFile(fileId: string): Promise<{ file_path?: string }> { return await this.call('getFile', { file_id: fileId }) as { file_path?: string }; }
+  async downloadFile(filePath: string): Promise<Uint8Array> { const response = await fetch(`${this.config.apiBase}/file/bot${this.token()}/${filePath}`); if (!response.ok) throw new Error(`telegram_download_failed: ${response.status}`); return new Uint8Array(await response.arrayBuffer()); }
   async getUpdates(offset: number, signal: AbortSignal): Promise<TelegramUpdate[]> {
     return await this.call('getUpdates', { offset, timeout: 30, allowed_updates: ['message', 'callback_query'] }, signal) as TelegramUpdate[];
   }
@@ -387,18 +391,14 @@ export class TelegramChannel {
       if (this.state === 'connected') await this.onCallback(update.callback_query);
       return;
     }
-    const message = update.message;
-    if (!message?.text || message.chat?.id === undefined || message.from?.id === undefined) return;
+    const message = update.message; if (!message || message.chat?.id === undefined || message.from?.id === undefined) return; const hasPhoto = Array.isArray(message.photo) && message.photo.length > 0; const hasVoice = message.voice !== undefined; if (!message.text && !hasPhoto && !hasVoice) return;
     const chatId = String(message.chat.id);
     if (message.chat.type !== 'private' || (this.state === 'connected' && chatId !== this.config.ownerId)) {
       return void this.options.trace.append('telegram_chat_refused', { chatId, reason: message.chat.type !== 'private' ? 'not_private' : 'not_owner' });
     }
-    if (this.state === 'pairing') {
-      this.tryPair(message);
-      return;
-    }
+    if (this.state === 'pairing') { if (message.text) this.tryPair(message); return; }
     if (this.state !== 'connected' || !this.session) return;
-    const accountId = String(message.from.id);
+    const accountId = String(message.from.id); if (hasVoice) return void await this.handleVoice(message, accountId, chatId); if (hasPhoto) return void await this.handlePhoto(message, accountId, chatId); if (!message.text) return;
     let ingress: { role?: string; text?: string };
     try {
       ingress = this.options.contract.ingest(this.session, { accountId, text: message.text, at: this.options.clock.now() });
@@ -415,6 +415,9 @@ export class TelegramChannel {
     if (coreCommandFor(name, 'resident')) return void this.send((await this.options.shell.runCommand(name, rest.join(' '))).text);
     this.submitText(ingress.text, this.session.channelId, chatId);
   }
+  private async handleVoice(message: TelegramMessage, accountId: string, chatId: string): Promise<void> { const voice = message.voice; const size = voice?.file_size ?? 0; if (!voice?.file_id || size <= 0) { this.options.trace.append('telegram_voice_empty', { chatId }); await this.send('这段语音是空的或无法读取，我听不了。请重新发一段语音，或者把内容打成文字发给我。'); return; } const mime = voice.mime_type ?? 'audio/ogg'; try { const file = await this.api.getFile(voice.file_id); if (!file.file_path) throw new Error('telegram_getfile_no_path'); const bytes = await this.api.downloadFile(file.file_path); if (bytes.length === 0) throw new Error('empty_voice'); const ref = `attachment:${createHash('sha256').update(bytes).digest('hex').slice(0, 24)}`; const seenDb = (this.options.shell as unknown as { kernel?: { eventStore: { getDatabase(): { query(sql: string): { get(...args: unknown[]): unknown } } } } }).kernel?.eventStore.getDatabase(); const seenProject = (this.options.shell as unknown as { config?: { projectId?: string } }).config?.projectId ?? ''; if (seenProject && seenDb?.query("SELECT 1 AS hit FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user' AND payload_json LIKE ? AND payload_json NOT LIKE '%转写失败%' LIMIT 1").get(seenProject, `%${ref}%`)) { this.options.trace.append('telegram_voice_duplicate', { chatId, ref, bytes: bytes.length }); await this.send('这条语音和之前那条相同，已经记过了，不重复入账。'); return; } let transcript = ''; let failure = ''; try { transcript = await transcribeAudio(bytes, mime, (state) => this.options.trace.append('telegram_voice_pregate', { chatId, state })); if (!transcript.trim()) throw new Error('asr_empty'); } catch (error) { failure = error instanceof Error ? error.message : String(error); } const failed = failure !== ''; const text = failed ? `（收到一条语音消息，但转写失败：${failure}。我没有听清内容，不会编造）` : transcript.trim(); this.options.trace.append(failed ? 'telegram_voice_transcription_failed' : 'telegram_voice_transcribed', { chatId, bytes: bytes.length, ...(failed ? { reason: failure } : { chars: text.length }) }); let ingress: { role?: string; text?: string }; try { ingress = this.options.contract.ingest(this.session!, { accountId, text, at: this.options.clock.now() }); } catch (error) { this.options.trace.append('telegram_ingress_failed', { message: error instanceof Error ? error.message : String(error) }); return; } if (ingress.role !== 'owner' || !ingress.text) return; this.options.contract.presence(this.session!, { reachability: 'online', ownerActivity: 'active' }); this.submitAttachments(ingress.text, [{ kind: 'voice', mime, bytes, ...(failed ? {} : { transcript: text }) }], this.session!.channelId, chatId); if (failed) await this.send('这段语音转写失败了，保留了语音引用，但不知道内容，不会编造。请重发语音或把内容打成文字发给我。'); } catch (error) { this.options.trace.append('telegram_voice_failed', { chatId, message: error instanceof Error ? error.message : String(error) }); await this.send('这段语音我下载不了或读取失败，没有记入，也不会编造内容。请重发语音或把内容打成文字发给我。'); } }
+  private async handlePhoto(message: TelegramMessage, accountId: string, chatId: string): Promise<void> { const photos = message.photo ?? []; const pick = photos[photos.length - 1]; if (!pick?.file_id) return; try { const file = await this.api.getFile(pick.file_id); if (!file.file_path) throw new Error('telegram_getfile_no_path'); const bytes = await this.api.downloadFile(file.file_path); const caption = (message.caption ?? '').trim() || '请看我发的这张图片'; let ingress: { role?: string; text?: string }; try { ingress = this.options.contract.ingest(this.session!, { accountId, text: caption, at: this.options.clock.now() }); } catch (error) { this.options.trace.append('telegram_ingress_failed', { message: error instanceof Error ? error.message : String(error) }); return; } if (ingress.role !== 'owner' || !ingress.text) return; this.options.contract.presence(this.session!, { reachability: 'online', ownerActivity: 'active' }); this.submitAttachments(ingress.text, [{ kind: 'image', mime: 'image/jpeg', bytes }], this.session!.channelId, chatId); } catch (error) { this.options.trace.append('telegram_photo_failed', { chatId, message: error instanceof Error ? error.message : String(error) }); await this.send('这张图片无法读取或已损坏，我没有记入。'); } }
+  private submitAttachments(text: string, attachments: AttachmentInput[], channelId: string, chatId: string): void { if (!this.options.shell.submitWithAttachments) { void this.send('当前渠道不支持图片附件。'); return; } let runId: string | undefined; void this.options.shell.submitWithAttachments(text, attachments, channelId, (started) => { runId = started; this.replyRuns.add(started); this.runChats.set(started, chatId); }).catch((error) => { if (runId) { this.replyRuns.delete(runId); this.runChats.delete(runId); } const message = error instanceof Error ? error.message : String(error); this.options.trace.append('telegram_attachment_rejected', { chatId, message }); void this.send('这张图片无法识别、格式不支持或已损坏，我没有记入。请重新选择图片再发。'); }); }
   private submitText(text: string, channelId: string, chatId: string): void {
     let runId: string | undefined;
     void this.options.shell.submit(text, channelId, (started) => {

@@ -573,10 +573,7 @@ export class CommitmentBook { private readonly events: EventStore;
       out.push(...result.records);
       if (out.length >= result.total) break;
     }
-    return out.reverse().filter((event) => event.rawEventType === undefined
-        || event.rawEventType === 'message'
-        || event.rawEventType === 'task_event'
-        || typeof metadataOf(event).completesCommitment === 'string');
+    return out.reverse().filter((event) => (event.rawEventType === undefined || event.rawEventType === 'message' || event.rawEventType === 'task_event' || typeof metadataOf(event).completesCommitment === 'string') && metadataOf(event).memoryExcluded !== true);
   }
   private states(projectId: string): Map<string, StoredCommitment> { const states = new Map<string, StoredCommitment>();
     for (const row of this.loadProjectRows(projectId)) { const commitmentId = typeof row.payload.commitmentId === 'string' ? row.payload.commitmentId : '';

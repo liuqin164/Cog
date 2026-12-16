@@ -279,10 +279,20 @@ export class MemoryAtlasStore {
       FROM memory_atlas_documents
       WHERE project_id=? AND node_type IN ('entity','topic','issue','project','actor','event','task','object','location','state','time','episode') AND status NOT IN ('rejected','archived','needs_confirmation')
     `).all(projectId) as Array<Record<string, unknown>>;
+    const normalizedQuery = normalizeAlias(query);
+    const aliasMatches = new Map<string, boolean>();
+    const matchesAlias = (alias: string): boolean => {
+      const cached = aliasMatches.get(alias);
+      if (cached !== undefined) return cached;
+      const normalizedAlias = normalizeAlias(alias);
+      const hit = normalizedAlias.length >= 2 && normalizedQuery.includes(normalizedAlias) && containsCanonicalAlias(normalizedQuery, normalizedAlias);
+      aliasMatches.set(alias, hit);
+      return hit;
+    };
     const matchedRows: Array<{ alias: string; row: Record<string, unknown> }> = [];
     for (const row of candidates) {
       for (const alias of lookupAliases(row)) {
-        if (containsCanonicalAlias(query, alias)) matchedRows.push({ alias: normalizeAlias(alias), row });
+        if (matchesAlias(alias)) matchedRows.push({ alias: normalizeAlias(alias), row });
       }
     }
     try {
@@ -296,7 +306,7 @@ export class MemoryAtlasStore {
       `).all(projectId) as Array<Record<string, unknown>>;
       for (const row of aliasRows) {
         const alias = String(row.normalized_alias ?? '');
-        if (containsCanonicalAlias(query, alias)) matchedRows.push({ alias: normalizeAlias(alias), row });
+        if (matchesAlias(alias)) matchedRows.push({ alias: normalizeAlias(alias), row });
       }
     } catch { /* legacy databases may use document aliases only */ }
     const seeds: Array<Record<string, unknown>> = [];
@@ -433,7 +443,7 @@ export class MemoryAtlasStore {
       const rows = this.db.prepare(`
         SELECT * FROM memory_edges
         WHERE project_id=? AND status IN ('active','weak') AND (${clauses.join(' OR ')})
-        ORDER BY confidence DESC LIMIT ?
+        ORDER BY confidence DESC, updated_at DESC, created_at DESC, edge_id DESC LIMIT ?
       `).all(projectId, ...params, Math.max(1, Math.min(limit, 4000))) as Array<Record<string, unknown>>;
       for (const row of rows) edges.push({
         source: fromAtlasEdgeEndpoint(String(row.source_type), String(row.source_id), projectId), relation: String(row.relation_type),
@@ -860,7 +870,7 @@ export class MemoryAtlasStore {
       JOIN topic_nodes source ON source.topic_id=relation.source_topic_id AND source.project_id=relation.project_id
       JOIN topic_nodes target ON target.topic_id=relation.target_topic_id AND target.project_id=relation.project_id
       WHERE relation.project_id=? AND relation.status='active' ${filter}
-      ORDER BY relation.confidence DESC LIMIT ?
+      ORDER BY relation.confidence DESC, relation.updated_at DESC, relation.created_at DESC, relation.relation_id DESC LIMIT ?
     `).all(projectId, ...paths, ...paths, Math.max(1, Math.min(limit, 2000))) as Array<{
       relation: string; confidence: number; evidence_event_ids_json: string; source_path: string; target_path: string;
     }>;

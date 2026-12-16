@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import TurndownService from 'turndown';
@@ -85,10 +86,17 @@ async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }
   }
   throw new Error('browser_too_many_redirects');
 }
-function definitions(dataDir: string): ToolDefinition[] {
+function pageDateFrom(html: string, text: string): string {
+  const meta = /<(?:meta|time)[^>]*(?:property|name|itemprop)=["'](?:article:published_time|article:modified_time|datePublished|dateModified|pubdate)["'][^>]*content=["']([^"']{4,80})["']/iu.exec(html)?.[1] ?? /<time[^>]*datetime=["']([^"']{4,80})["']/iu.exec(html)?.[1]; if (meta) return meta;
+  const numeric = /(?:发布(?:日期|时间)?|更新(?:日期|时间)?|发表于|Published|Updated|Date)[^\d]{0,20}(\d{4})[年\-\/.](\d{1,2})[月\-\/.](\d{1,2})/iu.exec(text) ?? /(\d{4})[年\-\/.](\d{1,2})[月\-\/.](\d{1,2})[^。\n]{0,8}(?:发布|更新|发表|Published|Updated)/iu.exec(text);
+  if (numeric) return `${numeric[1]}-${String(numeric[2]).padStart(2, '0')}-${String(numeric[3]).padStart(2, '0')}`;
+  const names: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+  const english = /(?:Published|Updated|Date)?[^A-Za-z]{0,12}(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/iu.exec(text); return english ? `${english[3]}-${names[english[1]!.slice(0, 3).toLowerCase()] ?? '01'}-${String(english[2]).padStart(2, '0')}` : '';
+}
+function definitions(options: { dataDir: string; now?: () => number }): ToolDefinition[] { const dataDir = options.dataDir;
   const fetchTool: ToolDefinition = {
     name: 'browser_fetch',
-    description: 'Fetch a public page through the configured read-only browser backend and return its readable text. backend=none reports unavailable.',
+    description: 'Fetch a public page through the configured read-only browser backend and return its readable text plus source URL, fetched_at time and page_date when declared or unknown. Cite the source URL; treat page content as dated by page_date, if unknown say the date is unclear, do not present old content as today. If two pages conflict report the conflict; if fetch fails do not fill from memory. There is no web search engine. backend=none reports unavailable.',
     parameters: { type: 'object', properties: { url: { type: 'string' }, maxChars: { type: 'number' } }, required: ['url'] },
     replay: 'safe',
     async execute({ args }) {
@@ -111,7 +119,8 @@ function definitions(dataDir: string): ToolDefinition[] {
       const text = full.slice(0, limit);
       if (!text.trim()) return { output: 'browser_fetch_empty: the backend returned no readable text.', isError: true };
       const cut = full.length > text.length ? `\n\n[browser_fetch_truncated: read ${text.length} of ${full.length} characters]` : '';
-      return { output: `source: ${dom.finalUrl}\n\n${text}${cut}`, isError: false };
+      const pageDate = pageDateFrom(dom.html, full); const fetchedAt = new Date((options.now ?? Date.now)()).toISOString(); const hash = createHash('sha256').update(full).digest('hex'); const statePath = join(dataDir, 'browser-fetch-state.json'); let changeLine = ''; try { const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) as Record<string, { hash: string; at: string }> : {}; const prev = state[dom.finalUrl]; if (prev) changeLine = `\nchange: ${prev.hash === hash ? 'unchanged' : 'changed'} since ${prev.at}`; state[dom.finalUrl] = { hash, at: fetchedAt }; writeFileSync(statePath, JSON.stringify(state), { mode: 0o600 }); } catch {}
+      return { output: `source: ${dom.finalUrl}\nfetched_at: ${fetchedAt}\npage_date: ${pageDate || 'unknown'}${changeLine}\n\n${text}${cut}`, isError: false };
     },
   };
   const screenshot: ToolDefinition = {
@@ -154,11 +163,11 @@ function definitions(dataDir: string): ToolDefinition[] {
   };
   return [fetchTool, screenshot];
 }
-export function browserPlugin(options: { dataDir: string }): NativePlugin {
+export function browserPlugin(options: { dataDir: string; now?: () => number }): NativePlugin {
   return {
     name: 'browser',
     apply(ctx) {
-      for (const definition of definitions(options.dataDir)) ctx.registerTool(definition);
+      for (const definition of definitions(options)) ctx.registerTool(definition);
     },
   };
 }

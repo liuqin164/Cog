@@ -4,6 +4,7 @@ import type { ChannelContract, ChannelSession, SessionTurnRead, SessionTurnReadI
 import { isLocalAuthority, isLoopbackAddress, jsonResponse, readJsonBody, readObservatoryToken, refuseWrite } from 'cogmem';
 import type { NativePlugin } from '../plugins/host.ts';
 import type { ChannelRegistry } from './registry.ts';
+import { decodeDataUrl, validateAttachment, type AttachmentInput } from './multimodal.ts';
 const SOURCE_LAYOUT = import.meta.url.endsWith('.ts');
 const PREFIX = '/channel/web';
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
@@ -11,7 +12,7 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
   [`${PREFIX}/view.css`]: { file: 'view.css', type: 'text/css; charset=utf-8' },
 };
 export interface WebChannelShell {
-  submit(text: string, channel?: string): Promise<unknown>;
+  submit(text: string, channel?: string): Promise<unknown>; submitWithAttachments?(text: string, attachments: AttachmentInput[], channel?: string): Promise<unknown>;
   runCommand(name: string, args?: string): Promise<{ text: string }>;
   resendFailedInbound?(id?: string): { ok: boolean; text: string };
   confirmProposal(id: string): Promise<{ ok: boolean; reason?: string; proposal?: { resultText?: string } }>;
@@ -206,11 +207,16 @@ export class WebChannel {
     if (refused) return refused;
     const body = await this.options.routes.readJsonBody(request);
     if (!body) return this.options.routes.jsonResponse({ error: 'invalid_json' }, 400);
+    const attachments: AttachmentInput[] = [];
+    for (const raw of Array.isArray(body.attachments) ? body.attachments : []) {
+      const item = raw as { kind?: unknown; dataUrl?: unknown }; const decoded = typeof item?.dataUrl === 'string' ? decodeDataUrl(item.dataUrl) : undefined; if (!decoded) return this.options.routes.jsonResponse({ error: 'invalid_attachment' }, 400);
+      const input: AttachmentInput = { kind: item.kind === 'audio' || item.kind === 'voice' ? 'voice' : 'image', mime: decoded.mime, bytes: decoded.bytes }; const check = validateAttachment(input); if (!check.ok) return this.options.routes.jsonResponse({ error: check.error }, 400); attachments.push(input);
+    }
     let text: string;
     try {
       text = this.options.contract.ingest(this.session, {
         accountId: 'web-owner',
-        text: typeof body.text === 'string' ? body.text : '',
+        text: typeof body.text === 'string' && body.text.trim() !== '' ? body.text : attachments.length > 0 ? '请看我发的这张图片' : '',
         at: this.options.clock.now(),
       }).text;
     } catch (error) {
@@ -223,10 +229,12 @@ export class WebChannel {
       this.broadcast('notice', { text: reply.text });
       return this.options.routes.jsonResponse({ ok: true, command: name });
     }
-    void this.options.shell.submit(text, 'web').catch((error) => {
+    const submit = attachments.length > 0 ? this.options.shell.submitWithAttachments?.(text, attachments, 'web') : this.options.shell.submit(text, 'web');
+    if (attachments.length > 0 && !submit) return this.options.routes.jsonResponse({ error: 'attachments_unavailable' }, 400);
+    void Promise.resolve(submit).catch((error) => {
       this.broadcast('notice', { text: `回复失败：${error instanceof Error ? error.message : String(error)}` });
     });
-    return this.options.routes.jsonResponse({ ok: true }, 202);
+    return this.options.routes.jsonResponse({ ok: true, attachments: attachments.length }, 202);
   }
   private async onProposal(request: Request): Promise<Response> {
     const refused = this.options.routes.refuseWrite(request, this.options.token, request.headers.get('accept-encoding'));

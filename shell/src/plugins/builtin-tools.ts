@@ -269,6 +269,7 @@ export function readMemoryEvent(
   if (scope?.projectId && event.projectId !== scope.projectId) {
     throw new Error(`memory_event_out_of_scope: event ${eventId} belongs to project ${event.projectId}`);
   }
+  if ((event.payload as { metadata?: { memoryExcluded?: unknown } })?.metadata?.memoryExcluded === true) throw new Error('memory_event_excluded: 主人要求不要记住这条内容，原内容已屏蔽；如需恢复请明确说“记回来”。');
   const text = memoryEventText(event);
   if (scope?.occasion && scope.occasion !== 'private') {
     const classification = kernel.surfacing.classify({ projectId: event.projectId ?? scope.projectId ?? '', eventIds: [event.eventId], text, ...(event.rawEventType ? { sourceType: event.rawEventType } : {}) });

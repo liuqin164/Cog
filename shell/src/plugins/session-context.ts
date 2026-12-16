@@ -1,4 +1,4 @@
-import { renderBrowseStub, type AgentRecallItem, type KernelAgentMemoryBackend, type SessionContextAssembly, type SessionContextItem, type SessionContextLane, type SessionDigestEntry } from 'cogmem';
+import { renderBrowseStub, type AgentRecallItem, type KernelAgentMemoryBackend, type SessionContextAssembly, type SessionContextItem, type SessionContextLane, type SessionDigestEntry } from 'cogmem'; import { accessSync, constants as fsConstants, existsSync, readdirSync, statSync } from 'node:fs'; import { join } from 'node:path';
 import type { AgentMessage } from '../state/agent-loop.ts';
 import { accountRequest, TOOL_RESULT_RESERVE, type ToolDeclaration } from '../state/context-budget.ts';
 import type { NativePlugin } from './host.ts';
@@ -23,6 +23,7 @@ export interface SessionContextPluginConfig {
   onAssemblySuccess?: () => void;
   recallLimit?: number;
   excludedRecallEventIds?: (query?: string) => readonly string[];
+  dataDir?: string;
 }
 export function sessionContextPlugin(config: SessionContextPluginConfig): NativePlugin {
   return {
@@ -96,6 +97,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
             };
           }
           const excludedRecall = new Set(config.excludedRecallEventIds?.(query) ?? []);
+          const stableLaneLines = [...config.pinned(), ...config.profile()].flatMap((entry) => entry.split('\n')).map((entry) => entry.replace(/\s+/gu, ' ').trim()).filter(Boolean);
           const recall = query
             ? backend.recall({
                 agentId: config.agentId,
@@ -108,7 +110,8 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
                 includeProfileLane: false,
               }).items
                 .filter((item) => !item.sourceAnchor?.eventId || !excludedRecall.has(item.sourceAnchor.eventId))
-                .map(toContextItem)
+                .filter((item) => { const pulse2 = item.pulseTrace?.some((entry) => entry.pulse === 2) === true; const text = item.text.replace(/\s+/gu, ' ').trim(); if (!pulse2 || text.length < 8) return true; return !stableLaneLines.some((line) => { const idx = line.indexOf(text); if (idx < 0) return false; const before = idx === 0 ? '' : line[idx - 1]!; const after = idx + text.length >= line.length ? '' : line[idx + text.length]!; return !/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after); }); })
+                .map((item) => toContextItem(item, config.dataDir))
             : [];
           const assembly = assemble(recall, recent, busCtx?.runId, undefined, query, toolNames, toolTokens, model);
           const stablePrompt = accept(assembly);
@@ -171,16 +174,18 @@ function recentText(messages: readonly AgentMessage[]): string[] {
   }
   return texts;
 }
-function toContextItem(item: AgentRecallItem): SessionContextItem {
+function attachmentStatusNotes(text: string, dataDir: string | undefined): string { if (!dataDir || !text.includes('attachment:')) return ''; const notes: string[] = []; const seen = new Set<string>(); let files: string[] | undefined; const loadFiles = () => { if (files === undefined) { try { files = readdirSync(join(dataDir, 'attachments')); } catch { files = []; } } return files; }; const imageExt = (name: string, id: string) => (name === id ? '' : name.slice(id.length + 1).toLowerCase()); for (const match of text.matchAll(/attachment:([a-f0-9]{24})/gu)) { const id = match[1]!; if (seen.has(id)) continue; seen.add(id); const start = match.index ?? 0; const before = text.slice(Math.max(0, start - 12), start); const rest = text.slice(start + match[0].length, start + match[0].length + 120); const meta = rest.match(/(?:（|\()\s*([^，,）)]+)[，,]\s*(\d+)\s*(?:字节|bytes)/u); const kind = meta?.[1]?.trim() ?? ''; if (before.includes('语音引用') || /(?:^audio\/|ogg|opus|mp3|m4a|wav)/iu.test(kind)) continue; const expected = meta ? Number(meta[2]) : undefined; const matches = loadFiles().filter((candidate) => candidate === id || candidate.startsWith(`${id}.`)); if (matches.length === 0) { notes.push(`attachment:${id} 文件缺失（已被删除）`); continue; } const supported = matches.filter((name) => ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(imageExt(name, id))); if (supported.length === 0) { notes.push(`attachment:${id} 文件存在但类型不支持或无法核验（非缺失）`); continue; } const dir = join(dataDir, 'attachments'); const ordered = supported.slice().sort((left, right) => { try { const l = statSync(join(dir, left)); const r = statSync(join(dir, right)); return r.mtimeMs - l.mtimeMs || r.size - l.size || left.localeCompare(right); } catch { return left.localeCompare(right); } }); let failure = ''; let valid = false; for (const name of ordered) { const file = join(dir, name); try { const size = statSync(file).size; if (expected !== undefined && size !== expected) { failure ||= 'truncated'; continue; } accessSync(file, fsConstants.R_OK); valid = true; break; } catch { failure ||= 'unreadable'; } } if (!valid) notes.push(`attachment:${id} ${failure === 'unreadable' ? '文件权限不可读' : '文件截断或大小不符'}`); } return notes.length > 0 ? `\n[附件状态] ${notes.join('；')}（没有像素内容；请诚实说明文件不在或读不了，仍可复述主人当初的文字说明并标明来源）` : ''; }
+function toContextItem(item: AgentRecallItem, dataDir?: string): SessionContextItem {
   const eventId = item.sourceAnchor?.eventId;
   const sourceLocator = eventId === undefined ? undefined : `read mem:${eventId}`;
   return {
     id: eventId ?? item.id,
-    text: item.text,
+    text: item.text + attachmentStatusNotes(item.text, dataDir),
     ...(item.sourceContext?.event?.text === undefined ? {} : { originalText: item.sourceContext.event.text }),
     ...(eventId === undefined ? {} : { sourceRefs: [eventId], anchorEvent: eventId }),
     ...(sourceLocator === undefined ? {} : { sourceLocator }),
     ...(item.whyMatched === undefined ? {} : { whyMatched: item.whyMatched }),
+    ...(item.pulseTrace?.length ? { pulseTrace: item.pulseTrace } : {}),
     ...(item.trust === undefined ? {} : { trust: item.trust }),
   };
 }

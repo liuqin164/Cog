@@ -13,6 +13,8 @@ import type {
   OrderingConfidence,
   StreamType,
 } from '../types/index.js';
+import { eventsVisibleToAgent } from '../agent/AgentScopeRules.js';
+import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
 import { assertLocalDate, localDateFor, resolveProjectClockContext } from '../utils/LocalDateContext.js';
 
 export interface ProjectionCheckpoint {
@@ -1043,9 +1045,11 @@ export class EventStore {
     if (!event) return null;
     const beforeCount = Math.max(0, options.before ?? 2);
     const afterCount = Math.max(0, options.after ?? 2);
-    const ordered = event.threadId
-      ? this.getThreadEvents(event.threadId, { projectId: event.projectId })
-      : this.getEventsByStreamId(event.streamId, event.projectId ?? '');
+    const ordered = beforeCount === 0 && afterCount === 0
+      ? []
+      : event.threadId
+        ? this.getThreadContextWindow(event, beforeCount, afterCount)
+        : this.getEventsByStreamId(event.streamId, event.projectId ?? '');
     const index = ordered.findIndex((item) => item.eventId === event.eventId);
     const before = index >= 0 ? ordered.slice(Math.max(0, index - beforeCount), index) : [];
     const after = index >= 0 ? ordered.slice(index + 1, index + 1 + afterCount) : [];
@@ -1056,6 +1060,37 @@ export class EventStore {
       parent: event.parentEventId ? this.getEventInScope(event.parentEventId, event.projectId) : undefined,
       children: this.getChildEvents(event.eventId, event.projectId),
     };
+  }
+
+  private getThreadContextWindow(event: MemoryEvent, beforeCount: number, afterCount: number): MemoryEvent[] {
+    const projectFilter = event.projectId !== undefined ? ' AND project_scope = ?' : '';
+    const projectParams: string[] = event.projectId !== undefined ? [event.projectId] : [];
+    const threadId = event.threadId ?? '';
+    const columns = MEMORY_EVENT_COLUMNS;
+    const rows = this.db.prepare(`
+      WITH scoped AS (
+        SELECT ${columns} FROM memory_events WHERE thread_id = ?${projectFilter}
+        UNION ALL
+        SELECT ${columns} FROM memory_events WHERE thread_id IS NULL AND stream_type = 'thread' AND stream_id = ?${projectFilter}
+      ),
+      ordered AS (
+        SELECT scoped.*, ROW_NUMBER() OVER (
+          ORDER BY COALESCE(thread_seq, event_version) ASC,
+                   COALESCE(event_ordinal, 0) ASC,
+                   COALESCE(global_seq, 0) ASC,
+                   event_id ASC
+        ) AS __context_rn
+        FROM scoped
+      ),
+      target AS (SELECT __context_rn FROM ordered WHERE event_id = ?)
+      SELECT * FROM ordered
+      WHERE __context_rn BETWEEN (SELECT __context_rn FROM target) - ? AND (SELECT __context_rn FROM target) + ?
+      ORDER BY __context_rn ASC
+    `).all(threadId, ...projectParams, threadId, ...projectParams, event.eventId, beforeCount, afterCount) as any[];
+    return rows.map((row) => {
+      delete row.__context_rn;
+      return this.mapRow(row);
+    });
   }
 
   searchRawEvents(
@@ -1069,12 +1104,14 @@ export class EventStore {
       startTime?: number;
       endTime?: number;
       limit?: number;
+      agentId?: string;
       orderBy?: RawEventOrder;
     } = {},
   ): MemoryEvent[] {
     const limit = Math.max(1, Math.min(options.limit ?? 20, 200));
     const ftsQuery = this.toRawEventFtsQuery(query);
     if (!ftsQuery) return [];
+    const visibleRows = (rows: any[]): MemoryEvent[] => rows.map((row) => this.mapRow(row)).filter((event) => !eventMemoryExcluded(event) && event.eventType !== 'SHELL_STATE_RECORDED');
 
     const columns = MEMORY_EVENT_COLUMNS.split(',').map((column) => `e.${column.trim()}`).join(', ');
     const scope = this.rawEventScopeConditions(options);
@@ -1091,7 +1128,7 @@ export class EventStore {
         ORDER BY t.global_seq ${order}, t.event_id ${order}
         LIMIT ?
       `).all(cjkTerm, ...scope.params, limit) as any[];
-      if (rows.length > 0 || this.cjkIndexComplete()) return rows.map((row) => this.mapRow(row));
+      if (rows.length > 0 || this.cjkIndexComplete()) return visibleRows(rows);
     }
 
     const exactOrder = options.orderBy === 'relevance'
@@ -1108,19 +1145,20 @@ export class EventStore {
       ORDER BY ${exactOrder}
       LIMIT ?
     `).all(ftsQuery, ...scope.params, limit) as any[];
-    if (exact.length > 0) return exact.map((row) => this.mapRow(row));
+    if (exact.length > 0) return visibleRows(exact);
 
     const loose = this.boundedRawEventCandidates(query, options, limit);
-    if (loose.length > 0) return loose.map((row) => this.mapRow(row));
+    if (loose.length > 0) return visibleRows(loose);
 
     const indexed = this.cjkPostingSearch(query, options, limit);
-    if (indexed) return indexed.map((row) => this.mapRow(row));
+    if (indexed) return visibleRows(indexed);
 
-    return this.fallbackRawTextSearch(query, options, limit);
+    return this.fallbackRawTextSearch(query, options, limit).filter((event) => !eventMemoryExcluded(event) && event.eventType !== 'SHELL_STATE_RECORDED');
   }
 
   private rawEventScopeConditions(options: {
     projectId?: string;
+    agentId?: string;
     workspaceId?: string;
     threadId?: string;
     sessionId?: string;
@@ -1158,6 +1196,13 @@ export class EventStore {
       conditions.push('e.occurred_at < ?');
       params.push(options.endTime);
     }
+    const agentId = options.agentId?.trim();
+    if (agentId) {
+      const tag = `agent:${agentId}`;
+      conditions.push(`(json_type(e.payload_json, '$.metadata.imported') = 'true' OR e.source_id IS NULL OR e.source_id = '' OR e.source_id = ? OR substr(e.source_id, 1, ?) = ? OR substr(e.source_id, 1, ?) = ? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(e.payload_json, '$.metadata.tags') = 'array' THEN json_extract(e.payload_json, '$.metadata.tags') ELSE '[]' END) WHERE json_each.value = ?) OR (NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(e.payload_json, '$.metadata.tags') = 'array' THEN json_extract(e.payload_json, '$.metadata.tags') ELSE '[]' END) WHERE typeof(json_each.value) = 'text' AND substr(json_each.value, 1, 6) = 'agent:') AND (substr(json_extract(e.payload_json, '$.metadata.sourceType'), 1, 14) = 'hermes_state_db' OR substr(json_extract(e.payload_json, '$.metadata.sourceType'), 1, 21) = 'conversation_markdown' OR substr(json_extract(e.payload_json, '$.metadata.sourceType'), 1, 9) = 'openclaw_' OR substr(json_extract(e.payload_json, '$.metadata.sourceType'), 1, 13) = 'soul_markdown' OR substr(e.source_id, 1, 14) = 'hermes_state_db' OR substr(e.source_id, 1, 21) = 'conversation_markdown' OR substr(e.source_id, 1, 9) = 'openclaw_' OR substr(e.source_id, 1, 13) = 'soul_markdown')))`);
+      params.push(agentId, agentId.length + 1, `${agentId}:`, agentId.length + 1, `${agentId}-`, tag);
+    }
+    conditions.push("e.event_type != 'SHELL_STATE_RECORDED'", "COALESCE(json_extract(e.payload_json, '$.metadata.memoryExcluded'), 0) != 1");
     return { sql: conditions.map((condition) => ` AND ${condition}`).join(''), params };
   }
 
@@ -1511,7 +1556,7 @@ export class EventStore {
   ): any[] {
     const tokens = [...new Set(this.rawEventFtsOrTokens(query))].slice(0, 12);
     if (tokens.length === 0) return [];
-    const cap = Math.max(limit * 8, 64);
+    const cap = limit < 0 ? -1 : Math.max(limit * 8, 64);
     const order = options.orderBy === 'relevance' ? 'DESC' : 'ASC';
     const columns = MEMORY_EVENT_COLUMNS.split(',').map((column) => `e.${column.trim()}`).join(', ');
     const scope = this.rawEventScopeConditions(options);
@@ -1548,7 +1593,7 @@ export class EventStore {
         || (options.orderBy === 'relevance'
           ? String(right.row.event_id).localeCompare(String(left.row.event_id))
           : String(left.row.event_id).localeCompare(String(right.row.event_id))))
-      .slice(0, limit)
+      .slice(0, limit < 0 ? Number.MAX_SAFE_INTEGER : limit)
       .map((candidate) => candidate.row);
   }
 
@@ -1619,7 +1664,7 @@ export class EventStore {
     const cjk = /^[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]{2,}$/u;
     if (!tokens.every((token) => cjk.test(token)) || !this.cjkIndexComplete()) return null;
     const scope = this.rawEventScopeConditions(options);
-    const cap = Math.max(limit * 8, 64);
+    const cap = limit < 0 ? -1 : Math.max(limit * 8, 64);
     const statement = this.db.query(`
       SELECT t.event_id AS event_id, t.global_seq AS global_seq
       FROM memory_event_cjk_terms t
@@ -1642,7 +1687,7 @@ export class EventStore {
         right.matched - left.matched
         || (relevance ? right.globalSeq - left.globalSeq : left.globalSeq - right.globalSeq)
         || (relevance ? right.eventId.localeCompare(left.eventId) : left.eventId.localeCompare(right.eventId)))
-      .slice(0, limit);
+      .slice(0, limit < 0 ? Number.MAX_SAFE_INTEGER : limit);
     if (ordered.length === 0) return [];
     const columns = MEMORY_EVENT_COLUMNS.split(',').map((column) => `e.${column.trim()}`).join(', ');
     const rows = this.db.query(`SELECT ${columns} FROM memory_events e WHERE e.event_id IN (${ordered.map(() => '?').join(',')})`)
@@ -1714,6 +1759,30 @@ export class EventStore {
    * `payload_hash` is recomputed because it tracks the payload; `content_hash` is deliberately left alone — it
    * describes the text, the text is not changing, and rewriting it would change the record's content identity.
    */
+  setEventMetadata(eventId: string, patch: Record<string, unknown>): boolean {
+    const row = this.db.prepare('SELECT payload_json FROM memory_events WHERE event_id=?').get(eventId) as { payload_json: string } | null;
+    if (!row) return false;
+    const payload = JSON.parse(this.decodePayload(row.payload_json)) as Record<string, unknown>;
+    const metadata = (payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : {}) as Record<string, unknown>;
+    for (const [key, value] of Object.entries(patch)) { if (value === null || value === undefined) delete metadata[key]; else metadata[key] = value; }
+    payload.metadata = metadata;
+    const payloadJson = JSON.stringify(payload);
+    this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
+      .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    return true;
+  }
+  setMemoryExcluded(eventId: string, excluded = true): boolean {
+    const row = this.db.prepare('SELECT payload_json FROM memory_events WHERE event_id=?').get(eventId) as { payload_json: string } | undefined;
+    if (!row) return false;
+    const payload = JSON.parse(this.decodePayload(row.payload_json)) as Record<string, unknown>;
+    const metadata = (payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : {}) as Record<string, unknown>;
+    if (excluded) metadata.memoryExcluded = true; else delete metadata.memoryExcluded;
+    payload.metadata = metadata;
+    const payloadJson = JSON.stringify(payload);
+    this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
+      .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    return true;
+  }
   addSecretFindings(eventId: string, key: 'secretFindings' | 'secretFindingsAssistant', findings: { total: number; byKind: Record<string, number> }): boolean {
     const row = this.db.prepare('SELECT payload_json FROM memory_events WHERE event_id=?').get(eventId) as { payload_json: string } | undefined;
     if (!row) return false;

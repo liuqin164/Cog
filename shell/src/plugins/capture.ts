@@ -3,6 +3,7 @@ import type { RunSummary } from '../state/agent-loop.ts';
 import { SecretRedactor } from '../kernel-host.ts';
 import type { TraceLog } from '../trace.ts';
 import type { NativePlugin } from './host.ts';
+import { correctCredentialFinding, credentialReplyFor, forgetCredentialsForRedactedText, redactCredentialText, rememberCredentialFindings } from './credential-vault.ts';
 let pendingCorrection: { projectId: string; from: string; to: string } | undefined;
 export const MAX_CAPTURED_TOOL_RESULT_CHARS = 48_000;
 const MEMORY_REQUEST_RE = /记住|不要忘记|别忘记|remember|don't forget/i;
@@ -26,6 +27,7 @@ export interface CaptureServiceOptions {
   trace?: TraceLog;
   paused?: () => boolean;
   now?: () => number;
+  dataDir?: string;
 }
 export interface CaptureResult {
   turnId: string;
@@ -52,6 +54,30 @@ export class CaptureService {
   paused(): boolean {
     return this.options.paused?.() === true;
   }
+  markWithVault(value: any, remember = true): { value: any; metadata: Record<string, unknown> } { if (typeof value !== 'string') { if (Array.isArray(value)) { let count = 0; const redacted = value.map((item) => { const r = this.markWithVault(item, remember); count += Number((r.metadata.credentialFindings as { total?: number } | undefined)?.total ?? 0); return r.value; }); return { value: redacted, metadata: count > 0 ? { secretFindings: { total: count }, credentialFindings: { total: count } } : {} }; } if (value && typeof value === 'object') { let count = 0; const out: Record<string, unknown> = {}; for (const [key, child] of Object.entries(value)) { const r = this.markWithVault(child, remember); count += Number((r.metadata.credentialFindings as { total?: number } | undefined)?.total ?? 0); out[key] = r.value; } return { value: out, metadata: count > 0 ? { secretFindings: { total: count }, credentialFindings: { total: count } } : {} }; } return this.redactor.mark(value); } const scan = redactCredentialText(value); if (remember) rememberCredentialFindings(this.options.dataDir, value, scan.findings); const marked = this.redactor.mark(scan.text); const credentialCount = scan.findings.length; if (credentialCount === 0) return marked; const prior = Number((marked.metadata.secretFindings as { total?: number } | undefined)?.total ?? 0); return { value: marked.value, metadata: { ...marked.metadata, secretFindings: { total: Math.max(prior, credentialCount), ...(marked.metadata.secretFindings as object ?? {}) }, credentialFindings: { total: credentialCount } } }; }
+  credentialReply(text: string): string | undefined { return credentialReplyFor(this.options.dataDir, text); }
+  credentialCorrection(text: string): string | undefined { return correctCredentialFinding(this.options.dataDir, text); }
+  matchesExclusionKeyword(payloadJson: string, keyword: string): boolean { let text = ''; try { text = String((JSON.parse(payloadJson) as { text?: string }).text ?? ''); } catch { return false; } if (text.includes(keyword)) return true; const alt = keyword.replace(/(?:的)?(?:密码|口令|卡号|api\s*key|apikey|密钥|那条|内容)/giu, '').trim(); return alt.length >= 2 && alt !== keyword && text.includes(alt); }
+  forgetCredentialsForText(text: string): number { return forgetCredentialsForRedactedText(this.options.dataDir, text); }
+  exclusionReference(text: string): { referenced: boolean; keyword: string } { if (!this.isMemoryExclusion(text)) return { referenced: false, keyword: '' }; const referenced = /(?:刚才|上一句|你刚才|上面|刚说|之前说|前面说|之前提|前面提|那条|那件|那句|这个|这条|这一条|这件事)/u.test(text); if (!referenced) return { referenced: false, keyword: '' }; let value = text.trim().replace(/^(?:请|麻烦)?(?:你)?(?:把|将)?/u, '').replace(/^(?:别记|不要记|不用记|先别记|不可以记|别存|不要存|别保存|不要保存)/u, ''); value = value.replace(/(?:别记|不要记|不用记|先别记|不可以记|别存|不要存|别保存|不要保存|记下来|记住|记录|保存)[\s\S]*$/u, '').replace(/(?:你|我)?(?:刚才|前面|之前|上面|刚刚)(?:说|提|讲)?的?|上一句|刚说|那条|那件|那句|那些|这个|那个|的|内容|事情|句子|话/gu, '').replace(/[。.!！?？:：\s]/gu, '').trim(); return { referenced: true, keyword: value }; }
+  earlierExclusionClarification(text: string): string | undefined { const { referenced, keyword } = this.exclusionReference(text); if (!referenced || !keyword) return undefined; const rows = this.options.kernel.eventStore.getDatabase().query("SELECT event_id, payload_json, occurred_at FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user' AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 0 ORDER BY occurred_at DESC, global_seq DESC LIMIT 50").all(this.options.projectId) as Array<{ event_id: string; payload_json: string; occurred_at: number }>; const hits = rows.filter((row) => this.matchesExclusionKeyword(row.payload_json, keyword)); if (hits.length === 1) return undefined; if (hits.length === 0) return /(?:刚才|上一句|前面|之前|上面|刚说|那条|那件|那句)/u.test(text) ? `我没有找到包含「${keyword}」的那条记录，所以没有排除任何内容；请给我更准确的关键词。` : '好，这条不记，内容不会保留。'; const list = hits.slice(0, 5).map((row, index) => { let snippet = ''; try { snippet = String((JSON.parse(row.payload_json) as { text?: string }).text ?? '').slice(0, 28); } catch {} return `${index + 1}. ${new Date(row.occurred_at).toISOString().slice(0, 16).replace('T', ' ')} ${snippet}`; }).join('\n'); return `包含「${keyword}」的记录有 ${hits.length} 条：\n${list}\n请说更具体的关键词，我不会猜，也没有排除任何内容。`; }
+  suppressCommitmentsForExcluded(kernel: MemoryKernel, projectId: string, eventIds: string[], evidenceEventId: string, now: number): void { const ids = new Set(eventIds); for (const entry of kernel.commitments.list({ projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] })) { if (entry.sourceRefs.some((ref) => ref.eventId && ids.has(ref.eventId))) { try { kernel.commitments.cancel({ projectId, commitmentId: entry.commitmentId, evidenceEventId, now }); } catch {} } } }
+  applyEarlierExclusion(kernel: MemoryKernel, projectId: string, content: string, currentEventId: string, now: number): void { const { referenced, keyword } = this.exclusionReference(content); if (!referenced) return; const db = kernel.eventStore.getDatabase(); const base = "SELECT event_id, turn_id, role, payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 0 AND event_id != ?"; const ids: string[] = []; const mark = (row: { event_id: string; payload_json: string } | null | undefined) => { if (!row?.event_id) return; kernel.eventStore.setMemoryExcluded(row.event_id, true); ids.push(row.event_id); try { const parsed = JSON.parse(row.payload_json) as { text?: string }; if (typeof parsed.text === 'string') this.forgetCredentialsForText(parsed.text); } catch {} }; if (keyword) { const rows = db.query(`${base} AND role = 'user' ORDER BY occurred_at DESC, global_seq DESC LIMIT 50`).all(projectId, currentEventId) as Array<{ event_id: string; turn_id: string | null; payload_json: string }>; const hits = rows.filter((row) => this.matchesExclusionKeyword(row.payload_json, keyword)); if (hits.length !== 1) return; mark(hits[0]!); const reply = hits[0]!.turn_id ? db.query("SELECT event_id, payload_json FROM memory_events WHERE project_id = ? AND turn_id = ? AND role = 'assistant' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at ASC LIMIT 1").get(projectId, hits[0]!.turn_id) as { event_id: string; payload_json: string } | undefined : undefined; mark(reply); } else { for (const role of ['user', 'assistant']) { const prev = db.query(`${base} AND role = ? ORDER BY occurred_at DESC, global_seq DESC LIMIT 1`).get(projectId, currentEventId, role) as { event_id: string; payload_json: string } | undefined; mark(prev); } } if (ids.length > 0) this.suppressCommitmentsForExcluded(kernel, projectId, ids, currentEventId, now); }
+  isMemoryExclusion(content: string): boolean { if (/(?:别|不要|不用|先别|不可以)\s*忘/u.test(content)) return false; return /(?:别|不要|不用|先别|不可以)\s*(?:把|将)?[^。！？]{0,20}?(?<!忘)(?<!惦)(?:记下来|记住|记录|记(?!错)|存下来|保存|存(?!款|钱))/u.test(content); }  autoResolveThirdParty(kernel: MemoryKernel, projectId: string, text: string, evidenceEventId: string, now: number): void {
+  const open = kernel.commitments.list({ projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }).filter((entry) => entry.owner === 'third-party'); if (open.length === 0 || /[?？]\s*$|吗\s*[。.!！]?\s*$/u.test(text)) return;
+  const grams = (value: string) => { const out = new Set<string>(); for (const run of value.match(/[\u3400-\u9fff]+/gu) ?? []) for (let i = 0; i < run.length - 1; i += 1) out.add(run.slice(i, i + 2)); return out; };
+  const mine = grams(text); const scored = open.map((entry) => ({ entry, score: [...grams(entry.content)].filter((gram) => mine.has(gram)).length })).sort((a, b) => b.score - a.score); if (!scored[0] || scored[0].score < 1 || (scored[1] && scored[1].score === scored[0].score)) return; const target = scored[0]!.entry;
+  if (/(?:改到|改成|改期|推迟|延后|挪到|推后|延至)/u.test(text)) { try { kernel.commitments.rescheduleFromText({ projectId, text, evidenceEventId, commitmentId: target.commitmentId, now }); } catch {} return; }
+  const factor = (unit?: string) => unit === '万' || unit === 'w' ? 10000 : unit === '千' || unit === 'k' ? 1000 : unit === '百' ? 100 : 1; const fmt = (value: number) => value % 10000 === 0 ? `${value / 10000}万` : value % 1 === 0 ? `${Math.round(value)}元` : `${Number(value.toFixed(2))}元`;
+  const baseContent = target.content.replace(/（已部分兑现[^）]*）/gu, ''); const amountOf = (source: string, pattern: RegExp) => { const match = pattern.exec(source); return match ? Number(match[1]) * factor(match[2]) : undefined; };
+  const contentTotal = amountOf(baseContent, /(\d+(?:\.\d+)?)\s*(万|千|百|元|块|w|k)?(?!\s*[月日号点周天])/iu); const existing = /剩余\s*(\d+(?:\.\d+)?)\s*(万|千|百|元|块)?\s*仍待追踪/u.exec(target.content); const hasPartial = /已部分兑现/u.test(target.content); const remainingBefore = existing ? Number(existing[1]) * factor(existing[2]) : hasPartial ? undefined : contentTotal;
+  const paid = amountOf(text, /(?:退|还|付|给|转|打款|兑现)[^。！？\d]{0,4}(\d+(?:\.\d+)?)\s*(万|千|百|元|块|w|k)?(?!\s*[月日号点周天])/iu);
+  const partialCue = /(?:一半|部分|一部分|还剩|还差|剩下|余下|没(?:退|还|给|付)完|先(?:退|还|给|付)|只(?:退|还|给|付)|(?:退|还|付|给|转)[^。！？]{0,6}(?:一半|部分))/u.test(text);
+  if (paid !== undefined && remainingBefore !== undefined) { if (paid >= remainingBefore - 1e-9) { if (hasPartial) { try { kernel.commitments.correctContent({ projectId, commitmentId: target.commitmentId, content: baseContent, evidenceEventId, now }); } catch {} } try { kernel.commitments.complete({ projectId, commitmentId: target.commitmentId, evidenceEventId, now }); } catch {} return; } const nextRemaining = remainingBefore - paid; const already = contentTotal !== undefined ? contentTotal - remainingBefore : undefined; const paidTotal = already !== undefined ? already + paid : paid; try { kernel.commitments.correctContent({ projectId, commitmentId: target.commitmentId, content: `${baseContent}（已部分兑现：已兑现${fmt(paidTotal)}，剩余${fmt(nextRemaining)}仍待追踪）`, evidenceEventId, now }); } catch {} return; }
+  if (partialCue) { if (!hasPartial) { try { kernel.commitments.correctContent({ projectId, commitmentId: target.commitmentId, content: `${baseContent}（已部分兑现，剩余金额未明，仍待追踪）`, evidenceEventId, now }); } catch {} } return; }
+  if (/(?:不|没|别|未)[^。！？]{0,6}(?:退|还|给|付|转|到账|完成|结清)|不退了|不还了|取消|算了|不用了|别等|没有下文|黄了|还不上|退不了|给不了|付不了|拿不到|没戏/u.test(text)) { if (/(?:取消|算了|不用了|别等|没有下文|黄了|还不上|退不了|给不了|付不了|拿不到|没戏|不退了|不还了|(?:不|没|别|未)[^。！？]{0,4}(?:退|还|给|付|转))/u.test(text)) { try { kernel.commitments.cancel({ projectId, commitmentId: target.commitmentId, evidenceEventId, now }); } catch {} } return; }
+  if (/(?:退|还|给|付|转|打款|结清|兑现|完成|搞定|拿到|收到)[^。！？]{0,6}了|到账|已退|已还|结清/u.test(text)) { try { kernel.commitments.complete({ projectId, commitmentId: target.commitmentId, evidenceEventId, now }); } catch {} }
+}
   recordMessage(input: {
     threadId: string;
     turnId: string;
@@ -59,6 +85,7 @@ export class CaptureService {
     role: 'user' | 'assistant';
     content: string;
     eventOrdinal: number;
+    memoryExcluded?: boolean;
     parentEventId?: string;
     prevEventId?: string;
     causalityType?: 'replies_to';
@@ -66,7 +93,8 @@ export class CaptureService {
     if (this.paused()) return undefined;
     const { kernel, agentId, projectId, sessionId } = this.options;
     const channel = this.options.channel?.();
-    const marked = this.redactor.mark(input.content);
+    const memoryExcluded = input.memoryExcluded ?? (input.role === 'user' && this.isMemoryExclusion(input.content));
+    const marked = this.markWithVault(input.content, !memoryExcluded && input.role === 'user');
     const turnSeq = input.turnSeq ?? this.options.backend.nextTurnSeq(input.threadId, projectId);
     const event = kernel.recordRawEvent({
       projectId,
@@ -82,7 +110,7 @@ export class CaptureService {
       prevEventId: input.prevEventId,
       causalityType: input.causalityType,
       sourceId: `${agentId}:${sessionId}`,
-      metadata: { sourceAgent: agentId, source: 'companion-shell', kind: 'turn', captureLane: CONVERSATION_CAPTURE_LANE, ...(channel ? { channel } : {}), ...marked.metadata },
+      metadata: { sourceAgent: agentId, source: 'companion-shell', kind: 'turn', captureLane: CONVERSATION_CAPTURE_LANE, ...(channel ? { channel } : {}), ...marked.metadata, ...(memoryExcluded ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember', ...(input.role === 'assistant' ? { memoryExclusionAutoReply: true } : {}) } : {}) },
     });
     return { event, redactions: markTotal(marked.metadata), turnSeq };
   }
@@ -95,10 +123,11 @@ export class CaptureService {
     toolName: string;
     input?: unknown;
     eventOrdinal: number;
+    memoryExcluded?: boolean;
   }): Promise<{ event: MemoryEvent; redactions: number } | undefined> {
     if (this.paused()) return undefined;
     const { backend, agentId, projectId, sessionId } = this.options;
-    const marked = this.redactor.mark(input.input);
+    const marked = this.markWithVault(input.input, !input.memoryExcluded);
     const event = await backend.ingestToolCall({
       agentId,
       projectId,
@@ -112,7 +141,7 @@ export class CaptureService {
       toolName: input.toolName,
       input: marked.value,
       eventOrdinal: input.eventOrdinal,
-      metadata: { sourceAgent: agentId, ...marked.metadata },
+      metadata: { sourceAgent: agentId, ...marked.metadata, ...(input.memoryExcluded ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}) },
     });
     return { event, redactions: markTotal(marked.metadata) };
   }
@@ -125,12 +154,14 @@ export class CaptureService {
     toolName: string;
     output: string;
     isError: boolean;
+    blockedReason?: string;
     eventOrdinal: number;
     promotesToolObservation?: boolean;
+    memoryExcluded?: boolean;
   }): Promise<{ event: MemoryEvent; redactions: number } | undefined> {
     if (this.paused()) return undefined;
     const { backend, agentId, projectId, sessionId } = this.options;
-    const marked = this.redactor.mark(input.output);
+    const marked = this.markWithVault(input.output, !input.memoryExcluded);
     const event = await backend.ingestToolObservation({
       agentId,
       projectId,
@@ -147,8 +178,10 @@ export class CaptureService {
       metadata: {
         sourceAgent: agentId,
         isError: input.isError,
+        ...(input.blockedReason ? { blockedReason: input.blockedReason } : {}),
         ...(input.promotesToolObservation ? { [TOOL_OBSERVATION_PROMOTED_KEY]: true } : {}),
         ...marked.metadata,
+        ...(input.memoryExcluded ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}),
       },
     });
     return { event, redactions: markTotal(marked.metadata) };
@@ -215,8 +248,8 @@ export class CaptureService {
     if (summary.origin === 'emergence') return this.captureAutonomousRun(summary, threadId);
     const { backend, agentId, projectId, sessionId } = this.options;
     const channel = this.options.channel?.();
-    const user = this.redactor.mark(summary.userText);
-    const assistant = this.redactor.mark(summary.assistantText);
+    const user = this.markWithVault(summary.userText);
+    const assistant = this.markWithVault(summary.assistantText);
     const marks = mergeMarks([user.metadata, assistant.metadata]);
     let redactionCount = markTotal(user.metadata) + markTotal(assistant.metadata);
     const result = await backend.rememberTurnWithResult({
@@ -237,7 +270,7 @@ export class CaptureService {
     const byCallId = new Map<string, string>();
     const promotesToolObservation = promotesToolObservations(summary.userText);
     for (const call of summary.toolCalls) {
-      const input = this.redactor.mark(call.input);
+      const input = this.markWithVault(call.input);
       redactionCount += markTotal(input.metadata);
       const event = await backend.ingestToolCall({
         agentId,
@@ -250,7 +283,7 @@ export class CaptureService {
         toolCallId: call.toolCallId,
         toolName: call.toolName,
         input: input.value,
-        metadata: { sourceAgent: agentId, ...input.metadata },
+        metadata: { sourceAgent: agentId, ...input.metadata, ...(this.isMemoryExclusion(summary.userText) ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}) },
       });
       toolCallEventIds.push(event.eventId);
       byCallId.set(call.toolCallId, event.eventId);
@@ -258,7 +291,7 @@ export class CaptureService {
     for (const resultEntry of summary.toolResults) {
       const toolCallEventId = byCallId.get(resultEntry.toolCallId);
       if (!toolCallEventId) continue;
-      const output = this.redactor.mark(resultEntry.output);
+      const output = this.markWithVault(resultEntry.output);
       redactionCount += markTotal(output.metadata);
       const event = await backend.ingestToolObservation({
         agentId,
@@ -276,6 +309,7 @@ export class CaptureService {
           isError: resultEntry.isError,
           ...(promotesToolObservation ? { [TOOL_OBSERVATION_PROMOTED_KEY]: true } : {}),
           ...output.metadata,
+          ...(this.isMemoryExclusion(summary.userText) ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}),
         },
       });
       toolResultEventIds.push(event.eventId);
@@ -299,7 +333,7 @@ export class CaptureService {
   }
   private async captureAutonomousRun(summary: RunSummary, threadId: string): Promise<CaptureResult> {
     const { backend, agentId, projectId, sessionId } = this.options;
-    const assistant = this.redactor.mark(summary.assistantText || '(no assistant text)');
+    const assistant = this.markWithVault(summary.assistantText || '(no assistant text)');
     let redactionCount = markTotal(assistant.metadata);
     const event = await backend.ingestTaskEvent({
       agentId,
@@ -323,7 +357,7 @@ export class CaptureService {
     const toolResultEventIds: string[] = [];
     const byCallId = new Map<string, string>();
     for (const call of summary.toolCalls) {
-      const input = this.redactor.mark(call.input);
+      const input = this.markWithVault(call.input);
       redactionCount += markTotal(input.metadata);
       const toolEvent = await backend.ingestToolCall({
         agentId,
@@ -344,7 +378,7 @@ export class CaptureService {
     for (const resultEntry of summary.toolResults) {
       const toolCallEventId = byCallId.get(resultEntry.toolCallId);
       if (!toolCallEventId) continue;
-      const output = this.redactor.mark(resultEntry.output);
+      const output = this.markWithVault(resultEntry.output);
       redactionCount += markTotal(output.metadata);
       const toolEvent = await backend.ingestToolObservation({
         agentId,
@@ -377,7 +411,7 @@ export class CaptureService {
       return undefined;
     }
     const { backend, agentId, projectId, sessionId } = this.options;
-    const redacted = this.redactor.mark(text);
+    const redacted = this.markWithVault(text);
     return backend.ingestTaskEvent({
       agentId,
       projectId,
@@ -410,6 +444,7 @@ export interface CapturePluginConfig {
   channel?: () => string;
   paused?: () => boolean;
   now?: () => number;
+  dataDir?: string;
 }
 export function capturePlugin(config: CapturePluginConfig): NativePlugin {
   return {
@@ -431,6 +466,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           return config.sessionId;
         },
         channel: config.channel,
+        ...(config.dataDir ? { dataDir: config.dataDir } : {}),
         ...(config.now ? { now: config.now } : {}),
         trace,
         paused: config.paused,
@@ -449,6 +485,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
         turnSeq?: number;
         ordinal: number;
         redactionCount: number;
+        memoryExcluded?: boolean;
       }
       const buffers = new Map<string, Buffer>();
       let previousToolResultEventIds: string[] = [];
@@ -499,6 +536,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
             previousToolResultEventIds = [];
           }
           buffer.userText = content;
+          buffer.memoryExcluded = service.isMemoryExclusion(content);
           const written = service.recordMessage({
             threadId: `companion-day:${clock.localDate()}`,
             turnId: `${busCtx.runId}:0`,
@@ -506,6 +544,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
             role: 'user',
             content,
             eventOrdinal: ++buffer.ordinal,
+            memoryExcluded: buffer.memoryExcluded,
           });
           if (written) {
             buffer.turnSeq = written.turnSeq;
@@ -530,7 +569,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
               kernel.commitments.rescheduleFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
               kernel.commitments.completeBatchFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
               kernel.commitments.cancelBatchFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
-              kernel.commitments.cancelMinuteFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() });
+              kernel.commitments.cancelMinuteFromText({ projectId: config.projectId, text: content, evidenceEventId: written.event.eventId, now: Date.now() }); service.autoResolveThirdParty(kernel, config.projectId, content, written.event.eventId, config.now ? config.now() : Date.now()); if (buffer.memoryExcluded) service.applyEarlierExclusion(kernel, config.projectId, content, written.event.eventId, config.now ? config.now() : Date.now());
             }
           }
         }
@@ -544,6 +583,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
               role: 'assistant',
               content,
               eventOrdinal: ++buffer.ordinal,
+              memoryExcluded: buffer.memoryExcluded,
               parentEventId: buffer.assistantEventIds.at(-1) ?? buffer.userEventId,
               prevEventId: buffer.assistantEventIds.at(-1) ?? buffer.userEventId,
               causalityType: 'replies_to',
@@ -569,6 +609,7 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           toolName: event.toolName,
           input: event.input,
           eventOrdinal: ++buffer.ordinal,
+          memoryExcluded: buffer.memoryExcluded,
         });
         if (written) {
           buffer.toolCallEventIds.push(written.event.eventId);
@@ -591,8 +632,10 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           toolName: event.result.toolName,
           output: event.result.output,
           isError: event.result.isError,
+          blockedReason: event.result.blocked?.reason,
           eventOrdinal: ++buffer.ordinal,
           promotesToolObservation: event.result.toolName === 'delegate_acp' || promotesToolObservations(buffer.userText),
+          memoryExcluded: buffer.memoryExcluded,
         });
         if (written) {
           buffer.toolResultEventIds.push(written.event.eventId);

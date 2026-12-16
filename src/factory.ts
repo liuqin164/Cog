@@ -287,11 +287,13 @@ export class MemoryKernel extends KernelServices {
         );
       })
       .catch((error) => {
-        this.pipelineMetrics.recordNonFatal('event_embedding_failed', {
-          projectId,
-          message: error instanceof Error ? error.message : String(error),
-          details: { eventId },
-        });
+        try {
+          this.pipelineMetrics.recordNonFatal('event_embedding_failed', {
+            projectId,
+            message: error instanceof Error ? error.message : String(error),
+            details: { eventId },
+          });
+        } catch {}
       });
     this.embeddingJobs.add(job);
     void job.finally(() => this.embeddingJobs.delete(job));

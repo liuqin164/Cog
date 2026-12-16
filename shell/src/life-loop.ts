@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { localDateFor } from 'cogmem';
+import { advanceActiveGoals } from './plugins/goal-autonomy.ts';
 import type { CompanionShell } from './app.ts';
 export interface LifeEntry {
   at: number;
@@ -17,6 +18,7 @@ interface LifeState {
   day: string;
   spent: number;
   sourceIndex: number;
+  goalStatus?: Record<string, { at: number; outcome: string; delivered: boolean; note: string }>; goalHistory?: Array<{ goalId: string; at: number; outcome: string; delivered: boolean; note: string }>;
 }
 const ITEMS: LifeEntry['item'][] = ['diary', 'memory-review', 'notes', 'external'];
 const QUIET_ITEMS: LifeEntry['item'][] = ['diary', 'notes'];
@@ -52,7 +54,7 @@ export class LifeLoop {
     if (state.day !== day) { state.day = day; state.spent = 0; }
     const item = (quiet ? QUIET_ITEMS : ITEMS)[state.cursor % (quiet ? QUIET_ITEMS.length : ITEMS.length)]!;
     state.cursor += 1;
-    state.lastRunAt = at;
+    state.lastRunAt = at; const goalDecisions = await this.advanceGoals(at, state);
     if (state.spent >= DAILY_TOKEN_BUDGET) { state.entries.push({ at, item, summary: '生活记录：今天的预算用完了，这项跳过。', tokens: 0 }); this.write(state); return; }
     try {
       if (item === 'diary') await this.diary(state, at);
@@ -85,12 +87,7 @@ export class LifeLoop {
     state.entries.push({ at, item: 'diary', summary, tokens: tokens || Math.ceil(summary.length / 2) });
     this.shell.trace.append('life_diary', { projectId: this.shell.config.projectId, summary }, at);
   }
-  private notes(state: LifeState, at: number): void {
-    const summary = '生活记录：把最近的线索按人物、地点、时间重新摆了一遍。';
-    this.shell.backend.recordRuntimeText({ projectId: this.shell.config.projectId, kind: 'life.note', text: summary });
-    state.entries.push({ at, item: 'notes', summary, tokens: Math.ceil(summary.length / 2) });
-    this.shell.trace.append('life_notes', { projectId: this.shell.config.projectId }, at);
-  }
+  private notes(state: LifeState, at: number): void { const summary = '生活记录：把最近的线索按人物、地点、时间重新摆了一遍。'; this.shell.backend.recordRuntimeText({ projectId: this.shell.config.projectId, kind: 'life.note', text: summary }); state.entries.push({ at, item: 'notes', summary, tokens: Math.ceil(summary.length / 2) }); this.shell.trace.append('life_notes', { projectId: this.shell.config.projectId }, at); }
   private async memoryReview(state: LifeState, at: number): Promise<void> {
     const due = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now: at, limit: 20, statuses: ['due_soon', 'overdue'] }).filter((entry) => entry.surfacedAt === undefined);
     if (due.length === 0) {
@@ -132,6 +129,8 @@ export class LifeLoop {
     }
     state.entries.push({ at, item: 'external', summary: `生活记录：外部源都没连上（${failures.slice(0, 3).join('、')}）。`, tokens: 8 });
   }
+  goalStatus(goalId: string): { at: number; outcome: string; delivered: boolean; note: string } | undefined { return this.read().goalStatus?.[goalId]; } goalHistory(): Array<{ goalId: string; at: number; outcome: string; delivered: boolean; note: string }> { return this.read().goalHistory ?? []; }
+  private async advanceGoals(at: number, state: LifeState): Promise<void> { try { const decisions = await advanceActiveGoals({ goals: (this.shell as unknown as { goals(): import('cogmem').GoalBook }).goals(), projectId: this.shell.config.projectId, now: at, admit: (candidates) => this.shell.proactivity.admit(candidates, at) }); state.goalStatus ??= {}; state.goalHistory ??= []; for (const decision of decisions) { state.goalStatus[decision.goalId] = { at, outcome: decision.outcome, delivered: decision.delivered, note: decision.note }; state.goalHistory.push({ goalId: decision.goalId, ...state.goalStatus[decision.goalId] }); if (state.goalHistory.length > 200) state.goalHistory = state.goalHistory.slice(-200); this.shell.trace.append('goal_autonomy', { goalId: decision.goalId, outcome: decision.outcome, delivered: decision.delivered, note: decision.note }, at); if (decision.delivered) void this.shell.host.bus.emit('companion_emergence', { id: decision.goalId, reason: '自主目标推进', text: decision.note, strength: 'proactive', channelId: this.shell.currentChannelId() }); } } catch (error) { this.shell.trace.append('goal_autonomy_failed', { message: error instanceof Error ? error.message : String(error) }, at); } }
   private quiet(at: number): boolean {
     const configured = this.shell.config.quiet;
     const window = configured && typeof configured === 'object' ? configured : { startHour: 22, endHour: 6 };
@@ -141,12 +140,10 @@ export class LifeLoop {
   private read(): LifeState {
     try {
       const parsed = existsSync(this.path) ? JSON.parse(readFileSync(this.path, 'utf8')) as Partial<LifeState> : {};
-      return { lastRunAt: Number(parsed.lastRunAt ?? 0), cursor: Number(parsed.cursor ?? 0), entries: Array.isArray(parsed.entries) ? parsed.entries : [], day: String(parsed.day ?? ''), spent: Number(parsed.spent ?? 0), sourceIndex: Number(parsed.sourceIndex ?? 0) };
+      return { lastRunAt: Number(parsed.lastRunAt ?? 0), cursor: Number(parsed.cursor ?? 0), entries: Array.isArray(parsed.entries) ? parsed.entries : [], day: String(parsed.day ?? ''), spent: Number(parsed.spent ?? 0), sourceIndex: Number(parsed.sourceIndex ?? 0), ...(parsed.goalStatus && typeof parsed.goalStatus === 'object' ? { goalStatus: parsed.goalStatus } : {}), ...(Array.isArray(parsed.goalHistory) ? { goalHistory: parsed.goalHistory } : {}) };
     } catch {
       return { lastRunAt: 0, cursor: 0, entries: [], day: '', spent: 0, sourceIndex: 0 };
     }
   }
-  private write(state: LifeState): void {
-    try { writeFileSync(this.path, `${JSON.stringify(state)}\n`, { mode: 0o600 }); } catch {}
-  }
+  private write(state: LifeState): void { try { writeFileSync(this.path, `${JSON.stringify(state)}\n`, { mode: 0o600 }); } catch {} }
 }

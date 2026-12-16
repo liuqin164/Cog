@@ -30,7 +30,9 @@ export interface ObservatoryRouteOptions {
   goal?: ObservatoryGoalFace;
   life?: () => unknown;
   emotion?: () => unknown;
+  profile?: ObservatoryProfileFace; search?: (input: { query: string; limit?: number; offset?: number; projectId?: string; agent?: string }) => unknown;
 }
+export interface ObservatoryProfileFace { versions(): unknown[]; entries(): unknown[]; rollbacks?(): unknown[]; rollback(input: { version: number; reason?: string }): unknown; }
 export type ObservatoryUiGroup = 'chat' | 'memory' | 'settings';
 export interface ObservatoryUiSlot {
   id: string;
@@ -107,6 +109,8 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/observatory/channels.js': { file: 'channels.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/life.js': { file: 'life.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/emotion.js': { file: 'emotion.js', type: 'text/javascript; charset=utf-8' },
+  '/observatory/profile.js': { file: 'profile.js', type: 'text/javascript; charset=utf-8' },
+  '/observatory/search.js': { file: 'search.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/channels.css': { file: 'channels.css', type: 'text/css; charset=utf-8' },
   '/observatory/three.bundle.js': { file: 'three.bundle.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/three.LICENSE': { file: 'three.LICENSE', type: 'text/plain; charset=utf-8' },
@@ -412,6 +416,9 @@ export function createObservatoryRoutes(
       }
     }
     if (url.pathname === '/observatory/emotion') { if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET, HEAD' } }); return jsonResponse(options.emotion?.() ?? { current: null, history: [] }, 200, acceptEncoding); }
+    if (url.pathname === '/observatory/search') { if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET, HEAD' } }); const q = (url.searchParams.get('q') ?? '').trim(); if (q === '') return jsonResponse({ error: 'query_required' }, 400, acceptEncoding); if (q.length > 200) return jsonResponse({ error: 'query_too_long' }, 400, acceptEncoding); if (!options.search) return jsonResponse({ error: 'search_unavailable' }, 503, acceptEncoding); try { return jsonResponse(options.search({ query: q, limit: Number(url.searchParams.get('limit') ?? 20), offset: Number(url.searchParams.get('offset') ?? 0), projectId: url.searchParams.get('project') ?? undefined, agent: url.searchParams.get('agent') ?? undefined }), 200, acceptEncoding); } catch (error) { return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500, acceptEncoding); } }
+    if (url.pathname === '/observatory/profile') { if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET, HEAD' } }); return jsonResponse({ versions: options.profile?.versions() ?? [], entries: options.profile?.entries() ?? [], rollbacks: options.profile?.rollbacks?.() ?? [] }, 200, acceptEncoding); }
+    if (url.pathname === '/observatory/profile/rollback') { if (request.method !== 'POST') return new Response('method_not_allowed', { status: 405, headers: { allow: 'POST' } }); if (!options.profile) return jsonResponse({ error: 'profile_unavailable' }, 404, acceptEncoding); const refused = refuseWrite(request, options.token, acceptEncoding); if (refused) return refused; const body = await readJsonBody(request); if (!body) return jsonResponse({ error: 'invalid_json' }, 400, acceptEncoding); try { return jsonResponse(options.profile.rollback({ version: typeof body.version === 'number' ? body.version : Number.NaN, reason: typeof body.reason === 'string' ? body.reason : undefined }), 200, acceptEncoding); } catch (error) { return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 400, acceptEncoding); } }
     if (url.pathname === '/observatory/life') {
       if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
       return jsonResponse(options.life?.() ?? { entries: [] }, 200, acceptEncoding);
@@ -585,6 +592,7 @@ export function createObservatoryRoutes(
       if (url.pathname === '/observatory/snapshot') {
         return jsonResponse(observatory.snapshot({ projectId: project, agent }), 200, acceptEncoding);
       }
+      if (url.pathname === '/observatory/event-context') { const eventId = url.searchParams.get('eventId')?.trim() ?? ''; if (!eventId) return jsonResponse({ error: 'event_id_required' }, 400, acceptEncoding); const rawWindow = Number(url.searchParams.get('window') ?? '2'); const context = observatory.eventContext(eventId, { projectId: project, agent, window: Number.isFinite(rawWindow) ? rawWindow : 2 }); if (!context) return jsonResponse({ error: 'event_not_found', eventId }, 404, acceptEncoding); if ('error' in context) return jsonResponse({ error: context.error, eventId, ...(context.error === 'memory_excluded' ? { message: '主人要求不要记住这条内容，原内容已屏蔽；如需恢复请明确说“记回来”。' } : {}) }, context.error === 'memory_excluded' ? 403 : 422, acceptEncoding); return jsonResponse(context, 200, acceptEncoding); }
       if (url.pathname === '/observatory/timeline') {
         return jsonResponse(observatory.timeline({
           projectId: project, agent,

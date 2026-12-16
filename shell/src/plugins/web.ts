@@ -258,12 +258,13 @@ export function fetchPinned(input: string | URL, init: RequestInit | undefined, 
         }),
       );
     });
-    request.on('error', reject);
+    let settled = false;
+    const fail = (error: unknown) => { if (settled) return; settled = true; reject(error); };
+    request.on('error', fail);
     if (init?.signal) {
-      const abort = () => request.destroy(new DOMException('The operation was aborted.', 'AbortError'));
+      const abort = () => { const error = init.signal?.reason instanceof Error ? init.signal.reason : new DOMException('The operation was aborted.', 'AbortError'); fail(error); try { request.destroy(); } catch {} };
       if (init.signal.aborted) abort();
       else init.signal.addEventListener('abort', abort, { once: true });
-      request.on('close', () => init.signal?.removeEventListener('abort', abort));
     }
     request.end(init?.body as string | Uint8Array | undefined);
   });

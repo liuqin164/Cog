@@ -113,7 +113,7 @@ export class MemoryAtlasIndexer {
    * (`aggregateFacetNodeSupport`), not per episode: it is a project-wide pass.
    */
   projectEpisodes(projectId: string, episodeIds: string[]): { episodeCount: number; facetNodeCount: number; facetEdgeCount: number; reviewNeeded: number } {
-    const bounded = Array.from(new Set(episodeIds.filter(Boolean))).slice(0, 100);
+    const bounded = Array.from(new Set(episodeIds.filter(Boolean)));
     if (!bounded.length) return { episodeCount: 0, facetNodeCount: 0, facetEdgeCount: 0, reviewNeeded: 0 };
     try {
       const result = this.db.transaction(() => this.curator.rebuildEpisodes(projectId, bounded))();

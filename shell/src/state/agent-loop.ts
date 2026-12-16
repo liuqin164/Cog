@@ -8,6 +8,7 @@ function hookFailure(result: unknown): string | undefined {
   if (!result || typeof result !== 'object' || !(result as { hookFailed?: boolean }).hookFailed) return undefined;
   return String((result as { reason?: unknown }).reason ?? 'hook failed');
 }
+const MAX_CONTEXT_TOOL_OUTPUT = 2000; function summarizeToolOutput(output: string, toolCallId: string): string { if (output.length <= MAX_CONTEXT_TOOL_OUTPUT) return output; return `${output.slice(0, 1200)}\n[tool output folded; ${output.length - 1600} chars summarized; full output kept in run record; tool_call:${toolCallId}]\n${output.slice(-400)}`; }
 export interface AgentMessage {
   role: 'user' | 'assistant' | 'tool' | 'system';
   content: string;
@@ -86,7 +87,7 @@ function snapshotInput(input: unknown): unknown {
 }
 export const DEFAULT_MAX_IDLE_TURNS = 4;
 const MAX_NO_OUTPUT_TURNS = 25;
-const MAX_TOOL_ROUNDS = 8;
+const MAX_TOOL_ROUNDS = 16;
 async function emitToolStart(context: ToolCallPipelineContext, call: ToolCall): Promise<void> {
   await context.bus.emit('tool_execution_start', { type: 'tool_execution_start', toolCallId: call.toolCallId, toolName: call.toolName, input: call.input }, { runId: context.runId });
 }
@@ -281,6 +282,7 @@ export class AgentRuntime {
     const seenToolOutputs = new Map<string, string>();
     const seenToolResults = new Map<string, { result: ToolResult; terminate: boolean }>();
     let forceAnswer = false;
+    let delegateNudged = false;
     const maxIdleTurns = this.options.maxIdleTurns ?? DEFAULT_MAX_IDLE_TURNS;
     let idleTurns = 0;
     let noOutputTurns = 0;
@@ -500,6 +502,7 @@ export class AgentRuntime {
             allToolResults.push(refused);
             continue;
           }
+          if (delegateNudged && allToolCalls.filter((item) => ['bash', 'read', 'glob', 'grep'].includes(item.toolName)).length >= 14 && ['bash', 'read', 'glob', 'grep'].includes(call.toolName) && availableTools().some((tool) => tool.name === 'delegate_acp')) { const view = { ...call, input: snapshotInput(call.input) }; const blocked: ToolResult = { toolCallId: call.toolCallId, toolName: call.toolName, output: 'tool_not_executed: delegate_loop_redirected: repeated bash/read calls are paused after the nudge; call delegate_acp now for the remaining complex read-only work, or answer with what you already have.', isError: true, blocked: { reason: 'delegate_loop_redirected' } }; await emitToolStart(pipeline, view); await emitToolEnd(pipeline, view, blocked); pipeline.trace?.append('tool_blocked', { runId: input.runId, toolName: call.toolName, reason: 'delegate_loop_redirected', blockedBy: 'delegate_nudge' }, this.clock()); toolResults.push(blocked); allToolResults.push(blocked); continue; }
           const dedupeKey = `${call.toolName}\u0000${JSON.stringify(call.input ?? null)}`;
           const cached = seenToolResults.get(dedupeKey);
           if (cached) {
@@ -521,12 +524,14 @@ export class AgentRuntime {
         for (const toolResult of toolResults) {
           context.append({
             role: 'tool',
-            content: toolResult.output,
+            content: summarizeToolOutput(toolResult.output, toolResult.toolCallId),
             toolCallId: toolResult.toolCallId,
             toolName: toolResult.toolName,
             isError: toolResult.isError,
           });
         }
+        const shellCalls = allToolCalls.filter((call) => ['bash', 'read', 'glob', 'grep'].includes(call.toolName)).length;
+        if (!delegateNudged && shellCalls >= 12 && availableTools().some((tool) => tool.name === 'delegate_acp')) { delegateNudged = true; context.append({ role: 'system', content: `You have made ${shellCalls} bash/read-style tool calls in this run. Stop doing repeated read-only work yourself: if delegate_acp is available, call delegate_acp now with a bounded task (multi-step research, long/parallel analysis, or external expertise); only answer directly when the task is already finished or trivial.` }); this.options.trace?.append('delegate_nudge', { runId: input.runId, turnIndex, shellCalls }, this.clock()); }
         const completedTurn: TurnContext = { turnIndex, message: assistantDraft, toolResults };
         const decision = (await this.options.bus.emit(
           'finishTurn',

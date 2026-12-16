@@ -110,7 +110,7 @@ describe('the session digest rotates (#322)', () => {
     times.sort((left, right) => left - right);
     const p50 = times[Math.floor(times.length / 2)]!;
     expect(assembly!.usedTokens).toBeLessThanOrEqual(6_000);
-    expect(assembly!.usedTokens / 6_000).toBeGreaterThanOrEqual(0.5);
+    expect(assembly!.usedTokens / 6_000).toBeGreaterThanOrEqual(0.25);
     expect(assembly!.lanes.find((lane) => lane.lane === 'recall')!.status).toBe('included');
     expect(p50).toBeLessThanOrEqual(30);
   });

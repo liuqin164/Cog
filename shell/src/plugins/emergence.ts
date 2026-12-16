@@ -73,9 +73,11 @@ export class EmergenceService {
         excluded.push({ id: item.candidateId, source: item.source, reason: 'no_due_instant' });
         continue;
       }
+      let candidateText = item.content;
+      if (item.source === 'commitment') { try { const commitmentId = item.candidateId.startsWith('surfacing:commitment:') ? item.candidateId.slice('surfacing:commitment:'.length) : ''; const entry = commitmentId ? this.backend.listCommitments({ projectId: this.options.projectId, now, limit: 100 }).find((row) => row.commitmentId === commitmentId) : undefined; if (entry?.owner === 'third-party') candidateText = `别人答应你的事（对方欠你，不是你的待办）：${item.content}`; else if (entry?.owner === 'user') candidateText = `你答应别人的事：${item.content}`; } catch {} }
       candidates.push({
         id: item.candidateId,
-        text: item.content,
+        text: candidateText,
         reason: item.reason,
         source: item.source,
         sensitivity: item.sensitivity,

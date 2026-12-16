@@ -34,16 +34,16 @@ const WISH = /(希望|但愿|要是能|想(?:要|去|把)?|wish|hope)/i;
 const CORRECTION = /(不对|说错|记错|弄错|搞错|我改过来|更正(?:一下|刚才)|纠正(?:一下|刚才))/u;
 const REQUEST = /(需要你|要你|请你|麻烦你|求你|^给我(?!们))/u;
 const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(?:没有|没找到)|没有关于.{0,20}的(?:记录|信息)|只有你之前让我记下的)/u;
-const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|我这边只跟着|只跟着|时间和你确认|我把时间|我这边只看到|我就知道|下一条递|改字命令|两条都改完|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接)/u;
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|我记着这件事|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|我这边只跟着|只跟着|时间和你确认|我把时间|我这边只看到|我就知道|下一条递|改字命令|两条都改完|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接)/u;
 const AMBIGUITY_ASIDE = /(?:日期|时间|哪一天).{0,8}先跟你确认/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话)/u;
 const CONFIRMATION_REQUEST = /^\s*(确认一下|确认下|你指的是|你是指|要改成|改成|如果需要|如果你要|要是你)/u;
 const THIRD_PARTY = /(他|她|他们|她们|客服|对方|供应商|房东|同事|朋友|商家|银行|平台|卖家|买家)(说|答应|承诺|表示|称|会|将|said|promised)/i;
 const AGENT_RECEIVES_ACTION = /(?:发|交|送|寄|转|回复|答复|告诉|通知|上传|更新|补|还)(?:给)?我(?=$|[，,。.!！?？\s）)]|吧|啊|呢|啦|呀|哈|嘛|哦|噢|哟)/u;
-const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|告诉|还|送|寄|转|交|send|reply|answer|contact)(我|你|me|you)/i;
+const THIRD_PARTY_RECIPIENT = /(给|向|对|回|答复|回复|发|联系|通知|告诉|还|退|付|赔|补|借|送|寄|转|交|send|reply|answer|contact)(我|你|me|you)/i;
 const RELATIVE_DURATION = /(?:(?:[\d一二三四五六七八九十两]+\s*)?半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*(?:分钟|分)|[\d一二三四五六七八九十两]+\s*个?\s*半\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*个?\s*(?:小时|钟头))(?:后|之后|以后|之内|以内)/u;
 const CONDITION = /(发货|到货|收到|收货|开(?:周会|会|工|庭)|开完会|会议结束|签约|审批通过|确认后)(之?后|以后|后)/;
-const SUBJECTLESS_TIME = /^\s*(?:大后天|后天|明天|明早|明晚|下周|下个?月|这周|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|今晚|今早|上午|下午|晚上|每天|每日|每月|每个月|每年|\d{1,2}\s*点|\d+\s*分钟)/u;
+const SUBJECTLESS_TIME = /^\s*(?:大后天|后天|明天|明早|明晚|下周[一二三四五六日天]?|下个?月|这周[一二三四五六日天]?|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|今晚|今早|上午|下午|晚上|每天|每日|每月|每个月|每年|\d{1,2}\s*点|\d+\s*分钟)/u;
 const JA_FUTURE = /(明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:月|火|水|木|金|土|日)曜日|までに|つもり|予定|します|する|後で|あとで|すぐ)/u;
 const JA_ACTION = /(送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告)/u;
 const QUESTION_START = /^(你|您|能否|是否|可不可以|能不能|要不要|would\s+you|could\s+you|can\s+you|do\s+you)/i;
@@ -75,21 +75,23 @@ function clausesOf(text: string): string[] { const merged: string[] = [];
   return merged;
 }
 const RELATIVE_HEAD = /^\s*(?:半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*个?\s*半\s*个?\s*(?:小时|钟头)|[\d一二三四五六七八九十两]+\s*(?:分钟|分|个?\s*(?:小时|钟头)))(?:后|之后|以后|之内|以内)/u;
-const TIME_HEAD = /^\s*(?:(?:大后天|后天|明天|明早|明晚|今天|今晚|今夜|下周|下个?月|这周|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|中午|晚上|凌晨|早上|明早|\d{1,2}[:：]\d{2}|[\d一二三四五六七八九十两]{1,3}\s*点)\s*)+/u;
+const TIME_HEAD = /^\s*(?:(?:大后天|后天|明天|明早|明晚|今天|今晚|今夜|下周[一二三四五六日天]?|下个?月|这周[一二三四五六日天]?|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|中午|晚上|凌晨|早上|明早|\d{1,2}[:：]\d{2}|[\d一二三四五六七八九十两]{1,3}\s*点)\s*)+/u;
 const SURNAMES = /^[赵钱孙李周吴郑王冯陈卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜谢邹喻柏窦章云苏潘葛范彭郎鲁韦昌马苗凤花方俞任袁柳鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于傅皮卞齐康伍余顾孟平黄和穆萧尹姚邵汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯管卢莫房裘缪解应宗丁宣邓郁单杭洪包诸左石崔吉龚程邢裴陆荣翁荀羊惠甄曲家封芮储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯全郗班仰秋仲伊宫宁仇栾甘厉戎祖武符刘景詹束龙叶幸司韶黎白怀蒲鄂索咸赖卓蔺屠蒙池乔闻党翟谭贡劳姬申扶冉宰郦雍桑桂濮牛寿通边燕冀浦尚农温庄晏柴瞿阎慕连茹习艾鱼容向古易慎戈廖庾居衡步都耿满弘匡国文寇广禄阙东欧沃利蔚越隆师巩聂晁融冷辛简饶曾沙养鞠丰巢关蒯相查荆红游权盖益桓公]/u;
 const ROLE_SUBJECT = /^(?:客户|同事|朋友|供应商|房东|快递员|医生|护士|老师|司机|客服|对方|商家|银行|平台|卖家|买家|领导|经理|邻居|家人|爸|妈|哥|姐|弟|妹)/u;
 const COMMON_NOUN_TAIL = /[费件递告单票钱事物料款税险房水电气油卡码表业租药饭菜酒米面]/u;
 const PRONOUN_SUBJECT = /^(?:他|她|他们|她们)(?!说|答应|承诺|表示|称)/u;
 const ACTION_AT_START = /^(?:送|来|去|取|拿|开|做|帮|负责|寄|发|交|带|接|准备|安排|复查|体检|处理|确认|联系|通知|告诉|更新|还|补|整理|放|陪|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒)/u;
-function explicitOtherSubject(prose: string): boolean { if (FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose)) return false;
-  const rest = prose.replace(TIME_HEAD, '').replace(RELATIVE_HEAD, '').trim();
+function explicitOtherSubject(prose: string): boolean { const lead = prose.replace(TIME_HEAD, '').replace(RELATIVE_HEAD, '').trim(); if (/^(?:我(?!们)|我们|咱们|我们俩|I\b)/u.test(lead)) return false;
+  const rest = lead;
   for (let length = 2; length <= 4; length += 1) { const subject = rest.slice(0, length);
     if (subject.length < length) return false;
     if (FUTURE.test(subject) || ACTION.test(subject)) continue;
     if (COMMON_NOUN_TAIL.test(subject.slice(-1))) continue;
-    if (!SURNAMES.test(subject) && !ROLE_SUBJECT.test(subject)) continue;
+    if (!SURNAMES.test(subject) && !ROLE_SUBJECT.test(subject) && !/^[小老阿][\p{Script=Han}]$/u.test(subject)) continue;
     const after = rest.slice(length).replace(TIME_HEAD, '').trim();
     if (ACTION_AT_START.test(after)) return true;
+    const promised = after.replace(/^(?:答应|承诺|说好|讲好|表示|称|会|将)/u, '').replace(TIME_HEAD, '').trim();
+    if (promised !== after && (ACTION_AT_START.test(promised) || /^(?:借|还|退|付|赔|补|给|送|寄|转|交|帮|带|请|陪|修|做|开)/u.test(promised))) return true;
   }
   return false;
 }
@@ -377,6 +379,7 @@ export function recognizeCommitments(input: { text: string;
     if (ownDay) inheritedDay = ownDay;
     const dueText = inheritedDay && !ownDate ? `${inheritedDay}${prose}` : prose;
     if (CORRECTION.test(prose)) continue;
+    if (completedStatement(prose)) continue;
     const recordRequest = roleOwner === 'user' && /^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?/u.test(prose);
     const screened = recordRequest
       ? prose.replace(/^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记一下|记下|记着|记住|记录一下)\s*[：:，,]?\s*/u, '')
@@ -407,7 +410,7 @@ export function recognizeCommitments(input: { text: string;
       continue;
     }
     if (roleOwner === 'agent' && (META_EXPLANATION.test(prose) || AMBIGUITY_ASIDE.test(prose))) continue;
-    if (THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
+    if (roleOwner === 'user' && THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       emit({ owner: 'third-party', content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: 'tentative', });
       continue;
     }
@@ -429,11 +432,27 @@ export function recognizeCommitment(input: { text: string;
 export type CompletionEvidenceKind = 'completed' | 'ambiguous';
 export function cancellationEvidence(text: string): boolean { return /(?:取消|不做了|不用了|不进行了|停办|不开了)/u.test(text) && !isQuestion(text);
 }
-export function completionEvidence(text: string): CompletionEvidenceKind | null { const ambiguous = /(应该|好像|似乎|可能|大概|也许|不确定|记不清).{0,12}(发|回|交|提交|做完|弄完|搞定|完成|处理|办|续|签|订|送|寄)|(发|回|交|提交|完成|处理|办|续|签|订|送|寄)(过|了吧)|\b(should\s+have|might\s+have|probably)\b/iu;
+export function completionEvidence(text: string): CompletionEvidenceKind | null {
+  const ambiguous = /(应该|好像|似乎|可能|大概|也许|不确定|记不清).{0,12}(发|回|交|提交|做完|弄完|搞定|完成|处理|办|续|签|订|送|寄)|(发|回|交|提交|完成|处理|办|续|签|订|送|寄)(过|了吧)|\b(should\s+have|might\s+have|probably)\b/iu;
   if (ambiguous.test(text)) return 'ambiguous';
   const explicit = /(已经|早就|刚刚|刚|终于)\s*(把)?.{0,10}(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))|(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))(了|好啦|好了|完了)|\b(done|sent|finished|completed)\b/iu;
   if (explicit.test(text)) return 'completed';
   return null;
+}
+function completedStatement(text: string): boolean {
+  if (completionEvidence(text) !== 'completed') return false;
+  const match = /(?:已经|早就|刚刚|刚|终于)\s*(?:把)?.{0,10}?(?:发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)?|接(?:回来|到家)?)|(?:发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)?|接(?:回来|到家)?)(?:了|好啦|好了|完了)|\b(?:done|sent|finished|completed)\b/iu.exec(text);
+  if (!match) return false;
+  const remainder = text.slice((match.index ?? 0) + (match[0]?.length ?? 0));
+  const prefix = text.slice(0, match.index ?? 0);
+  const hasPastMarker = /(?:已经|早就|刚刚|刚|终于)/u.test(text);
+  const futureLeading = /(?:明天|后天|大后天|下周|下星期|下个月|回头|稍后|晚点|等会|等一下|待会|一会儿|过会儿|马上)/u;
+  const futureSchedule = /(?:周[一二三四五六日天]|这周|本周|月底|周末|每天|每日|每月|每年|明年)/u;
+  const futureFollow = /(?:明天|后天|大后天|下周|下星期|下个月|回头|稍后|晚点|等会|等一下|待会|一会儿|过会儿|马上|今天|今晚|明早|明晚|周[一二三四五六日天]|这周|本周|月底|周末|每天|每日|每月|每年|明年)(?!的)\s*(?:把|给|再|就|才|发|回|交|提交|送|做|弄|处理|联系|签|订|更新|还|接|休息)/u;
+  const futureGoverns = futureLeading.test(prefix) || (!hasPastMarker && futureSchedule.test(prefix)) || futureFollow.test(remainder);
+  if (futureGoverns && (/(?:发|回|回复|答复|交|提交|送|寄|转|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|补|整理|还|接|开(?!完)|休息)/u.test(remainder) || /(?:再|就|才|然后|随后)/u.test(remainder))) return false;
+  if (!hasPastMarker && /(?:今天|今晚|明早|明晚)/u.test(text) && /(?:发|回|回复|答复|交|提交|送|寄|转|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|补|整理|还|接|开(?!完)|休息)/u.test(remainder)) return false;
+  return true;
 }
 const CUE_STOP = new Set([ '明天', '后天', '今天', '今晚', '这周', '本周', '下周', '月底', '下周', '周一', '周二', '周三', '周四', '周五', '周六', '周日', '周天', '星期', '一会', '稍后', '晚点', '回头', '马上', '尽快', '我们', '你们', '他们', '她们', '这个', '那个', '时候', '已经', '然后', '并且', '还是', '就是', '可以', '应该', '可能', '自己', ]);
 export function commitmentContentCues(text: string): string[] { return profileCues(text).filter((cue) => cue.length >= 2 && !CUE_STOP.has(cue));

@@ -36,8 +36,8 @@ const state = {
   demo: false,
   nodeIndex: new Map(),
   view: document.getElementById('tab-chat') ? 'chat' : 'starmap',
-  projectId: null,
-  agent: null,
+  projectId: new URLSearchParams(location.search).get('project') || null,
+  agent: new URLSearchParams(location.search).get('agent') || null,
   snapshot: null,
   timeline: null,
   recalls: null,
@@ -2469,7 +2469,7 @@ function renderScope() {
       type: 'button',
       'aria-pressed': String(state.agent === agent.id),
       title: `${agent.events} 条事件 · ${agent.nodes} 个节点${agent.kind === 'host' ? ' · 已接入宿主' : ''}`,
-      onclick: () => { state.agent = state.agent === agent.id ? null : agent.id; reload(); },
+      onclick: () => { state.agent = state.agent === agent.id ? null : agent.id; syncScopeUrl(); reload(); },
     }, [agent.id, el('span', { class: 'count', text: num(agent.events) })]);
     roster.append(chip);
   }
@@ -2610,6 +2610,7 @@ function applyHashTarget() {
   if (node) selectNode(node, { fromSnapshot: true });
 }
 
+function syncScopeUrl() { if (state.demo) return; const params = new URLSearchParams(location.search); if (state.projectId) params.set('project', state.projectId); else params.delete('project'); if (state.agent) params.set('agent', state.agent); else params.delete('agent'); const query = params.toString(); history.replaceState(null, '', location.pathname + (query ? '?' + query : '') + location.hash); }
 async function reload() {
   if (state.demo) { state.agent = null; return; }
   renderPanel();
@@ -2623,6 +2624,7 @@ async function reload() {
   state.timeline = timeline;
   state.recalls = recalls;
   if (!state.projectId) state.projectId = snapshot.projectId || null;
+  syncScopeUrl();
   applyLoaded();
 }
 
@@ -2663,7 +2665,7 @@ function t(key) { return (I18N[lang] || I18N.zh)[key] || I18N.zh[key] || key; }
 function applyLanguage() {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
   document.title = t('title');
-  for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
+  for (const node of document.querySelectorAll('[data-i18n]')) { const label = t(node.dataset.i18n); if (node.childElementCount > 0 && node.firstChild && node.firstChild.nodeType === Node.TEXT_NODE) node.firstChild.textContent = label; else node.textContent = label; }
   const select = $('language-select');
   if (select) select.value = lang;
   const goalSelect = $('goal-select');
@@ -2747,8 +2749,8 @@ $('mini-map')?.addEventListener('click', () => { $('inspector').classList.remove
 new ResizeObserver(() => drawMiniMap()).observe($('mini-canvas'));
 renderCompanion();
 showView(state.view);
-$('scope-all').addEventListener('click', () => { state.agent = null; reload(); });
-$('project-select').addEventListener('change', (event) => { state.projectId = event.target.value; reload(); void loadGoals(); });
+$('scope-all').addEventListener('click', () => { state.agent = null; syncScopeUrl(); reload(); });
+$('project-select').addEventListener('change', (event) => { state.projectId = event.target.value; syncScopeUrl(); reload(); void loadGoals(); });
 $('language-select').addEventListener('change', (event) => { lang = event.target.value; localStorage.setItem(LANG_KEY, lang); applyLanguage(); renderGoals(); if (state.snapshot) applyLoaded(); });
 $('goal-select').addEventListener('change', (event) => { state.goalActive = event.target.value || null; });
 $('goal-new').addEventListener('click', () => {

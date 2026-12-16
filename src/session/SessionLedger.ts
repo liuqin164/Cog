@@ -109,7 +109,7 @@ export function readSessionTurns(db: Database, input: SessionTurnReadInput): Ses
       SELECT * FROM (
         SELECT ${TURN_COLUMNS}
         FROM memory_events
-        WHERE ${LANE_SQL}
+        WHERE ${LANE_SQL} AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) != 1
           ${after === undefined ? '' : 'AND COALESCE(global_seq, 0) > ?'}
           ${before === undefined ? '' : `AND (
             occurred_at < (SELECT occurred_at FROM memory_events WHERE global_seq = ?)
@@ -148,6 +148,7 @@ export function readSessionToolCalls(db: Database, input: SessionToolCallReadInp
         AND COALESCE(source_id, '') = ?
         AND occurred_at >= ?
         AND json_valid(payload_json)
+        AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) != 1
       ORDER BY occurred_at ASC, COALESCE(global_seq, 0) ASC, event_id ASC
       LIMIT 500
     `)

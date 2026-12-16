@@ -71,6 +71,7 @@ export interface SessionContextItem {
   /** The kernel's read command for the anchor's original text. */
   sourceLocator?: string;
   whyMatched?: string;
+  pulseTrace?: Array<{ pulse: 1 | 2; stage: string; candidateCount: number; reason: string; edge?: { from: string; relation: string; to: string; confidence: number }; seedEventId?: string; neighborEpisodeId?: string; truncated?: boolean; scanCapped?: boolean }>;
   trust?: 'tool_observation';
   /**
    * The ledger text this item stands for, when `text` is a stub (#253). Only a stub is expanded:
@@ -201,7 +202,7 @@ export function assembleSessionContext(input: AssembleSessionContextInput, diges
   const mergedDigest = mergeTaskStubs(digest, input.digestStubs ?? []);
   const lanes = buildLanes(input, mergedDigest);
   const decisions: SessionContextDecision[] = [];
-  const evicted = new Map<SessionContextLaneName, { items: SessionContextItem[]; tokensBefore: number }>();
+  const evicted = new Map<SessionContextLaneName, { items: SessionContextItem[]; tokensBefore: number }>(); const cap = Math.max(8, Math.min(40, Math.floor(input.targetTokens / 150))); const dl = lanes.find((lane) => lane.lane === 'digest'); if (dl && input.targetTokens >= 1000 && dl.items.length > cap) { const before = dl.tokens; const prot = dl.items.filter((item) => item.protected === true); const rest = dl.items.filter((item) => item.protected !== true); const keep = new Set([...prot, ...(cap > prot.length ? rest.slice(-(cap - prot.length)) : [])].map((item) => item.id)); const omitted = dl.items.filter((item) => !keep.has(item.id)); dl.items = dl.items.filter((item) => keep.has(item.id)); dl.browseIds = [...omitted.map((item) => item.id), ...dl.browseIds]; const previews = new Map<string, string>(); for (const item of omitted) { const key = browseKey(item); if (key !== undefined) previews.set(key, item.text); } dl.text = renderDigestLane(dl.items) + '\n' + renderBrowseStub('digest', omitted.map((item) => item.id), browseKeys(omitted), previews); dl.tokens = sessionTokens(dl.text); decisions.push({ lane: 'digest', action: 'trimmed', reason: 'budget_exceeded', tokensBefore: before, tokensAfter: dl.tokens, omittedItems: omitted.length, browseIds: omitted.slice(-20).map((item) => item.id) }); }
   let total = lanes.reduce((sum, lane) => sum + lane.tokens, 0);
 
   // Downgrade from the lowest priority up. A downgraded lane keeps its ids and loses its text.
@@ -254,7 +255,8 @@ export function assembleSessionContext(input: AssembleSessionContextInput, diges
       total = lanes.reduce((sum, entry) => sum + entry.tokens, 0);
       continue;
     }
-    const stub = renderBrowseStub(lane.lane, lane.items.map((item) => item.id), browseKeys(lane.items));
+    const previewStub = renderBrowseStub(lane.lane, lane.items.map((item) => item.id), browseKeys(lane.items), previewMapFor(lane.items)); const plainStub = renderBrowseStub(lane.lane, lane.items.map((item) => item.id), browseKeys(lane.items));
+    const stub = sessionTokens(previewStub) <= input.targetTokens - (total - before) ? previewStub : plainStub;
     const after = sessionTokens(stub) <= input.targetTokens - (total - before) ? stub : '';
     evicted.set(lane.lane, { items: lane.items, tokensBefore: before });
     lane.browseIds = lane.items.map((item) => item.id);
@@ -300,7 +302,7 @@ export function assembleSessionContext(input: AssembleSessionContextInput, diges
     .filter((entry) => evicted.has(entry.lane))
     .sort((left, right) => right.priority - left.priority || SESSION_CONTEXT_LANES.indexOf(left.lane) - SESSION_CONTEXT_LANES.indexOf(right.lane))) {
     const { items, tokensBefore } = evicted.get(lane.lane)!;
-    const browseStub = renderBrowseStub(lane.lane, items.map((item) => item.id), browseKeys(items));
+    const previewBrowse = renderBrowseStub(lane.lane, items.map((item) => item.id), browseKeys(items), previewMapFor(items)); const browseStub = sessionTokens(previewBrowse) <= input.targetTokens - total + lane.tokens ? previewBrowse : renderBrowseStub(lane.lane, items.map((item) => item.id), browseKeys(items));
     const room = () => input.targetTokens - total + lane.tokens;
     let start = items.length;
     if (browseStub !== '' && sessionTokens(browseStub) <= room()) {
@@ -329,9 +331,7 @@ export function assembleSessionContext(input: AssembleSessionContextInput, diges
     }
     const included = items.slice(start);
     const omitted = items.slice(0, start);
-    const pointer = omitted.length > 0
-      ? renderBrowseStub(lane.lane, omitted.map((item) => item.id), browseKeys(omitted))
-      : '';
+    const previewPointer = omitted.length > 0 ? renderBrowseStub(lane.lane, omitted.map((item) => item.id), browseKeys(omitted), previewMapFor(omitted)) : ''; const plainPointer = omitted.length > 0 ? renderBrowseStub(lane.lane, omitted.map((item) => item.id), browseKeys(omitted)) : ''; const pointer = omitted.length > 0 ? (sessionTokens(previewPointer) <= input.targetTokens - total + lane.tokens ? previewPointer : plainPointer) : '';
     const text = [renderLane(lane.lane, included), pointer].filter(Boolean).join('\n');
     lane.items = included;
     lane.text = text;
@@ -592,6 +592,7 @@ function renderRecallLane(items: SessionContextItem[]): string {
     const keys: string[] = [];
     if (item.anchorEvent) keys.push('anchorEvent=' + serializeUntrustedMemory(item.anchorEvent, 160));
     if (item.whyMatched) keys.push('whyMatched=' + serializeUntrustedMemory(item.whyMatched, 180));
+    if (item.pulseTrace?.length) keys.push('pulseTrace=' + serializeUntrustedMemory(item.pulseTrace.map((entry) => `pulse=${entry.pulse} stage=${entry.stage} edge=${entry.edge?.from ?? ''} -[${entry.edge?.relation ?? ''}]-> ${entry.edge?.to ?? ''} conf=${entry.edge?.confidence ?? ''} seed=${entry.seedEventId ?? ''} neighbor=${entry.neighborEpisodeId ?? ''} candidates=${entry.candidateCount} reason=${entry.reason}${entry.truncated ? ' truncated=true' : ''}${entry.scanCapped ? ' scanCapped=true' : ''}`).join(' | '), 800));
     if (item.sourceLocator) keys.push('sourceLocator=' + serializeUntrustedMemory(item.sourceLocator, 500));
     if (keys.length > 0) lines.push('  ' + keys.join('; '));
   }
@@ -609,17 +610,11 @@ function renderRecallLane(items: SessionContextItem[]): string {
  * existing 20-id bound but takes the newest ids — the turns that just slid out of view — and the
  * header keeps the full count and says which segment the keys cover (#317).
  */
-export function renderBrowseStub(
-  lane: SessionContextLaneName,
-  ids: readonly string[],
-  keys: readonly string[] = ids.map(browseEventId).filter((id): id is string => id !== undefined),
-): string {
+function previewMapFor(items: readonly SessionContextItem[]): ReadonlyMap<string, string> { const map = new Map<string, string>(); for (const item of items) { const key = browseKey(item); if (key !== undefined) map.set(key, item.text); } return map; }
+export function renderBrowseStub(lane: SessionContextLaneName, ids: readonly string[], keys: readonly string[] = ids.map(browseEventId).filter((id): id is string => id !== undefined), previews?: ReadonlyMap<string, string>): string {
   if (ids.length === 0) return '';
-  const newest = keys.slice(-BROWSE_ID_LIMIT);
-  return [
-    `[${lane}: browse-only, ${ids.length} item(s); keys: newest ${newest.length} of ${ids.length}]`,
-    ...newest.map((id) => '  anchorEvent=' + serializeUntrustedMemory(id, 160)),
-  ].join('\n');
+  const newest = keys.slice(-BROWSE_ID_LIMIT); const hasPreview = Boolean(previews && previews.size > 0);
+  return [`[${lane}: browse-only, ${ids.length} item(s); keys: newest ${newest.length} of ${ids.length}]${hasPreview ? '; read mem:<anchorEvent> to open an item' : ''}`, ...newest.map((id) => '  anchorEvent=' + serializeUntrustedMemory(id, 160) + (previews?.get(id) ? ' · ' + serializeUntrustedMemory(previews.get(id)!, 80) : ''))].join('\n');
 }
 
 /**

@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ChannelContract, createMemoryKernel, GoalBook, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
-import { LifeLoop } from './life-loop.ts';
+import { LifeLoop } from './life-loop.ts'; import { storeAttachment, attachmentMarker, attachmentPolicyBlock, type AttachmentInput, type StoredAttachment } from './channels/multimodal.ts';
 import { EmotionStore } from './emotion.ts';
 import { ProactivityFilter } from './proactivity.ts';
 import { defaultShellConfig, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
@@ -84,6 +84,7 @@ export interface DefaultPluginConfig {
   memory: MemoryToolConfig;
   selfInstall: Parameters<typeof selfInstallPlugin>[0];
   workspace?: string;
+  now?: () => number;
 }
 export interface DefaultPluginEntry {
   plugin: NativePlugin;
@@ -99,7 +100,7 @@ export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[
     { plugin: memoryToolPlugin(config.memory) },
     { plugin: soulEditPlugin() },
     { plugin: selfInstallPlugin(config.selfInstall) },
-    ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? '') }) }]),
+    ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? ''), now: (config as { now?: () => number }).now ?? (() => Date.now()) }) }]),
     ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? ''), workspace: config.workspace }) }]),
   ];
 }
@@ -184,7 +185,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   private goalBookStore?: GoalBook;
   private goalSelectedId?: string;
   private pendingTentativeText?: string;
-  askedQuestionKeys = new Set<string>(); pendingGoalProgressNote?: string;
+  askedQuestionKeys = new Set<string>(); pendingGoalProgressNote?: string; taskChecklist?: { steps: Array<{ label: string; done: boolean }> }; currentAttachments: StoredAttachment[] = [];
   private pendingComplete?: { ids: string[]; contents: string[] };
   private pendingTransfer?: { dueText: string; commitmentId: string };
   private pendingCancel?: { ids: string[]; contents: string[] };
@@ -598,7 +599,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         companionName: () => readCompanionName(this.config.dataDir) ?? this.config.companionName,
         companionAvatar: () => companionAvatar(readCompanionName(this.config.dataDir) ?? this.config.companionName),
         life: () => ({ entries: this.lifeLoop.entries(50) }),
-        emotion: () => ({ current: this.emotion.current(this.now()), history: this.emotion.history() }),
+        emotion: () => ({ current: this.emotion.current(this.now()), history: this.emotion.history() }), profile: { versions: () => this.kernel.profile.versions(this.config.projectId), entries: () => this.kernel.profile.entries({ projectId: this.config.projectId }), rollbacks: () => this.kernel.profile.rollbacks(this.config.projectId), rollback: (input: { version: number; reason?: string }) => this.kernel.profile.rollback({ projectId: this.config.projectId, version: input.version, reason: input.reason, actor: 'user' }) }, search: (input: { query: string; limit?: number; offset?: number; projectId?: string; agent?: string }) => { const q = input.query.trim(); const requestedProject = input.projectId?.trim(); const requestedAgent = input.agent?.trim(); const scopeProject = requestedProject && this.kernel.eventStore.getDatabase().query('SELECT 1 FROM memory_events WHERE project_id = ? LIMIT 1').get(requestedProject) ? requestedProject : this.config.projectId; const scopeAgent = requestedAgent && this.kernel.eventStore.getDatabase().query("SELECT 1 FROM memory_events WHERE project_id = ? AND (source_id = ? OR substr(source_id, 1, ?) = ? OR substr(source_id, 1, ?) = ? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(payload_json, '$.metadata.tags') = 'array' THEN json_extract(payload_json, '$.metadata.tags') ELSE '[]' END) WHERE json_each.value = ?)) LIMIT 1").get(scopeProject, requestedAgent, requestedAgent.length + 1, `${requestedAgent}:`, requestedAgent.length + 1, `${requestedAgent}-`, `agent:${requestedAgent}`) ? requestedAgent : ''; const ql = q.toLowerCase(); const qn = ql.replace(/\s+/gu, ''); const asciiTokens = ql.match(/[a-z0-9_]{2,}/gu) ?? []; const terms = new Set<string>(); for (const run of ql.match(/[\u3400-\u9fff]+/gu) ?? []) { for (let index = 0; index < run.length - 1; index += 1) terms.add(run.slice(index, index + 2)); if (run.length === 1) terms.add(run); } for (const token of asciiTokens) terms.add(token); if (terms.size === 0) terms.add(qn); const minScore = terms.size >= 3 ? 2 : 1; const rawEvents = [q, ...(asciiTokens.length > 1 ? asciiTokens : [])].flatMap((query) => this.kernel.searchRawEvents(query, { projectId: scopeProject, agentId: scopeAgent || undefined, limit: 200 })); const seen = new Set<string>(); const scored: Array<{ event: (typeof rawEvents)[number]; text: string; score: number }> = []; for (const event of rawEvents) { if (!event.eventId || seen.has(event.eventId)) continue; seen.add(event.eventId); const text = String((event.payload as { text?: unknown })?.text ?? ''); const hay = text.toLowerCase(); let score = 0; for (const term of terms) if (hay.includes(term)) score += 1; if (score >= minScore) scored.push({ event, text, score }); } scored.sort((left, right) => right.score - left.score || right.event.occurredAt - left.event.occurredAt || String(left.event.eventId).localeCompare(String(right.event.eventId))); const offset = Math.max(0, Math.floor(Number(input.offset ?? 0) || 0)); const limit = Math.max(1, Math.min(20, Math.floor(Number(input.limit ?? 20) || 20))); const page = scored.slice(offset, offset + limit); return { query: q, terms: [...terms], minScore, total: scored.length, limit, offset, hasMore: offset + page.length < scored.length, items: page.map(({ event, text, score }) => ({ eventId: event.eventId, role: event.role ?? null, occurredAt: event.occurredAt, score, text: text.slice(0, 2000) })) }; },
         channels: this.channelRegistry,
         webChannel: () => (this.host.hasService('webChannel') ? this.host.getService<{ handle(request: Request, remoteAddress?: string): Promise<Response | null> }>('webChannel') : undefined),
       });
@@ -741,7 +742,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.host.register(provider, this.config.model);
     this.host.register(cagePlugin(this.config.budgets, this.trace, { ...this.config.workBudget, toolWhitelist: this.config.budgets.toolWhitelist }, this.config.runBudgetEnabled, () => ({ spent: this.statusFace.dailySpent(), limit: this.config.dailyBudget.maxTokensPerDay })));
     for (const { plugin, hostConfig } of defaultPlugins({
-      workspace: this.config.workspaceRoot,
+      workspace: this.config.workspaceRoot, now: this.now,
       builtin: {
         workspaceRoot: this.config.workspaceRoot,
         dataDir: this.config.dataDir,
@@ -771,7 +772,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       selfInstall: { proposals: this.pluginProposals, admin: this.pluginsAdmin, trace: this.trace },
     })) this.host.register(plugin, hostConfig);
     this.host.register(capturePlugin({
-      agentId: this.config.agentId,
+      agentId: this.config.agentId, dataDir: this.config.dataDir,
       projectId: this.config.projectId,
       get sessionId() {
         return live.config.sessionId;
@@ -789,7 +790,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       targetTokens: () => this.targetTokens(),
       calibrationFactor: (model) => this.runtimeInstance?.contextCalibrationFactor(model) ?? 1,
       clock: () => ({ now: this.now(), timeZone: this.kernel.eventStore.getProjectTimeZone() }),
-      tailTurns: this.config.tailTurns,
+      tailTurns: this.config.tailTurns, dataDir: this.config.dataDir,
       pinned: () => this.contextLanes.lanePinned(),
       profile: () => this.contextLanes.laneProfile(),
       openLoops: (query, toolNames, runId) => this.contextLanes.laneOpenLoops(query, toolNames, runId),
@@ -918,7 +919,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.dream = this.host.getService('dream');
     this.emergence = this.host.getService('emergence');
     this.host.bus.on('tool_execution_start', (event: { toolCallId?: string; toolName?: string }) => {
-      this.runLoop.openAssignmentOnToolUse();
+      this.runLoop.openAssignmentOnToolUse(); this.markTaskChecklist(event.toolName);
       if (!event.toolCallId || !event.toolName) return;
       const inFlight = this.machine.runtime.inFlightToolCalls ?? [];
       if (inFlight.some((call) => call.toolCallId === event.toolCallId)) return;
@@ -973,11 +974,10 @@ export class CompanionShell implements ShellControl, AttachShell {
   }
   targetTokens(): number {
     return this.contextLanes.targetTokens();
-  }
+  } updateTaskChecklist(text: string): void { const t = text.trim(); if (!/(?:周报|计划|安排|回顾|总结|梳理|对比|排查|分析|规划)/u.test(t) || t.length < 10) { this.taskChecklist = undefined; return; } const steps = /周报/u.test(t) ? ['确认统计范围与时间', '汇总本周记录与待办', '按条目整理成周报'] : /回顾/u.test(t) ? ['梳理这段时间的事件', '列出已完成与未完成', '给出简短总结'] : /计划|安排/u.test(t) ? ['列出固定时间点与提醒', '整理待办和卡点', '排成可执行计划'] : ['明确目标与约束', '查相关记忆与文件', '汇总结果并核对']; this.taskChecklist = { steps: steps.map((label) => ({ label, done: false })) }; this.markTaskChecklist('request'); } markTaskChecklist(toolName?: string): void { const c = this.taskChecklist; if (!c) return; if (toolName === 'request') { const first = c.steps.find((s) => !s.done); if (first) first.done = true; return; } if (toolName && ['memory', 'read', 'bash', 'web_fetch', 'http_request', 'installed_plugins'].includes(toolName)) { const next = c.steps.find((s) => !s.done); if (next && c.steps.indexOf(next) < c.steps.length - 1) next.done = true; } } taskChecklistBlock(): string { const c = this.taskChecklist; if (!c) return ''; return ['<task-checklist>', ...c.steps.map((step, index) => `${index + 1}. [${step.done ? 'x' : ' '}] ${step.label}`), 'Follow this checklist in order; mark each item done before the final answer.', '</task-checklist>'].join('\n'); } async submitWithAttachments(text: string, attachments: AttachmentInput[], channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> { const stored: StoredAttachment[] = []; for (const input of attachments) { const result = storeAttachment(this.config.dataDir, input); if (!result.ok) { if (result.error === 'voice_transcription_unavailable') return this.directReply('我现在没有可用的语音转写后端，听不了这段语音。请把内容打成文字发给我，或者发我转写后的文字，我再照常记和提醒。', '（收到一条语音消息，无法转写）'); throw new Error(result.error); } stored.push(result.attachment); } if (stored.length === 0) return this.submit(text, channel, onRunStart); this.currentAttachments = stored; try { return await this.submit(`${text}${attachmentMarker(stored)}`, channel, onRunStart); } finally { this.currentAttachments = []; } } attachmentsBlock(): string { return attachmentPolicyBlock(this.currentAttachments ?? []); }
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
-    if (/(重置心情|心情重置|别不开心了|重新开始心情)/u.test(text)) { this.emotion.reset(this.now()); return this.directReply('好，心情重置为平静，重新出发。', text); }
-    const emotionBefore = this.emotion.observeUser(text, this.now());
-    const pending = this.currentProposals().filter((proposal) => proposal.status === 'pending' && (proposal.kind === undefined || proposal.kind === 'command' || proposal.kind === 'plugin'));
+    if (/(重置心情|心情重置|别不开心了|重新开始心情)/u.test(text)) { this.emotion.reset(this.now()); return this.directReply('好，心情重置为平静，重新出发。', text); } if (/^（收到一条语音消息，但转写失败/u.test(text)) return this.directReply('这段语音转写失败了，我保留了语音引用，但不知道内容，不会编造。请重发语音或把内容打成文字发给我。', text); const exclusionClarify = this.captureService?.earlierExclusionClarification?.(text); if (exclusionClarify) return this.directReply(exclusionClarify, text); const credentialReply = this.captureService?.credentialReply?.(text); if (credentialReply) return this.directReply(credentialReply, text); const correctedCredential = this.captureService?.credentialCorrection?.(text); if (correctedCredential) { try { this.kernel.recordRawEvent({ projectId: this.config.projectId, threadId: `companion-day:${this.clock!.localDate()}`, role: 'user', content: correctedCredential, eventOrdinal: 1, occurredAt: this.now(), sourceId: `${this.config.agentId}:${this.config.sessionId}`, metadata: { sourceAgent: this.config.agentId, credentialCorrected: true } }); } catch {} return this.directReply('好，刚才那条按普通内容恢复，不被当作凭据屏蔽。', text); }
+    const emotionBefore = this.emotion.observeUser(text, this.now()); const pending = this.currentProposals().filter((proposal) => proposal.status === 'pending' && (proposal.kind === undefined || proposal.kind === 'command' || proposal.kind === 'plugin'));
     const normalized = text.trim().replace(/[。.!！,，\s]+$/u, '');
     const confirmAll = /^(?:全部确认|都确认|全确认)$/u.test(normalized);
     const confirm = confirmAll || /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|好的|可以|就这样|改吧|就这么办)(?:吧|啊)?$/u.test(normalized);
@@ -1099,9 +1099,10 @@ export class CompanionShell implements ShellControl, AttachShell {
     if (this.pendingTentativeText !== undefined && /算了|先不定|先不设/u.test(text)) this.pendingTentativeText = undefined;
     if (dateText) { if (tentative.length > 1 && namedDate === undefined) { this.pendingTentativeText = text; const runId = `tentative-${Date.now().toString(36)}`; const assistantText = `日期对应多条暂定承诺，请指明是哪一条：\n${tentative.map((entry) => `- ${entry.content}`).join('\n')}`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } }
     if (this.pendingTentativeText !== undefined && !/(?:\d{1,2}月\d{1,2}[日号]|\d{1,2}号)/u.test(text)) { const storedText = this.pendingTentativeText; const tentative = this.kernel.commitments.list({ projectId: this.config.projectId, now: this.now(), limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }).filter((entry) => entry.dueAt === undefined && entry.dueCondition !== undefined); const named = tentative.filter((entry) => text.split(/[，,。！？\s]+/u).some((part) => part.length >= 2 && entry.content.includes(part.replace(/那条|这条|这个|那个/gu, '')))); if (named.length === 1) { const runId = `tentative-${Date.now().toString(36)}`; const ev = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined; if (ev?.event_id) { const pinned = this.kernel.commitments.rescheduleFromText({ projectId: this.config.projectId, text: storedText, evidenceEventId: ev.event_id, commitmentId: named[0]!.commitmentId, now: this.now() }); if (pinned) { this.pendingTentativeText = undefined; const assistantText = `已把「${pinned.content}」钉到 ${new Date(pinned.dueAt!).toISOString()}。`; try { this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'user', content: text, eventOrdinal: 0 }); this.captureService?.recordMessage({ threadId: `companion-day:${this.clock!.localDate()}`, turnId: `${runId}:0`, role: 'assistant', content: assistantText, eventOrdinal: 1 }); } catch {} const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' }; await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId }); await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId }); return summary; } } } }
-    const summary = await this.runLoop.submit(text, channel, onRunStart);
-    if (summary) { if (summary.stopReason === 'run_error' || summary.stopReason === 'run_aborted') this.emotion.observeOutcome(false, this.now()); else if ((summary.toolCalls?.length ?? 0) > 0 && emotionBefore.mood !== 'low') this.emotion.observeOutcome(true, this.now()); }
+    this.updateTaskChecklist(text); const summary = await this.runLoop.submit(text, channel, onRunStart);
+    if (summary) { if (summary.stopReason === 'run_error' || summary.stopReason === 'run_aborted') this.emotion.observeOutcome(false, this.now()); else if ((summary.toolCalls?.length ?? 0) > 0 && emotionBefore.mood !== 'low') this.emotion.observeOutcome(true, this.now()); } if (summary && summary.stopReason === 'run_error' && this.trace.read().some((record) => record.kind === 'capture_failed' && record.runId === summary.runId)) { summary.assistantText = '刚才的内容没有写进记忆（存储写入失败），我没有存下，不能算记住了；等存储恢复后请再告诉我一次。'; summary.lastAssistantText = summary.assistantText; }
     if (summary && summary.assistantText.trim() === '' && (summary.toolCalls?.length ?? 0) > 0) { const calls = summary.toolCalls ?? []; const loaded = this.pluginResults.filter((p) => p.status === 'loaded' && String(p.spec ?? '').includes('plugin-workspace')).map((p) => p.name ?? p.spec); summary.assistantText = calls.some((call) => call.toolName === 'installed_plugins') ? (loaded.length > 0 ? `当前插件注册表里已加载：${loaded.join('、')}。旧记忆里的插件记录不算数。` : '当前插件注册表里没有已安装插件；旧记忆里的插件记录不算数。') : calls.some((call) => call.toolName === 'ask_user') ? '我需要先和你确认一个细节，但刚才的问题没能发出去；请把你的要求再发一次。' : calls.length > 10 ? '这一轮我调用了太多工具，没能收敛出完整回答，也没有假称完成。请把要求缩成一句更具体的话，我再重做。' : '这一轮工具跑完后没有拿到可读结果，我还没法确认内容；请把文件路径或正文贴过来，我再逐句看。'; summary.lastAssistantText = summary.assistantText; }
+    if (this.taskChecklist && summary?.assistantText?.trim()) for (const step of this.taskChecklist.steps) step.done = true;
     if (!summary || !/(?:改成|改为|改到)/u.test(text) && !/^\s*第\s*[一二三1-3]\s*(?:条|个)\s*[。.!！]?\s*$/u.test(text)) return summary;
     try {
       const userEvent = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND role = 'user' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(this.config.projectId) as { event_id?: string } | undefined;
@@ -1432,16 +1433,18 @@ export class CompanionShell implements ShellControl, AttachShell {
   declareTask(input: { action?: string; runId?: string; domain?: string; key?: string; checklist?: boolean }): { ok: boolean; text: string } {
     return this.proposalsHandlers.declareTask(input);
   }
-  goalContext(): string {
+  private goalWeekSummary(): string { const since = this.now() - 7 * 86400000; const hist = this.lifeLoop.goalHistory().filter((item) => item.at >= since); if (hist.length === 0) return ''; const delivered = hist.filter((item) => item.delivered).length; const reasons = new Map<string, number>(); for (const item of hist) if (!item.delivered) reasons.set(item.outcome, (reasons.get(item.outcome) ?? 0) + 1); return `这周目标调度：推进 ${delivered} 次，抑制 ${hist.length - delivered} 次${reasons.size > 0 ? `（${[...reasons].map(([key, value]) => `${key}×${value}`).join('、')}）` : ''}`; } goalContext(): string {
     try {
       const all = this.goals().list(this.config.projectId);
-      const selected = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId) : undefined;
-      const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active') ?? all.find((goal) => goal.status === 'paused');
+      const selected = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId) : null; const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active') ?? all.find((goal) => goal.status === 'paused');
       if (!active) return all.length === 0 ? '<goals>none yet</goals>' : `<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
       const last = active.progress.at(-1);
-      const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
-      const other = all.find((goal) => goal.goalId !== active.goalId && goal.status !== 'done'); const otherBlock = other ? `\n<other-goal>\nobjective: ${other.objective}\ncriteria: ${other.criteria}\nstatus: ${other.status}\n${other.deadlineAt === undefined ? '' : other.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(other.deadlineAt).toISOString()}\n` : `deadline: 还剩 ${Math.max(0, Math.round((other.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${other.progress.at(-1)?.note ?? 'none yet'}\n</other-goal>\nonly mention this other goal when the owner asks about goals.` : '';
-      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>' + otherBlock + `\n<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
+      const auto = this.lifeLoop.goalStatus(active.goalId); const autoLabel: Record<string, string> = { quiet: '静默时段，未推进', irrelevant: '相关性判定不相关，未推进', cooldown: '同目标冷却中，未推进', budget: '今日主动上限已满，未推进', duplicate: '重复候选，未推进', degraded: '同类多次忽略，降级未推进', judge_unavailable: '相关性判定不可用，保守未推进', delivered: '已推进' };
+      const autoText = auto ? `last scheduler: ${new Date(auto.at).toISOString()} · ${autoLabel[auto.outcome] ?? auto.outcome} · ${auto.note}` : ''; const weekText = this.goalWeekSummary(); const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
+      const other = all.find((goal) => goal.goalId !== active.goalId && goal.status !== 'done');
+      const otherAuto = other ? this.lifeLoop.goalStatus(other.goalId) : undefined;
+      const otherBlock = other ? `\n<other-goal>\nobjective: ${other.objective}\ncriteria: ${other.criteria}\nstatus: ${other.status}\n${other.deadlineAt === undefined ? '' : other.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(other.deadlineAt).toISOString()}\n` : `deadline: 还剩 ${Math.max(0, Math.round((other.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${other.progress.at(-1)?.note ?? 'none yet'}${otherAuto ? `\nscheduler: ${otherAuto.outcome} · ${otherAuto.note}` : ''}\n</other-goal>\nonly mention this other goal when the owner asks about goals.` : '';
+      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet', ...(autoText ? [autoText] : []), ...(weekText ? [weekText] : [])].join('\n') + '\n</active-goal>' + otherBlock + `\n<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
     } catch {
       return '';
     }
@@ -1455,11 +1458,10 @@ export class CompanionShell implements ShellControl, AttachShell {
     const active = this.selectedGoal();
     if (!active) return { text: all.length === 0 ? '还没有目标。用 /goal set <目标> | <完成标准> 设一个。' : '当前没有进行中的目标。', receipt: true, data: { goals: all } };
     const progress = active.progress.slice(-3).map((item) => `- ${new Date(item.at).toISOString()}: ${item.note}`).join('\n');
-    return {
-      text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, active.deadlineAt ? `截止：${new Date(active.deadlineAt).toISOString()}${active.deadlineAt < this.now() ? '（已过期）' : ''}` : '', progress ? `最近进展：\n${progress}` : '还没有进展记录。'].join('\n'),
-      receipt: true,
-      data: { goal: active },
-    };
+    const auto = this.lifeLoop.goalStatus(active.goalId); const weekText = this.goalWeekSummary();
+    const autoLabel: Record<string, string> = { quiet: '静默时段，未推进', irrelevant: '相关性判定不相关，未推进', cooldown: '同目标冷却中，未推进', budget: '今日主动上限已满，未推进', duplicate: '重复候选，未推进', degraded: '同类多次忽略，降级未推进', judge_unavailable: '相关性判定不可用，保守未推进', delivered: '已推进' };
+    const autoText = auto ? `最近调度：${autoLabel[auto.outcome] ?? auto.outcome}（${auto.note}）` : '';
+    return { text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, active.deadlineAt ? `截止：${new Date(active.deadlineAt).toISOString()}${active.deadlineAt < this.now() ? '（已过期）' : ''}` : '', progress ? `最近进展：\n${progress}` : '还没有进展记录。', ...(autoText ? [autoText] : []), ...(weekText ? [weekText] : [])].join('\n'), receipt: true, data: { goal: active } };
   }
   private procedureSourceEventIds(query?: string): string[] {
     const assignment = this.machine.runtime.openAssignment;

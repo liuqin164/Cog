@@ -1,6 +1,6 @@
 import type { MemoryKernel } from '../factory.js';
 import { classifySocialTurn, isSocialTurn } from '../context/SocialTurn.js';
-import type { MemoryAtlasCard, MemoryAtlasNode, MemoryAtlasRelatedCard, MemoryAtlasRelaxationStep } from '../atlas/MemoryAtlasTypes.js';
+import type { MemoryAtlasCard, MemoryAtlasEdge, MemoryAtlasNode, MemoryAtlasRelatedCard, MemoryAtlasRelaxationStep } from '../atlas/MemoryAtlasTypes.js';
 import {
   memoryEventCharRange,
   memoryEventLabel,
@@ -10,7 +10,7 @@ import {
   type MemoryEventSourceRange,
   type SourceContextWindowMetadata,
 } from '../recall/SourceContextMetadata.js';
-import { filterSuperseded } from '../recall/SupersessionFilter.js';
+import { filterSuperseded, type SupersessionView } from '../recall/SupersessionFilter.js';
 import { isOperationalNoiseText } from '../recall/RecallGovernance.js';
 import { correctionAffects, profileCorrectionSignals, type ProfileCorrectionSignal } from '../profile/CorrectionSignal.js';
 import type { ProfileRecallEntry } from '../profile/index.js';
@@ -28,10 +28,12 @@ import { projectPhaseItems } from '../recall/PhaseProjection.js';
 import { localDateRange, nextCivilDate } from '../utils/LocalDateContext.js';
 import { relativeDateRange } from '../temporal/RelativeDateRange.js';
 import { eventHoldsSecretMark } from '../security/SecretMarks.js';
+import { eventMemoryExcluded } from './MemoryExclusion.js';
 import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
 import { RecallDecisionTrace, type RecallTraceSuppression } from '../observability/RecallDecisionTrace.js';
 import { TraceStore } from '../observability/TraceStore.js';
 import { digestAnchors } from '../session/SessionDigest.js';
+import { sessionTokens } from '../session/SessionContextAssembler.js';
 import { detectBackReference, type BackReferenceRewrite, type BackReferenceTopicAnchor } from './BackReference.js';
 import type {
   AgentRecallDecisionTrace,
@@ -86,6 +88,24 @@ const DISCRIMINATIVE_TERM_BUDGET = 8;
 const RAW_LANE_CANDIDATE_FLOOR = 40;
 const RAW_LANE_CANDIDATE_CAP = 200;
 const BACK_REFERENCE_ANCHOR_TTL_MS = 30 * 60_000;
+const PULSE2_MAX_ITEMS = 2;
+const PULSE2_TOKEN_BUDGET = 320;
+const PULSE2_TIME_NEAR_DAYS = 2;
+const PULSE2_OVERHEAD_TOKENS = 24;
+const PULSE2_FACET_EDGE_LIMIT = 2000;
+const PULSE2_NEIGHBOR_SCAN_LIMIT = 128;
+const PULSE2_EDGE_WEIGHTS = {
+  sameDay: 1,
+  nearbyDay: 0.55,
+  nearbyDayStepDecay: 0.15,
+  entity: 0.8,
+  topic: 0.7,
+  place: 0.85,
+} as const;
+interface Pulse2Seed { item: AgentRecallItem; episodeId: string; seedEventId: string; occurredAt: number }
+interface Pulse2EdgeInfo { relation: string; facetId: string; facetKind: 'time' | 'entity' | 'topic' | 'place'; weight: number }
+interface Pulse2SeedFacet { facetId: string; edgeInfo: Pulse2EdgeInfo; seed: Pulse2Seed; confidence: number; weight: number; edgeFrom: string }
+interface Pulse2Candidate { event: MemoryEvent; score: number; facet: Pulse2SeedFacet; edgeRelation: string; edgeConfidence: number; neighborEpisodeId: string }
 const PROFILE_CUE_STOP_WORDS = new Set([
   '什么', '怎么', '为什么', '哪些', '哪个', '多少', '是否', '有没有', '我们', '你们', '他们',
   '上次', '之前', '以前', '当时', '现在', '最近', '问题', '记忆',
@@ -111,7 +131,7 @@ export class AgentRecallEngine {
       query = { ...query, startTime: Math.max(query.startTime ?? 0, rewrite.anchorTime) };
     }
     query = this.scopeExcludedSessionTail(query);
-    const { result, suppressedIds } = this.recallPrivate(query);
+    const { result, suppressedIds } = this.recallPrivate(rewrite ? { ...query, pulse2: false } : query);
     const answered = this.withSharedLane(query, result);
     const gated = this.applyOccasionGate(query, answered, suppressedIds);
     const finished = this.finishBackReference(query, rewrite, gated.result, gated.suppressedIds.length > 0);
@@ -680,6 +700,263 @@ export class AgentRecallEngine {
     if (projected.gist > 0) suppressed.push({ reason: 'phase_gist', count: projected.gist });
     return { items: projected.items, suppressed };
   }
+  private pulse2EdgeInfo(relation: string, facetId: string, projectId: string, seedAt?: number, neighborAt?: number): Pulse2EdgeInfo | undefined {
+    const timePrefix = `time:${projectId}:`;
+    if (facetId.startsWith(timePrefix)) {
+      const value = facetId.slice(timePrefix.length);
+      if (relation === 'OCCURRED_ON') return { relation, facetId, facetKind: 'time', weight: PULSE2_EDGE_WEIGHTS.sameDay };
+      if (relation === 'OCCURRED_IN' && /^\d{4}-\d{2}$/u.test(value)) {
+        if (seedAt !== undefined && neighborAt !== undefined && seedAt > 0 && neighborAt > 0) {
+          const dayDiff = Math.floor(Math.abs(neighborAt - seedAt) / 86_400_000);
+          if (dayDiff > PULSE2_TIME_NEAR_DAYS) return undefined;
+          return { relation, facetId, facetKind: 'time', weight: PULSE2_EDGE_WEIGHTS.nearbyDay * (1 - PULSE2_EDGE_WEIGHTS.nearbyDayStepDecay * dayDiff) };
+        }
+        return { relation, facetId, facetKind: 'time', weight: PULSE2_EDGE_WEIGHTS.nearbyDay };
+      }
+      return undefined;
+    }
+    if (relation === 'INVOLVES_ENTITY' && facetId.startsWith('entity:')) return { relation, facetId, facetKind: 'entity', weight: PULSE2_EDGE_WEIGHTS.entity };
+    if (relation === 'ABOUT_TOPIC' && facetId.startsWith('topic:')) return { relation, facetId, facetKind: 'topic', weight: PULSE2_EDGE_WEIGHTS.topic };
+    if (facetId.startsWith('location:') || facetId.startsWith('place:') || ['LOCATED_AT', 'AT_LOCATION', 'HAS_LOCATION'].includes(relation)) return { relation, facetId, facetKind: 'place', weight: PULSE2_EDGE_WEIGHTS.place };
+    return undefined;
+  }
+  private pulse2ExpiredOrSuperseded(event: MemoryEvent): boolean {
+    const metadata = (event.payload as { metadata?: Record<string, unknown> }).metadata;
+    if (!metadata) return false;
+    const status = typeof metadata.status === 'string' ? metadata.status.toLowerCase() : '';
+    return metadata.superseded === true || metadata.expired === true || ['superseded', 'expired', 'archived', 'cancelled', 'revoked'].includes(status);
+  }
+  private pulse2EventTags(event: MemoryEvent): string[] {
+    const metadata = (event.payload as { metadata?: Record<string, unknown> }).metadata;
+    const tags = Array.isArray(metadata?.tags) ? metadata.tags.filter((tag): tag is string => typeof tag === 'string') : [];
+    const sourceAgent = typeof metadata?.sourceAgent === 'string' ? metadata.sourceAgent : '';
+    return sourceAgent ? [...tags, `agent:${sourceAgent}`] : tags;
+  }
+  private pulse2Seeds(items: readonly AgentRecallItem[], projectId: string): Pulse2Seed[] {
+    const store = this.kernel.memoryAtlasStore;
+    const seeds: Pulse2Seed[] = [];
+    const seen = new Set<string>();
+    const addSeed = (item: AgentRecallItem, episodeId: string): void => {
+      const key = `${item.id}\u0000${episodeId}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const episode = store.getNode(episodeId, projectId);
+      seeds.push({
+        item,
+        episodeId,
+        seedEventId: item.sourceAnchor?.eventId ?? item.id,
+        occurredAt: episode?.occurredAt ?? item.sourceAnchor?.occurredAt ?? 0,
+      });
+    };
+    for (const item of items) {
+      if (item.pulseTrace?.some((entry) => entry.pulse === 2)) continue;
+      const canonical = item.canonicalId ? store.getNode(item.canonicalId, projectId) : null;
+      if (canonical?.nodeType === 'episode') addSeed(item, canonical.id);
+      const eventIds = new Set<string>();
+      if (item.sourceAnchor?.eventId) eventIds.add(item.sourceAnchor.eventId);
+      for (const id of item.evidenceEventIds ?? []) eventIds.add(id);
+      if (item.sourceType === 'raw_ledger') eventIds.add(item.id);
+      for (const eventId of eventIds) {
+        const rawNodeId = `raw_event:${eventId}`;
+        for (const edge of store.listEdgesForNodes(projectId, [rawNodeId], 80)) {
+          if (edge.relation !== 'HAS_EVIDENCE') continue;
+          const other = edge.source === rawNodeId ? edge.target : edge.target === rawNodeId ? edge.source : '';
+          if (other.startsWith('episode:')) addSeed(item, other);
+        }
+      }
+    }
+    return seeds;
+  }
+  private expandSecondPulse(query: AgentRecallQuery, pulse1: readonly AgentRecallItem[], slots: number, intent: AgentRecallIntent | undefined = query.intent): { items: AgentRecallItem[]; supersededPulse1Ids: Set<string>; candidateCount: number; edgeTruncated: boolean; scanCapped: boolean } {
+    const empty = { items: [] as AgentRecallItem[], supersededPulse1Ids: new Set<string>(), candidateCount: 0, edgeTruncated: false, scanCapped: false };
+    if (query.pulse2 === false || process.env.COG_PULSE2 === 'off') return empty;
+    if (intent && intent !== 'memory_recall') return empty;
+    if (!laneAllowed(query.retrievalPolicy, 'graph') || !laneAllowed(query.retrievalPolicy, 'raw_source')) return empty;
+    const projectId = query.projectId;
+    if (!projectId || pulse1.length === 0) return empty;
+    const store = this.kernel.memoryAtlasStore;
+    if (!store || typeof store.listEdgesForNodes !== 'function') return empty;
+    const seeds = this.pulse2Seeds(pulse1, projectId);
+    if (seeds.length === 0) return empty;
+    const seedEpisodes = new Set(seeds.map((seed) => seed.episodeId));
+    const pulse1EventIds = new Set<string>();
+    for (const item of pulse1) {
+      if (item.sourceAnchor?.eventId) pulse1EventIds.add(item.sourceAnchor.eventId);
+      for (const id of item.evidenceEventIds ?? []) pulse1EventIds.add(id);
+      if (item.sourceType === 'raw_ledger') pulse1EventIds.add(item.id);
+    }
+    const seedFacets = new Map<string, Pulse2SeedFacet>();
+    const linkedEventSeeds = new Map<string, Pulse2Seed>();
+    for (const edge of store.listEdgesForNodes(projectId, [...seedEpisodes], 600)) {
+      const seed = seeds.find((candidate) => candidate.episodeId === edge.source) ?? seeds.find((candidate) => candidate.episodeId === edge.target);
+      if (!seed) continue;
+      const facetId = edge.source === seed.episodeId ? edge.target : edge.source;
+      if (edge.relation === 'PART_OF_EVENT' && facetId.startsWith('event:')) { linkedEventSeeds.set(facetId, seed); continue; }
+      if (facetId.startsWith('episode:') || facetId.startsWith('raw_event:') || facetId === seed.episodeId) continue;
+      const edgeInfo = this.pulse2EdgeInfo(edge.relation, facetId, projectId, seed.occurredAt);
+      if (!edgeInfo) continue;
+      const confidence = Number(edge.confidence ?? 0);
+      const weight = (seed.item.confidence ?? 1) * edgeInfo.weight * confidence;
+      const previous = seedFacets.get(facetId);
+      if (!previous || weight > previous.weight) {
+        seedFacets.set(facetId, { facetId, edgeInfo, seed, confidence, weight, edgeFrom: seed.episodeId });
+      }
+    }
+    for (const [eventNodeId, seed] of linkedEventSeeds) {
+      for (const edge of store.listEdgesForNodes(projectId, [eventNodeId], 200)) {
+        const facetId = edge.source === eventNodeId ? edge.target : edge.source;
+        if (edge.relation === 'HAS_EVIDENCE' || edge.relation === 'PART_OF_EVENT' || edge.relation === 'SUPPORTED_BY') continue;
+        const edgeInfo = this.pulse2EdgeInfo(edge.relation, facetId, projectId, seed.occurredAt);
+        if (!edgeInfo) continue;
+        const confidence = Number(edge.confidence ?? 0);
+        const weight = (seed.item.confidence ?? 1) * edgeInfo.weight * confidence;
+        const previous = seedFacets.get(facetId);
+        if (!previous || weight > previous.weight) {
+          seedFacets.set(facetId, { facetId, edgeInfo, seed, confidence, weight, edgeFrom: eventNodeId });
+        }
+      }
+    }
+    if (seedFacets.size === 0) return empty;
+    const candidates = new Map<string, Pulse2Candidate>();
+    const neighborEvents = new Map<string, MemoryEvent>();
+    const facetEdges: Array<{ edge: MemoryAtlasEdge; facet: Pulse2SeedFacet }> = [];
+    let edgeTruncated = false;
+    let scanCapped = false;
+    const facetEdgeBuckets: Array<{ facet: Pulse2SeedFacet; edges: MemoryAtlasEdge[] }> = [];
+    for (const facet of seedFacets.values()) {
+      const edges = store.listEdgesForNodes(projectId, [facet.facetId], PULSE2_FACET_EDGE_LIMIT + 1);
+      if (edges.length > PULSE2_FACET_EDGE_LIMIT) edgeTruncated = true;
+      facetEdgeBuckets.push({ facet, edges: edges.slice(0, PULSE2_FACET_EDGE_LIMIT) });
+    }
+    for (let index = 0; facetEdgeBuckets.some((bucket) => index < bucket.edges.length); index += 1) {
+      for (const bucket of facetEdgeBuckets) {
+        const edge = bucket.edges[index];
+        if (edge) facetEdges.push({ edge, facet: bucket.facet });
+      }
+    }
+    let scannedNeighbors = 0;
+    for (const { edge, facet } of facetEdges) {
+      const neighborEpisodeId = edge.source === facet.facetId ? edge.target : edge.source;
+      if ((!neighborEpisodeId.startsWith('episode:') && !neighborEpisodeId.startsWith('event:')) || seedEpisodes.has(neighborEpisodeId) || linkedEventSeeds.has(neighborEpisodeId)) continue;
+      if (scannedNeighbors >= PULSE2_NEIGHBOR_SCAN_LIMIT) { scanCapped = true; continue; }
+      scannedNeighbors += 1;
+      const neighborNode = store.getNode(neighborEpisodeId, projectId);
+      if (!neighborNode || ['archived', 'rejected', 'needs_confirmation', 'superseded', 'expired'].includes(neighborNode.status)) continue;
+      const edgeInfo = this.pulse2EdgeInfo(edge.relation, facet.facetId, projectId, facet.seed.occurredAt, neighborNode.occurredAt ?? 0);
+      if (!edgeInfo) continue;
+      let picked: MemoryEvent | undefined;
+      for (const eventId of store.evidenceIds(neighborEpisodeId, projectId, 10)) {
+        const event = this.kernel.eventStore.getEvent(eventId);
+        if (!event || !this.hasReadableEventText(event)) continue;
+        if (event.projectId !== projectId || pulse1EventIds.has(event.eventId)) continue;
+        if (eventMemoryExcluded(event) || this.pulse2ExpiredOrSuperseded(event)) continue;
+        const text = this.rawEventText(event);
+        if (eventHoldsSecretMark(event) || text.includes('«credential:')) {
+          SECRET_WITHHELD_EVENT_IDS.set(this, (SECRET_WITHHELD_EVENT_IDS.get(this) ?? new Set()).add(event.eventId));
+          continue;
+        }
+        if (eventHoldsLifeSensitivityMark(event)) {
+          LIFE_SENSITIVITY_WITHHELD_EVENT_IDS.set(this, (LIFE_SENSITIVITY_WITHHELD_EVENT_IDS.get(this) ?? new Set()).add(event.eventId));
+          continue;
+        }
+        if (!isAgentRawEvent(event, query.agentId) || !this.isRawEventInRecallScope(event, query, query.intent)) continue;
+        if (this.isOperationalNoiseRawEvent(event)) continue;
+        neighborEvents.set(event.eventId, event);
+        if (!picked || (event.role === 'user' && picked.role !== 'user') || (event.role === picked.role && event.occurredAt > picked.occurredAt)) picked = event;
+      }
+      if (!picked) continue;
+      const edgeConfidence = Number(edge.confidence ?? 0);
+      const score = Math.max(0, Math.min(1, (facet.seed.item.confidence ?? 1) * edgeInfo.weight * edgeConfidence));
+      const previous = candidates.get(picked.eventId);
+      if (!previous || score > previous.score) {
+        candidates.set(picked.eventId, { event: picked, score, facet, edgeRelation: edge.relation, edgeConfidence, neighborEpisodeId });
+      }
+    }
+    if (candidates.size === 0) return empty;
+    const views = new Map<string, SupersessionView & { key: string }>();
+    for (const item of pulse1) {
+      const agentTag = item.tags.find((tag) => tag.startsWith('agent:'));
+      views.set(`item:${item.id}`, {
+        key: `item:${item.id}`,
+        id: item.id,
+        content: item.text,
+        createdAt: item.sourceContext?.event?.occurredAt ?? item.sourceAnchor?.occurredAt,
+        orderSeq: item.sourceContext?.event?.globalSeq,
+        tags: item.tags,
+        projectId: item.projectId,
+        hostId: agentTag ? agentTag.slice('agent:'.length) : undefined,
+      });
+    }
+    for (const event of neighborEvents.values()) {
+      const tags = this.pulse2EventTags(event);
+      const agentTag = tags.find((tag) => tag.startsWith('agent:'));
+      views.set(`evt:${event.eventId}`, {
+        key: `evt:${event.eventId}`,
+        id: event.eventId,
+        content: this.rawEventText(event),
+        createdAt: event.occurredAt,
+        orderSeq: event.globalSeq,
+        tags,
+        projectId: event.projectId,
+        hostId: agentTag ? agentTag.slice('agent:'.length) : undefined,
+      });
+    }
+    const supersededKept = new Set(filterSuperseded([...views.values()], (entry) => entry).map((entry) => entry.key));
+    const supersededPulse1Ids = new Set<string>();
+    for (const item of pulse1) if (!supersededKept.has(`item:${item.id}`)) supersededPulse1Ids.add(item.id);
+    const filtered = [...candidates.values()].filter((candidate) => supersededKept.has(`evt:${candidate.event.eventId}`));
+    if (filtered.length === 0) return { items: [], supersededPulse1Ids, candidateCount: 0, edgeTruncated, scanCapped };
+    filtered.sort((left, right) => (right.score - left.score)
+      || (right.event.occurredAt - left.event.occurredAt)
+      || left.event.eventId.localeCompare(right.event.eventId));
+    const result: AgentRecallItem[] = [];
+    let usedTokens = 0;
+    const candidateCount = filtered.length;
+    const maxItems = Math.min(PULSE2_MAX_ITEMS, Math.max(0, slots));
+    for (const candidate of filtered) {
+      if (result.length >= maxItems) break;
+      const base = this.toAgentRawRecallItem(candidate.event, {
+        sourceType: 'raw_ledger',
+        whyMatched: `pulse2_atlas:${candidate.edgeRelation} from ${candidate.facet.seed.seedEventId}`,
+        canAnswerExactQuote: true,
+      });
+      const chainEvents = this.itemChainEvents(base);
+      if (chainEvents.some((event) => eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event))) continue;
+      const edge = {
+        from: candidate.facet.edgeFrom,
+        relation: candidate.edgeRelation,
+        to: candidate.facet.facetId,
+        confidence: Number(candidate.edgeConfidence.toFixed(3)),
+      };
+      const association = candidate.facet.edgeInfo.facetKind === 'time'
+        ? candidate.edgeRelation === 'OCCURRED_ON' ? 'same_day' : 'nearby_day'
+        : candidate.facet.edgeInfo.facetKind === 'entity' ? 'same_person_or_entity'
+          : candidate.facet.edgeInfo.facetKind === 'place' ? 'same_place' : 'same_topic';
+      const pulseTrace = [{
+        pulse: 2 as const,
+        stage: 'atlas_one_hop',
+        candidateCount,
+        reason: `atlas_edge:${candidate.edgeRelation}:${candidate.facet.edgeInfo.facetKind}:${association}`,
+        edge,
+        seedEventId: candidate.facet.seed.seedEventId,
+        neighborEpisodeId: candidate.neighborEpisodeId,
+        ...(edgeTruncated ? { truncated: true } : {}),
+        ...(scanCapped ? { scanCapped: true } : {}),
+      }];
+      const whyMatched = `pulse2_atlas:${candidate.edgeRelation} from ${candidate.facet.seed.seedEventId}; association=${association}; decay=${Number(candidate.score.toFixed(3))}`;
+      const cost = sessionTokens(base.text) + sessionTokens(whyMatched) + sessionTokens(JSON.stringify(pulseTrace)) + PULSE2_OVERHEAD_TOKENS;
+      if (usedTokens + cost > PULSE2_TOKEN_BUDGET) continue;
+      usedTokens += cost;
+      result.push({
+        ...base,
+        tags: [...base.tags, 'pulse:2', `pulse_edge:${candidate.edgeRelation}`, `pulse_kind:${candidate.facet.edgeInfo.facetKind}`],
+        confidence: Number(candidate.score.toFixed(3)),
+        whyMatched,
+        pulseTrace,
+      });
+    }
+    return { items: result, supersededPulse1Ids, candidateCount, edgeTruncated, scanCapped };
+  }
   private recallPrivate(query: AgentRecallQuery): { result: AgentRecallResult; suppressedIds: RecallTraceSuppression[] } {
     SECRET_WITHHELD_EVENT_IDS.set(this, new Set());
     LIFE_SENSITIVITY_WITHHELD_EVENT_IDS.set(this, new Set());
@@ -703,8 +980,16 @@ export class AgentRecallEngine {
     );
     const capped = core.result.items.length > limit ? { ...core.result, items: core.result.items.slice(0, limit) } : core.result;
     const result = this.withProfileItems(query, capped);
+    const pulseExpansion = this.expandSecondPulse(query, result.items ?? [], limit, result.queryPlan?.intent);
+    const baseItems = pulseExpansion.supersededPulse1Ids.size > 0
+      ? (result.items ?? []).filter((item) => !pulseExpansion.supersededPulse1Ids.has(item.id))
+      : result.items ?? [];
+    const pulseItems = pulseExpansion.items.slice(0, Math.max(0, limit - baseItems.length));
+    const pulseResult = pulseItems.length > 0 || pulseExpansion.supersededPulse1Ids.size > 0
+      ? { ...result, items: [...baseItems, ...pulseItems] }
+      : result;
     const quoteIntent = forensic || FORENSIC_SOCIAL_EXEMPT_INTENTS.has(String(result.queryPlan?.intent ?? ''));
-    const gated = this.gateSocialEntries(result.items ?? [], query, quoteIntent);
+    const gated = this.gateSocialEntries(pulseResult.items ?? [], query, quoteIntent);
     const checked = PRIVATE_CHECKED_ITEMS.get(this);
     const secretWithheldItems = forensic ? [] : gated.items.filter((item) => !checked?.has(item) && this.itemHoldsSecretMark(item));
     const withheld = new Set(secretWithheldItems);
@@ -762,6 +1047,16 @@ export class AgentRecallEngine {
             selectedCount: ordered.length,
             ...(suppressions ? { suppressed: suppressions } : {}),
             ...(zeroExplanation ? { zeroExplanation } : {}),
+            ...(pulseExpansion.items.length > 0 || pulseExpansion.edgeTruncated || pulseExpansion.scanCapped ? {
+              pulseTrace: [{
+                pulse: 2 as const,
+                stage: 'atlas_one_hop',
+                candidateCount: pulseExpansion.candidateCount,
+                reason: pulseExpansion.edgeTruncated ? 'facet_edge_cap_truncated' : pulseExpansion.scanCapped ? 'neighbor_scan_cap' : 'atlas_one_hop',
+                ...(pulseExpansion.edgeTruncated ? { truncated: true } : {}),
+                ...(pulseExpansion.scanCapped ? { scanCapped: true } : {}),
+              }],
+            } : {}),
           }
           : result.decisionTrace,
         semanticIndex: this.kernel.semanticIndexEnabled(),
@@ -897,6 +1192,7 @@ export class AgentRecallEngine {
     for (const item of items) {
       const text = String(item.text ?? '');
       if (isSocialTurn(text)) { entrySocialIds.push(item.id); continue; }
+      if (item.pulseTrace?.some((entry) => entry.pulse === 2)) { kept.push(item); continue; }
       if (measurable) {
         const overlap = [...frequent, ...rare].filter((term) => text.includes(term));
         const onlyCommonWords = overlapIsOnlySmallTalk(overlap, frequent);
@@ -1354,7 +1650,7 @@ export class AgentRecallEngine {
       const lexicalRank = new Map(lexicalEvents.map((event, index) => [event.eventId, index + 1]));
       const fusedScore = (event: MemoryEvent): number => (
         (semanticRank.has(event.eventId) ? 1 / (RRF_K + semanticRank.get(event.eventId)!) : 0)
-        + (lexicalRank.has(event.eventId) ? 1 / (RRF_K + lexicalRank.get(event.eventId)!) : 0)
+        + (lexicalRank.has(event.eventId) ? 1.5 / (RRF_K + lexicalRank.get(event.eventId)!) : 0)
         + this.relativeWindowBoost(event, query)
       );
       if (semanticEvents.length > 0) {
@@ -1368,11 +1664,7 @@ export class AgentRecallEngine {
         .filter((event) => this.isRawEventInRecallScope(event, query, queryPlan.intent))
         .filter((event) => !this.isOperationalNoiseRawEvent(event))
         .slice(0, limit)
-        .map((event) => this.toAgentRawRecallItem(event, {
-          sourceType: 'raw_ledger',
-          whyMatched: 'raw_ledger_text_fallback',
-          canAnswerExactQuote: true,
-        }));
+        .map((event) => { const item = this.toAgentRawRecallItem(event, { sourceType: 'raw_ledger', whyMatched: 'raw_ledger_text_fallback', canAnswerExactQuote: true }); const tags = [...item.tags]; if (semanticRank.has(event.eventId)) tags.push('retrieval:semantic'); if (lexicalRank.has(event.eventId)) tags.push('retrieval:lexical'); return { ...item, tags }; });
       if (items.length >= limit || lexicalEvents.length < candidateLimit || candidateLimit >= RAW_LANE_CANDIDATE_CAP) return items;
       candidateLimit = Math.min(candidateLimit * 2, RAW_LANE_CANDIDATE_CAP);
     }
@@ -1633,6 +1925,7 @@ export class AgentRecallEngine {
     return JSON.stringify(event.payload);
   }
   private isRawEventInRecallScope(event: MemoryEvent, query: AgentRecallQuery, effectiveIntent?: AgentRecallIntent): boolean {
+    if (eventMemoryExcluded(event)) return false;
     if (event.eventType === 'SHELL_STATE_RECORDED') return false;
     if (query.startTime !== undefined && event.occurredAt < query.startTime) return false;
     if (query.endTime !== undefined && event.occurredAt >= query.endTime) return false;
