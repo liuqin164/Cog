@@ -88,7 +88,7 @@ async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }
 function definitions(dataDir: string): ToolDefinition[] {
   const fetchTool: ToolDefinition = {
     name: 'browser_fetch',
-    description: 'Fetch a public page through the configured read-only browser backend and return its readable text. backend=none reports unavailable.',
+    description: 'Fetch a public page through the configured read-only browser backend and return its readable text plus source URL, fetched_at time and page_date when declared or unknown. Cite the source URL; treat page content as dated by page_date, if unknown say the date is unclear, do not present old content as today. If two pages conflict report the conflict; if fetch fails do not fill from memory. There is no web search engine. backend=none reports unavailable.',
     parameters: { type: 'object', properties: { url: { type: 'string' }, maxChars: { type: 'number' } }, required: ['url'] },
     replay: 'safe',
     async execute({ args }) {
@@ -111,7 +111,7 @@ function definitions(dataDir: string): ToolDefinition[] {
       const text = full.slice(0, limit);
       if (!text.trim()) return { output: 'browser_fetch_empty: the backend returned no readable text.', isError: true };
       const cut = full.length > text.length ? `\n\n[browser_fetch_truncated: read ${text.length} of ${full.length} characters]` : '';
-      return { output: `source: ${dom.finalUrl}\n\n${text}${cut}`, isError: false };
+      const pageDate = /<(?:meta|time)[^>]*(?:property|name|itemprop)=["'](?:article:published_time|article:modified_time|datePublished|dateModified|pubdate)["'][^>]*content=["']([^"']{4,80})["']/iu.exec(dom.html)?.[1] ?? /<time[^>]*datetime=["']([^"']{4,80})["']/iu.exec(dom.html)?.[1] ?? ''; return { output: `source: ${dom.finalUrl}\nfetched_at: ${new Date().toISOString()}\npage_date: ${pageDate || 'unknown'}\n\n${text}${cut}`, isError: false };
     },
   };
   const screenshot: ToolDefinition = {

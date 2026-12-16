@@ -26,20 +26,23 @@ export function restoreTextFromExcluded(text: string): string {
 }
 
 export interface ExcludedRestoreCandidate { eventId: string; role?: string; text: string; }
-export function selectExcludedForRestore(requestText: string, candidates: readonly ExcludedRestoreCandidate[]): ExcludedRestoreCandidate | undefined {
+export interface ExcludedRestoreSelection { chosen?: ExcludedRestoreCandidate; explicit: boolean; }
+export function selectExcludedForRestore(requestText: string, candidates: readonly ExcludedRestoreCandidate[]): ExcludedRestoreSelection {
   const usable = candidates.filter((item) => restoreTextFromExcluded(item.text).trim().length > 0);
-  if (usable.length === 0) return undefined;
+  if (usable.length === 0) return { explicit: false };
   const chronological = [...usable].reverse();
   const cleaned = String(requestText ?? '').replace(/[。.!！?？\s]/gu, '');
   const ordinal = /第\s*([一二三1-3])\s*(?:件|条|个|项)?/u.exec(cleaned)?.[1];
-  if (ordinal) { const index = '一二三'.includes(ordinal) ? '一二三'.indexOf(ordinal) : Number(ordinal) - 1; return chronological[index] ?? undefined; }
-  if (/(?:最早|最开始|前面那件|第一件)/u.test(cleaned)) return chronological[0];
-  if (/(?:最后|最新|最近那件|第二件)/u.test(cleaned)) return usable[0];
+  if (ordinal) { const index = '一二三'.includes(ordinal) ? '一二三'.indexOf(ordinal) : Number(ordinal) - 1; const item = chronological[index]; return item ? { chosen: item, explicit: true } : { explicit: true }; }
+  if (/(?:最早|最开始|前面那件|第一件)/u.test(cleaned)) return { chosen: chronological[0], explicit: true };
+  if (/(?:最后|最新|最近那件|第二件)/u.test(cleaned)) return { chosen: usable[0], explicit: true };
   const keyword = cleaned.replace(/(?:请|你)?(?:把|将)?(?:刚才|之前|那个|这件|这件事)?(?:内容|记忆|事情)?(?:记回来|可以记下来|可以记了|恢复记忆|恢复记录|解除排除|重新记下来|吧|啊|的)/gu, '').trim();
   if (keyword.length >= 2) {
     const grams = (input: string) => { const out = new Set<string>(); for (const run of input.match(/[\u3400-\u9fff]+/gu) ?? []) for (let i = 0; i < run.length - 1; i += 1) out.add(run.slice(i, i + 2)); for (const token of input.toLowerCase().match(/[a-z0-9_]{2,}/gu) ?? []) out.add(token); return out; };
     const wanted = grams(keyword); const scored = usable.map((item, index) => ({ item, index, score: [...grams(item.text)].filter((gram) => wanted.has(gram)).length, exact: item.text.includes(keyword) })).sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || a.index - b.index);
-    if (scored[0] && (scored[0].exact || scored[0].score >= 2) && (!scored[1] || scored[1].score < scored[0].score || scored[0].exact)) return scored[0].item;
+    if (scored[0] && (scored[0].exact || scored[0].score >= 2) && (!scored[1] || scored[1].score < scored[0].score || scored[0].exact)) return { chosen: scored[0].item, explicit: true };
+    return { explicit: true };
   }
-  return usable[0];
+  if (usable.length === 1) return { chosen: usable[0], explicit: false };
+  return { explicit: false };
 }

@@ -1726,6 +1726,18 @@ export class EventStore {
    * `payload_hash` is recomputed because it tracks the payload; `content_hash` is deliberately left alone — it
    * describes the text, the text is not changing, and rewriting it would change the record's content identity.
    */
+  setEventMetadata(eventId: string, patch: Record<string, unknown>): boolean {
+    const row = this.db.prepare('SELECT payload_json FROM memory_events WHERE event_id=?').get(eventId) as { payload_json: string } | null;
+    if (!row) return false;
+    const payload = JSON.parse(this.decodePayload(row.payload_json)) as Record<string, unknown>;
+    const metadata = (payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : {}) as Record<string, unknown>;
+    for (const [key, value] of Object.entries(patch)) { if (value === null || value === undefined) delete metadata[key]; else metadata[key] = value; }
+    payload.metadata = metadata;
+    const payloadJson = JSON.stringify(payload);
+    this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
+      .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    return true;
+  }
   setMemoryExcluded(eventId: string, excluded = true): boolean {
     const row = this.db.prepare('SELECT payload_json FROM memory_events WHERE event_id=?').get(eventId) as { payload_json: string } | undefined;
     if (!row) return false;

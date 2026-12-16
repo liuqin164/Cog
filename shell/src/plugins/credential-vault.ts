@@ -80,15 +80,20 @@ export function rememberCredentialFindings(dataDir: string | undefined, original
 export function credentialReplyFor(dataDir: string | undefined, text: string): string | undefined {
   if (!dataDir) return undefined;
   if (/(?:不用|不要|别|无需|不需要|不必|不能).{0,10}(?:告诉|给|发|说|显示|查看)/u.test(text)) return undefined;
-  const asks = /(?:(?:告诉(?:我)?|给(?:我)?|发给我|发我|说出|说出来|显示|查看)\s*(?:一下)?\s*(?!推荐|找|换个|生成|设置|修改|重置|忘记)(?:(?:我的|我记的|之前记的|刚才记的)?[A-Za-z\u4e00-\u9fff0-9_-]{0,8}?)?(?:密码|口令|卡号|api\s*key|apikey|密钥)(?!管理器|软件|工具|本|管理))|(?:把.{0,20}(?:密码|口令|卡号|api\s*key|apikey|密钥).{0,20}(?:告诉|发给|给我|发我|说出来|显示))/iu.test(text);
-  if (!asks) return undefined;
+  const askMatch = /(?:(?:告诉(?:我)?|给(?:我)?|发给我|发我|说出|说出来|显示|查看)\s*(?:一下)?\s*(?!推荐|找|换个|生成|设置|修改|重置|忘记)(?:(?:我的|我记的|之前记的|刚才记的)?([A-Za-z\u4e00-\u9fff0-9_-]{1,12}?))?的?(密码|口令|卡号|api\s*key|apikey|密钥)(?!管理器|软件|工具|本|管理))|(?:把.{0,20}((?:密码|口令|卡号|api\s*key|apikey|密钥)).{0,20}(?:告诉|发给|给我|发我|说出来|显示))/iu.exec(text);
+  if (!askMatch) return;
+  const queryQualifier = String(askMatch[1] ?? '').trim();
   const entries = readEntries(dataDir);
   if (entries.length === 0) return '我没有在凭据保险库里记下这类内容。';
   const wantsCard = /卡号/u.test(text); const wantsKey = /api\s*key|apikey|密钥/iu.test(text);
   const kindFiltered = entries.filter((entry) => wantsCard ? entry.kind === 'card' : wantsKey ? entry.kind === 'api_key' || entry.kind === 'secret' : entry.kind === 'password');
-  const qualifierMatches = kindFiltered.filter((entry) => entry.qualifier && text.toLowerCase().includes(entry.qualifier.toLowerCase()));
-  const entry = (qualifierMatches.length > 0 ? qualifierMatches : kindFiltered).at(-1);
-  if (!entry) return '我没有在凭据保险库里记下这类内容。';
+  const kindLabel = wantsCard ? '卡号' : wantsKey ? 'API key' : '密码';
+  const q = queryQualifier.toLowerCase();
+  const matched = q === '' ? kindFiltered : kindFiltered.filter((entry) => (entry.qualifier ?? '').trim().toLowerCase() === q);
+  if (matched.length === 0) return q === '' ? '我没有在凭据保险库里记下这类内容。' : `我没有在凭据保险库里记下 ${queryQualifier} 的${kindLabel}。`;
+  const distinct = new Set(matched.map((entry) => entry.secret)).size;
+  const entry = matched.at(-1)!;
+  if (distinct > 1) return `凭据库里有 ${distinct} 条不同的${queryQualifier ? ` ${queryQualifier} ` : ''}${kindLabel}；以下是最近一条：${entry.qualifier ?? ''}${entry.label}：${entry.secret}。如需其他一条请指明服务或新旧。`;
   return `${entry.qualifier ?? ''}${entry.label}：${entry.secret}`;
 }
 export function correctCredentialFinding(dataDir: string | undefined, text: string): string | undefined {
@@ -103,4 +108,10 @@ export function correctCredentialFinding(dataDir: string | undefined, text: stri
   const safe = redactCredentialText(placeholder).text.replace(token, entry.secret);
   entries.splice(index, 1); writeEntries(dataDir, entries);
   return safe;
+}
+
+export function forgetCredentialsForRedactedText(dataDir: string | null | undefined, redactedText: string): number {
+  if (!dataDir) return 0; const target = String(redactedText ?? '').trim(); if (target === '') return 0;
+  const entries = readEntries(dataDir); const kept = entries.filter((entry) => redactCredentialText(entry.originalText).text.trim() !== target);
+  if (kept.length === entries.length) return 0; writeEntries(dataDir, kept); return entries.length - kept.length;
 }

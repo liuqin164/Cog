@@ -1435,13 +1435,16 @@ export class CompanionShell implements ShellControl, AttachShell {
   goalContext(): string {
     try {
       const all = this.goals().list(this.config.projectId);
-      const selected = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId) : undefined;
-      const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active') ?? all.find((goal) => goal.status === 'paused');
+      const selected = this.goalSelectedId ? all.find((goal) => goal.goalId === this.goalSelectedId) : null; const active = selected?.status === 'active' ? selected : all.find((goal) => goal.status === 'active') ?? all.find((goal) => goal.status === 'paused');
       if (!active) return all.length === 0 ? '<goals>none yet</goals>' : `<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
       const last = active.progress.at(-1);
+      const auto = this.lifeLoop.goalStatus(active.goalId); const autoLabel: Record<string, string> = { quiet: '静默时段，未推进', irrelevant: '相关性判定不相关，未推进', cooldown: '同目标冷却中，未推进', budget: '今日主动上限已满，未推进', duplicate: '重复候选，未推进', degraded: '同类多次忽略，降级未推进', judge_unavailable: '相关性判定不可用，保守未推进', delivered: '已推进' };
+      const autoText = auto ? `last scheduler: ${new Date(auto.at).toISOString()} · ${autoLabel[auto.outcome] ?? auto.outcome} · ${auto.note}` : '';
       const deadline = active.deadlineAt === undefined ? '' : active.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(active.deadlineAt).toISOString()}` : `deadline: 还剩 ${Math.max(0, Math.round((active.deadlineAt - this.now()) / 3600000))} 小时`;
-      const other = all.find((goal) => goal.goalId !== active.goalId && goal.status !== 'done'); const otherBlock = other ? `\n<other-goal>\nobjective: ${other.objective}\ncriteria: ${other.criteria}\nstatus: ${other.status}\n${other.deadlineAt === undefined ? '' : other.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(other.deadlineAt).toISOString()}\n` : `deadline: 还剩 ${Math.max(0, Math.round((other.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${other.progress.at(-1)?.note ?? 'none yet'}\n</other-goal>\nonly mention this other goal when the owner asks about goals.` : '';
-      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet'].join('\n') + '\n</active-goal>' + otherBlock + `\n<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
+      const other = all.find((goal) => goal.goalId !== active.goalId && goal.status !== 'done');
+      const otherAuto = other ? this.lifeLoop.goalStatus(other.goalId) : undefined;
+      const otherBlock = other ? `\n<other-goal>\nobjective: ${other.objective}\ncriteria: ${other.criteria}\nstatus: ${other.status}\n${other.deadlineAt === undefined ? '' : other.deadlineAt < this.now() ? `deadline: 已过期 ${new Date(other.deadlineAt).toISOString()}\n` : `deadline: 还剩 ${Math.max(0, Math.round((other.deadlineAt - this.now()) / 3600000))} 小时\n`}progress: ${other.progress.at(-1)?.note ?? 'none yet'}${otherAuto ? `\nscheduler: ${otherAuto.outcome} · ${otherAuto.note}` : ''}\n</other-goal>\nonly mention this other goal when the owner asks about goals.` : '';
+      return ['<active-goal>', `objective: ${active.objective}`, `criteria: ${active.criteria}`, `status: ${active.status}`, ...(deadline ? [deadline] : []), last ? `last progress: ${last.note}` : 'progress: none yet', ...(autoText ? [autoText] : [])].join('\n') + '\n</active-goal>' + otherBlock + `\n<all-goals>${all.map((goal) => `\n- ${goal.objective} (${goal.status}${goal.deadlineAt ? `, deadline ${new Date(goal.deadlineAt).toISOString()}` : ''})`).join('')}\n</all-goals>`;
     } catch {
       return '';
     }
@@ -1455,11 +1458,10 @@ export class CompanionShell implements ShellControl, AttachShell {
     const active = this.selectedGoal();
     if (!active) return { text: all.length === 0 ? '还没有目标。用 /goal set <目标> | <完成标准> 设一个。' : '当前没有进行中的目标。', receipt: true, data: { goals: all } };
     const progress = active.progress.slice(-3).map((item) => `- ${new Date(item.at).toISOString()}: ${item.note}`).join('\n');
-    return {
-      text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, active.deadlineAt ? `截止：${new Date(active.deadlineAt).toISOString()}${active.deadlineAt < this.now() ? '（已过期）' : ''}` : '', progress ? `最近进展：\n${progress}` : '还没有进展记录。'].join('\n'),
-      receipt: true,
-      data: { goal: active },
-    };
+    const auto = this.lifeLoop.goalStatus(active.goalId);
+    const autoLabel: Record<string, string> = { quiet: '静默时段，未推进', irrelevant: '相关性判定不相关，未推进', cooldown: '同目标冷却中，未推进', budget: '今日主动上限已满，未推进', duplicate: '重复候选，未推进', degraded: '同类多次忽略，降级未推进', judge_unavailable: '相关性判定不可用，保守未推进', delivered: '已推进' };
+    const autoText = auto ? `最近调度：${autoLabel[auto.outcome] ?? auto.outcome}（${auto.note}）` : '';
+    return { text: [`目标（${active.status}）：${active.objective}`, `完成标准：${active.criteria}`, active.deadlineAt ? `截止：${new Date(active.deadlineAt).toISOString()}${active.deadlineAt < this.now() ? '（已过期）' : ''}` : '', progress ? `最近进展：\n${progress}` : '还没有进展记录。', ...(autoText ? [autoText] : [])].join('\n'), receipt: true, data: { goal: active } };
   }
   private procedureSourceEventIds(query?: string): string[] {
     const assignment = this.machine.runtime.openAssignment;

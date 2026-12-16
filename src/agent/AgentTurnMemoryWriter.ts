@@ -143,7 +143,7 @@ export class AgentTurnMemoryWriter {
       turnId,
       memoryExcluded,
     });
-    if (restoreRequested) this.restoreExcludedContent(turn, threadId, turnSeq, turnId, occurredAt, sourceId);
+    if (restoreRequested) this.restoreExcludedContent(turn, threadId, turnSeq, turnId, occurredAt, sourceId, userEvent.eventId);
     return withAgentTurnReceipt(result, this.receiptFor({
       userEvent,
       assistantEvent,
@@ -152,16 +152,35 @@ export class AgentTurnMemoryWriter {
       occurredAt,
     }));
   }
-  private restoreExcludedContent(turn: AgentTurnMemory, threadId: string, turnSeq: number, turnId: string, occurredAt: number, sourceId: string): void {
+  private pendingRestoreEvent(projectId: string): string | undefined {
     try {
-      const rows = this.kernel.eventStore.getDatabase().query("SELECT event_id, role, payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role IN ('user','assistant') AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 1 ORDER BY occurred_at DESC LIMIT 50").all(turn.projectId) as Array<{ event_id: string; role: string | null; payload_json: string }>;
+      const row = this.kernel.eventStore.getDatabase().query("SELECT event_id FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user' AND COALESCE(json_extract(payload_json, '$.metadata.pendingRestoreSelection'), 0) = 1 ORDER BY occurred_at DESC, global_seq DESC LIMIT 1").get(projectId) as { event_id?: string } | undefined;
+      return row?.event_id;
+    } catch { return undefined; }
+  }
+  private restoreExcludedContent(turn: AgentTurnMemory, threadId: string, turnSeq: number, turnId: string, occurredAt: number, sourceId: string, requestEventId?: string): void {
+    try {
+      const db = this.kernel.eventStore.getDatabase();
+      const rows = db.query("SELECT event_id, role, payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role IN ('user','assistant') AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 1 AND COALESCE(json_extract(payload_json, '$.metadata.memoryExclusionAutoReply'), 0) = 0 AND event_id NOT IN (SELECT COALESCE(json_extract(payload_json, '$.metadata.restoredFrom'), '') FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED') ORDER BY occurred_at DESC, global_seq DESC LIMIT 50").all(turn.projectId, turn.projectId) as Array<{ event_id: string; role: string | null; payload_json: string }>;
       const candidates = rows.map((row) => { const parsed = JSON.parse(row.payload_json) as { text?: string }; return { eventId: row.event_id, role: row.role ?? 'user', text: String(parsed.text ?? ''), payload: parsed }; });
-      const chosen = selectExcludedForRestore(turn.userText, candidates);
-      if (!chosen) return;
-      const row = candidates.find((item) => item.eventId === chosen.eventId)!;
+      const directive = detectMemoryExclusionDirective(turn.userText);
+      const pendingId = this.pendingRestoreEvent(turn.projectId);
+      if (/(?:算了|不恢复|不用恢复|不要恢复|取消恢复|先不恢复)/u.test(turn.userText) && pendingId) {
+        this.kernel.eventStore.setEventMetadata(pendingId, { pendingRestoreSelection: false });
+        return;
+      }
+      if (directive !== 'restore' && !pendingId) return;
+      const selection = selectExcludedForRestore(turn.userText, candidates);
+      if (!selection.chosen) {
+        if (directive === 'restore' && requestEventId && (candidates.length > 1 || selection.explicit)) this.kernel.eventStore.setEventMetadata(requestEventId, { pendingRestoreSelection: true });
+        return;
+      }
+      const row = candidates.find((item) => item.eventId === selection.chosen!.eventId)!;
       const restoredText = restoreTextFromExcluded(row.text);
       if (!restoredText) return;
       const restored = this.kernel.recordRawEvent({ projectId: turn.projectId, workspaceId: turn.workspaceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored`, turnSeq, role: row.role === 'assistant' ? 'assistant' : 'user', content: restoredText, eventOrdinal: 2, occurredAt, sourceId, metadata: { sourceAgent: turn.agentId, restoredFrom: row.eventId, captureLane: 'conversation' } });
+      if (pendingId) this.kernel.eventStore.setEventMetadata(pendingId, { pendingRestoreSelection: false });
+      if (requestEventId) this.kernel.eventStore.setEventMetadata(requestEventId, { pendingRestoreSelection: false });
       this.kernel.compileMemory({ content: restoredText, projectId: turn.projectId, createdAt: occurredAt, source: sourceId, sourceEventId: restored.eventId, sourceRefs: [{ eventId: restored.eventId, eventType: 'message', role: 'user', sourceId, threadId, sessionId: turn.sessionId, turnId: `${turnId}:restored` }], tags: [`agent:${turn.agentId}`, `session:${turn.sessionId}`] }, restored.eventId);
     } catch {}
   }
@@ -182,7 +201,7 @@ export class AgentTurnMemoryWriter {
     const turnId = turn.turnId ?? userEvent.turnId ?? `${turn.agentId}:${turn.sessionId}:${turn.turnSeq ?? 0}:${occurredAt}`;
     const directive = detectMemoryExclusionDirective(userText);
     const memoryExcluded = eventMemoryExcluded(userEvent) || directive === 'exclude';
-    if (directive === 'restore') this.restoreExcludedContent(turn, threadId, userEvent.turnSeq ?? 0, turnId, occurredAt, `${turn.agentId}:${turn.sessionId}`);
+    if (directive === 'restore' || this.pendingRestoreEvent(turn.projectId)) this.restoreExcludedContent(turn, threadId, userEvent.turnSeq ?? 0, turnId, occurredAt, `${turn.agentId}:${turn.sessionId}`, userEvent.eventId);
     const result = this.finalizeTurn({
       turn,
       userEvent,
