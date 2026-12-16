@@ -97,6 +97,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
             };
           }
           const excludedRecall = new Set(config.excludedRecallEventIds?.(query) ?? []);
+          const stableLaneText = [...config.pinned(), ...config.profile()].join('\n');
           const recall = query
             ? backend.recall({
                 agentId: config.agentId,
@@ -109,6 +110,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
                 includeProfileLane: false,
               }).items
                 .filter((item) => !item.sourceAnchor?.eventId || !excludedRecall.has(item.sourceAnchor.eventId))
+                .filter((item) => { const pulse2 = item.pulseTrace?.some((entry) => entry.pulse === 2) === true; const text = item.text.trim(); return !pulse2 || !text || !stableLaneText.includes(text); })
                 .map((item) => toContextItem(item, config.dataDir))
             : [];
           const assembly = assemble(recall, recent, busCtx?.runId, undefined, query, toolNames, toolTokens, model);

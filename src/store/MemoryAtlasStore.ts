@@ -433,7 +433,7 @@ export class MemoryAtlasStore {
       const rows = this.db.prepare(`
         SELECT * FROM memory_edges
         WHERE project_id=? AND status IN ('active','weak') AND (${clauses.join(' OR ')})
-        ORDER BY confidence DESC LIMIT ?
+        ORDER BY confidence DESC, updated_at DESC, created_at DESC, edge_id DESC LIMIT ?
       `).all(projectId, ...params, Math.max(1, Math.min(limit, 4000))) as Array<Record<string, unknown>>;
       for (const row of rows) edges.push({
         source: fromAtlasEdgeEndpoint(String(row.source_type), String(row.source_id), projectId), relation: String(row.relation_type),
@@ -860,7 +860,7 @@ export class MemoryAtlasStore {
       JOIN topic_nodes source ON source.topic_id=relation.source_topic_id AND source.project_id=relation.project_id
       JOIN topic_nodes target ON target.topic_id=relation.target_topic_id AND target.project_id=relation.project_id
       WHERE relation.project_id=? AND relation.status='active' ${filter}
-      ORDER BY relation.confidence DESC LIMIT ?
+      ORDER BY relation.confidence DESC, relation.updated_at DESC, relation.created_at DESC, relation.relation_id DESC LIMIT ?
     `).all(projectId, ...paths, ...paths, Math.max(1, Math.min(limit, 2000))) as Array<{
       relation: string; confidence: number; evidence_event_ids_json: string; source_path: string; target_path: string;
     }>;

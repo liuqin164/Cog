@@ -71,7 +71,7 @@ export interface SessionContextItem {
   /** The kernel's read command for the anchor's original text. */
   sourceLocator?: string;
   whyMatched?: string;
-  pulseTrace?: Array<{ pulse: 1 | 2; stage: string; candidateCount: number; reason: string; edge?: { from: string; relation: string; to: string; confidence: number }; seedEventId?: string; neighborEpisodeId?: string; truncated?: boolean }>;
+  pulseTrace?: Array<{ pulse: 1 | 2; stage: string; candidateCount: number; reason: string; edge?: { from: string; relation: string; to: string; confidence: number }; seedEventId?: string; neighborEpisodeId?: string; truncated?: boolean; scanCapped?: boolean }>;
   trust?: 'tool_observation';
   /**
    * The ledger text this item stands for, when `text` is a stub (#253). Only a stub is expanded:
@@ -592,7 +592,7 @@ function renderRecallLane(items: SessionContextItem[]): string {
     const keys: string[] = [];
     if (item.anchorEvent) keys.push('anchorEvent=' + serializeUntrustedMemory(item.anchorEvent, 160));
     if (item.whyMatched) keys.push('whyMatched=' + serializeUntrustedMemory(item.whyMatched, 180));
-    if (item.pulseTrace?.length) keys.push('pulseTrace=' + serializeUntrustedMemory(item.pulseTrace.map((entry) => `pulse=${entry.pulse} stage=${entry.stage} edge=${entry.edge?.from ?? ''} -[${entry.edge?.relation ?? ''}]-> ${entry.edge?.to ?? ''} conf=${entry.edge?.confidence ?? ''} seed=${entry.seedEventId ?? ''} neighbor=${entry.neighborEpisodeId ?? ''} candidates=${entry.candidateCount} reason=${entry.reason}${entry.truncated ? ' truncated=true' : ''}`).join(' | '), 800));
+    if (item.pulseTrace?.length) keys.push('pulseTrace=' + serializeUntrustedMemory(item.pulseTrace.map((entry) => `pulse=${entry.pulse} stage=${entry.stage} edge=${entry.edge?.from ?? ''} -[${entry.edge?.relation ?? ''}]-> ${entry.edge?.to ?? ''} conf=${entry.edge?.confidence ?? ''} seed=${entry.seedEventId ?? ''} neighbor=${entry.neighborEpisodeId ?? ''} candidates=${entry.candidateCount} reason=${entry.reason}${entry.truncated ? ' truncated=true' : ''}${entry.scanCapped ? ' scanCapped=true' : ''}`).join(' | '), 800));
     if (item.sourceLocator) keys.push('sourceLocator=' + serializeUntrustedMemory(item.sourceLocator, 500));
     if (keys.length > 0) lines.push('  ' + keys.join('; '));
   }
