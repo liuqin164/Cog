@@ -87,9 +87,34 @@ const PLACE_REPORTED_PREFIX = /(?:他说|她说|他们说|朋友说|同事说|�
 const PLACE_EN_HYPOTHETICAL_PREFIX = /\b(?:if|suppose|supposing|maybe|perhaps|wish|hope|wonder)\b[^,.;!?]{0,24}$/iu;
 const PLACE_EN_REPORTED_PREFIX = /(?:\b(?:he|she|they|someone|friend|colleague)\b|(?:he|she|they|someone)'s)[^,.;!?]{0,24}$/iu;
 const PLACE_EN_HYPOTHETICAL_SUFFIX = /^[^,.;!?]{0,24}\b(?:would|could|might|should)\b/iu;
+const PLACE_OTHER_LOCATION = /(?:[，,；;]|但|而是|而)\s*(?:我|他|她|他们)?\s*(?:改在|改到|换到|搬到|转到|在|到|去|回)\s*[\p{L}\p{N}]{1,12}/u;
+
+function placeKey(place: string): string {
+  return place.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/gu, '');
+}
+
+function placeMentions(text: string): { added: string[]; removed: string[] } {
+  const added: string[] = [];
+  const removed: string[] = [];
+  for (const pattern of PLACE_PATTERNS) {
+    for (const match of text.matchAll(pattern)) {
+      const place = match[1]?.trim().replace(/[，。；、,.;:!?！？]+$/u, '') ?? '';
+      if (place.length < 2) continue;
+      const start = match.index ?? 0;
+      const clauseStart = Math.max(...['。', '！', '？', '；', ';', '!', '?'].map((mark) => text.lastIndexOf(mark, start - 1) + 1), 0);
+      const prefix = text.slice(clauseStart, start);
+      const suffix = text.slice(start + (match[0]?.length ?? 0), start + (match[0]?.length ?? 0) + 36);
+      if (PLACE_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_EN_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_SUFFIX.test(suffix)) continue;
+      if (PLACE_NEGATION_PREFIX.test(prefix)) { removed.push(place); continue; }
+      added.push(place);
+    }
+  }
+  return { added: [...new Set(added)], removed: [...new Set(removed)] };
+}
 
 export class GraphCurator {
   private readonly titleGenerator: EpisodeTitleGenerator;
+  private placeSuppressedAt = new Map<string, number>();
 
   constructor(
     private readonly db: Database,
@@ -102,6 +127,7 @@ export class GraphCurator {
   }
 
   rebuild(projectId: string, now = Date.now()): GraphCuratorResult {
+    this.placeSuppressedAt = this.placeSuppressions(projectId);
     const staleEdgeIds = this.deleteFacetEdges(projectId, now);
     const rows = this.db.prepare(`
       SELECT episode_id,project_id,session_id,conversation_thread_id,topic_path,episode_type,status,
@@ -206,7 +232,23 @@ export class GraphCurator {
   }
 
   rebuildEpisodes(projectId: string, episodeIds: string[], now = Date.now()): GraphCuratorResult {
-    const bounded = Array.from(new Set(episodeIds.filter(Boolean))).slice(0, 100);
+    this.placeSuppressedAt = this.placeSuppressions(projectId);
+    const boundedSet = new Set(Array.from(new Set(episodeIds.filter(Boolean))));
+    if (this.placeSuppressedAt.size > 0) {
+      const affected = this.db.prepare(`
+        SELECT DISTINCT e.source_id AS episode_id, e.target_id, ep.started_at
+        FROM memory_edges e
+        JOIN memory_episodes ep ON ep.episode_id = e.source_id AND ep.project_id = e.project_id
+        WHERE e.project_id=? AND e.source_type='episode' AND e.relation_type='LOCATED_AT'
+          AND e.status IN ('active', 'weak')
+      `).all(projectId) as Array<{ episode_id: string; target_id: string; started_at: number }>;
+      for (const row of affected) {
+        const key = String(row.target_id).startsWith(`${projectId}:`) ? String(row.target_id).slice(projectId.length + 1) : placeKey(String(row.target_id));
+        const cutoff = this.placeSuppressedAt.get(key);
+        if (cutoff !== undefined && Number(row.started_at) <= cutoff) boundedSet.add(row.episode_id);
+      }
+    }
+    const bounded = Array.from(boundedSet).slice(0, 100);
     if (!bounded.length) return { episodeCount: 0, facetNodeCount: 0, facetEdgeCount: 0, reviewNeeded: 0 };
     const staleEdgeIds = this.deleteFacetEdgesForEpisodes(projectId, bounded, now);
     const rows = this.db.prepare(`
@@ -323,7 +365,7 @@ export class GraphCurator {
       targets.push({ type: 'topic', id: projection.row.topic_path, nodeId: `topic:${projection.row.project_id}:${projection.row.topic_path}`, label: projection.row.topic_path, relation: 'ABOUT_TOPIC', confidence: 0.72 });
     }
     for (const place of this.placeHintsFor(projection)) {
-      const placeId = place.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/gu, '');
+      const placeId = placeKey(place);
       if (!placeId) continue;
       const scopedId = `${projection.row.project_id}:${placeId}`;
       targets.push({ type: 'location', id: scopedId, nodeId: `location:${scopedId}`, label: place.trim(), relation: 'LOCATED_AT', confidence: 0.6 });
@@ -451,27 +493,44 @@ export class GraphCurator {
     });
   }
 
+  private placeSuppressions(projectId: string): Map<string, number> {
+    const events: MemoryEvent[] = [];
+    for (let page = 1; ; page += 1) {
+      const result = this.eventStore.queryEvents(page, 500, { projectId: [projectId], eventType: ['RAW_EVENT_RECORDED'], order: 'asc' });
+      if (!result.records.length) break;
+      events.push(...result.records);
+      if (events.length >= result.total) break;
+    }
+    const suppressions = new Map<string, number>();
+    for (const event of events) {
+      if (event.role !== 'user' || (event.rawEventType && event.rawEventType !== 'message')) continue;
+      const text = eventTextForMemory(event);
+      if (!text || /[？?]/u.test(text)) continue;
+      const { added, removed } = placeMentions(text);
+      if (!removed.length || (!added.length && !PLACE_OTHER_LOCATION.test(text))) continue;
+      const at = Number(event.occurredAt ?? 0);
+      if (!Number.isFinite(at)) continue;
+      for (const place of removed) {
+        const key = placeKey(place);
+        if (key) suppressions.set(key, Math.max(suppressions.get(key) ?? 0, at));
+      }
+    }
+    return suppressions;
+  }
+
   private placeHintsFor(projection: EpisodeProjection): string[] {
     const places = new Set<string>();
     for (const event of projection.events) {
+      if (event.rawEventType && event.rawEventType !== 'message') continue;
       const text = eventTextForMemory(event);
-      const removed: string[] = [];
-      const added: string[] = [];
-      for (const pattern of PLACE_PATTERNS) {
-        for (const match of text.matchAll(pattern)) {
-          const place = match[1]?.trim().replace(/[，。；、,.;:!?！？]+$/u, '') ?? '';
-          if (place.length < 2) continue;
-          const start = match.index ?? 0;
-          const clauseStart = Math.max(...['。', '！', '？', '；', ';', '!', '?'].map((mark) => text.lastIndexOf(mark, start - 1) + 1), 0);
-          const prefix = text.slice(clauseStart, start);
-          const suffix = text.slice(start + (match[0]?.length ?? 0), start + (match[0]?.length ?? 0) + 36);
-          if (PLACE_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_EN_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_SUFFIX.test(suffix)) continue;
-          if (PLACE_NEGATION_PREFIX.test(prefix)) { removed.push(place); continue; }
-          added.push(place);
-        }
-      }
+      const { added, removed } = placeMentions(text);
+      const at = Number(event.occurredAt ?? 0);
       for (const place of removed) places.delete(place);
-      for (const place of added) places.add(place);
+      for (const place of added) {
+        const cutoff = this.placeSuppressedAt.get(placeKey(place));
+        if (cutoff !== undefined && at <= cutoff) continue;
+        places.add(place);
+      }
     }
     return [...places].slice(0, 8);
   }
