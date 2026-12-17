@@ -5,6 +5,7 @@ import { redactSecretText } from 'cogmem';
 import { CompanionShell } from '../src/app.ts';
 import { SecretRedactor } from '../src/kernel-host.ts';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
+import { redactCredentialText, scanCredentials } from '../src/plugins/credential-vault.ts';
 
 const FAKE_KEY = 'sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345';
 const FAKE_KEY_2 = 'sk-ZZZZYYYYXXXXWWWWVVVVUUUU';
@@ -132,6 +133,46 @@ describe('secret discipline: everything captured goes through the kernel redacte
         .filter((event) => Number((event.payload as { metadata?: { secretFindings?: { total?: number } } }).metadata?.secretFindings?.total ?? 0) > 0);
       // One marked event for the read observation and one for the bash observation.
       expect(markedEvents.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('new credential formats are redacted through capture while normal numbers stay intact', async () => {
+    expect(scanCredentials('金额 1288.50 元，单据号 2026121700012345，客服电话 555-0100，备用电话 13800138000')).toEqual([]);
+    expect(scanCredentials('verification code is 482913').some((item) => item.kind === 'one_time_code')).toBe(true);
+    expect(scanCredentials('OTP is 482913').some((item) => item.kind === 'one_time_code')).toBe(true);
+    expect(scanCredentials('recovery code is RECOVERY-ALPHA-7788-CODE').some((item) => item.kind === 'recovery_code')).toBe(true);
+    const formats = [
+      ['card', '测试卡号 4111 1111 1111 1111'],
+      ['api_key', '测试 API key sk-synthetic-0123456789abcdef'],
+      ['one_time_code', '一次性验证码是 482913'],
+      ['recovery_code', '恢复码是 RECOVERY-ALPHA-7788-CODE'],
+    ] as const;
+    for (const [kind, text] of formats) {
+      const found = scanCredentials(`请记住${text}。`);
+      expect(found.some((item) => item.kind === kind)).toBe(true);
+      const redacted = redactCredentialText(`请记住${text}。`);
+      expect(redacted.text).toContain(`[REDACTED_CREDENTIAL:${kind}]`);
+      expect(redacted.text).not.toContain(text.split(' ').at(-1)!);
+    }
+    const dir = makeTempDir();
+    const shell = makeShell(dir, new ScriptedProvider([{ text: '记下了。', toolCalls: [] }]));
+    await shell.start();
+    try {
+      const clock = shell.host.getService<{ localDate(at?: number): string }>('clock');
+      const threadId = `companion-day:${clock.localDate()}`;
+      await shell.submit('请记住：一次性验证码是 482913，恢复码是 RECOVERY-ALPHA-7788-CODE，报销金额 1288.50 元，单据号 2026121700012345。');
+      const texts = payloadTexts(shell, threadId).join('\n');
+      expect(texts).not.toContain('482913');
+      expect(texts).not.toContain('RECOVERY-ALPHA-7788-CODE');
+      expect(texts).toContain('[REDACTED_CREDENTIAL:one_time_code]');
+      expect(texts).toContain('[REDACTED_CREDENTIAL:recovery_code]');
+      expect(texts).toContain('1288.50');
+      expect(texts).toContain('2026121700012345');
+      const trace = shell.kernel.factStore.getDatabase().query("SELECT payload FROM trace_events WHERE event_type = 'recall.result'").all() as Array<{ payload: string }>;
+      expect(trace.map((row) => row.payload).join('\n')).not.toContain('482913');
+      expect(trace.map((row) => row.payload).join('\n')).not.toContain('RECOVERY-ALPHA-7788-CODE');
     } finally {
       await shell.stop();
     }

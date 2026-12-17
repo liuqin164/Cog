@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { countSecretFindings } from '../src/security/SecretPatterns.js';
+import { countSecretFindings, redactSecretText } from '../src/security/SecretPatterns.js';
+import { recallTracePayload } from '../src/observability/RecallDecisionTrace.js';
 
 /** One per new family, plus the five that already existed. Detection only — nothing is rewritten. */
 const POSITIVES: Array<[string, string]> = [
@@ -80,4 +81,32 @@ test('a tool result shaped like a .env file reports one finding per secret it ho
   const found = countSecretFindings(dotenv);
   expect(found.total).toBeGreaterThanOrEqual(2);
   expect(Object.keys(found.byKind).sort()).toEqual(['assigned_api_key', 'assigned_secret']);
+});
+
+test('card, one-time code and recovery code formats are detected without touching normal numbers', () => {
+  const positives: Array<[string, string]> = [
+    ['payment_card', '测试卡号 4111 1111 1111 1111'],
+    ['one_time_code', '一次性验证码是 482913'],
+    ['one_time_code', 'verification code is 482913'],
+    ['one_time_code', 'OTP is 482913'],
+    ['recovery_code', '恢复码是 RECOVERY-ALPHA-7788-CODE'],
+    ['recovery_code', 'recovery code is RECOVERY-ALPHA-7788-CODE'],
+  ];
+  for (const [kind, text] of positives) {
+    const found = countSecretFindings(text);
+    expect(found.byKind[kind]).toBeGreaterThan(0);
+    const redacted = redactSecretText(text).text;
+    expect(redacted).toContain('[REDACTED_');
+    expect(redacted).not.toContain(text.split(' ').at(-1)!);
+  }
+  for (const text of ['报销金额 1288.50 元', '单据号 2026121700012345', '订单 2026 1217 0001 2345', '客服电话 555-0100', '备用电话 13800138000']) {
+    expect(countSecretFindings(text).total).toBe(0);
+    expect(redactSecretText(text).text).toBe(text);
+  }
+  expect(redactSecretText('订单 2026 1217 0001 2345 已核对').count).toBe(0);
+  const payload = recallTracePayload({ projectId: 'p', query: '卡号 4111 1111 1111 1111，验证码 482913，恢复码 RECOVERY-ALPHA-7788-CODE，sk-ABCDEFGHIJKLMNOPQRSTUV', lane: 'none', reason: 'no_recall_evidence', selectedIds: [] });
+  expect(payload.query).not.toContain('4111 1111');
+  expect(payload.query).not.toContain('482913');
+  expect(payload.query).not.toContain('RECOVERY-ALPHA-7788-CODE');
+  expect(payload.query).not.toContain('sk-ABCDEFGHIJKLMNOPQRSTUV');
 });

@@ -1,4 +1,5 @@
 
+import { redactSecretText } from '../security/SecretPatterns.js';
 import { TraceStore } from './TraceStore.js';
 import { TraceWriter } from './TraceWriter.js';
 
@@ -33,7 +34,7 @@ function bounded(ids: readonly string[]): string[] {
 
 export function recallTracePayload(facts: RecallTraceFacts): Record<string, unknown> {
   const payload: Record<string, unknown> = {
-    query: facts.query.slice(0, QUERY_LIMIT),
+    query: redactSecretText(facts.query).text.slice(0, QUERY_LIMIT),
     lane: facts.lane,
     reason: facts.reason,
     selectedIds: bounded(facts.selectedIds),

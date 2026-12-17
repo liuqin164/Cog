@@ -2056,16 +2056,14 @@ export class AgentRecallEngine {
       ? this.kernel.eventStore.getEventContext(eventId, { before: beforeCount, after: afterCount }, this.recallContextCache)
       : this.kernel.getEventContext(eventId, { before: beforeCount, after: afterCount });
     if (!context) return undefined;
-    const normalized = normalizeSourceContextWindow(context.event, context.before, context.after, {
-      before: beforeCount,
-      after: afterCount,
-    });
+    if (eventMemoryExcluded(context.event)) return undefined;
     const secretExempt = Boolean(scope && FORENSIC_SOCIAL_EXEMPT_INTENTS.has(String(scope.intent ?? '')));
     if (eventHoldsSecretMark(context.event) && !secretExempt) return undefined;
     if (eventHoldsLifeSensitivityMark(context.event) && !secretExempt) return undefined;
     const event = this.toAgentSourceContextEvent(context.event);
     const occasion = this.kernel.occasionScope.resolve(this.binding).occasion;
     const inScope = (candidate: MemoryEvent) => {
+      if (eventMemoryExcluded(candidate)) return false;
       if (isToolObservationEvent(candidate) && !isPromotedToolObservation(candidate)) return false;
       if (!secretExempt && eventHoldsSecretMark(candidate)) return false;
       if (occasion !== 'private' && !occasionDecisionFor(this.kernel, occasion, {
@@ -2076,10 +2074,14 @@ export class AgentRecallEngine {
       if (!secretExempt && eventHoldsLifeSensitivityMark(candidate)) return false;
       return !scope || (isAgentRawEvent(candidate, scope.agentId) && this.isRawEventInRecallScope(candidate, scope, scope.intent));
     };
+    const normalized = normalizeSourceContextWindow(context.event, context.before.filter(inScope), context.after.filter(inScope), {
+      before: beforeCount,
+      after: afterCount,
+    });
     return {
       event,
-      before: normalized.before.filter(inScope).map((item) => this.toAgentSourceContextEvent(item)),
-      after: normalized.after.filter(inScope).map((item) => this.toAgentSourceContextEvent(item)),
+      before: normalized.before.map((item) => this.toAgentSourceContextEvent(item)),
+      after: normalized.after.map((item) => this.toAgentSourceContextEvent(item)),
       parent: context.parent && inScope(context.parent) ? this.toAgentSourceContextEvent(context.parent) : undefined,
       children: context.children.filter(inScope).map((item) => this.toAgentSourceContextEvent(item)),
       window: normalized.window,

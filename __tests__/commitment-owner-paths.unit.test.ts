@@ -626,6 +626,26 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a reported third-party reschedule moves the open promise without duplicating it', () => {
+    const k = kernel();
+    record(k, '林岚答应下周三前把样机清单发给我。', NOW);
+    record(k, '我下周三前也要把样机清单发给客户。', NOW + 1000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 2000 });
+    const initial = k.commitments.list({ projectId: PROJECT, now: NOW + 2000 });
+    expect(initial).toHaveLength(2);
+    const oldThird = initial.find((row) => row.owner === 'third-party')!;
+    record(k, '林岚说改到下周五前把样机清单发给我。', NOW + 3000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 4000 });
+    const rows = k.commitments.list({ projectId: PROJECT, now: NOW + 4000 });
+    expect(rows).toHaveLength(2);
+    const third = rows.find((row) => row.owner === 'third-party')!;
+    expect(third.commitmentId).toBe(oldThird.commitmentId);
+    expect(third.dueAt).toBeGreaterThan(oldThird.dueAt!);
+    expect(rows.find((row) => row.owner === 'user')!.dueAt).toBe(initial.find((row) => row.owner === 'user')!.dueAt!);
+    expect(k.commitments.audit({ projectId: PROJECT, commitmentId: oldThird.commitmentId }).some((row) => row.eventType === 'COMMITMENT_RESCHEDULED')).toBe(true);
+    k.close();
+  });
+
   test('a recurring weekday correction moves the series without moving a content-only fix', () => {
     const k = kernel();
     const opened = record(k, '每周一交周报。', NOW);

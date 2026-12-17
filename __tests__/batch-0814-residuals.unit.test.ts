@@ -159,6 +159,15 @@ describe('batch 0814 residuals', () => {
     const now = Date.parse('2027-11-15T02:00:00Z');
     expect(recognizeCommitments({ text: '晚上把品鉴会海报草稿改了一版。', role: 'user', occurredAt: now, timeZone: 'Asia/Shanghai' })).toEqual([]);
     expect(recognizeCommitments({ text: '今天把海报草稿改了一版。', role: 'user', occurredAt: now, timeZone: 'Asia/Shanghai' })).toEqual([]);
+    expect(recognizeCommitments({ text: '春季读书会我先请了本地作者周岚来做分享，她喜欢聊城市里的旧书店。', role: 'user', occurredAt: now, timeZone: 'Asia/Shanghai' })).toEqual([]);
+  });
+
+  test('past invitation narration is ignored while future plans involving leave stay commitments', () => {
+    const now = Date.parse('2027-03-01T01:00:00Z');
+    expect(recognizeCommitments({ text: '春季读书会我先请了本地作者周岚来做分享，她喜欢聊城市里的旧书店。', role: 'user', occurredAt: now, timeZone: 'Asia/Shanghai' })).toEqual([]);
+    for (const text of ['我请了假下周三去医院复查。', '我请了假明天要交报告。', '我请了张老师下周一来讲课。', '我请了年假下个月去旅行。']) {
+      expect(recognizeCommitments({ text, role: 'user', occurredAt: now, timeZone: 'Asia/Shanghai' }).length).toBeGreaterThan(0);
+    }
   });
 
   test('third-person report does not complete the owner promise', () => {

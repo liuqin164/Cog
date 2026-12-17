@@ -745,6 +745,7 @@ export class EventStore {
       sinceGlobalSeq?: number;
       untilGlobalSeq?: number;
       order?: 'asc' | 'desc';
+      excludeMemoryExcluded?: boolean;
     }
   ): EventAuditPage {
     const safePage = Math.max(1, page);
@@ -812,6 +813,9 @@ export class EventStore {
     if (filters?.untilGlobalSeq !== undefined) {
       conditions.push('COALESCE(global_seq, 0) <= ?');
       params.push(filters.untilGlobalSeq);
+    }
+    if (filters?.excludeMemoryExcluded) {
+      conditions.push("COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) != 1");
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';

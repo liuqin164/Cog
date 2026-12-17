@@ -38,6 +38,33 @@ describe('open commitments in the prompt', () => {
     }
   }, 30_000);
 
+  test('a third-party reschedule updates the original without a duplicate and completion closes it', async () => {
+    const at = Date.UTC(2027, 2, 1, 1);
+    const shell = makeShell(makeTempDir('commitment-third-reschedule-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM, timeZone: 'UTC' }, { now: () => at });
+    await shell.start();
+    try {
+      await shell.submit('林岚答应下周三前把样机清单发给我。');
+      await shell.submit('我下周三前也要把样机清单发给客户。');
+      await shell.submit('林岚说改到下周五前把样机清单发给我。');
+      const projectId = shell.config.projectId;
+      shell.kernel.commitments.compile({ projectId, now: at + 10_000 });
+      let rows = shell.kernel.commitments.list({ projectId, now: at + 10_000, limit: 20 });
+      expect(rows).toHaveLength(2);
+      const owner = rows.find((row) => row.owner === 'user')!;
+      const third = rows.find((row) => row.owner === 'third-party')!;
+      expect(third.content).toContain('林岚答应');
+      expect(third.dueAt).toBeGreaterThan(owner.dueAt!);
+      await shell.submit('林岚说样机清单已经发给我了，我刚收到。');
+      shell.kernel.commitments.compile({ projectId, now: at + 20_000 });
+      rows = shell.kernel.commitments.list({ projectId, now: at + 20_000, limit: 20 });
+      expect(rows).toHaveLength(2);
+      expect(rows.find((row) => row.owner === 'user')!.status).toBe('pending');
+      expect(rows.find((row) => row.owner === 'third-party')!.status).toBe('completed');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
   test('a recorded promise is visible, and disappears once cancelled', async () => {
     const shell = makeShell(makeTempDir('commitment-context-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
     await shell.start();

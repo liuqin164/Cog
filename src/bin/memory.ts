@@ -2,6 +2,7 @@
 import { resolve } from 'node:path';
 
 import { KernelAgentMemoryBackend, type AgentRecallIntent } from '../agent/index.js';
+import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
 import { createMemoryKernel, createMemoryKernelFromConfig, type MemoryKernel } from '../factory.js';
 import { loadCogmemConfig, resolveCogmemConfigPath, resolveWorkspaceRoot } from '../config/CogmemConfig.js';
 import { companionIdentityForConfig } from '../config/ConfigPath.js';
@@ -654,6 +655,7 @@ function runList(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown
     sinceGlobalSeq: args.sinceGlobalSeq,
     untilGlobalSeq: args.untilGlobalSeq,
     order: args.order,
+    excludeMemoryExcluded: true,
   });
   return {
     total: page.total,
@@ -859,7 +861,12 @@ function runShow(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown
   if (args.projectId && context.event.projectId !== args.projectId) {
     throw new Error(`No raw ledger event found for ${args.eventId}`);
   }
-  const normalized = normalizeSourceContextWindow(context.event, context.before, context.after, {
+  if (eventMemoryExcluded(context.event)) throw new Error('memory_event_excluded: 主人要求不要记住这条内容，原内容已屏蔽；如需恢复请明确说“记回来”。');
+  const before = context.before.filter((event) => !eventMemoryExcluded(event));
+  const after = context.after.filter((event) => !eventMemoryExcluded(event));
+  const parent = context.parent && !eventMemoryExcluded(context.parent) ? context.parent : undefined;
+  const children = context.children.filter((event) => !eventMemoryExcluded(event));
+  const normalized = normalizeSourceContextWindow(context.event, before, after, {
     before: beforeCount,
     after: afterCount,
   });
@@ -867,8 +874,8 @@ function runShow(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown
     event: eventToJson(context.event),
     before: normalized.before.map(eventToJson),
     after: normalized.after.map(eventToJson),
-    parent: context.parent ? eventToJson(context.parent) : undefined,
-    children: context.children.map(eventToJson),
+    parent: parent ? eventToJson(parent) : undefined,
+    children: children.map(eventToJson),
     window: normalized.window,
   };
 }

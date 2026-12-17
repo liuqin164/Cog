@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-export type CredentialKind = 'password' | 'api_key' | 'card' | 'secret';
+export type CredentialKind = 'password' | 'api_key' | 'card' | 'secret' | 'one_time_code' | 'recovery_code';
 export interface CredentialFinding { kind: CredentialKind; label: string; qualifier?: string; secret: string; start: number; end: number; }
 export interface VaultEntry { kind: CredentialKind; label: string; qualifier?: string; secret: string; originalText: string; at: number; superseded?: boolean; }
 const PATTERNS: Array<{ kind: CredentialKind; label: string; pattern: RegExp }> = [
@@ -10,6 +10,8 @@ const PATTERNS: Array<{ kind: CredentialKind; label: string; pattern: RegExp }> 
   { kind: 'api_key', label: 'API key', pattern: /\b(?:api[\s_-]?key|token|secret[\s_-]?key)\s*[:：=]\s*["']?([A-Za-z0-9_./+=-]{8,})/giu },
   { kind: 'api_key', label: 'API key', pattern: /\bsk-[A-Za-z0-9_-]{16,}\b/gu },
   { kind: 'secret', label: '密钥', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._~+/=-]{12,})\b/gu },
+  { kind: 'one_time_code', label: '验证码', pattern: /(?:一次性(?:验证码|校验码|密码)|验证码|校验码|动态码|短信码|确认码|OTP|one[- ]time (?:pass(?:word|code)?|code)|verification code)\s*(?:(?:是|为|is\b|[:：=])\s*)?["']?(\d{4,8})(?![0-9年月日元块号])["']?/giu },
+  { kind: 'recovery_code', label: '恢复码', pattern: /(?:恢复码|恢复代码|找回码|救援码|recovery code|backup code|recovery key)\s*(?:(?:是|为|is\b|[:：=])\s*)?["']?([A-Za-z0-9][A-Za-z0-9_-]{7,})["']?/giu },
 ];
 function luhn(digits: string): boolean { let sum = 0; let even = false; for (let i = digits.length - 1; i >= 0; i -= 1) { const n = digits.charCodeAt(i) - 48; if (even) { const doubled = n * 2; sum += doubled > 9 ? doubled - 9 : doubled; } else sum += n; even = !even; } return sum % 10 === 0; }
 export function scanCredentials(text: string): CredentialFinding[] {
