@@ -51,6 +51,9 @@ function readArgs(argv: string[]): ObservatoryArgs {
     const key = item.slice(2);
     const next = argv[index + 1];
     if (!next || next.startsWith('--')) {
+      if (['agents', 'config', 'cwd', 'db', 'port'].includes(key)) {
+        throw new Error(`missing_option_value: --${key} requires a value.`);
+      }
       values[key] = true;
       continue;
     }
@@ -77,7 +80,7 @@ function numberArg(values: Record<string, string | boolean>, key: string, fallba
   if (!value) return fallback;
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 65535) {
-    throw new Error(`invalid_${key}:${value}`);
+    throw new Error(`invalid_${key}: --${key} must be an integer 1-65535.`);
   }
   return parsed;
 }

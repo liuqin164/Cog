@@ -63,7 +63,13 @@ function writeReportFile(path: string, body: string): void {
       rmSync(tempPath, { force: true });
     } catch {
     }
-    throw new Error(`--out ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    const failure = error as NodeJS.ErrnoException;
+    const detail = failure.code === 'ENOENT'
+      ? 'parent directory does not exist'
+      : failure.code === 'EACCES' || failure.code === 'EPERM'
+        ? 'permission denied'
+        : error instanceof Error ? error.message : String(error);
+    throw new Error(`output_write_failed: cannot write ${path}: ${detail}.`);
   }
 }
 

@@ -26,6 +26,7 @@ function roleOf(node) {
 }
 const colorFor = (node) => ROLE_COLOR[roleOf(node)];
 const L = (zh, ja, en) => lang === 'ja' ? ja : lang === 'en' ? en : zh;
+const locale = () => lang === 'ja' ? 'ja-JP' : lang === 'en' ? 'en-US' : 'zh-CN';
 function localizeDynamic(message) {
   const text = String(message ?? '');
   if (text === '请在常驻星海操作') return L('请在常驻星海操作', '常駐の星海で操作してください', 'Open the resident Star Map to do this');
@@ -81,13 +82,13 @@ const el = (tag, props = {}, children = []) => {
   for (const child of [].concat(children)) if (child) node.append(child);
   return node;
 };
-const num = (value) => Number(value ?? 0).toLocaleString('zh-CN');
+const num = (value) => Number(value ?? 0).toLocaleString(locale());
 function soulTokens(text) {
   let units = 0;
   for (const char of String(text ?? '')) units += /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]/u.test(char) ? 1 : 0.25;
   return Math.ceil(units);
 }
-const stamp = (ms) => (ms ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : '—');
+const stamp = (ms) => (ms ? new Date(ms).toLocaleString(locale(), { hour12: false }) : '—');
 function api(path, params = {}) {
   const url = new URL(`./${path.replace(/^\//, '')}`, location.href);
   for (const [key, value] of Object.entries(params)) {
@@ -1156,7 +1157,7 @@ function renderRecallDetail(host, detail) {
   if (suppressed.length) {
     host.append(el('h2', { class: 'head', text: L('被门控 / 抑制', 'ゲート / 抑制', 'Gated / suppressed'), style: 'margin-top:0.875rem' }));
     host.append(el('div', { class: 'suppressed' }, suppressed.map((entry) =>
-      el('span', { text: `${entry.reason ?? 'unknown'} × ${num(entry.count ?? 0)}` }))));
+      el('span', { text: `${entry.reason ?? L('未知', '不明', 'unknown')} × ${num(entry.count ?? 0)}` }))));
   }
   if (detail.chain?.length > 1) {
     host.append(el('h2', { class: 'head', text: L('决策链', '判断チェーン', 'Decision chain'), style: 'margin-top:0.875rem' }));
@@ -1437,9 +1438,9 @@ function roundDetail(node) {
     el('dt', { text: L('角色', '役割', 'Role') }), el('dd', {}, [el('span', { class: 'role-tag', style: `color:${colorFor(node)}` }, [el('i'), ROLE_LABEL[roleOf(node)]])]),
     el('dt', { text: L('类型', '種類', 'Type') }), el('dd', { text: node.type }),
     el('dt', { text: L('时间', '時刻', 'Time') }), el('dd', { text: stamp(node.occurredAt) }),
-    el('dt', { text: 'support' }), el('dd', { text: num(node.support) }),
-    el('dt', { text: 'activation' }), el('dd', { text: (node.activation ?? 0).toFixed(3) }),
-    el('dt', { text: 'id' }), el('dd', { text: node.id }),
+    el('dt', { text: t('support') }), el('dd', { text: num(node.support) }),
+    el('dt', { text: t('activation') }), el('dd', { text: (node.activation ?? 0).toFixed(3) }),
+    el('dt', { text: t('id') }), el('dd', { text: node.id }),
   ]));
   block.append(el('p', { class: 'hint', text: L('原文与证据在星图详情面读取，本页不新开写路径。', '原文と根拠は星図の詳細面で読めます。このページから書き込み経路は開きません。', 'Read full text and evidence in the starmap detail face; this page opens no write path.') }));
   block.append(el('button', {
@@ -1534,7 +1535,7 @@ function renderSoulPanel(panel) {
   if (state.soul?.current) {
     panel.append(el('dl', { class: 'kv' }, [
       el('dt', { text: L('版本', 'バージョン', 'Version') }), el('dd', { text: `v${state.soul.current.version}` }),
-      el('dt', { text: 'tokens' }), el('dd', { text: `${state.soul.current.tokenCount} / ${state.soul.maxTokens}` }),
+      el('dt', { text: t('tokens') }), el('dd', { text: `${state.soul.current.tokenCount} / ${state.soul.maxTokens}` }),
       el('dt', { text: L('字节', 'バイト', 'Bytes') }), el('dd', { text: String(new TextEncoder().encode(state.soul.current.content).length) }),
     ]));
   }
@@ -1564,7 +1565,7 @@ function renderSoul() {
   }
   const data = state.soul;
   const editor = el('div', { class: 'soul-editor' });
-  editor.append(el('h2', { text: `Soul · ${data.agentId}` }));
+  editor.append(el('h2', { text: `${t('soul')} · ${data.agentId}` }));
   editor.append(el('p', { class: 'hint', text: L('当前版本逐字注入钉死车道的身份+规矩层；保存会落一个新版本，旧版本仍可回滚。', '現在のバージョンは固定レーンの身元+ルール層へ逐語注入されます。保存で新しいバージョンが作られ、旧バージョンはロールバック可能です。', 'The current version is injected verbatim into the pinned identity+rules layer; saving creates a new version and old versions remain rollbackable.') }));
   if (state.soulError) editor.append(el('p', { class: 'soul-error', text: state.soulError }));
   const textarea = el('textarea', { class: 'soul-text', rows: '18', spellcheck: 'false' });
@@ -1634,7 +1635,7 @@ function renderSoul() {
     item.append(el('span', { class: 'v', text: `v${row.version}` }));
     item.append(el('span', {
       class: 'meta',
-      text: `${stamp(row.createdAt)} · ${row.createdBy} · ${row.tokenCount} tokens${row.reason ? ` · ${row.reason}` : ''}`,
+      text: `${stamp(row.createdAt)} · ${row.createdBy} · ${row.tokenCount} ${t('tokenUnit')}${row.reason ? ` · ${row.reason}` : ''}`,
     }));
     const rollback = el('button', { type: 'button', text: L('回滚', 'ロールバック', 'Rollback') });
     rollback.disabled = row.version === data.current?.version;
@@ -1908,7 +1909,7 @@ function renderHealth() {
   } else {
     wrap.append(el('dl', { class: 'kv' }, [
       el('dt', { text: L('意图', '意図', 'Intent') }), el('dd', { text: health.budget.intent }),
-      el('dt', { text: L('用量', '使用量', 'Used') }), el('dd', { text: `${num(health.budget.usedTokens)} / ${num(health.budget.budgetTokens)} tokens` }),
+      el('dt', { text: L('用量', '使用量', 'Used') }), el('dd', { text: `${num(health.budget.usedTokens)} / ${num(health.budget.budgetTokens)} ${t('tokenUnit')}` }),
       el('dt', { text: L('时间', '時刻', 'Time') }), el('dd', { text: stamp(health.budget.createdAt) }),
     ]));
   }
@@ -2099,11 +2100,11 @@ function renderNodePanel(panel, options) {
   facts.append(el('dl', { class: 'kv' }, [
     el('dt', { text: L('角色', '役割', 'Role') }), el('dd', { text: ROLE_LABEL[roleOf(node)] }),
     el('dt', { text: L('连边', '辺', 'Edges') }), el('dd', { text: num(node.degree ?? 0) }),
-    el('dt', { text: 'support' }), el('dd', { text: num(node.support) }),
-    el('dt', { text: 'activation' }), el('dd', { text: (node.activation ?? 0).toFixed(3) }),
+    el('dt', { text: t('support') }), el('dd', { text: num(node.support) }),
+    el('dt', { text: t('activation') }), el('dd', { text: (node.activation ?? 0).toFixed(3) }),
     el('dt', { text: L('状态', '状態', 'Status') }), el('dd', { text: detail?.status ?? '—' }),
     el('dt', { text: L('时间', '時刻', 'Time') }), el('dd', { text: stamp(node.occurredAt) }),
-    el('dt', { text: 'id' }), el('dd', { text: node.id }),
+    el('dt', { text: t('id') }), el('dd', { text: node.id }),
   ]));
   panel.append(facts);
   if (detail?.summary) {
@@ -2505,7 +2506,7 @@ const I18N = {
     starmapTitle: '记忆星图', books: '记忆册', scopeAll: '全部', scopeLabel: '范围', channelsTitle: '渠道', diagnostics: '诊断', localHost: '本机 · v5.0',
     roleBook_rule: '规矩册', roleBook_soul: '灵魂册', roleBook_promise: '承诺册', roleBook_intent: '意图册', roleBook_experience: '经历册', roleBook_ordinary: '普通册',
     slot_chat: '对话', slot_search: '搜索', slot_channels: '渠道', slot_life: '生活', slot_emotion: '情绪', slot_profile: '画像版本',
-    sixRoles: '6 类', roleLabel_rule: '规矩', roleLabel_soul: '灵魂', roleLabel_promise: '承诺', roleLabel_intent: '意图', roleLabel_experience: '经历', roleLabel_ordinary: '普通',
+    sixRoles: '6 类', support: '支持度', activation: '激活度', id: 'ID', tokens: '令牌数', tokenUnit: '个令牌', roleLabel_rule: '规矩', roleLabel_soul: '灵魂', roleLabel_promise: '承诺', roleLabel_intent: '意图', roleLabel_experience: '经历', roleLabel_ordinary: '普通',
     view_chat: '对话', viewNote_chat: '聊天、批提案、看它用了哪些记忆，都在这一个面里', view_starmap: '记忆星图', viewNote_starmap: '六类记忆按关系聚成星团；点一颗星，看它的原文与出处',
     view_classification: '分类审计', viewNote_classification: '六类角色与类型映射的只读对照', view_soul: '灵魂', viewNote_soul: '同伴醒来时读到的自己；改动经你审阅后才生效',
     view_timeline: '时间线', viewNote_timeline: '按日看写入与记忆增长', view_recalls: '召回检查', viewNote_recalls: '每一次召回的决策链与证据',
@@ -2532,7 +2533,7 @@ const I18N = {
     starmapTitle: '記憶星図', books: '記憶帳', scopeAll: 'すべて', scopeLabel: '範囲', channelsTitle: 'チャネル', diagnostics: '診断', localHost: 'ローカル · v5.0',
     roleBook_rule: '規則帳', roleBook_soul: '魂帳', roleBook_promise: '約束帳', roleBook_intent: '意図帳', roleBook_experience: '経験帳', roleBook_ordinary: '通常帳',
     slot_chat: '会話', slot_search: '検索', slot_channels: 'チャネル', slot_life: '暮らし', slot_emotion: '気分', slot_profile: 'プロフィール版',
-    sixRoles: '6種', roleLabel_rule: '規則', roleLabel_soul: '魂', roleLabel_promise: '約束', roleLabel_intent: '意図', roleLabel_experience: '経験', roleLabel_ordinary: '通常',
+    sixRoles: '6種', support: '支持度', activation: '活性度', id: 'ID', tokens: 'トークン数', tokenUnit: 'トークン', roleLabel_rule: '規則', roleLabel_soul: '魂', roleLabel_promise: '約束', roleLabel_intent: '意図', roleLabel_experience: '経験', roleLabel_ordinary: '通常',
     view_chat: '会話', viewNote_chat: '会話、提案の承認、使った記憶を一つの画面で', view_starmap: '記憶星図', viewNote_starmap: '六類の記憶を関係で星団に；星を押すと原文と出典',
     view_classification: '分類監査', viewNote_classification: '六類の役割と型の対応を見る', view_soul: '魂', viewNote_soul: '起きたときに読む自分；変更は確認後に有効',
     view_timeline: 'タイムライン', viewNote_timeline: '日ごとの書き込みと記憶の増え方', view_recalls: '想起検査', viewNote_recalls: '想起ごとの判断と根拠',
@@ -2559,7 +2560,7 @@ const I18N = {
     starmapTitle: 'Memory starmap', books: 'Memory books', scopeAll: 'All', scopeLabel: 'Scope', channelsTitle: 'Channels', diagnostics: 'Diagnostics', localHost: 'Local · v5.0',
     roleBook_rule: 'Rules', roleBook_soul: 'Soul', roleBook_promise: 'Promises', roleBook_intent: 'Intentions', roleBook_experience: 'Experience', roleBook_ordinary: 'Ordinary',
     slot_chat: 'Chat', slot_search: 'Search', slot_channels: 'Channels', slot_life: 'Life', slot_emotion: 'Emotion', slot_profile: 'Profile versions',
-    sixRoles: '6 types', roleLabel_rule: 'Rule', roleLabel_soul: 'Soul', roleLabel_promise: 'Promise', roleLabel_intent: 'Intent', roleLabel_experience: 'Experience', roleLabel_ordinary: 'Ordinary',
+    sixRoles: '6 types', support: 'Support', activation: 'Activation', id: 'ID', tokens: 'Tokens', tokenUnit: 'tokens', roleLabel_rule: 'Rule', roleLabel_soul: 'Soul', roleLabel_promise: 'Promise', roleLabel_intent: 'Intent', roleLabel_experience: 'Experience', roleLabel_ordinary: 'Ordinary',
     view_chat: 'Chat', viewNote_chat: 'Chat, approve proposals, and see which memories it used, all in one face', view_starmap: 'Memory starmap', viewNote_starmap: 'Six memory kinds clustered by relation; select a star for its source and text',
     view_classification: 'Classification audit', viewNote_classification: 'Read-only map of roles and memory kinds', view_soul: 'Soul', viewNote_soul: 'What the companion reads on waking; changes take effect only after your review',
     view_timeline: 'Timeline', viewNote_timeline: 'Daily writes and memory growth', view_recalls: 'Recall check', viewNote_recalls: 'Decision chain and evidence for each recall',

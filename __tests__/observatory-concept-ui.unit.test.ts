@@ -140,6 +140,14 @@ describe('observatory deep views carry three-language chrome', () => {
     for (const marker of ['function renderSoulPanel', 'function renderCredentialsPanel', 'function renderHealthPanel', 'function renderRecalls', 'function renderClassification', 'function renderRound']) {
       expect(observatoryApp).toContain(marker);
     }
+    for (const marker of ['const locale = () =>', "support: '支持度'", "tokens: 'トークン数'", "tokenUnit: 'tokens'", "t('support')", "t('activation')", "t('tokens')", "t('tokenUnit')"]) {
+      expect(observatoryApp).toContain(marker);
+    }
+    expect(observatoryApp).not.toContain("toLocaleString('zh-CN')");
+    for (const file of ['life.js', 'emotion.js', 'profile.js']) {
+      const script = readFileSync(join(root, 'src/observatory/web', file), 'utf8');
+      expect(script).toContain('toLocaleString(locale())');
+    }
     expect(observatoryApp).not.toMatch(/text:\s*['"`][^'"`\n]*[\u4e00-\u9fff]/u);
     expect(observatoryApp).not.toMatch(/(?:emptyState|panelHeader|addNotice|showResult)\(\s*['"`][^'"`\n]*[\u4e00-\u9fff]/u);
   });

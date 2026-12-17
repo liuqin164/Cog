@@ -43,29 +43,6 @@ export interface AutonomyContext {
   readonly authorityId?: string;
   readonly autonomyMode?: 'observe' | 'safe_edit' | 'autonomous_local' | 'supervised';
 }
-export interface ChatSessionLike {
-  getRecentTurns(limit?: number): Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }>;
-  getRelevantTurns?(input: {
-    query: string;
-    projectId?: string;
-    maxChars?: number;
-  }): Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }>;
-  getContextForLLM?(): string;
-}
-export interface QueryManagerLike {
-  query(input: unknown): Promise<unknown> | unknown;
-}
-export interface ManagerRegistryLike {
-  dispatch(intent: string, params?: Record<string, unknown>): Promise<unknown> | unknown;
-}
-export interface RuntimeSelfManifestLike {
-  manifestId: string;
-  generatedAt: number;
-  capabilities: unknown[];
-  models: { roles: unknown[] };
-  fileAssets: { indexedAssetCount: number };
-  constraints: Array<{ id: string }>;
-}
 export interface GraphEdgeRecordLike {
   fromNodeId?: string;
   toNodeId?: string;

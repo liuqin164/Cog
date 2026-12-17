@@ -1,13 +1,14 @@
 const root = document.querySelector('#view-profile');
 const TEXT = {
-  zh: { title: '画像版本', sub: '梦境编译快照历史；手动回滚需写入令牌并确认。', token: '写入令牌（observatory-token）', loading: '加载中…', none: '还没有编译版本。', rollbackAudit: '回滚审计', reason: '废弃原因', entries: '条目', refs: '来源引用', rollback: '回滚到此版', confirm: '确认回滚画像到 v{version}？这会追加一条主人回滚审计记录。', rollbackReason: '星海回滚', failed: '回滚失败：', readFailed: '画像版本读取失败。' },
-  en: { title: 'Profile versions', sub: 'Dream compile snapshot history; manual rollback needs a write token and confirmation.', token: 'Write token (observatory-token)', loading: 'Loading…', none: 'No compiled versions yet.', rollbackAudit: 'Rollback audit', reason: 'Deprecated reason', entries: 'entries', refs: 'source refs', rollback: 'Roll back to this version', confirm: 'Roll profile back to v{version}? This appends an owner rollback audit record.', rollbackReason: 'Star Map rollback', failed: 'Rollback failed: ', readFailed: 'Failed to read profile versions.' },
-  ja: { title: 'プロフィール版', sub: '夢のコンパイルスナップショット履歴；手動ロールバックは書き込みトークンと確認が必要です。', token: '書き込みトークン（observatory-token）', loading: '読み込み中…', none: 'まだコンパイル版がありません。', rollbackAudit: 'ロールバック監査', reason: '廃止理由', entries: '件', refs: '出典参照', rollback: 'この版にロールバック', confirm: 'プロフィールを v{version} にロールバックしますか？本人のロールバック監査記録が追加されます。', rollbackReason: '星海ロールバック', failed: 'ロールバック失敗：', readFailed: 'プロフィール版を読み込めません。' },
+  zh: { title: '画像版本', sub: '梦境编译快照历史；手动回滚需写入令牌并确认。', token: '写入令牌（observatory-token）', loading: '加载中…', none: '还没有编译版本。', rollbackAudit: '回滚审计', reason: '废弃原因', entries: '条目', refs: '来源引用', rollback: '回滚到此版', confirm: '确认回滚画像到 v{version}？这会追加一条主人回滚审计记录。', rollbackReason: '星海回滚', failed: '回滚失败：', readFailed: '画像版本读取失败。', unknown: '未知', sep: '；' },
+  en: { title: 'Profile versions', sub: 'Dream compile snapshot history; manual rollback needs a write token and confirmation.', token: 'Write token (observatory-token)', loading: 'Loading…', none: 'No compiled versions yet.', rollbackAudit: 'Rollback audit', reason: 'Deprecated reason', entries: 'entries', refs: 'source refs', rollback: 'Roll back to this version', confirm: 'Roll profile back to v{version}? This appends an owner rollback audit record.', rollbackReason: 'Star Map rollback', failed: 'Rollback failed: ', readFailed: 'Failed to read profile versions.', unknown: 'unknown', sep: '; ' },
+  ja: { title: 'プロフィール版', sub: '夢のコンパイルスナップショット履歴；手動ロールバックは書き込みトークンと確認が必要です。', token: '書き込みトークン（observatory-token）', loading: '読み込み中…', none: 'まだコンパイル版がありません。', rollbackAudit: 'ロールバック監査', reason: '廃止理由', entries: '件', refs: '出典参照', rollback: 'この版にロールバック', confirm: 'プロフィールを v{version} にロールバックしますか？本人のロールバック監査記録が追加されます。', rollbackReason: '星海ロールバック', failed: 'ロールバック失敗：', readFailed: 'プロフィール版を読み込めません。', unknown: '不明', sep: '；' },
 };
 const stored = localStorage.getItem('cog-observatory-lang');
 let lang = ['zh', 'ja', 'en'].includes(stored) ? stored : 'zh';
 if (stored !== null && stored !== lang) localStorage.setItem('cog-observatory-lang', lang);
 const t = () => TEXT[lang] || TEXT.zh;
+const locale = () => lang === 'zh' ? 'zh-CN' : lang === 'ja' ? 'ja-JP' : 'en-US';
 const esc = (v) => String(v ?? '').replace(/</g, '&lt;');
 let data = null, loadError = null, token = localStorage.getItem('observatory-write-token') || '';
 function attach() {
@@ -30,11 +31,11 @@ function render() {
   const versions = Array.isArray(data?.versions) ? data.versions : [];
   if (versions.length === 0) { list.textContent = L.none; attach(); return; }
   const rollbacks = Array.isArray(data?.rollbacks) ? data.rollbacks : [];
-  const audit = rollbacks.length ? `<h3>${L.rollbackAudit}</h3>${rollbacks.map((r) => `<article class="life-entry"><p>${esc(new Date(r.at || 0).toLocaleString())} · ${esc(r.actor || 'unknown')} · v${esc(r.fromVersion)} → v${esc(r.toVersion)}${r.reason ? ` · ${esc(r.reason)}` : ''}</p></article>`).join('')}` : '';
+  const audit = rollbacks.length ? `<h3>${L.rollbackAudit}</h3>${rollbacks.map((r) => `<article class="life-entry"><p>${esc(new Date(r.at || 0).toLocaleString(locale()))} · ${esc(r.actor || L.unknown)} · v${esc(r.fromVersion)} → v${esc(r.toVersion)}${r.reason ? ` · ${esc(r.reason)}` : ''}</p></article>`).join('')}` : '';
   list.innerHTML = versions.map((v) => {
     const entries = Array.isArray(v.entries) ? v.entries : [], refs = entries.reduce((n, e) => n + (Array.isArray(e.sourceRefs) ? e.sourceRefs.length : 0), 0);
     const button = v.status === 'current' || v.status === 'deprecated' ? '' : `<button data-version="${v.version}" class="profile-rollback">${L.rollback}</button>`;
-    return `<article class="life-entry"><p><strong>v${esc(v.version)}</strong> · ${esc(v.status)}${v.deprecatedReason ? ` · ${L.reason}: ${esc(v.deprecatedReason)}` : ''} · ${esc(new Date(v.createdAt).toLocaleString())}</p><p>${L.entries} ${entries.length} · ${L.refs} ${refs}</p><p>${entries.slice(0, 6).map((e) => esc(`${e.ledger}/${e.key}: ${e.value}`)).join('；')}</p>${button}</article>`;
+    return `<article class="life-entry"><p><strong>v${esc(v.version)}</strong> · ${esc(v.status)}${v.deprecatedReason ? ` · ${L.reason}: ${esc(v.deprecatedReason)}` : ''} · ${esc(new Date(v.createdAt).toLocaleString(locale()))}</p><p>${L.entries} ${entries.length} · ${L.refs} ${refs}</p><p>${entries.slice(0, 6).map((e) => esc(`${e.ledger}/${e.key}: ${e.value}`)).join(L.sep)}</p>${button}</article>`;
   }).join('') + audit;
   attach();
 }

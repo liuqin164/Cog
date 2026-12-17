@@ -172,12 +172,6 @@ export function formatWakeAt(at: number, timeZone: string, now = Date.now()): st
   if (dayOf(at) === dayOf(now + 86_400_000)) return Number(time.slice(0, 2)) < 9 ? `明早 ${time}` : `明天 ${time}`;
   return `${new Intl.DateTimeFormat('en-CA', { timeZone, month: '2-digit', day: '2-digit' }).format(new Date(at))} ${time}`;
 }
-export function rowOf(text: string, style: StyleName = 'plain'): Row {
-  return [seg(text, style)];
-}
-export function rowWidth(row: Row): number {
-  return row.reduce((total, segment) => total + cellWidth(segment.text), 0);
-}
 export function rowText(row: Row): string {
   return row.map((segment) => segment.text).join('');
 }

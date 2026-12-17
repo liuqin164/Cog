@@ -17,18 +17,6 @@ import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
 import { assertLocalDate, localDateFor, resolveProjectClockContext } from '../utils/LocalDateContext.js';
 
-export interface ProjectionCheckpoint {
-  projectionName: string;
-  lastEventId?: string;
-  lastEventTime?: number;
-  lastGlobalSeq?: number;
-  lastRebuildAt?: number;
-  lastFullCount: number;
-  lastChecksum?: string;
-  status: 'idle' | 'building' | 'ready' | 'degraded' | 'failed';
-  metadata?: Record<string, unknown>;
-}
-
 export interface AppendEventInput<TPayload = Record<string, unknown>> {
   eventId?: string;
   streamId: string;
