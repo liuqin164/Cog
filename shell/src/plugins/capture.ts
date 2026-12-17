@@ -1,4 +1,4 @@
-import { CONVERSATION_CAPTURE_LANE, KernelAgentMemoryBackend, type AgentTurnReceipt, type MemoryEvent, type MemoryKernel } from 'cogmem';
+import { CONVERSATION_CAPTURE_LANE, GoalBook, KernelAgentMemoryBackend, type AgentTurnReceipt, type MemoryEvent, type MemoryKernel } from 'cogmem';
 import type { RunSummary } from '../state/agent-loop.ts';
 import { SecretRedactor } from '../kernel-host.ts';
 import type { TraceLog } from '../trace.ts';
@@ -16,6 +16,7 @@ function boundToolResult(text: string): string {
   if (text.length <= MAX_CAPTURED_TOOL_RESULT_CHARS) return text;
   return `${text.slice(0, MAX_CAPTURED_TOOL_RESULT_CHARS)}\n\n[tool result truncated: ${text.length - MAX_CAPTURED_TOOL_RESULT_CHARS} chars omitted]`;
 }
+function contentOverlaps(left: string, right: string): boolean { const grams = (value: string) => { const set = new Set<string>(); for (const run of value.match(/[\u3400-\u9fff]{2,}|[A-Za-z0-9]{2,}/gu) ?? []) for (let index = 0; index < run.length - 1; index += 1) set.add(run.slice(index, index + 2)); return set; }; const a = grams(left); const b = grams(right); let count = 0; for (const gram of a) if (b.has(gram)) count += 1; return count >= 2; }
 export interface CaptureServiceOptions {
   backend: KernelAgentMemoryBackend;
   kernel: MemoryKernel;
@@ -314,7 +315,7 @@ export class CaptureService {
         metadata: {
           sourceAgent: agentId,
           isError: resultEntry.isError,
-          ...(promotesToolObservation ? { [TOOL_OBSERVATION_PROMOTED_KEY]: true } : {}),
+          ...((promotesToolObservation || (resultEntry.toolName === 'delegate_acp' && !resultEntry.isError && !/verification=unverified/u.test(resultEntry.output))) ? { [TOOL_OBSERVATION_PROMOTED_KEY]: true } : {}),
           ...output.metadata,
           ...(this.isMemoryExclusion(summary.userText) ? { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember' } : {}),
         },
@@ -641,12 +642,13 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           isError: event.result.isError,
           blockedReason: event.result.blocked?.reason,
           eventOrdinal: ++buffer.ordinal,
-          promotesToolObservation: event.result.toolName === 'delegate_acp' || promotesToolObservations(buffer.userText),
+          promotesToolObservation: (event.result.toolName === 'delegate_acp' && !event.result.isError && !/verification=unverified/u.test(event.result.output)) || promotesToolObservations(buffer.userText),
           memoryExcluded: buffer.memoryExcluded,
         });
         if (written) {
           buffer.toolResultEventIds.push(written.event.eventId);
           buffer.redactionCount += written.redactions;
+          if (event.result.toolName === 'delegate_acp' && !event.result.isError && !/verification=unverified/u.test(event.result.output)) { try { const call = buffer.toolCalls.find((entry) => entry.toolCallId === event.result!.toolCallId); const task = String((call?.input && typeof call.input === 'object' ? (call.input as { task?: unknown }).task : undefined) ?? buffer.primaryUserText ?? buffer.userText ?? '').trim(); const now = config.now ? config.now() : Date.now(); if (task) { kernel.commitments.compile({ projectId: config.projectId, now }); const open = kernel.commitments.list({ projectId: config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }); const matched = open.filter((entry) => contentOverlaps(entry.content, `${task} ${buffer.primaryUserText ?? buffer.userText ?? ''}`)); if (matched.length === 1) kernel.commitments.complete({ projectId: config.projectId, commitmentId: matched[0]!.commitmentId, evidenceEventId: written.event.eventId, now }); const goalBook = new GoalBook(kernel.eventStore); const goals = goalBook.list(config.projectId).filter((goal) => goal.status === 'active').filter((goal) => contentOverlaps(`${goal.objective} ${goal.criteria}`, `${task} ${buffer.primaryUserText ?? buffer.userText ?? ''}`)); if (goals.length === 1) goalBook.progress({ projectId: config.projectId, goalId: goals[0]!.goalId, note: `委托外部完成：${task.slice(0, 120)}`, now }); } } catch {} }
         }
       });
       ctx.on('agent_end', async (event: { summary?: RunSummary }, busCtx?: { runId?: string }) => {

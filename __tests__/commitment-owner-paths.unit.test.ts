@@ -743,6 +743,25 @@ describe('owner commitment paths', () => {
     expect(at('元旦に初詣')?.dueAt).toBe(Date.UTC(2027, 0, 1, 9));
   });
 
+  test('a conditional promise with a collection action is recorded', () => {
+    const k = kernel();
+    record(k, '周末下雨的话我就把门口展板收进来。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW })[0]!;
+    expect(entry.dueCondition).toContain('下雨');
+    expect(entry.dueAt).toBeUndefined();
+    record(k, '今天没下雨。', NOW + 500);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 500 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 500 })[0]!.dueAt).toBeUndefined();
+    record(k, '明天要下雨了。', NOW + 700);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 700 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 700 })[0]!.dueAt).toBeUndefined();
+    record(k, '今天下雨了。', NOW + 1_000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 1_000 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 1_000 })[0]!.dueAt).toBe(NOW + 1_000);
+    k.close();
+  });
+
   test('conditional promises resolve when the condition arrives and cancel cleanly', () => {
     const k = kernel();
     record(k, '收到货款后我马上发货。', NOW);
@@ -753,6 +772,9 @@ describe('owner commitment paths', () => {
     record(k, '货款还没到。', NOW + 30_000);
     k.commitments.compile({ projectId: PROJECT, now: NOW + 30_000 });
     expect(k.commitments.list({ projectId: PROJECT, now: NOW + 30_000 })[0]!.dueAt).toBeUndefined();
+    record(k, '货款我催了。', NOW + 40_000);
+    k.commitments.compile({ projectId: PROJECT, now: NOW + 40_000 });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW + 40_000 })[0]!.dueAt).toBeUndefined();
     record(k, '我收到快递了。', NOW + 45_000);
     k.commitments.compile({ projectId: PROJECT, now: NOW + 45_000 });
     expect(k.commitments.list({ projectId: PROJECT, now: NOW + 45_000 })[0]!.dueAt).toBeUndefined();

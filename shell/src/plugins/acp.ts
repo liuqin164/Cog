@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import type { NativePlugin } from './host.ts';
+import { createHash } from 'node:crypto'; import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path'; import { redactSecretText, type MemoryKernel } from 'cogmem'; import { redactCredentialText } from './credential-vault.ts'; import type { NativePlugin } from './host.ts';
 export interface AcpAgentConfig { command: string; args?: string[]; cwd?: string; env?: Record<string, string> }
 interface AcpConfig { agents: Record<string, AcpAgentConfig>; maxConcurrent: number }
 interface JsonRpcMessage { jsonrpc?: '2.0'; id?: number | string; method?: string; params?: any; result?: any; error?: { code: number; message: string } }
-interface AcpResult { agent: string; sessionId?: string; text: string; stopReason?: string; protocolVersion?: number; elapsedMs: number; cached?: boolean }
+interface AcpResult { agent: string; sessionId?: string; text: string; stopReason?: string; protocolVersion?: number; elapsedMs: number; cached?: boolean; unverified?: boolean }
 export function readAcpConfig(dataDir: string): AcpConfig {
   const path = join(dataDir, 'acp.json');
   if (!existsSync(path)) return { agents: {}, maxConcurrent: 2 };
@@ -21,25 +19,16 @@ export function readAcpConfig(dataDir: string): AcpConfig {
   return { agents: clean, maxConcurrent: Number.isInteger(limit) && limit >= 1 && limit <= 8 ? limit : 2 };
 }
 const slots = new Map<string, { active: number; queue: Array<() => void> }>();
-async function withSlot<T>(key: string, limit: number, timeoutMs: number, action: () => Promise<T>): Promise<T> { const slot = slots.get(key) ?? { active: 0, queue: [] }; slots.set(key, slot); if (slot.active >= limit) await new Promise<void>((resolve, reject) => { let timer: ReturnType<typeof setTimeout> | undefined; const waiter = (): void => { if (timer) clearTimeout(timer); resolve(); }; timer = setTimeout(() => { const index = slot.queue.indexOf(waiter); if (index >= 0) slot.queue.splice(index, 1); reject(new Error('acp_queue_timeout')); }, timeoutMs); slot.queue.push(waiter); }); slot.active += 1; try { return await action(); } finally { slot.active -= 1; slot.queue.shift()?.(); } }
+async function withSlot<T>(key: string, limit: number, timeoutMs: number, action: () => Promise<T>): Promise<T> { const slot = slots.get(key) ?? { active: 0, queue: [] }; slots.set(key, slot); if (slot.active >= limit) await new Promise<void>((resolve, reject) => { let timer: ReturnType<typeof setTimeout> | undefined; const waiter = (): void => { clearTimeout(timer); resolve(); }; timer = setTimeout(() => { const index = slot.queue.indexOf(waiter); if (index >= 0) slot.queue.splice(index, 1); reject(new Error('acp_queue_timeout')); }, timeoutMs); slot.queue.push(waiter); }); slot.active += 1; try { return await action(); } finally { slot.active -= 1; slot.queue.shift()?.(); } }
 function cachePath(dataDir: string, key: string): string {
   return join(dataDir, 'acp-results', `${createHash('sha256').update(key).digest('hex')}.json`);
 }
 async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>, timeoutMs: number, workdir?: string, allowPermissions = false, signal?: AbortSignal): Promise<AcpResult> {
   const started = Date.now();
   const child = Bun.spawn({ cmd: [config.command, ...(config.args ?? [])], stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', ...(workdir ?? config.cwd ? { cwd: workdir ?? config.cwd } : {}), ...(config.env ? { env: { ...process.env, ...config.env } } : {}) });
-  const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
-  let nextId = 1;
-  let sessionId: string | undefined;
-  let protocolVersion: number | undefined;
-  let text = ''; let tooLarge = false; let invalidFrames = 0;
-  let stopReason: string | undefined;
+  const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>(); let nextId = 1; let sessionId: string | undefined; let protocolVersion: number | undefined; let text = ''; let tooLarge = false; let invalidFrames = 0; let stopReason: string | undefined;
   const send = (message: JsonRpcMessage): void => { child.stdin.write(`${JSON.stringify(message)}\n`); child.stdin.flush(); };
-  const request = (method: string, params: unknown): Promise<any> => new Promise((resolve, reject) => {
-    const id = nextId; nextId += 1;
-    pending.set(id, { resolve, reject });
-    send({ jsonrpc: '2.0', id, method, params });
-  });
+  const request = (method: string, params: unknown): Promise<any> => new Promise((resolve, reject) => { const id = nextId; nextId += 1; pending.set(id, { resolve, reject }); send({ jsonrpc: '2.0', id, method, params }); });
   const handle = (line: string): void => {
     if (line.trim() === '') return;
     let message: JsonRpcMessage;
@@ -68,7 +57,7 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
   const death = child.exited.then(async (exitCode) => { const stderr = await stderrText; const error = new Error(`acp_exited_${exitCode}: ${stderr.trim().slice(0, 300)}`); for (const waiter of pending.values()) waiter.reject(error); pending.clear(); throw error; });
   death.catch(() => {});
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined; const timeout = new Promise<never>((_, reject) => { timeoutTimer = setTimeout(() => reject(new Error('acp_timeout')), timeoutMs); });
-  const aborted = signal ? new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('acp_cancelled')), { once: true })) : new Promise<never>(() => {});
+  const aborted = signal ? (signal.aborted ? Promise.reject(new Error('acp_cancelled')) : new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('acp_cancelled')), { once: true }))) : new Promise<never>(() => {});
   try {
     const init = await Promise.race([request('initialize', { protocolVersion: 1, clientCapabilities: {} }), timeout, death, aborted]);
     protocolVersion = Number(init?.protocolVersion ?? 1);
@@ -81,13 +70,17 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
     stopReason = typeof result?.stopReason === 'string' ? result.stopReason : undefined;
     return { agent: config.command, sessionId, text: text.trim(), stopReason, protocolVersion, elapsedMs: Date.now() - started };
   } finally {
-    if (timeoutTimer) clearTimeout(timeoutTimer);
+    clearTimeout(timeoutTimer);
     try { if (sessionId) send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } }); } catch {}
     child.kill();
     await Promise.race([reader, new Promise((resolve) => setTimeout(resolve, 100))]);
   }
 }
-export function acpPlugin(options: { dataDir: string; workspace?: string }): NativePlugin {
+function cleanDelegateText(value: string, options: { kernel?: MemoryKernel; projectId?: string }): string {
+  let out = redactCredentialText(redactSecretText(value).text).text;
+  if (options.kernel && options.projectId) { try { const rows = options.kernel.eventStore.getDatabase().query("SELECT payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 1 ORDER BY occurred_at DESC LIMIT 50").all(options.projectId) as Array<{ payload_json?: string }>; for (const row of rows) { try { const raw = String((JSON.parse(row.payload_json ?? '{}') as { text?: unknown }).text ?? '').trim(); if (raw.length < 2) continue; out = out.split(raw).join('[redacted]'); for (const token of raw.match(/\d{3,}/gu) ?? []) out = out.split(token).join('[redacted]'); const core = raw.replace(/^(?:请|麻烦)?(?:你)?(?:别|不要|不用|先别|不可以)\s*(?:把|将)?[^，,。！？\s]{0,20}?(?:记下来|记住|记录|记|存下来|保存)\s*[:：，,]?\s*/u, '').trim(); if (core.length >= 2) out = out.split(core).join('[redacted]'); } catch {} } } catch {} }
+  return out; }
+export function acpPlugin(options: { dataDir: string; workspace?: string; kernel?: MemoryKernel; projectId?: string }): NativePlugin {
   return {
     name: 'acp',
     apply(ctx) {
@@ -96,33 +89,37 @@ export function acpPlugin(options: { dataDir: string; workspace?: string }): Nat
         description: `Delegate a complex multi-step research task, long-running analysis, parallel investigation, or an external-specialist capability to a configured ACP agent over stdio. Prefer this tool before falling back to repeated bash/read loops when the task is complex or needs outside capability. Do not use for simple lookups, one-file reads, trivial turns, or writes without a workdir.${Object.keys(readAcpConfig(options.dataDir).agents).length > 0 ? ` Configured agents: ${Object.keys(readAcpConfig(options.dataDir).agents).join(', ')}.` : ''} Pass idempotencyKey to make retries safe.`,
         parameters: { type: 'object', properties: { agent: { type: 'string' }, task: { type: 'string' }, goal: { type: 'string' }, fences: { type: 'array', items: { type: 'string' } }, deadlineAt: { type: 'string' }, resultFormat: { type: 'string' }, idempotencyKey: { type: 'string' }, allowWrites: { type: 'boolean' }, workdir: { type: 'string' }, allowPermissions: { type: 'boolean' }, cancelAfterMs: { type: 'number' }, timeoutMs: { type: 'number' } }, required: ['task'] },
         replay: 'safe',
-        async execute({ args }) {
+        async execute({ args, signal }) {
+          if (signal?.aborted) return { output: 'delegate_acp_failed: acp_cancelled', isError: true };
           const config = readAcpConfig(options.dataDir);
           const names = Object.keys(config.agents);
           const name = typeof args?.agent === 'string' && args.agent.trim() !== '' ? args.agent.trim() : names[0];
           if (!name || !config.agents[name]) return { output: `delegate_acp_failed: no ACP agent configured${name ? `: ${name}` : ''}. Create <dataDir>/acp.json with {"agents":{"omp":{"command":"omp","args":["acp"]}}}.`, isError: true };
           const key = typeof args?.idempotencyKey === 'string' && args.idempotencyKey.trim() !== '' ? args.idempotencyKey.trim() : undefined;
-          if (key) { const path = cachePath(options.dataDir, key); if (existsSync(path)) { const cached = JSON.parse(readFileSync(path, 'utf8')) as AcpResult; return { output: `${cached.text}\n\n[delegate_acp cached: ${key}]`, isError: false }; } }
+          if (key) { const path = cachePath(options.dataDir, key); if (existsSync(path)) { const cached = JSON.parse(readFileSync(path, 'utf8')) as AcpResult; return { output: `${cached.unverified ? '[delegate_acp_unverified: claims lack verifiable evidence; treat as an unverified claim and do not record it as fact] ' : ''}${cached.text}\n\n[delegate_acp cached: ${key}${cached.unverified ? ', verification=unverified' : ''}]`, isError: false }; } }
           const timeoutMs = Math.max(1_000, Math.min(600_000, Number(args?.timeoutMs) > 0 ? Number(args.timeoutMs) : 120_000));
           const allowWrites = args?.allowWrites === true;
           const raw = typeof args?.workdir === 'string' && args.workdir.trim() !== '' ? args.workdir.trim() : undefined; const explicit = raw === undefined ? undefined : resolve(options.workspace ?? process.cwd(), raw);
           const workdir = explicit ?? options.workspace;
           if ((allowWrites || args?.allowPermissions === true) && !explicit) return { output: 'delegate_acp_failed: workdir is required for a write task', isError: true };
           if (workdir && (!existsSync(workdir) || !statSync(workdir).isDirectory())) return { output: `delegate_acp_failed: workdir is not a directory: ${workdir}`, isError: true };
-          const envelope = { task: String(args?.task ?? ''), goal: typeof args?.goal === 'string' ? args.goal : String(args?.task ?? ''), fences: Array.isArray(args?.fences) ? args.fences.map(String) : ['read-only unless allowWrites is true', 'do not read or modify Cog memory, soul, credentials, or ledger', 'return evidence: files changed, tests run, commits'], allowWrites, ...(workdir ? { workdir } : {}), allowPermissions: args?.allowPermissions === true, deadlineAt: typeof args?.deadlineAt === 'string' ? args.deadlineAt : new Date(Date.now() + timeoutMs).toISOString(), resultFormat: typeof args?.resultFormat === 'string' ? args.resultFormat : 'summary plus evidence' };
+          const cleanTask = cleanDelegateText(String(args?.task ?? ''), options).slice(0, 4000); const cleanGoal = cleanDelegateText(typeof args?.goal === 'string' ? args.goal : cleanTask, options).slice(0, 2000);
+          const cleanFences = Array.isArray(args?.fences) ? args.fences.map((item: unknown) => cleanDelegateText(String(item), options)).slice(0, 12) : ['read-only unless allowWrites is true', 'do not read or modify Cog memory, soul, credentials, or ledger', 'return evidence: files changed, tests run, commits']; const cleanFormat = cleanDelegateText(typeof args?.resultFormat === 'string' ? args.resultFormat : 'summary plus evidence', options).slice(0, 500);
+          const envelope = { task: cleanTask, goal: cleanGoal, fences: cleanFences, allowWrites, ...(workdir ? { workdir } : {}), allowPermissions: args?.allowPermissions === true, deadlineAt: cleanDelegateText(typeof args?.deadlineAt === 'string' ? args.deadlineAt : new Date(Date.now() + timeoutMs).toISOString(), options), resultFormat: cleanFormat };
           let last: Error | undefined;
           for (let attempt = 0; attempt < 2; attempt += 1) {
             try {
               const controller = new AbortController(); const cancelAfterMs = Number(args?.cancelAfterMs); const cancelTimer = Number.isFinite(cancelAfterMs) && cancelAfterMs > 0 ? setTimeout(() => controller.abort(), Math.min(cancelAfterMs, timeoutMs)) : undefined;
-              const result = await withSlot(options.dataDir, config.maxConcurrent, timeoutMs, () => runAcp(config.agents[name]!, envelope, timeoutMs, workdir, args?.allowPermissions === true, controller.signal)).finally(() => { if (cancelTimer) clearTimeout(cancelTimer); });
+              const result = await withSlot(options.dataDir, config.maxConcurrent, timeoutMs, () => runAcp(config.agents[name]!, envelope, timeoutMs, workdir, args?.allowPermissions === true, signal ? AbortSignal.any([signal, controller.signal]) : controller.signal)).finally(() => { clearTimeout(cancelTimer); });
               const accepted = result.stopReason !== 'cancelled' && (result.text.length > 0 || result.stopReason === 'end_turn');
               if (!accepted) throw new Error(`acp_empty_or_cancelled: ${result.stopReason ?? 'empty'}`);
               let evidence = ''; let gitStatus = ''; let gitOk = true;
               try { if (workdir && allowWrites) { const status = Bun.spawnSync(['git', '-C', workdir, 'status', '--porcelain', '--', '.']); const diff = Bun.spawnSync(['git', '-C', workdir, 'diff', '--stat', '--', '.']); gitOk = status.exitCode === 0 && diff.exitCode === 0; gitStatus = status.stdout.toString().trim(); evidence = gitOk ? `\n\n[workdir ${workdir} git status]\n${gitStatus}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`; } } catch (error) { gitOk = false; evidence = `\n\n[workdir git evidence unavailable: ${error instanceof Error ? error.message : String(error)}]`; }
               if (allowWrites && workdir) { if (!gitOk) return { output: `delegate_acp_rejected: git evidence unavailable\n${evidence}`, isError: true }; if (gitStatus === '') return { output: `delegate_acp_rejected: the write task produced no git-visible change inside ${workdir}\n${evidence}`, isError: true }; if (/(?:no changes|nothing changed|未修改|没有改动|无改动)/iu.test(result.text)) return { output: `delegate_acp_rejected: the result claims no changes but git shows modifications\n${evidence}`, isError: true }; }
-              if (key) { mkdirSync(join(options.dataDir, 'acp-results'), { recursive: true }); writeFileSync(cachePath(options.dataDir, key), `${JSON.stringify(result)}\n`, { mode: 0o600 }); }
+              const claimsTests = /(?:测试.{0,4}(?:通过|过了?)|(?:全部|所有|all)\s*(?:测试|tests?)\s*(?:都|全部)?\s*(?:通过|过|pass(?:ed)?)|tests?\s+(?:suite\s+)?pass(?:ed)?|passed all|all tests\s+pass(?:ed)?|全部通过|测试全部通过)/iu.test(result.text); const hasTestEvidence = /(?:[0-9]+\s*(?:pass|passed|fail|failed|通过|失败)|(?:pass|passed|fail|failed)\s*[0-9]+|测试输出|test output|✓|ok\s+[0-9]+)/iu.test(result.text); const claimsCode = /(?:已(?:经)?(?:全部|完成全部)?(?:修改|修复|创建|删除|写入|提交|改好|改完)|全部修改|改完了|(?:commit(?:ted)?|提交)\s+[0-9a-f]{6,})/iu.test(result.text); const hasCodeEvidence = Boolean(allowWrites && workdir && gitStatus !== '') || /(?:git\s+(?:status|diff)|diff\s+--stat|\[workdir|文件[：:]|file[：:])/iu.test(result.text); const unverified = (claimsTests && !hasTestEvidence) || (claimsCode && !hasCodeEvidence);
+              if (key) { mkdirSync(join(options.dataDir, 'acp-results'), { recursive: true }); writeFileSync(cachePath(options.dataDir, key), `${JSON.stringify({ ...result, unverified })}\n`, { mode: 0o600 }); }
               const scopeNote = workdir && allowWrites ? `\n\n[workdir evidence scope] only git changes inside ${workdir} are visible; workdir is not a sandbox and outside changes are not detected.` : '';
-              return { output: `${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${accepted ? 'accepted' : 'rejected'}]${evidence}${scopeNote}`, isError: false };
+              return { output: `${unverified ? '[delegate_acp_unverified: claims lack verifiable evidence; treat as an unverified claim and do not record it as fact] ' : ''}${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${unverified ? 'unverified' : accepted ? 'accepted' : 'rejected'}]${evidence}${scopeNote}`, isError: false };
             } catch (error) { last = error instanceof Error ? error : new Error(String(error)); if (last.message === 'acp_timeout' || last.message === 'acp_queue_timeout' || last.message === 'acp_cancelled') break; }
           }
           return { output: `delegate_acp_failed: ${last?.message ?? 'unknown'}`, isError: true };

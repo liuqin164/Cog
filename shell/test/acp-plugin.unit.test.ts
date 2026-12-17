@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createMemoryKernel } from 'cogmem';
 import { acpPlugin } from '../src/plugins/acp.ts';
 
 const script = `
@@ -104,5 +105,42 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
     expect(first.output).toContain('done from fake');
     const second = await tools[0]!.execute({ args: { agent: 'fake', task: 'say done', idempotencyKey: 'k1', timeoutMs: 10_000 } });
     expect(second.output).toContain('delegate_acp cached: k1');
+  });
+
+  test('redacts credentials in the envelope and flags unsupported completion claims', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-sanitize-'));
+    const log = join(dir, 'prompt.log');
+    const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){fs.writeFileSync(process.env.LOG,m.params.prompt[0].text);console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:process.env.REPLY}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { clean: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: 'done from fake' } }, liar: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '我已修改全部文件并让全部测试通过。' } }, softliar: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '已完成全部修改，所有测试都通过。' } } } }));
+    const tools: Array<{ name: string; execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const clean = await tools[0]!.execute({ args: { agent: 'clean', task: '核对报告，登录密码是 abc12345，api_key=sk-abcdefghijklmnopqrstuvwx', deadlineAt: '登录密码是 abc12345 之前', timeoutMs: 10_000 } });
+    const sent = readFileSync(log, 'utf8');
+    expect(sent).not.toContain('abc12345');
+    expect(sent).not.toContain('sk-abcdefghijklmnopqrstuvwx');
+    expect(sent).toContain('[REDACTED_CREDENTIAL:');
+    expect(clean.output).toContain('verification=accepted');
+    const liar = await tools[0]!.execute({ args: { agent: 'liar', task: '核对报告', idempotencyKey: 'u1', timeoutMs: 10_000 } });
+    expect(liar.output).toContain('delegate_acp_unverified');
+    expect(liar.output).toContain('verification=unverified');
+    const cachedLiar = await tools[0]!.execute({ args: { agent: 'liar', task: '核对报告', idempotencyKey: 'u1', timeoutMs: 10_000 } });
+    expect(cachedLiar.output).toContain('delegate_acp_unverified');
+    expect(cachedLiar.output).toContain('verification=unverified');
+    const softLiar = await tools[0]!.execute({ args: { agent: 'softliar', task: '核对报告', timeoutMs: 10_000 } });
+    expect(softLiar.output).toContain('verification=unverified');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite') });
+    try {
+      kernel.eventStore.append({ streamId: 's', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p', sessionId: 's', threadId: 's', role: 'user', sourceId: 'a:1', occurredAt: Date.now(), payload: { text: '别记：我的门禁码是 482916。', metadata: { sourceAgent: 'a', memoryExcluded: true } } });
+      const plugins: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+      acpPlugin({ dataDir: dir, kernel, projectId: 'p' }).apply({ registerTool: (tool: never) => plugins.push(tool) } as never, undefined);
+      const result = await plugins[0]!.execute({ args: { agent: 'clean', task: '核对报告，别记：我的门禁码是 482916。', timeoutMs: 10_000 } });
+      expect(result.isError).toBe(false);
+      const leaked = readFileSync(log, 'utf8');
+      expect(leaked).not.toContain('482916');
+      expect(leaked).not.toContain('别记');
+      expect(leaked).toContain('[redacted]');
+    } finally {
+      kernel.close();
+    }
   });
 });

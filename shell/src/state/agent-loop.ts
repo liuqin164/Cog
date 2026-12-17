@@ -347,6 +347,7 @@ export class AgentRuntime {
   private followUps: string[] = [];
   private running = false;
   private abortController?: AbortController;
+  private toolAbort?: AbortController;
   private readonly clock: () => number;
   private overflowRecoveryUsed = false;
   private readonly calibrator = new ContextCalibrator();
@@ -365,10 +366,7 @@ export class AgentRuntime {
   get pendingMessages(): number {
     return this.steering.length + this.followUps.length;
   }
-  steer(text: string): void {
-    this.steering.push(text);
-    this.persistQueues();
-  }
+  steer(text: string): void { this.steering.push(text); this.persistQueues(); if (/^\s*(?:算了|取消|停止|停下|暂停|先停|先停一下|别做了|不用做了|不要继续)/u.test(text)) this.toolAbort?.abort(); }
   get steeringMessages(): readonly string[] {
     return this.steering;
   }
@@ -392,6 +390,7 @@ export class AgentRuntime {
     signal?: AbortSignal;
     sourceRefs?: Array<{ eventId?: string; sourceId?: string; contentHash?: string }>;
     allowedTools?: readonly string[];
+    delegateHint?: boolean;
   }): Promise<RunSummary> {
     if (this.running) throw new Error('agent_already_running: at most one RUNNING state exists');
     this.running = true;
@@ -403,8 +402,7 @@ export class AgentRuntime {
       ...(input.sourceRefs === undefined ? {} : { sourceRefs: input.sourceRefs }),
     });
     this.overflowRecoveryUsed = false;
-    const controller = new AbortController();
-    this.abortController = controller;
+    const controller = new AbortController(); this.abortController = controller; const toolAbort = new AbortController(); this.toolAbort = toolAbort;
     const signal = input.signal
       ? AbortSignal.any([input.signal, controller.signal])
       : controller.signal;
@@ -416,6 +414,8 @@ export class AgentRuntime {
     const seenToolResults = new Map<string, { result: ToolResult; terminate: boolean }>();
     let forceAnswer = false;
     let delegateNudged = false;
+    let delegateAttempted = false;
+    const delegateReady = Boolean(input.delegateHint && availableTools().some((tool) => tool.name === 'delegate_acp'));
     const maxIdleTurns = this.options.maxIdleTurns ?? DEFAULT_MAX_IDLE_TURNS;
     let idleTurns = 0;
     let noOutputTurns = 0;
@@ -431,6 +431,10 @@ export class AgentRuntime {
         }
       : { role: 'user', content: input.userText };
     context.append(userMessage);
+    if (delegateReady) {
+      context.append({ role: 'system', content: 'This request is complex or multi-step. Delegate it now: call delegate_acp with a bounded read-only task, a short goal, explicit evidence requirements, and no unrelated owner facts, excluded content, or credentials. Do not start by reading files yourself; after the result, verify its evidence and report honestly.' });
+      this.options.trace?.append('delegate_auto_hint', { runId: input.runId }, this.clock());
+    }
     await this.options.bus.emit('agent_start', { type: 'agent_start', runId: input.runId, messages: context.project() }, { runId: input.runId });
     if (origin === 'user') await this.emitUserMessage(userMessage, input.runId);
     try {
@@ -638,7 +642,7 @@ export class AgentRuntime {
           trace: this.options.trace,
           clock: this.clock,
           runId: input.runId,
-          signal,
+          signal: AbortSignal.any([signal, toolAbort.signal]),
         };
         const batchTerminates: boolean[] = [];
         const pendingSeen: Array<[string, { result: ToolResult; terminate: boolean }]> = [];
@@ -650,6 +654,8 @@ export class AgentRuntime {
             allToolResults.push(refused);
             continue;
           }
+          if (delegateReady && !delegateAttempted && ['bash', 'read', 'glob', 'grep'].includes(call.toolName)) { const view = { ...call, input: snapshotInput(call.input) }; const blocked: ToolResult = { toolCallId: call.toolCallId, toolName: call.toolName, output: 'tool_not_executed: delegate_first: this request is complex; call delegate_acp now with a bounded task and evidence requirements before local bash/read work.', isError: true, blocked: { reason: 'delegate_first' } }; await emitToolStart(pipeline, view); await emitToolEnd(pipeline, view, blocked); pipeline.trace?.append('tool_blocked', { runId: input.runId, toolName: call.toolName, reason: 'delegate_first', blockedBy: 'delegate_auto' }, this.clock()); toolResults.push(blocked); allToolResults.push(blocked); continue; }
+          if (call.toolName === 'delegate_acp') delegateAttempted = true;
           if (delegateNudged && allToolCalls.filter((item) => ['bash', 'read', 'glob', 'grep'].includes(item.toolName)).length >= 14 && ['bash', 'read', 'glob', 'grep'].includes(call.toolName) && availableTools().some((tool) => tool.name === 'delegate_acp')) { const view = { ...call, input: snapshotInput(call.input) }; const blocked: ToolResult = { toolCallId: call.toolCallId, toolName: call.toolName, output: 'tool_not_executed: delegate_loop_redirected: repeated bash/read calls are paused after the nudge; call delegate_acp now for the remaining complex read-only work, or answer with what you already have.', isError: true, blocked: { reason: 'delegate_loop_redirected' } }; await emitToolStart(pipeline, view); await emitToolEnd(pipeline, view, blocked); pipeline.trace?.append('tool_blocked', { runId: input.runId, toolName: call.toolName, reason: 'delegate_loop_redirected', blockedBy: 'delegate_nudge' }, this.clock()); toolResults.push(blocked); allToolResults.push(blocked); continue; }
           const dedupeKey = `${call.toolName}\u0000${JSON.stringify(call.input ?? null)}`;
           const cached = seenToolResults.get(dedupeKey);
@@ -772,6 +778,7 @@ export class AgentRuntime {
     } finally {
       this.running = false;
       this.abortController = undefined;
+      if (this.toolAbort === toolAbort) this.toolAbort = undefined;
     }
     if (this.unansweredSteering.length > 0) {
       this.steering.unshift(...this.unansweredSteering.splice(0));

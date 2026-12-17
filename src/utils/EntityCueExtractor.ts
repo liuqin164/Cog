@@ -9,6 +9,13 @@ const FREE_BRAND_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
   ['盒马', /(?<![饭礼])盒马/u],
   ['无印良品', /无印良品/u],
 ];
+const FREE_CONTEXT_BRAND_PATTERNS: readonly RegExp[] = [
+  /(?:在|去|逛|从)?\s*([\p{Script=Han}A-Za-z0-9]{2,8}?)(?:买的|买了个|买了|入手|下单|旗舰店)/gu,
+  /([\p{Script=Han}A-Za-z0-9]{2,8}?)的?(?:新款|新品|新系列|新上市)/gu,
+  /([\p{Script=Han}A-Za-z0-9]{2,8}?)(?:出了|发布了|上新了)(?:新款|新品)/gu,
+];
+const FREE_CONTEXT_BRAND_STOP = /^(?:这个|那个|这些|那些|哪个|我们|你们|他们|朋友|家人|公司|网上|楼下|附近|路边|家里|超市|商场|商店|小店|市场|东西|产品|品牌|手机|电脑|相机|耳机|衣服|咖啡|牛奶|水果|普通|一般|本地|国产|进口|新|某|这|那|今年|去年|明年|前年|今天|明天|昨天|前天|现在|刚才|刚刚|最近|周末|这周|下周|上周|本月|这个月|下个月|看看|看了|想买|买了|去到|试试|听说|发现|北京|上海|天津|重庆|广州|深圳|杭州|南京|成都|武汉|西安|苏州|青岛|郑州|长沙|沈阳|大连|厦门|福州|济南|合肥|昆明|哈尔滨|长春|石家庄|太原|贵阳|南宁|海口|兰州|西宁|银川|乌鲁木齐|拉萨|香港|澳门|台北|中国|日本|美国|英国|法国|德国|韩国|泰国)/u;
+const FREE_CONTEXT_BRAND_GENERIC = /(?:超市|商场|商店|小店|网店|市场|东西|产品|品牌|手机|电脑|相机|耳机|衣服|咖啡|牛奶|水果)$/u;
 const FREE_PERSON_PREFIX_STOP = /^(?:平时|平常|平素|平安|平衡|平均|平台|主要|高兴|方便)/u;
 const FREE_SURNAMES = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜戚谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳酆鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于时傅皮卞齐康伍余元卜顾孟平黄和穆萧尹姚邵湛汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯昝管卢莫经房裘缪干解应宗丁宣贲邓郁单杭洪包诸左石崔吉钮龚程嵇邢滑裴陆荣翁荀羊於惠甄曲家封芮羿储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯宓蓬全郗班仰秋仲伊宫宁仇栾暴甘钭厉戎祖武符刘景詹束龙叶幸司韶郜黎蓟薄印宿白怀蒲邰从鄂索咸籍赖卓蔺屠蒙池乔阴鬱胥能苍双闻莘党翟谭贡劳逄姬申扶堵冉宰郦雍卻璩桑桂濮牛寿通边扈燕冀郏浦尚农温别庄晏柴瞿阎充慕连茹习宦艾鱼容向古易慎戈廖庾终暨居衡步都耿满弘匡国文寇广禄阙东欧殳沃利蔚越夔隆师巩厍聂晁勾敖融冷訾辛阚那简饶空曾毋沙乜养鞠须丰巢关蒯相查后荆红游竺权逯盖益桓公';
 const FREE_PERSON_PATTERN = new RegExp(`(?:^|[，,。；;：:\\s]|和|跟|与|让|叫|找|问|给|通知|提醒|告诉|联系)([${FREE_SURNAMES}][\\u3400-\\u9fff]{1,2})(?=负责|说|问|告诉|提到|答应|确认|汇报|牵头|对接|联系|跟|和|与|把|让|要|会|得|在|去|来|的|已经|正在|帮|给|找|叫|通知|提醒|[，,。；;：:\\s]|$)`, 'gu');
@@ -31,9 +38,10 @@ function extractFreeCueLabels(text: string): string[] {
     const sources = pairs.length > 0 ? pairs.map((pair) => pair.to) : [piece];
     for (const source of sources) {
       for (const [brand, pattern] of FREE_BRAND_PATTERNS) if (pattern.test(source)) out.push(brand);
+      for (const pattern of FREE_CONTEXT_BRAND_PATTERNS) for (const match of source.matchAll(pattern)) { const candidate = (match[1] ?? '').split(FREE_CUE_SPLIT).at(-1)!.replace(/(?:说|讲|提到|听说|觉得|发现|看到|看过|试了|买了|入了|去了|逛了|是从|是在|出了|发布了|上新了|的)$/u, '').trim(); if (candidate.length < 2 || candidate.length > 8 || Object.hasOwn(FREE_CUE_STOP_WORDS, candidate) || FREE_CONTEXT_BRAND_STOP.test(candidate) || FREE_CONTEXT_BRAND_GENERIC.test(candidate) || /(?:我|你|他|她|它|们|的|了|过|着|喜欢|推荐|买|卖|出|发布|上新|刚|看|听|说|想|要|有|在|去|来|到|给|用|穿|吃|喝|觉得|发现|同事|朋友)/u.test(candidate)) continue; out.push(candidate); }
       for (const match of source.matchAll(FREE_PERSON_PATTERN)) {
         const candidate = match[1] ?? '';
-        if (candidate.length < 2 || candidate.length > 3 || FREE_PERSON_PREFIX_STOP.test(candidate) || /^(?:周|星期|礼拜)[一二三四五六日天末]/u.test(candidate) || Object.hasOwn(FREE_CUE_STOP_WORDS, candidate) || /(?:的|了|在|是|有|说|问|去|来|把|让|给|和|跟|与)$/u.test(candidate)) continue;
+        if (candidate.length < 2 || candidate.length > 3 || FREE_PERSON_PREFIX_STOP.test(candidate) || /^(?:周|星期|礼拜)[一二三四五六日天末]/u.test(candidate) || Object.hasOwn(FREE_CUE_STOP_WORDS, candidate) || /(?:的|了|在|是|有|说|问|去|来|把|让|给|和|跟|与)$/u.test(candidate) || /(?:买|卖|出|看|听|想|要|用|穿|吃|喝|做|写|修|改|发布|上新)$/u.test(candidate)) continue;
         out.push(candidate);
       }
       for (const match of source.matchAll(FREE_COMPOUND_PERSON_PATTERN)) {
@@ -105,7 +113,7 @@ const ENTITY_STOP_WORDS = new Set([
 export function extractEntityCues(text: string, limit = 8): EntityCue[] {
   const normalized = String(text || '').replace(/\s+/g, ' ').trim();
   const labels: string[] = [];
-  collectEntityMatches(normalized, /(?:对|(?<![结交送转发寄代])给|关于|有关|围绕)\s*([\p{L}][\p{L}\p{N}_-]{1,48})\s*(?:做过|做了|做|启动|安装|配置|修改|重启|停止|操作|处理|执行|有关|的|什么|哪些|吗)?/giu, labels);
+  collectEntityMatches(normalized, /(?:对(?!不上|不了|了|过|吗|吧|啊|呀|嘛|不|着)|(?<![结交送转发寄代])给|关于|有关|围绕)\s*([\p{L}][\p{L}\p{N}_-]{1,48})\s*(?:做过|做了|做|启动|安装|配置|修改|重启|停止|操作|处理|执行|有关|的|什么|哪些|吗)?/giu, labels);
   collectEntityMatches(normalized, /(?:把|将)\s*([\p{L}][\p{L}\p{N}_-]{1,24}?)(?=定成|定为|设定为|设为|改成|改为|换成|写成|记为|登记为)/giu, labels);
   collectEntityMatches(normalized, /(?:聊过|讨论过|记得|还记得|提到过)\s*([\p{L}][\p{L}\p{N}_-]{1,48})\s*(?:什么|哪些|吗|的)?/giu, labels);
   collectEntityMatches(normalized, /(?:(?:启动|安装|配置|修改|重启|停止|执行|运行)|(?<![A-Za-z])(?:start|started|launch|launched|boot|install|installed|setup|configure|configured|restart|stop|run|ran)(?![A-Za-z]))\s*(?:本机安装的|本地的|the\s+)?([\p{L}][\p{L}\p{N}_-]{1,48})/giu, labels);

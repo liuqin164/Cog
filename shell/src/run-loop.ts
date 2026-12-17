@@ -25,12 +25,16 @@ const MEMORY_QUERY = /(?:还记得|记得.{0,32}(?:吗|么|不)|我叫什么|我
 const MEMORY_RECALL = /^(?:请|麻烦)?\s*(?:你\s*)?(?:帮我|帮忙|给我|替我)?\s*(?:回忆|回想|想想|想一想|捋捋|捋一捋|记着).{0,24}(?:我(?:妈|爸|伴侣|家|之前|上次|说过|答应|叫|住|喜欢|定|要|答应过|的(?:名字|门店|店名|地址|电话|生日|目标|承诺|提醒|信息|资料|妈妈|爸爸|伴侣|喜好|账户|邮箱))|门店|店名|名字|地址|电话|生日|目标|承诺|提醒|答应|别记|喜欢|第\s*[0-9一二三四五六七八九十百]+\s*天)/u;
 const WORK_TRIGGER = /(?:帮我|帮忙|请你|麻烦你|替我|顺便|顺手|然后|另外|并且|同时)/u;
 const WORK_ACTION = /(?:改|写|修|读|查|做|创建|删除|保存|更新|整理|迁移|部署|安装|提交|推送|测试|运行|执行|跑|打开|搜索)(?:一下|下|掉|成|到|好|个|份|一遍|下来)?/u;
+const COMPLEX_SCOPE = /(?:多个|多份|多篇|多处|多轮|多步|多种|所有|全部|每个|逐一|逐条|逐项|逐个|逐家|批量|一批|一堆|这些(?:文件|文档|材料|记录|资料|数据|合同|报告|方案)|这几(?:个|份|篇)|这(?:[两二三四五六七八九十])\s*(?:个|份|篇|处|步|轮|条|项)|[3-9]\s*(?:个|份|篇|处|步|轮|条)|十[个份篇处条]|整个(?:项目|仓库|工作区|文档|报告|方案))/u; const COMPLEX_EFFORT = /(?:深入|深度|系统|全面|仔细|细致|交叉|对比|比对|核对|排查|审计|调研|梳理|盘点|汇总|归纳|整理成|生成.{0,8}(?:报告|清单|方案)|拆解|多步骤|分步骤|长程|长期|并行|反复|一致性|矛盾|差异|哪里.{0,12}(?:对不上|不一致|有问题|风险)|对不上|说不通|互相矛盾)/u;
+const COMPLEX_ACTION = /(?:帮我|帮忙|请你|麻烦|核对|排查|审计|调研|梳理|汇总|盘点|整理|分析|对比|比较|检查|看看|理一理|列一?下|列出|找出|评估|优化|改进)/u;
+export function isComplexDelegationTask(text: string): boolean { const line = text.trim(); const scope = COMPLEX_SCOPE.test(line); const effort = COMPLEX_EFFORT.test(line); const action = COMPLEX_ACTION.test(line); return (scope && (effort || action)) || (effort && action && /(?:并|再|然后|同时|最后|以及|和)/u.test(line)) || (/(?:这些|这几|所有|全部).{0,12}(?:文件|文档|材料|记录|资料|合同|报告|方案)/u.test(line) && /(?:看|查|理|核对|整理|分析|对比|检查|找|列|改|修)/u.test(line)); }
 function hasWorkAsk(line: string): boolean { return line.split(/[，,。！？?；;\n]+/u).some((clause) => { const trigger = WORK_TRIGGER.exec(clause); if (!trigger) return false; const rest = clause.slice(trigger.index + trigger[0].length); const action = WORK_ACTION.exec(rest); if (!action) return false; const between = rest.slice(0, action.index); const prefix = clause.slice(0, trigger.index); return !/(?:不|别|无|没|未|勿)/u.test(between) && !/(?:(?:让你|叫你|叫我|让他|让她|让我|要我|说的|说过|说|讲|提过|提到)|上次|之前|以前)\s*$/u.test(prefix); }); }
 export function classifyLane(text: string, openAssignment = false): RunLane {
   const line = text.trim();
   if (/^(?:继续|接着|continue|go on)[。.!！?\s]*$/iu.test(line)) return openAssignment ? 'work' : 'chat';
   if (/^(?:请|麻烦)?(?:帮我|帮忙)?记(?:一下|下|住)(?:[：:，,]|\s|你|我)/u.test(line)) return 'chat';
   if ((MEMORY_QUERY.test(line) || (MEMORY_RECALL.test(line) && !/(?:代码|文件|目录|脚本|项目|仓库|数据库|bug|测试|部署|实现|组件|函数|接口|报错|日志|校验|验证|字段|号码|界面|页面|表单|样式|布局|性能|逻辑|配置|报告|文档|方案|算法|模型|数据|流程|系统|服务|表格|文案)/iu.test(line))) && !hasWorkAsk(line) && !/^(?:(?:请|麻烦)(?:你)?\s*)?(?:(?:帮我|帮忙)\s*)?(?:执行|运行|做|改|写|修|部署|安装|跑|提交|整理|迁移|检查|删除|创建|查|找|读|看|搜索|打开|确认)/u.test(line)) return 'chat';
+  if (isComplexDelegationTask(line) && !SELF_INTENT.test(line)) return 'work';
   if (EXPLAIN_INTENT.test(line) && !/^(?:请|帮我|帮忙)?\s*(?:执行|运行|做|改|写|修|部署|安装|跑)/iu.test(line)) return 'chat';
   if (/https?:\/\/|www\./iu.test(line) || /(?:用|通过|拿)?浏览器(?:打开|读|读取|抓取|看看|看)/u.test(line) || /(?:抓取|读取|打开)(?:这个|该|一下)?(?:网页|页面|网址|链接)/u.test(line)) return 'work';
   if (/^(?:请|麻烦)?\s*(?:帮我|帮忙)/u.test(line) && /(?:做|写|改|查|找|读|创建|保存|文件|目录|脚本|代码|报告|生成|安装|运行|修复|整理|迁移|备份|部署|测试)/u.test(line)) return 'work';
@@ -177,26 +181,13 @@ export class RunLoop {
     const runId = `run-${this.shell.now().toString(36)}-${randomUUID().slice(0, 8)}`;
     onRunStart?.(runId);
     const origin = trigger === 'emergence_due' ? 'emergence' : 'user';
-    this.shell.currentChannel = trigger === 'emergence_due' ? '' : channel ?? this.shell.currentChannel;
-    const tier = this.budgetTier(trigger);
-    this.shell.runTier = tier;
-    this.shell.runLane = lane;
-    this.shell.trace.append('run_lane', { runId, lane, tools: lane === 'chat' ? [...CHAT_TOOLS] : null });
-    this.shell.currentRunUserText = text;
-    this.shell.contextLanes.recordRepeatedStyleDirective(text);
+    this.shell.currentChannel = trigger === 'emergence_due' ? '' : channel ?? this.shell.currentChannel; const tier = this.budgetTier(trigger); this.shell.runTier = tier; this.shell.runLane = lane;
+    this.shell.trace.append('run_lane', { runId, lane, tools: lane === 'chat' ? [...CHAT_TOOLS] : null }); this.shell.currentRunUserText = text; this.shell.contextLanes.recordRepeatedStyleDirective(text);
     this.shell.cage!.beginRun(runId, tier, tier === 'work' ? (grant ?? this.shell.machine.runtime.openAssignment?.grant) : undefined, lane === 'chat' ? { tools: CHAT_TOOLS, maxMemoryReads: CHAT_MEMORY_CAP } : undefined);
-    const deferredAssignment = (this.detachedAssignmentId !== undefined && this.detachedAssignmentId === this.shell.machine.runtime.openAssignment?.id)
-      || (trigger === 'emergence_due' && tier === 'autonomous' && this.shell.machine.runtime.openAssignment !== undefined);
+    const deferredAssignment = (this.detachedAssignmentId !== undefined && this.detachedAssignmentId === this.shell.machine.runtime.openAssignment?.id) || (trigger === 'emergence_due' && tier === 'autonomous' && this.shell.machine.runtime.openAssignment !== undefined);
     this.shell.hideAssignmentContext = lane === 'chat' || deferredAssignment;
-    if (deferredAssignment) {
-      const assignment = this.shell.machine.runtime.openAssignment!;
-      this.shell.trace.append('assignment_resume_deferred', {
-        assignmentId: assignment.id,
-        attempts: assignment.attempts ?? 0,
-        nextResumeAt: assignment.nextResumeAt ?? null,
-        now: this.shell.now(),
-      });
-    }
+    if (deferredAssignment) { const assignment = this.shell.machine.runtime.openAssignment!; this.shell.trace.append('assignment_resume_deferred', { assignmentId: assignment.id, attempts: assignment.attempts ?? 0, nextResumeAt: assignment.nextResumeAt ?? null, now: this.shell.now() }); }
+    const delegateHint = lane === 'work' && isComplexDelegationTask(text) && this.shell.delegateAutoAllowed();
     await this.shell.machine.dispatch(dispatchTrigger, { runId, reason });
     let settlementAttempted = false;
     try {
@@ -210,6 +201,7 @@ export class RunLoop {
           origin,
           ...(sourceRefs === undefined ? {} : { sourceRefs }),
           ...(lane === 'chat' ? { allowedTools: CHAT_TOOLS } : {}),
+          ...(delegateHint ? { delegateHint: true } : {}),
         });
       } finally {
         this.shell.hideAssignmentContext = false;

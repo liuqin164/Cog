@@ -27,6 +27,14 @@ describe('free statement cue extraction', () => {
     expect(freeCorrectionRemovedLabels('不是林晓，是周敏。不是蓝鲸项目，是海豚计划。').sort()).toEqual(['林晓', '蓝鲸项目'].sort());
   });
 
+  test('context-cued brands extract without generic nouns', () => {
+    expect(extractEntityCues('我在松岚买的台灯。').map((cue) => cue.label)).toEqual(['松岚']);
+    expect(extractEntityCues('松岚买的台灯。').map((cue) => cue.label)).toEqual(['松岚']);
+    expect(extractEntityCues('朋友说鹿野的新款耳机不错。').map((cue) => cue.label)).toEqual(['鹿野']);
+    expect(extractEntityCues('澄湖出了新款背包。').map((cue) => cue.label)).toEqual(['澄湖']);
+    for (const text of ['我在楼下超市买的牛奶。', '这个手机的新款发布了。', '普通品牌的新款。', '在附近小店买的杯子。', '今年出了新款背包。', '看看新款手机怎么样。', '我在北京买的特产。', '我喜欢的新款耳机。', '他买的新款手机。', '同事推荐的新款耳机。', '刚出的新款耳机。']) expect(extractEntityCues(text)).toEqual([]);
+  });
+
   test('no-suffix brands project to entity facets while generic negations stay empty', () => {
     const kernel = createMemoryKernel({ dbPath: join(makeTempDir('brand-cues-'), 'memory.sqlite'), vectorBackend: 'sqlite-vec' });
     const projectId = 'brand-cues';
