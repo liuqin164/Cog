@@ -218,7 +218,7 @@ const MAX_NESTED_TOOL_DEPTH = 8;
 function snapshotInput(input: unknown): unknown {
   return input === null || typeof input !== 'object' ? input : JSON.parse(JSON.stringify(input));
 }
-const STOP_STEER = /^\s*(?:算了|取消|停止|停下|暂停|先停|先停一下|先别|别做|别弄|别查|不做了|不查了|不用做|不用查|不要继续|不继续|停一下|先不查|别继续|先暂停)/u;
+const STOP_STEER = /^\s*(?:算了|取消|停止|停下|停一下|停下吧|停吧|暂停|先停|先停一下|先暂停|先别|先不用|先不(?:查|做|弄|用|继续)|先不要|别做|别弄|别查|别继续|不做了|不查了|不弄了|不用做|不用查|不用弄|不用继续|不要继续|不要(?:查|做|弄|看|试)|不继续|停一下)/u;
 const REDIRECT_STEER = /^\s*(?:换个方向|换一个方向|换个思路|换成|改成)/u;
 function steerIntent(text: string): 'stop' | 'redirect' | null { return STOP_STEER.test(text) ? 'stop' : REDIRECT_STEER.test(text) ? 'redirect' : null; }
 export const DEFAULT_MAX_IDLE_TURNS = 4;

@@ -35,6 +35,11 @@ describe('free statement cue extraction', () => {
     expect(extractEntityCues('见山出了新款茶具。').map((cue) => cue.label)).toEqual(['见山']);
     expect(extractEntityCues('朋友说鹿野的新款耳机不错。').map((cue) => cue.label)).toEqual(['鹿野']);
     expect(extractEntityCues('澄湖出了新款背包。').map((cue) => cue.label)).toEqual(['澄湖']);
+    expect(extractEntityCues('在未见买的本子。').map((cue) => cue.label)).toEqual(['未见']);
+    expect(extractEntityCues('从未来买的杯子。').map((cue) => cue.label)).toEqual(['未来']);
+    expect(extractEntityCues('在青柚家买的台灯。').map((cue) => cue.label)).toEqual(['青柚']);
+    expect(extractEntityCues('在青柚那里买的耳机。').map((cue) => cue.label)).toEqual(['青柚']);
+    for (const text of ['我在门口的便利店买的牛奶。', '我在朋友的店里买的礼物。', '在医院买的药。', '在老家买的茶叶。', '同事推荐的新款耳机。']) expect(extractEntityCues(text)).toEqual([]);
     for (const text of ['我在楼下超市买的牛奶。', '这个手机的新款发布了。', '普通品牌的新款。', '在附近小店买的杯子。', '今年出了新款背包。', '看看新款手机怎么样。', '我在北京买的特产。', '我喜欢的新款耳机。', '他买的新款手机。', '同事推荐的新款耳机。', '刚出的新款耳机。', '听到买的新款。', '想到买的新款。', '遇到买的新款。', '买到买的新款。', '出差买的新款。']) expect(extractEntityCues(text)).toEqual([]);
   });
 

@@ -480,4 +480,44 @@ describe('Pi-aligned loop', () => {
     expect(injected).toBeLessThan(content.indexOf('</COGMEM_RECALL_CONTEXT>'));
     expect(content).not.toContain('\n[tail]\n');
   });
+
+  test('stop steering covers common cancellation wordings while redirect only steers', async () => {
+    for (const text of ['先别弄了', '算了不查了', '先不用查了', '不要查了', '别查了']) {
+      const bus = new EventBus();
+      const provider = new ScriptedProvider([
+        { text: 'working', toolCalls: [{ toolCallId: 'c1', toolName: 'echo', input: {} }] },
+        { text: 'stopped', toolCalls: [] },
+      ]);
+      let runner: AgentRuntime;
+      const invoker = tools({
+        invoke: (name, call, ctx) => new Promise((_, reject) => {
+          ctx.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+          queueMicrotask(() => runner.steer(text));
+        }),
+      });
+      runner = runtime(bus, provider, invoker);
+      const summary = await runner.run({ runId: 'r', sessionId: 's', userText: 'start' });
+      expect(summary.toolResults[0]?.isError).toBe(true);
+      const messages = provider.calls[1]!.messages;
+      expect(messages.some((message) => message.role === 'user' && message.content === text)).toBe(true);
+      expect(messages.some((message) => message.role === 'system' && message.content.includes('No promise or goal progress was auto-recorded'))).toBe(true);
+    }
+    const bus = new EventBus();
+    const provider = new ScriptedProvider([
+      { text: 'working', toolCalls: [{ toolCallId: 'c1', toolName: 'echo', input: {} }] },
+      { text: 'redirected', toolCalls: [] },
+    ]);
+    let runner: AgentRuntime;
+    const invoker = tools({
+      invoke: (name, call, ctx) => new Promise((resolve, reject) => {
+        ctx.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        queueMicrotask(() => runner.steer('换个方向查'));
+        setTimeout(() => resolve({ toolCallId: call.toolCallId, toolName: name, output: 'echoed', isError: false }), 30);
+      }),
+    });
+    runner = runtime(bus, provider, invoker);
+    const summary = await runner.run({ runId: 'r', sessionId: 's', userText: 'start' });
+    expect(summary.toolResults[0]?.isError).toBe(false);
+    expect(provider.calls[1]!.messages.some((message) => message.role === 'user' && message.content === '换个方向查')).toBe(true);
+  });
 });

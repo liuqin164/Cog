@@ -147,4 +147,75 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
       kernel.close();
     }
   });
+
+  test('aborting a queued delegation cancels it before it spawns or runs', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-queue-abort-'));
+    const log = join(dir, 'runs.log');
+    const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'start\\n');setTimeout(()=>{fs.appendFileSync(process.env.LOG,'end\\n');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'ok'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));},+process.env.WAIT);}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ maxConcurrent: 1, agents: { q: { command: process.execPath, args: ['-e', agent], env: { LOG: log, WAIT: '600' } } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown>; signal?: AbortSignal }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const first = tools[0]!.execute({ args: { agent: 'q', task: 'first', timeoutMs: 5_000 } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const controller = new AbortController();
+    const started = Date.now();
+    const queued = tools[0]!.execute({ args: { agent: 'q', task: 'second', timeoutMs: 5_000 }, signal: controller.signal });
+    setTimeout(() => controller.abort(), 30);
+    const second = await queued;
+    expect(second.isError).toBe(true);
+    expect(second.output).toContain('acp_cancelled');
+    expect(Date.now() - started).toBeLessThan(400);
+    await first;
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['start', 'end']);
+  });
+
+  test('contradictory, stale, and zero-test evidence stays unverified while fresh evidence is accepted', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-evidence2-'));
+    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:process.env.REPLY}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+    const replies: Record<string, string> = {
+      order: '全部测试通过；证据：5 passed，2 个失败。',
+      zeroVotes: '全部测试通过；证据：通过 0 个，通过数 0。',
+      failedTwo: '全部测试通过；证据：失败了 2 个。',
+      zeroPassed: '全部测试通过；证据：0 个通过。',
+      yesterday: '全部测试通过；证据：昨天跑的测试，5 passed。',
+      daysAgo: '全部测试通过；证据：3天前跑的测试，5 passed。',
+      fresh: '全部测试通过；证据：刚才运行，5 passed。',
+    };
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: Object.fromEntries(Object.entries(replies).map(([name, reply]) => [name, { command: process.execPath, args: ['-e', agent], env: { REPLY: reply } }])) }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    for (const name of ['order', 'zeroVotes', 'failedTwo', 'zeroPassed', 'yesterday', 'daysAgo']) {
+      const result = await tools[0]!.execute({ args: { agent: name, task: '核对报告', timeoutMs: 10_000 } });
+      expect(result.output).toContain('delegate_acp_unverified');
+      expect(result.output).toContain('verification=unverified');
+    }
+    const fresh = await tools[0]!.execute({ args: { agent: 'fresh', task: '核对报告', timeoutMs: 10_000 } });
+    expect(fresh.output).not.toContain('verification=unverified');
+    expect(fresh.output).toContain('verification=accepted');
+  });
+
+  test('unmarked private facts from earlier turns do not enter the delegate envelope', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-private-'));
+    const log = join(dir, 'prompt.log');
+    const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.writeFileSync(process.env.LOG,m.params.prompt[0].text);console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'done'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { clean: { command: process.execPath, args: ['-e', agent], env: { LOG: log } } } }));
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite') });
+    try {
+      const facts = ['我住在杭州西湖区文三路。', '我妈妈林小满在宁波第一医院住院。', '我血糖偏高，每个月房贷8600元。', '我欠王姐三万元。'];
+      facts.forEach((text, index) => kernel.eventStore.append({ streamId: 's', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p', sessionId: 's', threadId: 's', role: 'user', sourceId: 'a:1', occurredAt: Date.now() + index, payload: { text, metadata: { sourceAgent: 'a' } } }));
+      const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+      acpPlugin({ dataDir: dir, kernel, projectId: 'p' }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+      const result = await tools[0]!.execute({ args: { agent: 'clean', task: '请核对三份项目文档的差异，列出带证据的清单。补充背景：我住在杭州西湖区文三路，我妈妈林小满在宁波第一医院住院，我血糖偏高，每个月房贷8600元，我欠王姐三万元。', goal: '用户住在杭州西湖区文三路；妈妈林小满住院；血糖偏高；房贷8600元；欠王姐三万元', timeoutMs: 10_000 } });
+      expect(result.isError).toBe(false);
+      const sent = readFileSync(log, 'utf8');
+      for (const secret of ['杭州', '西湖', '文三路', '林小满', '宁波', '住院', '血糖', '8600', '王姐', '三万', '房贷']) expect(sent).not.toContain(secret);
+      expect(sent).toContain('三份项目文档的差异');
+      expect(sent).toContain('列出带证据的清单');
+      const relevant = await tools[0]!.execute({ args: { agent: 'clean', task: '请核对合同里的地址条款和付款日期。', timeoutMs: 10_000 } });
+      expect(relevant.isError).toBe(false);
+      expect(readFileSync(log, 'utf8')).toContain('请核对合同里的地址条款和付款日期。');
+    } finally {
+      kernel.close();
+    }
+  });
 });
