@@ -577,6 +577,8 @@ function eventText(event: MemoryEvent): string {
 }
 
 function summaryLine(event: MemoryEvent): string {
+  const payload = event.payload as { metadata?: { memoryExcluded?: unknown } } | undefined;
+  if (payload?.metadata?.memoryExcluded === true) return `${event.role || event.rawEventType || 'event'}: [redacted]`;
   const text = eventText(event).replace(/\s+/g, ' ').trim().slice(0, 240);
   return `${event.role || event.rawEventType || 'event'}: ${text}`;
 }

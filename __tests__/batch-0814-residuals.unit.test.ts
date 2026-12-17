@@ -4,6 +4,7 @@ import { createMemoryKernel } from '../src/factory.js';
 import { AesGcmEncryptionProvider } from '../src/encryption/index.js';
 import { deterministicFrameFallback } from '../src/semantic/DeterministicFrameFallback.js';
 import { extractEntityCues } from '../src/utils/EntityCueExtractor.js';
+import { recognizeCommitments } from '../src/commitment/CommitmentRecognition.js';
 import { makeTempDir } from './helpers/tmp.js';
 
 function appendEvent(kernel: any, projectId: string, text: string, at: number, metadata: Record<string, unknown> = {}) {
@@ -70,6 +71,7 @@ describe('batch 0814 residuals', () => {
       const db = kernel.eventStore.getDatabase();
       expect(db.query("SELECT COUNT(*) AS count FROM memory_events WHERE project_id=? AND (payload_json LIKE '%绝密暗号%' OR payload_json LIKE '%林晓%')").get(projectId)).toEqual({ count: 0 });
       expect(db.query("SELECT COUNT(*) AS count FROM memory_atlas_documents WHERE project_id=? AND (label LIKE '%绝密暗号%' OR summary LIKE '%绝密暗号%' OR metadata_json LIKE '%绝密暗号%')").get(projectId)).toEqual({ count: 0 });
+      expect(db.query("SELECT COUNT(*) AS count FROM memory_episodes WHERE project_id=? AND summary LIKE '%绝密暗号%'").get(projectId)).toEqual({ count: 0 });
     } finally {
       kernel.close();
     }
@@ -114,6 +116,22 @@ describe('batch 0814 residuals', () => {
     expect(extractEntityCues('我跟星巴克谈过联名。')).toEqual([]);
   });
 
+  test('shared completion closes a joint user promise', () => {
+    const kernel = createMemoryKernel({ dbPath: join(makeTempDir('shared-done-'), 'm.sqlite'), vectorBackend: 'sqlite-vec' });
+    const projectId = 'shared-done';
+    const base = Date.parse('2027-11-10T02:00:00Z');
+    try {
+      appendEvent(kernel, projectId, '我和赵姐约好明天一起把物料整理好。', base);
+      kernel.commitments.compile({ projectId, now: base });
+      expect(kernel.commitments.list({ projectId, now: base })[0]!.status).not.toBe('completed');
+      appendEvent(kernel, projectId, '我和赵姐一起已经把物料整理好了。', base + 86_400_000);
+      kernel.commitments.compile({ projectId, now: base + 86_400_000 });
+      expect(kernel.commitments.list({ projectId, now: base + 86_400_000 })[0]!.status).toBe('completed');
+    } finally {
+      kernel.close();
+    }
+  });
+
   test('user outbound action does not complete a third-party promise', () => {
     const kernel = createMemoryKernel({ dbPath: join(makeTempDir('third-party-actor-'), 'm.sqlite'), vectorBackend: 'sqlite-vec' });
     const projectId = 'third-party-actor';
@@ -124,8 +142,9 @@ describe('batch 0814 residuals', () => {
       appendEvent(kernel, projectId, '我已经把样品报价发给了周叔了。', base + 2 * 86_400_000);
       appendEvent(kernel, projectId, '明天王芳答应交报告。', base + 2 * 86_400_000);
       appendEvent(kernel, projectId, '我把报告交给王芳了。', base + 3 * 86_400_000);
-      kernel.commitments.compile({ projectId, now: base + 3 * 86_400_000 });
-      const entries = kernel.commitments.list({ projectId, now: base + 3 * 86_400_000 });
+      appendEvent(kernel, projectId, '我替王芳把报告交了。', base + 3 * 86_400_000 + 1000);
+      kernel.commitments.compile({ projectId, now: base + 3 * 86_400_000 + 1000 });
+      const entries = kernel.commitments.list({ projectId, now: base + 3 * 86_400_000 + 1000 });
       expect(entries).toHaveLength(2);
       expect(entries.every((entry) => entry.owner === 'third-party' && entry.status !== 'completed')).toBe(true);
       appendEvent(kernel, projectId, '周叔已经把样品报价发给我了。', base + 4 * 86_400_000);
@@ -133,6 +152,95 @@ describe('batch 0814 residuals', () => {
       expect(kernel.commitments.list({ projectId, now: base + 4 * 86_400_000 }).find((entry) => entry.content.includes('样品报价'))?.status).toBe('completed');
     } finally {
       kernel.close();
+    }
+  });
+
+  test('modal cue inside a noun does not turn a past action into a commitment', () => {
+    const now = Date.parse('2027-11-15T02:00:00Z');
+    expect(recognizeCommitments({ text: '晚上把品鉴会海报草稿改了一版。', role: 'user', occurredAt: now, timeZone: 'Asia/Shanghai' })).toEqual([]);
+    expect(recognizeCommitments({ text: '今天把海报草稿改了一版。', role: 'user', occurredAt: now, timeZone: 'Asia/Shanghai' })).toEqual([]);
+  });
+
+  test('third-person report does not complete the owner promise', () => {
+    const kernel = createMemoryKernel({ dbPath: join(makeTempDir('third-report-'), 'm.sqlite'), vectorBackend: 'sqlite-vec' });
+    const projectId = 'third-report';
+    const base = Date.parse('2027-11-10T02:00:00Z');
+    try {
+      appendEvent(kernel, projectId, '上周说好明天交报告。', base);
+      kernel.commitments.compile({ projectId, now: base });
+      expect(kernel.commitments.list({ projectId, now: base })[0]!.status).not.toBe('completed');
+      appendEvent(kernel, projectId, '他昨天已经把报告交了。', base + 86_400_000);
+      kernel.commitments.compile({ projectId, now: base + 86_400_000 });
+      expect(kernel.commitments.list({ projectId, now: base + 86_400_000 })[0]!.status).not.toBe('completed');
+      appendEvent(kernel, projectId, '我已经把报告交了。', base + 2 * 86_400_000);
+      kernel.commitments.compile({ projectId, now: base + 2 * 86_400_000 });
+      expect(kernel.commitments.list({ projectId, now: base + 2 * 86_400_000 })[0]!.status).toBe('completed');
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('assistant and tool text does not create entity or topic facet edges', () => {
+    const kernel = createMemoryKernel({ dbPath: join(makeTempDir('assistant-cues-'), 'm.sqlite'), vectorBackend: 'sqlite-vec' });
+    const projectId = 'assistant-cues';
+    const base = Date.parse('2027-11-10T02:00:00Z');
+    try {
+      appendEvent(kernel, projectId, '周敏负责海豚计划。', base);
+      const sessionId = 'assistant-session';
+      const event = kernel.eventStore.append({
+        streamId: sessionId, streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message',
+        projectId, sessionId, threadId: sessionId, role: 'assistant', sourceId: 'a:1', occurredAt: base + 1000,
+        payload: { text: '我会调用 Tool，有时间节点再说到此挂起，接具体是哪天；特斯拉电池方案我先看看。', metadata: { sourceAgent: 'a' } },
+      });
+      kernel.appendRawEventToEpisode(event, { projectId, sessionId, sourceAgent: 'a', now: base + 1000 });
+      kernel.rebuildMemoryAtlas({ projectId });
+      const targets = facetEdges(kernel, projectId).map((edge) => edge.target_id);
+      expect(targets).toContain('facet:周敏');
+      expect(targets).toContain('PROJECT/assistant-cues/海豚计划');
+      expect(targets.some((target) => /Tool|到此挂起|是哪天|特斯拉电池方案/u.test(target))).toBe(false);
+      expect(targets.some((target) => /atlas-readability|memory-blackbox|facet-navigation|source-drilldown|context-injection/u.test(target))).toBe(false);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('modal-ba and adverb modal clauses stay future commitments', () => {
+    const now = Date.parse('2027-11-15T02:00:00Z');
+    for (const text of ['今晚会把昨天改了的方案发你。', '我明天会尽快把结论发你。']) {
+      expect(recognizeCommitments({ text, role: 'user', occurredAt: now, timeZone: 'Asia/Shanghai' })).toHaveLength(1);
+    }
+  });
+
+  test('causal 因为 does not suppress third-party completion and late exclusion redacts episode summary', () => {
+    const kernel = createMemoryKernel({ dbPath: join(makeTempDir('causal-late-'), 'm.sqlite'), vectorBackend: 'sqlite-vec' });
+    const projectId = 'causal-late';
+    const base = Date.parse('2027-11-10T02:00:00Z');
+    try {
+      appendEvent(kernel, projectId, '王芳答应明天把合同交给我。', base);
+      const secret = appendEvent(kernel, projectId, '绝密暗号藏在鞋柜第二层。', base + 1000);
+      kernel.commitments.compile({ projectId, now: base + 1000 });
+      const db = kernel.eventStore.getDatabase();
+      const episodeSummary = () => String((db.query('SELECT e.summary FROM memory_episode_events ee JOIN memory_episodes e ON e.episode_id=ee.episode_id WHERE ee.event_id=?').get(secret.eventId) as any)?.summary ?? '');
+      expect(episodeSummary()).toContain('绝密暗号');
+      kernel.eventStore.setMemoryExcluded(secret.eventId, true);
+      expect(episodeSummary()).not.toContain('绝密暗号');
+      expect(episodeSummary()).toContain('[redacted]');
+      appendEvent(kernel, projectId, '因为王芳已经把合同交给我了。', base + 86_400_000);
+      kernel.commitments.compile({ projectId, now: base + 86_400_000 });
+      expect(kernel.commitments.list({ projectId, now: base + 86_400_000 })[0]!.status).toBe('completed');
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('assistant instructions and delivery caveats create no agent commitment', () => {
+    const now = Date.parse('2027-11-12T02:00:00Z');
+    const reply = '你要是想让它到点提醒你，告诉我明天几点发就行，比如「明天上午 10 点提醒我发材料」，我会记下这个时间。不过现在还没接通知渠道，到点了它只会在我们下回说话的时候出现，不一定准点提醒你。';
+    expect(recognizeCommitments({ text: reply, role: 'assistant', occurredAt: now, timeZone: 'Asia/Shanghai' })).toEqual([]);
+    expect(recognizeCommitments({ text: '明天交报告的事我还记着（11月13日18:00）。', role: 'assistant', occurredAt: now, timeZone: 'Asia/Shanghai' })).toEqual([]);
+    expect(recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: now, timeZone: 'Asia/Shanghai' })).toHaveLength(1);
+    for (const text of ['我明天把结论记下来发你。', '我明天会记得把报告发你。']) {
+      expect(recognizeCommitments({ text, role: 'assistant', occurredAt: now, timeZone: 'Asia/Shanghai' })).toHaveLength(1);
     }
   });
 });

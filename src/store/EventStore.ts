@@ -14,6 +14,7 @@ import type {
   StreamType,
 } from '../types/index.js';
 import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
+import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
 import { assertLocalDate, localDateFor, resolveProjectClockContext } from '../utils/LocalDateContext.js';
 
 export interface ProjectionCheckpoint {
@@ -1722,6 +1723,22 @@ export class EventStore {
     const payloadJson = JSON.stringify(payload);
     this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
       .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    if (excluded && this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_episode_events'").get()) {
+      const episodes = this.db.prepare('SELECT episode_id FROM memory_episode_events WHERE event_id=?').all(eventId) as Array<{ episode_id: string }>;
+      for (const { episode_id } of episodes) {
+        const rows = this.db.prepare(`SELECT e.role, e.raw_event_type, e.payload_json FROM memory_episode_events ee JOIN memory_events e ON e.event_id=ee.event_id WHERE ee.episode_id=? ORDER BY ee.position`).all(episode_id) as Array<{ role?: string | null; raw_event_type?: string | null; payload_json: string }>;
+        const lines = rows.map((row) => {
+          let decoded: Record<string, unknown> = {};
+          try { decoded = JSON.parse(this.decodePayload(row.payload_json)) as Record<string, unknown>; } catch {}
+          const label = row.role || row.raw_event_type || 'event';
+          const metadata = decoded.metadata as { memoryExcluded?: unknown } | undefined;
+          if (metadata?.memoryExcluded === true) return `${label}: [redacted]`;
+          const text = eventTextForMemory({ payload: decoded }).replace(/\s+/g, ' ').trim().slice(0, 240);
+          return `${label}: ${text}`;
+        });
+        this.db.prepare('UPDATE memory_episodes SET summary=? WHERE episode_id=?').run(lines.join('\n').slice(0, 1600), episode_id);
+      }
+    }
     return true;
   }
   addSecretFindings(eventId: string, key: 'secretFindings' | 'secretFindingsAssistant', findings: { total: number; byKind: Record<string, number> }): boolean {

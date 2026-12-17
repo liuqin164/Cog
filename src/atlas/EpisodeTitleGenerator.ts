@@ -102,8 +102,9 @@ export class EpisodeTitleGenerator {
     const assistantText = normalizeText(assistantEvents.map(eventTextForMemory).join('\n'));
     const summaryText = normalizeText([input.summary, input.topicPath, input.episodeType].filter(Boolean).join('\n'));
     const preferredText = [userText, summaryText, assistantText].filter(Boolean).join('\n');
-    const operationTitle = inferOperationTitle(preferredText, this.taxonomy);
-    const matchedRule = TITLE_RULES.find((rule) => rule.test(preferredText));
+    const cueText = userText || summaryText || assistantText;
+    const operationTitle = inferOperationTitle(cueText, this.taxonomy);
+    const matchedRule = TITLE_RULES.find((rule) => rule.test(cueText));
     const localDate = inferLocalDate(input.events, input.startedAt);
     const sourceEventIds = sourceIdsFor(userEvents.length > 0 ? userEvents : input.events);
 
@@ -155,7 +156,7 @@ export class EpisodeTitleGenerator {
     return {
       displayTitle: fallbackTitle,
       oneLineSummary: fallbackSummary({ userText, summaryText, topicPath: input.topicPath }),
-      topicHints: inferTopicHints(preferredText),
+      topicHints: inferTopicHints(userText || summaryText || assistantText),
       issueHints: [],
       eventKind: normalizeKind(input.episodeType) ?? 'explanation',
       localDate,

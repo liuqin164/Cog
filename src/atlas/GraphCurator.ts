@@ -791,7 +791,7 @@ function actionKindsFor(projection: EpisodeProjection, taxonomy: MemoryTaxonomy)
   return inferActionKinds(text, taxonomy);
 }
 function entityHints(events: MemoryEvent[]): string[] {
-  const text = events.filter((event) => !placeEventInactive(event)).map(eventTextForMemory).join('\n');
+  const text = events.filter((event) => !placeEventInactive(event) && event.role === 'user').map(eventTextForMemory).join('\n');
   return extractEntityCues(text).map((entity) => entity.label);
 }
 function facetSummary(target: FacetTarget): string {

@@ -79,7 +79,7 @@ export class CaptureService {
   const stripped = target.content.replace(/^(?:大后天|后天|明天|今天|今晚|这周|本周|下周|下个月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|早上)\s*/u, '');
   const actor = /^([\p{Script=Han}]{2,4}?)(?:答应|承诺|说好|表示|会|将|称|说)/u.exec(stripped)?.[1] ?? /^([\p{Script=Han}]{2,3})(?=交|发|送|给|还|退|付|寄|来|去|做|完成|处理|确认|联系|通知|安排|准备)/u.exec(stripped)?.[1];
   const actorIndex = actor ? text.indexOf(actor) : -1;
-  const outbound = Boolean(actor && actorIndex >= 0 && /(?:给|向|找|跟|和|与|提醒|问|告诉|联系|通知|发|送|寄|交|转)(?:了|过|给|到)?\s*$/.test(text.slice(0, actorIndex)));
+  const outbound = Boolean(actor && actorIndex >= 0 && /(?:给|向|找|跟|和|与|替|帮|代|(?<![因认以])为|提醒|问|告诉|联系|通知|发|送|寄|交|转)(?:了|过|给|到)?\s*$/.test(text.slice(0, actorIndex)));
   const actorLed = Boolean(actor && text.trim().startsWith(actor));
   const received = /(?:到账|已退|已还|结清|打款|收到退款|退款到账)/u.test(text);
   if (!outbound && /(?:退|还|给|付|转|打款|结清|兑现|完成|搞定|拿到|收到)[^。！？]{0,6}了|到账|已退|已还|结清/u.test(text) && (actorLed || received || scored[0].score >= 3)) { try { kernel.commitments.complete({ projectId, commitmentId: target.commitmentId, evidenceEventId, now }); } catch {} }
