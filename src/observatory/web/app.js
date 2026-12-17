@@ -26,6 +26,12 @@ function roleOf(node) {
 }
 const colorFor = (node) => ROLE_COLOR[roleOf(node)];
 const L = (zh, ja, en) => lang === 'ja' ? ja : lang === 'en' ? en : zh;
+function localizeDynamic(message) {
+  const text = String(message ?? '');
+  if (text === '请在常驻星海操作') return L('请在常驻星海操作', '常駐の星海で操作してください', 'Open the resident Star Map to do this');
+  if (text.startsWith('主人要求不要记住这条内容')) return L('主人要求不要记住这条内容，原内容已屏蔽；如需恢复请明确说“记回来”。', 'オーナーがこの内容を覚えないよう指示しました。原文は伏せられています。戻すには「記回来」と明示してください。', 'The owner asked not to remember this; the content is hidden. Say “記回来” explicitly to restore it.');
+  return text;
+}
 const SERIES_COLORS = ['#e6c26e', '#4fb286', '#6aa8d8', '#e0655f', '#b08fd4', '#8fa3b8', '#d9a441', '#7fc7cf'];
 const DEMO_SOURCE = 'demo';
 const MOBILE_L1_LIMIT = 3000;
@@ -89,7 +95,7 @@ function api(path, params = {}) {
   }
   return fetch(url, { headers: { accept: 'application/json' } }).then(async (response) => {
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.message || body.error || `HTTP ${response.status}`);
+    if (!response.ok) throw new Error(localizeDynamic(body.message || body.error || `HTTP ${response.status}`));
     return body;
   });
 }
@@ -112,7 +118,7 @@ async function postJson(path, body) {
   if (response.status === 403 && data.error === 'invalid_observatory_token') {
     throw new Error(L('写入令牌不对：重新粘贴数据目录下 observatory-token 的内容。', '書き込みトークンが違います：データディレクトリの observatory-token の内容を貼り直してください。', 'Write token is invalid: paste the contents of observatory-token from the data directory again.'));
   }
-  if (!response.ok) throw new Error(data.message || data.error || `HTTP ${response.status}`);
+  if (!response.ok) throw new Error(localizeDynamic(data.message || data.error || `HTTP ${response.status}`));
   return data;
 }
 const map = {
@@ -2001,7 +2007,7 @@ async function saveSoul(content) {
   state.soulError = null;
   renderSoul();
   try {
-    await postJson('soul', { agentId: state.agent, content, reason: '星海编辑' });
+    await postJson('soul', { agentId: state.agent, content, reason: L('星海编辑', '星海編集', 'Star Map edit') });
     state.soul = await api('soul', { agent: state.agent });
   } catch (error) {
     state.soulError = error.message;
@@ -2017,7 +2023,7 @@ async function rollbackSoul(version) {
   state.soulError = null;
   renderSoul();
   try {
-    await postJson('soul/rollback', { agentId: state.agent, version, reason: '星海回滚' });
+    await postJson('soul/rollback', { agentId: state.agent, version, reason: L('星海回滚', '星海ロールバック', 'Star Map rollback') });
     state.soul = await api('soul', { agent: state.agent });
   } catch (error) {
     state.soulError = error.message;

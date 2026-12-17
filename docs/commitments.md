@@ -65,8 +65,11 @@ An earlier restatement of an already-open user promise with the same action and 
 create a duplicate unless it explicitly asks to reschedule.
 
 A conditional promise (`收到货以后我马上处理退款`, `等发货后我再联系你`) carries its
-`dueCondition` and no `dueAt`: only the event can start its clock. The soft markers (`稍后`, `尽快`)
-get the frozen 24-hour horizon.
+`dueCondition` and no `dueAt`: only the event can start its clock. The companion's receipt confirms
+that the conditional promise is recorded, states that it has no calendar due time and becomes due
+only when the condition holds, and does not ask whether to record it merely because it is
+conditional. A numeric date such as `3/4` remains genuinely ambiguous and is asked before recording.
+The soft markers (`稍后`, `尽快`) get the frozen 24-hour horizon.
 
 Day boundaries and the `18:00` / `22:00` instants are the project's time zone, not UTC. The book
 passes the `EventStore` project zone into `recognizeCommitments`, which passes it to
@@ -85,7 +88,9 @@ confirmation and closes nothing. A completion claim dated before the promise was
 交了` for a promise opened today in the project's local calendar) is treated as ambiguous and leaves
 the promise open with a question. A partial-payment report that states the remaining amount and date
 (`剩下的6000下周五前还`) opens a separate user promise for the remainder; it does not silently
-close or rewrite the original promise, and the receipt says the original remains unchanged.
+close or rewrite the original promise, and the receipt says the original remains unchanged. When
+asked why two entries exist, the answer states that the original is still open and the remainder is
+a separate promise.
 
 A bare 「做完了」 / 「搞定了」 / 「完成了」 immediately after one reminder (within 24 hours of its
 surface mark) closes that single advertised promise even with no shared cue. If two or more promises

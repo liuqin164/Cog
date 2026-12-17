@@ -184,7 +184,7 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         const [rawWhen = '', ...targetWords] = rest;
         const target = targetWords.join(' ').trim();
         const dueAt = /^\d+$/u.test(rawWhen) ? Number(rawWhen) : Date.parse(rawWhen);
-        if (!Number.isFinite(dueAt) || dueAt <= 0 || target === '') {
+        if (!Number.isFinite(dueAt) || !Number.isSafeInteger(dueAt) || dueAt <= 0 || dueAt > 8.64e15 || target === '') {
           return { text: '用法：/commitments reschedule <ISO 时间，如 2026-12-18T18:00:00+09:00> <承诺 id 或内容关键词>', receipt: true };
         }
         if (!host.rescheduleCommitment) return { text: '本进程没有接上承诺册。', receipt: true };

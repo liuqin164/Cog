@@ -32,6 +32,26 @@ describe('/commitments reschedule', () => {
     }
   });
 
+  test('malformed or out-of-range numeric deadlines are refused without mutation', async () => {
+    const dir = makeTempDir();
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'x', toolCalls: [] }]), {}, { now: () => NOW });
+    await shell.start();
+    try {
+      const projectId = shell.config.projectId;
+      shell.kernel.recordRawEvent({ projectId, threadId: 't', role: 'user', content: '我明天把文件发你。', occurredAt: NOW });
+      shell.kernel.commitments.compile({ projectId, now: NOW + 1_000 });
+      const before = shell.kernel.commitments.list({ projectId, now: NOW + 1_000 })[0]!.dueAt;
+      for (const raw of ['999999999999999999999', '8640000000000001']) {
+        const reply = await shell.runCommand('commitments', `reschedule ${raw} 文件`);
+        expect(reply.receipt).toBe(true);
+        expect(reply.text).toContain('用法');
+      }
+      expect(shell.kernel.commitments.list({ projectId, now: NOW + 2_000 })[0]!.dueAt).toBe(before);
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('complete and cancel keep distinct close statuses', async () => {
     const dir = makeTempDir();
     const shell = makeShell(dir, new ScriptedProvider([{ text: 'x', toolCalls: [] }]), {}, { now: () => NOW });

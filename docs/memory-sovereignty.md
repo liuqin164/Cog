@@ -165,6 +165,16 @@ raw text, whether `memory status.rawEventCount` should exclude excluded rows, an
 or observatory raw search should continue to present the old corrected turn; the current code keeps
 raw history and raw presentation while derived surfaces filter it.
 
+For encrypted projects, normal events still leave these projections in plaintext pending a product
+decision: `memory_episodes.summary` (original text), `memory_atlas_documents` (`label`, `summary`,
+`metadata_json`, `source_id`, `topic_path`), `memory_atlas_fts`, `memory_edges.target_id`, and
+`memory_edge_supports.target_id`. The raw `memory_events.payload_json` is `enc:v1:` and raw
+FTS/CJK/embedding rows are empty, so encrypted raw search returns 0 while Atlas search works from the
+plaintext projections. Three scope options remain open: whole-column encryption (11 column/table
+combinations; search paths need decryption or in-memory indexing), opaque IDs (removes identifier
+duplication only; labels/summaries/FTS still expose text), or no Atlas/FTS for encrypted projects
+(removes all 11 plaintext projections; recall would need a decrypt-scan or honest no-search path).
+
 ## Range deletion policy (frozen)
 
 The window is half-open: `start <= occurredAt < end`.

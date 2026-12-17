@@ -21,6 +21,9 @@ describe('facilities section (#593)', () => {
       expect(tail).toContain('owner supplied the rate');
       expect(tail).toContain('owner is one of the N');
       expect(tail).toContain('recorded automatically and gets a receipt');
+      expect(tail).toContain('conditional commitment with no calendar due time');
+      expect(tail).toContain('will become due only when the condition holds');
+      expect(tail).toContain('only ask when the condition or date itself is truly ambiguous');
       expect(tail).toContain('do not propose a command to add a commitment');
       expect(tail).toContain('never transfer one person\'s restriction or preference');
       expect(tail).toContain('do not say a reminder cannot be set');

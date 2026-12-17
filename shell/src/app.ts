@@ -1286,6 +1286,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     }
   }
   rescheduleCommitment(dueAt: number, target: string): CommandReply {
+    if (!Number.isFinite(dueAt) || !Number.isSafeInteger(dueAt) || dueAt <= 0 || dueAt > 8.64e15) return { text: '改期失败：到期时间超出可表示范围。', receipt: true };
     const projectId = this.config.projectId;
     const now = this.now();
     const entries = this.backend.listCommitments({ projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
@@ -1302,6 +1303,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       };
     }
     const leadState = (this.kernel.commitments as unknown as { states(projectId: string): Map<string, { base?: { parentCommitmentId?: string; leadMs?: number } }> }).states(projectId).get(matches[0]!.commitmentId); const parentId = leadState?.base?.parentCommitmentId; const leadMs = leadState?.base?.leadMs; const targetEntry = parentId !== undefined && leadMs !== undefined ? entries.find((entry) => entry.commitmentId === parentId) ?? matches[0]! : matches[0]!; const targetDue = parentId !== undefined && leadMs !== undefined ? dueAt + leadMs : dueAt;
+    if (!Number.isFinite(targetDue) || !Number.isSafeInteger(targetDue) || targetDue <= 0 || targetDue > 8.64e15) return { text: '改期失败：到期时间超出可表示范围。', receipt: true };
     if (targetDue < now - 86_400_000) return { text: `日期 ${this.formatLocalTime(targetDue)} 已经过去，请确认完整年月日后再改。`, receipt: true };
     if (targetEntry.dueAt === targetDue) return { text: `「${targetEntry.content}」已经是 ${this.formatLocalTime(targetDue)}，没有重复改期。`, receipt: true };
     try {

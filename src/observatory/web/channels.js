@@ -2,6 +2,7 @@ const slot = document.getElementById('view-channels');
 const LANG_KEY = 'cog-observatory-lang';
 const storedLang = localStorage.getItem(LANG_KEY);
 let uiLang = ['zh', 'ja', 'en'].includes(storedLang || '') ? storedLang : 'zh';
+if (storedLang !== null && storedLang !== uiLang) localStorage.setItem(LANG_KEY, uiLang);
 const T = (zh, ja, en) => uiLang === 'ja' ? ja : uiLang === 'en' ? en : zh;
 
 const TOKEN_KEY = 'observatory-write-token';

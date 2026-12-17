@@ -152,6 +152,20 @@ describe('observatory deep views carry three-language chrome', () => {
     expect(observatoryApp).toContain("querySelectorAll('[data-i18n-aria]')");
     expect(observatoryApp).toContain('setAttribute(\'aria-label\', t(node.dataset.i18nAria))');
   });
+  test('dynamic errors, reasons and invalid persisted language values are localized and normalized', () => {
+    for (const marker of ['localizeDynamic', '常駐の星海で操作してください', 'Open the resident Star Map to do this', 'Star Map edit', 'Star Map rollback']) {
+      expect(observatoryApp).toContain(marker);
+    }
+    const profileScript = readFileSync(join(root, 'src/observatory/web/profile.js'), 'utf8');
+    expect(profileScript).toContain('rollbackReason');
+    expect(profileScript).toContain('星海ロールバック');
+    expect(profileScript).toContain("if (stored !== null && stored !== lang) localStorage.setItem('cog-observatory-lang', lang)");
+    for (const file of ['channels.js', 'emotion.js', 'life.js']) {
+      const script = readFileSync(join(root, 'src/observatory/web', file), 'utf8');
+      expect(script).toContain('localStorage.setItem');
+    }
+    expect(channelApp).toContain("if (storedLang !== null && storedLang !== uiLang) localStorage.setItem('cog-observatory-lang', uiLang)");
+  });
   test('web chat long cards register language refresh hooks for proposal, receipt, emergence and resend labels', () => {
     for (const marker of ['const langHooks', 'function onLang', 'for (const hook of langHooks)', 'プラグイン提案', '認証情報リクエスト', 'ただの予定で、通知不要', '約束の浮上', 'Resend failed', 'Snooze 1 hour']) {
       expect(channelApp).toContain(marker);

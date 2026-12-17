@@ -6,6 +6,7 @@ const TEXT = {
 };
 const stored = localStorage.getItem('cog-observatory-lang');
 let lang = ['zh', 'ja', 'en'].includes(stored) ? stored : 'zh';
+if (stored !== null && stored !== lang) localStorage.setItem('cog-observatory-lang', lang);
 const t = () => TEXT[lang] || TEXT.zh;
 if (root) {
   root.innerHTML = '<div class="view-head"><h2 id="emotion-title"></h2><p id="emotion-sub"></p></div><div id="emotion-list"></div>';

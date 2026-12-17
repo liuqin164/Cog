@@ -1,4 +1,6 @@
-let uiLang = localStorage.getItem('cog-observatory-lang') || 'zh';
+const storedLang = localStorage.getItem('cog-observatory-lang');
+let uiLang = ['zh', 'ja', 'en'].includes(storedLang || '') ? storedLang : 'zh';
+if (storedLang !== null && storedLang !== uiLang) localStorage.setItem('cog-observatory-lang', uiLang);
 const T = (zh, ja, en) => uiLang === 'ja' ? ja : uiLang === 'en' ? en : zh;
 const langHooks = [];
 function onLang(fn) { langHooks.push(fn); fn(); }
