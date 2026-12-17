@@ -34,7 +34,7 @@ const WISH = /(希望|但愿|要是能|想(?:要|去|把)?|wish|hope)/i;
 const CORRECTION = /(不对|说错|记错|弄错|搞错|我改过来|更正(?:一下|刚才)|纠正(?:一下|刚才))/u;
 const REQUEST = /(需要你|要你|请你|麻烦你|求你|^给我(?!们))/u;
 const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(?:没有|没找到)|没有关于.{0,20}的(?:记录|信息)|只有你之前让我记下的)/u;
-const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|我记着这件事|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|我这边只跟着|只跟着|时间和你确认|我把时间|我这边只看到|我就知道|下一条递|改字命令|两条都改完|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接)/u;
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|我记着这件事|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|我这边只跟着|只跟着|时间和你确认|我把时间|我这边只看到|我就知道|下一条递|改字命令|两条都改完|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接|只要|承诺清单|我会再核对|你让我别记|具体内容没有保留|不能复述|不要保存)/u;
 const AMBIGUITY_ASIDE = /(?:日期|时间|哪一天).{0,8}先跟你确认/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话|(?:要|想|需要)(?:问|看|说|聊|查|找|改|用)[^，。；;！？!?]{0,4}的话|有(?:什么|啥|问题|需要|事)[^，。；;！？!?]{0,4}的话|要不(?:我|还是我|我来)|不如(?:我|让我))/u;
 const AGENT_LISTEN_OFFER = /(?:回头|以后|之后|随时|再|也可以|可以|有空|需要时)[^。！？!?]{0,12}(?:跟我说|跟我讲|告诉我|问我|找我|联系我|聊聊|说说)/u;
@@ -208,8 +208,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
       if (due <= now) due = zonedTime(today.year + 1, Number(monthDay[1]), Number(monthDay[2]), hour, minute, zone);
       return clock(due);
     }
-    const anchoredDay = /大后天|后天|明天|明日|明晚|明早|あした|今天|今日|今晚|今夜/u.test(text);
-    const zhWeek = /下周([一二三四五六日天])/u.exec(text) ?? /(?:周|星期)([一二三四五六日天])/u.exec(text);
+    const anchoredDay = /大后天|后天|明天|明日|明晚|明早|あした|今天|今日|今晚|今夜/u.test(text); const doubleWeek = /下下(?:周|星期|礼拜)([一二三四五六日天])/u.exec(text); if (doubleWeek && !anchoredDay) return clock(localClock(today, 14 - isoWeekday(today.weekday) + isoWeekday(weekdayIndex(doubleWeek[1]!)), hour, zone, minute)); const zhWeek = /下周([一二三四五六日天])/u.exec(text) ?? /(?:周|星期)([一二三四五六日天])/u.exec(text);
     if (zhWeek && !anchoredDay) { const target = weekdayIndex(zhWeek[1]!);
       const days = /下周/u.test(text)
         ? 7 - isoWeekday(today.weekday) + isoWeekday(target)
@@ -276,8 +275,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
       if (due <= now) due = at(1, hour, minute).dueAt;
       return clock(due);
     }
-    const weekday = /(?:周|星期)([一二三四五六日天])/u.exec(text);
-    const anchoredDay = /大后天|后天|明天|明日|明晚|明早|あした|今天|今日|今晚|今夜/u.test(text);
+    const weekday = /(?:周|星期)([一二三四五六日天])/u.exec(text); const anchoredDay = /大后天|后天|明天|明日|明晚|明早|あした|今天|今日|今晚|今夜/u.test(text); const doubleWeek = /下下(?:周|星期|礼拜)([一二三四五六日天])/u.exec(text); if (doubleWeek && !anchoredDay) return clock(localClock(today, 14 - isoWeekday(today.weekday) + isoWeekday(weekdayIndex(doubleWeek[1]!)), hour, zone, minute));
     if (weekday && !anchoredDay) { const target = weekdayIndex(weekday[1]!);
       const days = /下周/u.test(text)
         ? 7 - isoWeekday(today.weekday) + isoWeekday(target)
@@ -296,8 +294,7 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
   if (/后天/u.test(text)) return at(2);
   if (/明天/u.test(text)) return at(1);
   if (/今晚/u.test(text)) return at(0, 22);
-  if (/今天/u.test(text)) return clock(now + 8 * HOUR_MS);
-  match = /下周([一二三四五六日天])/u.exec(text);
+  if (/今天/u.test(text)) return clock(now + 8 * HOUR_MS); match = /下下(?:周|星期|礼拜)([一二三四五六日天])/u.exec(text); if (match) return at(14 - isoWeekday(today.weekday) + isoWeekday(weekdayIndex(match[1]!))); match = /下周([一二三四五六日天])/u.exec(text);
   if (match) return at(8 - isoWeekday(today.weekday) + isoWeekday(weekdayIndex(match[1]!)) - 1);
   match = /(?:周|星期)([一二三四五六日天])/u.exec(text);
   if (match) { const days = (weekdayIndex(match[1]!) - today.weekday + 7) % 7;
@@ -453,7 +450,7 @@ export function completionEvidence(text: string): CompletionEvidenceKind | null 
   const ambiguous = /(应该|好像|似乎|可能|大概|也许|不确定|记不清).{0,12}(发|回|交|提交|做完|弄完|搞定|完成|处理|办|整理(?:好|完|了)?|续|签|订|送|寄)|(发|回|交|提交|完成|处理|办|整理(?:好|完|了)?|续|签|订|送|寄)(过|了吧)|\b(should\s+have|might\s+have|probably)\b/iu;
   if (ambiguous.test(text)) return 'ambiguous';
   if (/(?:一半|一部分|几成)[^，。；;]{0,8}(?:交|发|做|写|弄|寄|处理|完成|整理)|(?:交|发|做|写|弄|寄|处理|完成|整理)(?:了)?[^，。；;]{0,4}(?:一半|一部分|几成)/u.test(text)) return 'ambiguous';
-  const explicit = /(已经|早就|刚刚|刚|终于)\s*(把)?.{0,10}(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|整理(?:好|完|了)?|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))|(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))(了|好啦|好了|完了)|(?:送った|送りました|終わった|終わりました|完了した|完了しました|提出した|提出しました|連絡した|連絡しました|返信した|返信しました|確認した|確認しました|予約した|予約しました|キャンセルした|キャンセルしました|作った|作りました|書いた|書きました|読んだ|読みました|手配した|手配しました|共有した|共有しました|報告した|報告しました|済んだ|済みました|済ませた|済ませました)|\b(done|sent|finished|completed)\b/iu;
+  const explicit = /(已经|早就|刚刚|刚|终于)\s*(把)?.{0,10}(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|整理(?:好|完|了)?|续|签|订|送到|更新|打|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))|(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))(?:给|到)[^。；;！？!?]{1,12}了|(发|回|回复|答复|交|提交|做完|弄完|搞定|完成|处理好|办好|续|签|订|送到|更新|寄|转|开完|还(?:了|完|清)|接(?:回来|到家))(了|好啦|好了|完了)|(?:送った|送りました|終わった|終わりました|完了した|完了しました|提出した|提出しました|連絡した|連絡しました|返信した|返信しました|確認した|確認しました|予約した|予約しました|キャンセルした|キャンセルしました|作った|作りました|書いた|書きました|読んだ|読みました|手配した|手配しました|共有した|共有しました|報告した|報告しました|済んだ|済みました|済ませた|済ませました)|\b(done|sent|finished|completed)\b/iu;
   if (explicit.test(text)) return 'completed';
   return null;
 }

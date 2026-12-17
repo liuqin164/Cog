@@ -76,13 +76,19 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     validate: passesLuhn,
   },
   {
+    kind: 'assigned_password_ja',
+    pattern: /(?:パスワード|暗証番号|ログインパスワード)\s*(?:は|[:：=])\s*["']?((?=(?:[^\s、。,.!?！？：:]{4,}?)(?:です|ます|ました|ません|[。.!！、,，？?]|\s|$))(?=[^\s、。,.!?！？：:]*[A-Za-z0-9])(?![0-9]+\s*(?:つ|通り|種類|回目|個|人|件|本|枚|台|匹|歳|才|円|時|分|秒|週|か月|ヶ月|箇月))(?![^\s、。,.!?！？：:]*(?:文字|桁|以上|以下|設定|入力|確認|変更|リセット|ください|お願い|必要|長さ|英数字|記号|数字|まで|有効|期限|間違|何|なに|なん|教えて|忘れ|不明))[^\s、。,.!?！？：:]{4,}?)(?=です|ます|ました|ません|[。.!！、,，？?]|\s|$)/giu,
+    replacement: '[REDACTED_PASSWORD]',
+    validate: (match) => !/(?:です|ます|ました|ません)$/u.test(match),
+  },
+  {
     kind: 'one_time_code',
-    pattern: /(?:一次性(?:验证码|校验码|密码)|验证码|校验码|动态码|短信码|确认码|OTP|one[- ]time (?:pass(?:word|code)?|code)|verification code)\s*(?:(?:是|为|is\b|[:：=])\s*)?["']?(\d{4,8})(?![0-9年月日元块号])["']?/giu,
+    pattern: /(?:一次性(?:验证码|校验码|密码)|验证码|校验码|动态码|短信码|确认码|OTP|one[- ]time (?:pass(?:word|code)?|code)|verification code|認証コード|確認コード|検証コード|ワンタイム(?:パスワード|コード)?|認証番号|確認番号|セキュリティコード)\s*(?:(?:は|を|が|是|为|is\b|[:：=])\s*)?["']?(\d{3,8})(?![0-9年月日元块号])["']?/giu,
     replacement: '[REDACTED_OTP]',
   },
   {
     kind: 'recovery_code',
-    pattern: /(?:恢复码|恢复代码|找回码|救援码|recovery code|backup code|recovery key)\s*(?:(?:是|为|is\b|[:：=])\s*)?["']?([A-Za-z0-9][A-Za-z0-9_-]{7,})["']?/giu,
+    pattern: /(?:恢复码|恢复代码|找回码|救援码|recovery code|backup code|recovery key|復旧コード|復元コード|リカバリーコード|バックアップコード|予備コード)\s*(?:(?:は|を|が|是|为|is\b|[:：=])\s*)?["']?([A-Za-z0-9][A-Za-z0-9_-]{7,})["']?/giu,
     replacement: '[REDACTED_RECOVERY_CODE]',
   },
 ];

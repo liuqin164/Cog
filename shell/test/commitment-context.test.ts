@@ -53,6 +53,7 @@ describe('open commitments in the prompt', () => {
       const owner = rows.find((row) => row.owner === 'user')!;
       const third = rows.find((row) => row.owner === 'third-party')!;
       expect(third.content).toContain('林岚答应');
+      expect(third.content).toContain('下周五');
       expect(third.dueAt).toBeGreaterThan(owner.dueAt!);
       await shell.submit('林岚说样机清单已经发给我了，我刚收到。');
       shell.kernel.commitments.compile({ projectId, now: at + 20_000 });

@@ -91,15 +91,23 @@ test('card, one-time code and recovery code formats are detected without touchin
     ['one_time_code', 'OTP is 482913'],
     ['recovery_code', '恢复码是 RECOVERY-ALPHA-7788-CODE'],
     ['recovery_code', 'recovery code is RECOVERY-ALPHA-7788-CODE'],
+    ['assigned_password_ja', 'パスワードは カエデ-7924 です'],
+    ['assigned_password_ja', 'パスワードはカエデ-7924です'],
+    ['assigned_password_ja', 'パスワードはKUMO-4421-TORIです'],
+    ['assigned_password_ja', 'パスワードはありがとう2026'],
+    ['assigned_password_ja', 'パスワードはハナコ2026年'],
+    ['one_time_code', '認証コードは 593817 です'],
+    ['recovery_code', '復旧コードは KUMO-4421-TORI です'],
   ];
   for (const [kind, text] of positives) {
     const found = countSecretFindings(text);
     expect(found.byKind[kind]).toBeGreaterThan(0);
     const redacted = redactSecretText(text).text;
     expect(redacted).toContain('[REDACTED_');
-    expect(redacted).not.toContain(text.split(' ').at(-1)!);
+    const token = text.split(' ').find((part) => /\d/.test(part)) ?? text.split(' ').find((part) => /[A-Za-z]{3,}/.test(part)) ?? text.split(' ').at(-1)!;
+    expect(redacted).not.toContain(token);
   }
-  for (const text of ['报销金额 1288.50 元', '单据号 2026121700012345', '订单 2026 1217 0001 2345', '客服电话 555-0100', '备用电话 13800138000']) {
+  for (const text of ['报销金额 1288.50 元', '单据号 2026121700012345', '订单 2026 1217 0001 2345', '客服电话 555-0100', '备用电话 13800138000', '整理番号 2026-1217-0001-2345', '金額 999111 円', 'パスワードは何ですか？', 'パスワードを変更したい', 'パスワードを入力してください', 'パスワードが違います', '暗証番号が分かりません', 'パスワードをリセットする', 'パスワードは 8文字以上で設定してください', 'パスワードは8文字以上にしてください', '暗証番号は4桁でお願いします', 'パスワードは 2026年まで有効です', 'パスワードは 3回間違えました', 'パスワードは 8月まで有効です', 'パスワードは 3つあります', 'パスワードは2通りあります', 'パスワードは 2種類あります', 'パスワードは 5回目です', 'パスワードは3つです', 'パスワードは OKです', 'パスワードはOKです', 'パスワードは abcです', 'パスワードは 123です']) {
     expect(countSecretFindings(text).total).toBe(0);
     expect(redactSecretText(text).text).toBe(text);
   }

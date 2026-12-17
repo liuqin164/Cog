@@ -1279,7 +1279,7 @@ export class EventStore {
   private upsertRawEventFts(event: MemoryEvent<unknown>): void {
     this.db.prepare(`DELETE FROM memory_events_fts WHERE event_id = ?`).run(event.eventId);
     this.db.prepare(`DELETE FROM memory_event_cjk_terms WHERE event_id = ?`).run(event.eventId);
-    if (this.encryptionProvider) return;
+    if (this.encryptionProvider || (event.payload as { metadata?: { memoryExcluded?: unknown } } | undefined)?.metadata?.memoryExcluded === true) return;
     const text = this.extractIndexText(event.payload);
     if (!text.trim()) return;
     this.db.prepare(`
@@ -1314,6 +1314,8 @@ export class EventStore {
       this.writeFtsState(null, 0);
       return;
     }
+    this.db.prepare("DELETE FROM memory_events_fts WHERE event_id IN (SELECT event_id FROM memory_events WHERE COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 1)").run();
+    this.db.prepare("DELETE FROM memory_event_cjk_terms WHERE event_id IN (SELECT event_id FROM memory_events WHERE COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 1)").run();
     const ftsCount = Number((this.db.prepare(`SELECT COUNT(*) AS count FROM memory_events_fts`).get() as { count: number } | null)?.count || 0);
     const eventCount = Number((this.db.prepare(`SELECT COUNT(*) AS count FROM memory_events`).get() as { count: number } | null)?.count || 0);
     const maxRowid = Number((this.db.prepare(`SELECT COALESCE(MAX(rowid), 0) AS maxRowid FROM memory_events`).get() as { maxRowid: number } | null)?.maxRowid || 0);
@@ -1727,6 +1729,7 @@ export class EventStore {
     const payloadJson = JSON.stringify(payload);
     this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
       .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    if (excluded) { this.db.prepare('DELETE FROM memory_events_fts WHERE event_id = ?').run(eventId); this.db.prepare('DELETE FROM memory_event_cjk_terms WHERE event_id = ?').run(eventId); }
     if (excluded && this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_episode_events'").get()) {
       const episodes = this.db.prepare('SELECT episode_id FROM memory_episode_events WHERE event_id=?').all(eventId) as Array<{ episode_id: string }>;
       for (const { episode_id } of episodes) {

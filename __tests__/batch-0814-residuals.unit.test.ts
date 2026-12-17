@@ -4,7 +4,7 @@ import { createMemoryKernel } from '../src/factory.js';
 import { AesGcmEncryptionProvider } from '../src/encryption/index.js';
 import { deterministicFrameFallback } from '../src/semantic/DeterministicFrameFallback.js';
 import { extractEntityCues } from '../src/utils/EntityCueExtractor.js';
-import { recognizeCommitments } from '../src/commitment/CommitmentRecognition.js';
+import { parseCommitmentDue, recognizeCommitments } from '../src/commitment/CommitmentRecognition.js';
 import { makeTempDir } from './helpers/tmp.js';
 
 function appendEvent(kernel: any, projectId: string, text: string, at: number, metadata: Record<string, unknown> = {}) {
@@ -168,6 +168,14 @@ describe('batch 0814 residuals', () => {
     for (const text of ['我请了假下周三去医院复查。', '我请了假明天要交报告。', '我请了张老师下周一来讲课。', '我请了年假下个月去旅行。']) {
       expect(recognizeCommitments({ text, role: 'user', occurredAt: now, timeZone: 'Asia/Shanghai' }).length).toBeGreaterThan(0);
     }
+  });
+
+  test('double-week weekday resolves two weeks out and assistant conditional clarification is not a promise', () => {
+    const at = Date.UTC(2027, 3, 10, 3);
+    expect(parseCommitmentDue('下下周二前把样机清单发给我', at, 'Asia/Tokyo').dueAt).toBe(Date.UTC(2027, 3, 20, 9));
+    expect(recognizeCommitments({ text: '只要给了我明确的时间，我就会记下来。', role: 'assistant', occurredAt: at, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    expect(recognizeCommitments({ text: '我会再核对一下承诺清单里的情况：林岚要把样机清单发给你，到期时间是 4 月 16 日 18:00。', role: 'assistant', occurredAt: at, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    expect(recognizeCommitments({ text: '之前你让我别记某件事——我记得你确实交代过不要保存那类内容，所以那条的具体内容没有保留下来，我也不能复述或猜它是什么。', role: 'assistant', occurredAt: at, timeZone: 'Asia/Tokyo' })).toEqual([]);
   });
 
   test('third-person report does not complete the owner promise', () => {

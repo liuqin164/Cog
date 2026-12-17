@@ -641,8 +641,58 @@ describe('owner commitment paths', () => {
     const third = rows.find((row) => row.owner === 'third-party')!;
     expect(third.commitmentId).toBe(oldThird.commitmentId);
     expect(third.dueAt).toBeGreaterThan(oldThird.dueAt!);
+    expect(third.content).toContain('下周五');
     expect(rows.find((row) => row.owner === 'user')!.dueAt).toBe(initial.find((row) => row.owner === 'user')!.dueAt!);
     expect(k.commitments.audit({ projectId: PROJECT, commitmentId: oldThird.commitmentId }).some((row) => row.eventType === 'COMMITMENT_RESCHEDULED')).toBe(true);
+    k.close();
+  });
+
+  test('delegated completion closes the owner promise while failed results keep it open', () => {
+    const delegated = kernel();
+    record(delegated, '我周四前把报销单交给财务。', NOW);
+    delegated.commitments.compile({ projectId: PROJECT, now: NOW });
+    record(delegated, '同事小周替我把报销单交给财务了。', NOW + 1000);
+    delegated.commitments.compile({ projectId: PROJECT, now: NOW + 2000 });
+    expect(delegated.commitments.list({ projectId: PROJECT, now: NOW + 2000 })[0]!.status).toBe('completed');
+    delegated.close();
+    const failed = kernel();
+    record(failed, '我周五前把申请表提交上去。', NOW);
+    failed.commitments.compile({ projectId: PROJECT, now: NOW });
+    record(failed, '申请表我提交了，但被退回了，没通过。', NOW + 1000);
+    failed.commitments.compile({ projectId: PROJECT, now: NOW + 2000 });
+    expect(failed.commitments.list({ projectId: PROJECT, now: NOW + 2000 })[0]!.status).toBe('pending');
+    failed.close();
+    for (const phrase of ['申请表我提交了，被退回了。', '申请表我提交了，没通过。']) {
+      const noConnector = kernel();
+      record(noConnector, '我周五前把申请表提交上去。', NOW);
+      noConnector.commitments.compile({ projectId: PROJECT, now: NOW });
+      record(noConnector, phrase, NOW + 1000);
+      noConnector.commitments.compile({ projectId: PROJECT, now: NOW + 2000 });
+      expect(noConnector.commitments.list({ projectId: PROJECT, now: NOW + 2000 })[0]!.status).toBe('pending');
+      noConnector.close();
+    }
+    const mixed = kernel();
+    record(mixed, '我周五前把申请表提交上去。', NOW);
+    record(mixed, '我周三前把会议纪要发给大家。', NOW + 100);
+    mixed.commitments.compile({ projectId: PROJECT, now: NOW + 200 });
+    record(mixed, '申请表被退回了，会议纪要已经发给大家了。', NOW + 1000);
+    mixed.commitments.compile({ projectId: PROJECT, now: NOW + 2000 });
+    const mixedRows = mixed.commitments.list({ projectId: PROJECT, now: NOW + 2000 });
+    expect(mixedRows.find((row) => row.content.includes('申请表'))!.status).toBe('pending');
+    expect(mixedRows.find((row) => row.content.includes('会议纪要'))!.status).toBe('completed');
+    mixed.close();
+  });
+
+  test('natural third-party reschedule phrasing updates the existing content', () => {
+    const k = kernel();
+    record(k, '林岚答应下周三前把样机清单发给我。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    const entry = k.commitments.list({ projectId: PROJECT, now: NOW })[0]!;
+    const ev = record(k, '林岚说改到下周五了。', NOW + 1000);
+    const moved = k.commitments.rescheduleFromText({ projectId: PROJECT, text: '林岚说改到下周五了。', evidenceEventId: ev.eventId, commitmentId: entry.commitmentId, now: NOW + 1000 });
+    expect(moved?.content).toContain('下周五');
+    expect(moved?.content).not.toContain('下周三');
+    expect(moved?.dueAt).toBeGreaterThan(entry.dueAt!);
     k.close();
   });
 

@@ -143,6 +143,12 @@ describe('secret discipline: everything captured goes through the kernel redacte
     expect(scanCredentials('verification code is 482913').some((item) => item.kind === 'one_time_code')).toBe(true);
     expect(scanCredentials('OTP is 482913').some((item) => item.kind === 'one_time_code')).toBe(true);
     expect(scanCredentials('recovery code is RECOVERY-ALPHA-7788-CODE').some((item) => item.kind === 'recovery_code')).toBe(true);
+    expect(scanCredentials('認証コードは 593817 です').some((item) => item.kind === 'one_time_code')).toBe(true);
+    expect(scanCredentials('復旧コードは KUMO-4421-TORI です').some((item) => item.kind === 'recovery_code')).toBe(true);
+    expect(scanCredentials('パスワードは カエデ-7924 です').some((item) => item.kind === 'password')).toBe(true);
+    for (const text of ['パスワードはカエデ-7924です', 'パスワードはKUMO-4421-TORIです', 'パスワードはありがとう2026', 'パスワードはハナコ2026年']) expect(scanCredentials(text).some((item) => item.kind === 'password')).toBe(true);
+    expect(scanCredentials('整理番号は 2026-1217-0001-2345、注文番号は 888777、金額は 999111 円、パスワードは何ですか？')).toEqual([]);
+    for (const text of ['パスワードを変更したい', 'パスワードを入力してください', 'パスワードが違います', '暗証番号が分かりません', 'パスワードをリセットする', 'パスワードは 8文字以上で設定してください', 'パスワードは8文字以上にしてください', '暗証番号は4桁でお願いします', 'パスワードは 2026年まで有効です', 'パスワードは 3回間違えました', 'パスワードは 8月まで有効です', 'パスワードは 3つあります', 'パスワードは2通りあります', 'パスワードは 2種類あります', 'パスワードは 5回目です', 'パスワードは3つです', 'パスワードは OKです', 'パスワードはOKです', 'パスワードは abcです', 'パスワードは 123です']) expect(scanCredentials(text)).toEqual([]);
     const formats = [
       ['card', '测试卡号 4111 1111 1111 1111'],
       ['api_key', '测试 API key sk-synthetic-0123456789abcdef'],
@@ -173,6 +179,45 @@ describe('secret discipline: everything captured goes through the kernel redacte
       const trace = shell.kernel.factStore.getDatabase().query("SELECT payload FROM trace_events WHERE event_type = 'recall.result'").all() as Array<{ payload: string }>;
       expect(trace.map((row) => row.payload).join('\n')).not.toContain('482913');
       expect(trace.map((row) => row.payload).join('\n')).not.toContain('RECOVERY-ALPHA-7788-CODE');
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('a split verification code is redacted across two user messages and echoed reply', async () => {
+    const dir = makeTempDir();
+    const shell = makeShell(dir, new ScriptedProvider([{ text: '承知しました。', toolCalls: [] }, { text: '821、受け取りました', toolCalls: [] }]));
+    await shell.start();
+    try {
+      const clock = shell.host.getService<{ localDate(at?: number): string }>('clock');
+      const threadId = `companion-day:${clock.localDate()}`;
+      await shell.submit('私の確認コードは 604');
+      const second = await shell.submit('821 です。');
+      expect(second?.assistantText ?? '').not.toContain('821');
+      const texts = payloadTexts(shell, threadId).join('\n');
+      expect(texts).not.toContain('604');
+      expect(texts).not.toContain('821');
+      expect(texts).toContain('[REDACTED_CREDENTIAL:one_time_code]');
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('a complete short OTP does not redact the next unrelated message', async () => {
+    const dir = makeTempDir();
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }, { text: '好的。', toolCalls: [] }, { text: 'It is 3pm.', toolCalls: [] }]));
+    await shell.start();
+    try {
+      const clock = shell.host.getService<{ localDate(at?: number): string }>('clock');
+      const threadId = `companion-day:${clock.localDate()}`;
+      await shell.submit('OTP is 123');
+      await shell.submit('2026 年计划已经定了');
+      await shell.submit('OK, what time is it?');
+      const texts = payloadTexts(shell, threadId).join('\n');
+      expect(texts).toContain('2026 年计划已经定了');
+      expect(texts).toContain('OK, what time is it?');
+      expect(texts).not.toContain('[REDACTED_CREDENTIAL:one_time_code] 年计划');
+      expect(texts).not.toContain('[REDACTED_CREDENTIAL:one_time_code], what time');
     } finally {
       await shell.stop();
     }

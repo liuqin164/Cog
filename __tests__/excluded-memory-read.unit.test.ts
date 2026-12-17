@@ -35,6 +35,8 @@ test('memory show refuses an excluded event and strips excluded neighbors', asyn
     expect(direct.exitCode).toBe(1);
     expect(direct.stderr).toContain('memory_event_excluded');
     expect(direct.stderr).not.toContain('海棠阁');
+    expect(kernel.eventStore.getDatabase().query('SELECT 1 FROM memory_events_fts WHERE event_id = ?').all(excluded.eventId)).toHaveLength(0);
+    expect(kernel.eventStore.getDatabase().query('SELECT 1 FROM memory_event_cjk_terms WHERE event_id = ?').all(excluded.eventId)).toHaveLength(0);
     const neighbor = await runShow(['--event', before.eventId, '--project', projectId, '--db', dbPath, '--before', '2', '--after', '2', '--json']);
     expect(neighbor.exitCode).toBe(0);
     expect(neighbor.stdout).toContain('周二盘点库存');
@@ -58,6 +60,29 @@ test('memory show refuses an excluded event and strips excluded neighbors', asyn
   }
 });
 
+test('reopening a database purges legacy excluded rows from FTS and CJK projections', () => {
+  const dbPath = join(makeTempDir('excluded-legacy-'), 'memory.db');
+  const projectId = 'legacy-excluded';
+  const first = createMemoryKernel({ dbPath });
+  const event = first.eventStore.append({
+    streamId: 's', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message',
+    projectId, sessionId: 's', threadId: 's', role: 'user', occurredAt: 1000,
+    payload: { text: '别记这个：暗号蓝鲸4721藏在海棠阁花盆。', metadata: { sourceAgent: 'a', memoryExcluded: true } },
+  });
+  const raw = first.eventStore.getDatabase();
+  raw.prepare('INSERT INTO memory_events_fts (event_id, text, project_id) VALUES (?, ?, ?)').run(event.eventId, '别记这个：暗号蓝鲸4721藏在海棠阁花盆。', projectId);
+  raw.prepare('INSERT INTO memory_event_cjk_terms (term, event_id, global_seq) VALUES (?, ?, ?)').run('海棠', event.eventId, 1);
+  first.close();
+  const reopened = createMemoryKernel({ dbPath });
+  try {
+    const db = reopened.eventStore.getDatabase();
+    expect(db.query('SELECT 1 FROM memory_events_fts WHERE event_id = ?').all(event.eventId)).toHaveLength(0);
+    expect(db.query('SELECT 1 FROM memory_event_cjk_terms WHERE event_id = ?').all(event.eventId)).toHaveLength(0);
+  } finally {
+    reopened.close();
+  }
+});
+
 test('recall source context omits an adjacent excluded event', () => {
   const dbPath = join(makeTempDir('excluded-context-'), 'memory.db');
   const projectId = 'excluded-context';
@@ -77,6 +102,15 @@ test('recall source context omits an adjacent excluded event', () => {
     expect(serialized).not.toContain('海棠阁');
     expect(serialized).not.toContain('蓝鲸4721');
     expect(serialized).not.toContain(excludedId);
+    const late = kernel.eventStore.append({
+      streamId: 's', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message',
+      projectId, sessionId: 's', threadId: 's', role: 'user', occurredAt: 4000,
+      payload: { text: '以后再说：暗号银杉-8899放在窗台。', metadata: { sourceAgent: 'a' } },
+    });
+    expect(kernel.eventStore.getDatabase().query('SELECT 1 FROM memory_events_fts WHERE event_id = ?').all(late.eventId)).toHaveLength(1);
+    kernel.eventStore.setMemoryExcluded(late.eventId, true);
+    expect(kernel.eventStore.getDatabase().query('SELECT 1 FROM memory_events_fts WHERE event_id = ?').all(late.eventId)).toHaveLength(0);
+    expect(kernel.eventStore.getDatabase().query('SELECT 1 FROM memory_event_cjk_terms WHERE event_id = ?').all(late.eventId)).toHaveLength(0);
   } finally {
     kernel.close();
   }
