@@ -17,7 +17,7 @@ const CONSTRAINTS: Endpoint[] = [
   ['actor', 'FAMILY_OF', 'actor'], ['actor', 'FAMILY_OF', 'entity'],
 ];
 
-export function isKnownRelationType(relation: string): relation is MemoryRelationType {
+function isKnownRelationType(relation: string): relation is MemoryRelationType {
   return CONSTRAINTS.some(([, known]) => known === relation);
 }
 

@@ -93,7 +93,3 @@ export function memoryFrameShapeError(value: unknown): string | undefined {
   if (!Number.isFinite((processor as { generatedAt?: unknown }).generatedAt)) return 'processor_generatedAt_missing';
   return undefined;
 }
-
-export function isMemoryFrame(value: unknown): value is MemoryFrameV1 {
-  return memoryFrameShapeError(value) === undefined;
-}

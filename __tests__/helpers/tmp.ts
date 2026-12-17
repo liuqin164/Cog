@@ -142,8 +142,9 @@ export function clearProjectTempRoot(repoRoot: string, root = tmpdir()): { clear
 
 /** `cogmem-run-<pid>` whose process is still alive: another run's, not stale. */
 function isLiveRunRoot(entry: string): boolean {
-  if (!entry.startsWith(RUN_ROOT_PREFIX)) return false;
-  const pid = Number(entry.slice(RUN_ROOT_PREFIX.length));
+  const prefix = entry.startsWith(RUN_ROOT_PREFIX) ? RUN_ROOT_PREFIX : entry.startsWith('companion-run-') ? 'companion-run-' : '';
+  if (!prefix) return false;
+  const pid = Number(entry.slice(prefix.length));
   return Number.isInteger(pid) && pid > 0 && isAlive(pid);
 }
 

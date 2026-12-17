@@ -15,15 +15,12 @@ const MAX_CHARS = 30_000;
 const MAX_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 20_000;
 export function readBrowserConfig(dataDir: string): BrowserConfig {
-  const path = join(dataDir, CONFIG_FILE);
-  const env = process.env.COG_BROWSER_BACKEND;
-  if (!existsSync(path)) {
-    const backend = BROWSER_BACKENDS.includes(env as BrowserBackend) ? env as BrowserBackend : 'none';
-    return { backend, stealth: false };
-  }
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as { backend?: unknown; stealth?: unknown };
-  const backend = BROWSER_BACKENDS.includes(parsed.backend as BrowserBackend) ? parsed.backend as BrowserBackend : 'none';
-  return { backend, stealth: false };
+  const path = join(dataDir, CONFIG_FILE); const env = process.env.COG_BROWSER_BACKEND;
+  if (!existsSync(path)) { if (env && !BROWSER_BACKENDS.includes(env as BrowserBackend)) throw new Error(`browser_config_invalid: COG_BROWSER_BACKEND must be one of ${BROWSER_BACKENDS.join('|')}`); return { backend: BROWSER_BACKENDS.includes(env as BrowserBackend) ? env as BrowserBackend : 'none', stealth: false }; }
+  let parsed: unknown; try { parsed = JSON.parse(readFileSync(path, 'utf8')); } catch (error) { throw new Error(`browser_config_invalid: ${path}: ${error instanceof Error ? error.message : String(error)}`); }
+  const backend = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as { backend?: unknown }).backend : undefined;
+  if (!BROWSER_BACKENDS.includes(backend as BrowserBackend)) throw new Error(`browser_config_invalid: ${path}: backend must be one of ${BROWSER_BACKENDS.join('|')}`);
+  return { backend: backend as BrowserBackend, stealth: false };
 }
 export function writeBrowserConfig(dataDir: string, backend: BrowserBackend): BrowserConfig {
   mkdirSync(dataDir, { recursive: true });

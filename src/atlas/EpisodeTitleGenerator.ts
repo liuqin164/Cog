@@ -101,7 +101,6 @@ export class EpisodeTitleGenerator {
     const userText = normalizeText(userEvents.map(eventTextForMemory).join('\n'));
     const assistantText = normalizeText(assistantEvents.map(eventTextForMemory).join('\n'));
     const summaryText = normalizeText([input.summary, input.topicPath, input.episodeType].filter(Boolean).join('\n'));
-    const preferredText = [userText, summaryText, assistantText].filter(Boolean).join('\n');
     const cueText = userText || summaryText || assistantText;
     const operationTitle = inferOperationTitle(cueText, this.taxonomy);
     const matchedRule = TITLE_RULES.find((rule) => rule.test(cueText));

@@ -1,4 +1,8 @@
 const slot = document.getElementById('view-channels');
+const LANG_KEY = 'cog-observatory-lang';
+const storedLang = localStorage.getItem(LANG_KEY);
+let uiLang = ['zh', 'ja', 'en'].includes(storedLang || '') ? storedLang : 'zh';
+const T = (zh, ja, en) => uiLang === 'ja' ? ja : uiLang === 'en' ? en : zh;
 
 const TOKEN_KEY = 'observatory-write-token';
 let token = sessionStorage.getItem(TOKEN_KEY) || '';
@@ -19,10 +23,10 @@ function el(tag, props = {}, children = []) {
 }
 
 function label(state) {
-  if (state === 'connected') return '已连接';
-  if (state === 'pairing') return '待配对';
-  if (state === 'error') return '异常';
-  return '未连接';
+  if (state === 'connected') return T('已连接', '接続済み', 'Connected');
+  if (state === 'pairing') return T('待配对', 'ペアリング待ち', 'Pairing');
+  if (state === 'error') return T('异常', '異常', 'Error');
+  return T('未连接', '未接続', 'Disconnected');
 }
 
 async function api(path, body) {
@@ -65,7 +69,7 @@ function tokenRow() {
   if (token) return null;
   const input = el('input', {
     type: 'password',
-    placeholder: '8 位配对码或 observatory-token',
+    placeholder: T('8 位配对码或 observatory-token', '8桁のペアリングコードまたは observatory-token', '8-digit pairing code or observatory-token'),
     autocomplete: 'off',
     spellcheck: 'false',
   });
@@ -81,7 +85,7 @@ function tokenRow() {
         sessionStorage.setItem(TOKEN_KEY, token);
         error = '';
       } catch (cause) {
-        error = `配对失败：${cause.message}`;
+        error = T(`配对失败：${cause.message}`, `ペアリング失敗：${cause.message}`, `Pairing failed: ${cause.message}`);
         render();
         return;
       }
@@ -93,12 +97,12 @@ function tokenRow() {
     input,
     el('button', {
       type: 'button',
-      text: '配对或保存令牌',
+      text: T('配对或保存令牌', 'ペアリングまたはトークン保存', 'Pair or save token'),
       onclick: () => { void submit(); },
     }),
     el('p', {
       class: 'channel-token-help',
-      text: `配对码在安装或启动输出里；也可以用 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容粘贴。`,
+      text: T(`配对码在安装或启动输出里；也可以用 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容粘贴。`, `ペアリングコードはインストールまたは起動出力にあります；${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} の内容を貼り付けても使えます。`, `The pairing code is in the install or startup output; you can also paste the contents of ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'}.`),
     }),
   ]);
 }
@@ -144,11 +148,11 @@ function credentialForm(card) {
       spellcheck: 'false',
       oninput: (event) => { form.values[field.name] = event.target.value; },
     });
-    row.append(el('label', { text: `${field.label || field.name}（宿主保密输入面）` }), input);
+    row.append(el('label', { text: T(`${field.label || field.name}（宿主保密输入面）`, `${field.label || field.name}（ホストの秘匿入力面）`, `${field.label || field.name} (host secret input)`) }), input);
   }
   row.append(el('div', { class: 'channel-actions' }, [
-    el('button', { type: 'button', class: 'primary', text: '保存并连接', onclick: () => submitForm(card) }),
-    el('button', { type: 'button', text: '取消', onclick: () => { form = null; render(); } }),
+    el('button', { type: 'button', class: 'primary', text: T('保存并连接', '保存して接続', 'Save and connect'), onclick: () => submitForm(card) }),
+    el('button', { type: 'button', text: T('取消', 'キャンセル', 'Cancel'), onclick: () => { form = null; render(); } }),
   ]));
   return row;
 }
@@ -160,19 +164,19 @@ function channelCard(card) {
       el('span', { class: `channel-state ${card.state}`, text: label(card.state) }),
     ]),
   ];
-  if (card.detail) body.push(el('p', { class: 'channel-detail', text: card.detail }));
+  if (card.detail) body.push(el('p', { class: 'channel-detail', text: card.detail === '本页由 Web 渠道提供' ? T('本页由 Web 渠道提供', 'このページは Web チャネルが提供します', 'Provided by the Web channel') : card.detail }));
   if (card.pairingCode) body.push(el('code', { class: 'channel-code', text: card.pairingCode }));
   if (form?.id === card.id) {
     body.push(credentialForm(card));
   } else {
     const actions = [];
     if (card.connectable && card.state !== 'connected' && card.state !== 'pairing') {
-      actions.push(el('button', { type: 'button', class: 'primary', text: `连接 ${card.name}`, onclick: () => begin(card) }));
+      actions.push(el('button', { type: 'button', class: 'primary', text: T(`连接 ${card.name}`, `${card.name} に接続`, `Connect ${card.name}`), onclick: () => begin(card) }));
     }
     if (card.connectable && card.state !== 'disconnected') {
       actions.push(el('button', {
         type: 'button',
-        text: card.state === 'pairing' ? '取消连接' : '断开',
+        text: card.state === 'pairing' ? T('取消连接', '接続をキャンセル', 'Cancel connection') : T('断开', '切断', 'Disconnect'),
         onclick: () => { void act(`channels/${card.id}/disconnect`).then(() => load()); },
       }));
     }
@@ -185,16 +189,17 @@ function render() {
   if (!slot) return;
   slot.innerHTML = '';
   slot.append(el('header', { class: 'channel-header' }, [
-    el('h2', { text: '渠道' }),
-    el('p', { text: '连接同伴说话的入口；配对与令牌都在这一个面里完成。' }),
+    el('h2', { text: T('渠道', 'チャネル', 'Channels') }),
+    el('p', { text: T('连接同伴说话的入口；配对与令牌都在这一个面里完成。', '相棒の会話チャネルを接続します。ペアリングとトークンはこの画面で完了します。', 'Connect channels for talking to your companion; pairing and tokens are handled on this page.') }),
   ]));
   const tokenBar = tokenRow();
   if (tokenBar) slot.append(tokenBar);
   if (error) slot.append(el('p', { class: 'channel-error', text: error }));
-  if (token && cards.length === 0) slot.append(el('p', { class: 'channel-detail', text: '还没有渠道插件提供连接。' }));
+  if (token && cards.length === 0) slot.append(el('p', { class: 'channel-detail', text: T('还没有渠道插件提供连接。', '接続できるチャネルプラグインはまだありません。', 'No channel plugins are available to connect yet.') }));
   for (const card of cards) slot.append(channelCard(card));
 }
 
+document.addEventListener('observatory-language', (event) => { uiLang = ['zh', 'ja', 'en'].includes(event.detail) ? event.detail : 'zh'; render(); });
 render();
 void load();
 setInterval(() => {

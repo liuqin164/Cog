@@ -917,10 +917,7 @@ function renderTimeline() {
   host.innerHTML = '';
   const timeline = state.timeline;
   if (!timeline || !timeline.histogram.days.length) {
-    host.append(emptyState(
-      '这段时间里没有事件',
-      '账本里没有落在这个项目与范围内的记录。换一个项目或智能体范围，或者回到星图看已编译的记忆。',
-    ));
+    host.append(emptyState(t('timelineEmptyTitle'), t('timelineEmptyBody')));
     return;
   }
   const days = timeline.histogram.days;
@@ -2070,13 +2067,13 @@ function renderOverviewPanel(panel) {
   }
   if (state.demo) {
     panel.append(el('div', { class: 'section' }, [
-      el('p', { class: 'dim', text: '当前是虚构演示数据，不来自任何真实数据库。' }),
-      el('button', { class: 'chip', type: 'button', text: '回到真实数据', onclick: () => { location.search = ''; } }),
+      el('p', { class: 'dim', text: t('demoNow') }),
+      el('button', { class: 'chip', type: 'button', text: t('returnLive'), onclick: () => { location.search = ''; } }),
     ]));
   } else {
     panel.append(el('div', { class: 'section' }, [
-      el('p', { class: 'hint', text: '想看界面长什么样而没有语料？' }),
-      el('button', { class: 'chip', type: 'button', text: '打开虚构演示数据', onclick: () => { location.search = '?demo=1'; } }),
+      el('p', { class: 'hint', text: t('demoHint') }),
+      el('button', { class: 'chip', type: 'button', text: t('openDemo'), onclick: () => { location.search = '?demo=1'; } }),
     ]));
   }
 }
@@ -2337,7 +2334,7 @@ function renderScope() {
       class: `chip${agent.kind === 'host' ? ' host' : ''}`,
       type: 'button',
       'aria-pressed': String(state.agent === agent.id),
-      title: `${agent.events} 条事件 · ${agent.nodes} 个节点${agent.kind === 'host' ? ' · 已接入宿主' : ''}`,
+      title: `${agent.events} ${t('events')} · ${agent.nodes} ${t('nodes')}${agent.kind === 'host' ? ` · ${t('hostConnected')}` : ''}`,
       onclick: () => { state.agent = state.agent === agent.id ? null : agent.id; syncScopeUrl(); reload(); },
     }, [agent.id, el('span', { class: 'count', text: num(agent.events) })]);
     roster.append(chip);
@@ -2388,7 +2385,7 @@ function renderLegend() {
   if (truncation) {
     notice.classList.remove('hidden');
     const parts = Object.entries(truncation.byType).map(([type, entry]) => `${type} ${num(entry.returned)}/${num(entry.total)}`);
-    notice.textContent = `已截断：快照上限 ${num(truncation.limit)} 个节点，省略 ${num(truncation.omitted)} 个（${parts.join('、')}）。截断按激活度、support 与时间从高到低。`;
+    notice.textContent = t('truncatedNotice').replace('{limit}', num(truncation.limit)).replace('{omitted}', num(truncation.omitted)).replace('{parts}', parts.join(', '));
   } else {
     notice.classList.add('hidden');
   }
@@ -2442,7 +2439,7 @@ function applyLoaded() {
     $('project-select').append(el('option', { value: project.projectId, selected: project.projectId === state.projectId, text: `${project.projectId} · ${num(project.nodes)} ${t('nodes')} / ${num(project.events)} ${t('events')}` }));
   }
   if (!state.snapshot.projects?.length) {
-    $('project-select').append(el('option', { text: state.projectId || '（无项目）' }));
+    $('project-select').append(el('option', { text: state.projectId || t('noProject') }));
   }
   state.nodeIndex = new Map(state.snapshot.nodes.map((node) => [node.id, node]));
   renderCompanion();
@@ -2495,7 +2492,7 @@ const I18N = {
     classification: '分类审计', soul: '灵魂', timeline: '时间线', recalls: '召回检查', round: '本轮记忆',
     credentials: '凭据', health: '健康', viewNote: '对话、星图、审计与灵魂，在一个外壳里切换',
     inspectorTitle: '记忆星图 · 缩略', inspectorNote: '点开进完整星图。亮起的星，是同伴此刻正用着的记忆。',
-    goalNew: '设目标', goalProgress: '进展', goalDone: '完成', goalNone: '（无目标）', deadline: '截止', statusActive: '进行中', statusPaused: '已暂停', statusDone: '已完成', companionResident: '同伴 · 常驻', dataThrough: '数据截至', nodes: '节点', edges: '边', events: '事件',
+    goalNew: '设目标', goalProgress: '进展', goalDone: '完成', goalNone: '（无目标）', deadline: '截止', statusActive: '进行中', statusPaused: '已暂停', statusDone: '已完成', companionResident: '同伴 · 常驻', dataThrough: '数据截至', nodes: '节点', edges: '边', events: '事件', none: '无', noProject: '（无项目）', hostConnected: '已接入宿主', truncatedNotice: '已截断：快照上限 {limit} 个节点，省略 {omitted} 个（{parts}）。截断按激活度、support 与时间从高到低。', timelineEmptyTitle: '这段时间里没有事件', timelineEmptyBody: '账本里没有落在这个项目与范围内的记录。换一个项目或智能体范围，或者回到星图看已编译的记忆。', demoHint: '想看界面长什么样而没有语料？', openDemo: '打开虚构演示数据', demoNow: '当前是虚构演示数据，不来自任何真实数据库。', returnLive: '回到真实数据',
     starmapTitle: '记忆星图', books: '记忆册', scopeAll: '全部', scopeLabel: '范围', channelsTitle: '渠道', diagnostics: '诊断', localHost: '本机 · v5.0',
     roleBook_rule: '规矩册', roleBook_soul: '灵魂册', roleBook_promise: '承诺册', roleBook_intent: '意图册', roleBook_experience: '经历册', roleBook_ordinary: '普通册',
     slot_chat: '对话', slot_search: '搜索', slot_channels: '渠道', slot_life: '生活', slot_emotion: '情绪', slot_profile: '画像版本',
@@ -2522,7 +2519,7 @@ const I18N = {
     classification: '分類監査', soul: '魂', timeline: 'タイムライン', recalls: '想起検査', round: '今回の記憶',
     credentials: '認証情報', health: '健全性', viewNote: '会話・星図・監査・魂を一つの画面で切り替えます',
     inspectorTitle: '記憶星図 · 縮図', inspectorNote: '開くと完全な星図です。光る星は、相棒が今使っている記憶です。',
-    goalNew: '目標を設定', goalProgress: '進捗', goalDone: '完了', goalNone: '（目標なし）', deadline: '期限', statusActive: '進行中', statusPaused: '一時停止', statusDone: '完了', companionResident: '相棒 · 常駐', dataThrough: 'データ基準', nodes: 'ノード', edges: 'エッジ', events: 'イベント',
+    goalNew: '目標を設定', goalProgress: '進捗', goalDone: '完了', goalNone: '（目標なし）', deadline: '期限', statusActive: '進行中', statusPaused: '一時停止', statusDone: '完了', companionResident: '相棒 · 常駐', dataThrough: 'データ基準', nodes: 'ノード', edges: 'エッジ', events: 'イベント', none: 'なし', noProject: '（プロジェクトなし）', hostConnected: 'ホスト接続済み', truncatedNotice: '切り詰め：スナップショット上限 {limit} ノード、{omitted} 件省略（{parts}）。有効度・support・時刻の高い順で切り詰めます。', timelineEmptyTitle: 'この期間にイベントはありません', timelineEmptyBody: 'このプロジェクトと範囲に該当する記録が台帳にありません。別のプロジェクトや範囲を選ぶか、星図でコンパイル済みの記憶を見てください。', demoHint: 'データがない状態で画面を見てみますか？', openDemo: '架空のデモデータを開く', demoNow: '現在は架空のデモデータで、実データベースではありません。', returnLive: '実データに戻る',
     starmapTitle: '記憶星図', books: '記憶帳', scopeAll: 'すべて', scopeLabel: '範囲', channelsTitle: 'チャネル', diagnostics: '診断', localHost: 'ローカル · v5.0',
     roleBook_rule: '規則帳', roleBook_soul: '魂帳', roleBook_promise: '約束帳', roleBook_intent: '意図帳', roleBook_experience: '経験帳', roleBook_ordinary: '通常帳',
     slot_chat: '会話', slot_search: '検索', slot_channels: 'チャネル', slot_life: '暮らし', slot_emotion: '気分', slot_profile: 'プロフィール版',
@@ -2549,7 +2546,7 @@ const I18N = {
     classification: 'Classification audit', soul: 'Soul', timeline: 'Timeline', recalls: 'Recall check', round: 'This turn',
     credentials: 'Credentials', health: 'Health', viewNote: 'Chat, starmap, audit and soul in one shell',
     inspectorTitle: 'Memory starmap · mini', inspectorNote: 'Open the full starmap. Lit stars are the memories the companion is using now.',
-    goalNew: 'Set goal', goalProgress: 'Progress', goalDone: 'Done', goalNone: '(no goal)', deadline: 'Deadline', statusActive: 'Active', statusPaused: 'Paused', statusDone: 'Done', companionResident: 'Companion · resident', dataThrough: 'Data through', nodes: 'nodes', edges: 'edges', events: 'events',
+    goalNew: 'Set goal', goalProgress: 'Progress', goalDone: 'Done', goalNone: '(no goal)', deadline: 'Deadline', statusActive: 'Active', statusPaused: 'Paused', statusDone: 'Done', companionResident: 'Companion · resident', dataThrough: 'Data through', nodes: 'nodes', edges: 'edges', events: 'events', none: 'none', noProject: '(no project)', hostConnected: 'host connected', truncatedNotice: 'Truncated: snapshot cap {limit} nodes, {omitted} omitted ({parts}). Highest activation, support and time kept.', timelineEmptyTitle: 'No events in this period', timelineEmptyBody: 'The ledger has no records for this project and scope. Choose another project or scope, or open the starmap for compiled memory.', demoHint: 'Want to see the interface without a corpus?', openDemo: 'Open fictional demo data', demoNow: 'This is fictional demo data, not a real database.', returnLive: 'Back to live data',
     starmapTitle: 'Memory starmap', books: 'Memory books', scopeAll: 'All', scopeLabel: 'Scope', channelsTitle: 'Channels', diagnostics: 'Diagnostics', localHost: 'Local · v5.0',
     roleBook_rule: 'Rules', roleBook_soul: 'Soul', roleBook_promise: 'Promises', roleBook_intent: 'Intentions', roleBook_experience: 'Experience', roleBook_ordinary: 'Ordinary',
     slot_chat: 'Chat', slot_search: 'Search', slot_channels: 'Channels', slot_life: 'Life', slot_emotion: 'Emotion', slot_profile: 'Profile versions',
@@ -2665,7 +2662,7 @@ renderCompanion();
 showView(state.view);
 $('scope-all').addEventListener('click', () => { state.agent = null; syncScopeUrl(); reload(); });
 $('project-select').addEventListener('change', (event) => { state.projectId = event.target.value; syncScopeUrl(); reload(); void loadGoals(); });
-$('language-select').addEventListener('change', (event) => { lang = event.target.value; localStorage.setItem(LANG_KEY, lang); applyLanguage(); renderGoals(); if (state.snapshot) applyLoaded(); });
+$('language-select').addEventListener('change', (event) => { lang = ['zh', 'ja', 'en'].includes(event.target.value) ? event.target.value : 'zh'; localStorage.setItem(LANG_KEY, lang); event.target.value = lang; applyLanguage(); renderGoals(); if (state.snapshot) applyLoaded(); });
 $('goal-select').addEventListener('change', (event) => { state.goalActive = event.target.value || null; });
 $('goal-new').addEventListener('click', () => {
   const objective = window.prompt(t('goalNew'));

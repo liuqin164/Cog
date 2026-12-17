@@ -133,14 +133,6 @@ export function classifyAssistantRelation(text: string, role: string = 'assistan
   return 'assistant_response';
 }
 
-export async function classifyTurnRelationHybrid(
-  context: TurnClassificationContext,
-  reviewer?: TurnRelationAdvisoryReviewer,
-  episodeTypes: readonly string[] = DEFAULT_EPISODE_TYPES,
-): Promise<TurnRelationDecision> {
-  return (await classifyTurnRelationHybridTrace(context, reviewer, episodeTypes)).finalDecision;
-}
-
 export async function classifyTurnRelationHybridTrace(
   context: TurnClassificationContext,
   reviewer?: TurnRelationAdvisoryReviewer,

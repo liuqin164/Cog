@@ -15,6 +15,18 @@ import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 const NO_DREAM = { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 };
 
 describe('the companion CLI resolves to the companion database (#277)', () => {
+  test('malformed numeric flags fail with an actionable error', () => {
+    const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
+    for (const [flag, value] of [['--http-port', 'abc'], ['--turns', '0'], ['--tokens', 'x']]) {
+      const dir = makeTempDir('bad-flag-');
+      const result = spawnSync(process.execPath, ['run', cli, 'start', '--data', dir, '--no-terminal', flag, value], {
+        cwd: dir, env: { ...process.env, COGMEM_UPDATE_CHECK: '0' }, encoding: 'utf8', timeout: 15_000,
+      });
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain(`--${flag.slice(2)} must be an integer`);
+    }
+  });
+
   test('the shell writes a config pointing at its own db and exports it to bash', async () => {
     const dir = makeTempDir('cli-config-');
     const shell = makeShell(dir, new ScriptedProvider([{ text: '记下了。', toolCalls: [] }]), { dream: NO_DREAM });

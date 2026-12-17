@@ -117,6 +117,10 @@ describe('web channel plugin (F12)', () => {
       expect(style.status).toBe(200);
       expect(style.headers.get('content-type')).toBe('text/css; charset=utf-8');
       const shellPage = await (await fetch(`${base}/observatory/`)).text();
+      const channelsScript = await (await fetch(`${base}/observatory/channels.js`)).text();
+      expect(channelsScript).toContain('observatory-language');
+      expect(channelsScript).toContain("'チャネル'");
+      expect(channelsScript).toContain("'Channels'");
       expect(shellPage).toContain('id="tab-chat"');
       expect(shellPage).toContain('window.__COGMEM_COMPANION__=');
       expect(shellPage).toContain(join(dataDir, 'observatory-token'));

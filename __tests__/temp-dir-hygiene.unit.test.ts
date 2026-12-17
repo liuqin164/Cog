@@ -110,13 +110,13 @@ test("the temp-root clear leaves a concurrent run's root alone", () => {
   const root = join(repo, '.cogmem', 'tmp', `clear-live-${process.pid}`);
   const liveRoot = join(root, `cogmem-run-${process.pid}`);
   const deadRoot = join(root, 'cogmem-run-99999999');
+  const liveShellRoot = join(root, `companion-run-${process.pid}`);
+  const deadShellRoot = join(root, 'companion-run-99999999');
   const stray = join(root, 'stray');
-  for (const dir of [liveRoot, deadRoot, stray]) mkdirSync(dir, { recursive: true });
+  for (const dir of [liveRoot, deadRoot, liveShellRoot, deadShellRoot, stray]) mkdirSync(dir, { recursive: true });
   try {
-    // This process is alive, so its run root is not garbage; the dead one and the
-    // unrelated entry are.
-    expect(clearProjectTempRoot(repo, root)).toEqual({ cleared: true, entries: 2 });
-    expect(readdirSync(root)).toEqual([`cogmem-run-${process.pid}`]);
+    expect(clearProjectTempRoot(repo, root)).toEqual({ cleared: true, entries: 3 });
+    expect(readdirSync(root).sort()).toEqual([`companion-run-${process.pid}`, `cogmem-run-${process.pid}`].sort());
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

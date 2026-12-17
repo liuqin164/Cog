@@ -235,6 +235,10 @@ HTTP face, `AF_NETLINK` for interface discovery) complete the sandbox. The unit 
 resident, but `StartLimitIntervalSec=300` / `StartLimitBurst=5` stop a deterministic crash loop so
 the last log survives; `doctor` reports a unit that stopped that way instead of calling it healthy.
 
+### Browser backend
+
+The optional browser plugin (`browser_fetch`, `browser_screenshot`) is read-only and defaults to `none`. Choose a backend with `/browser <system|chromium|obscura|none>` inside `cog`, the launcher flag `--browser <backend>`, `COG_BROWSER_BACKEND`, or `<dataDir>/browser.json` (`{"backend":"system","stealth":false}`); `readBrowserConfig` rejects malformed JSON or an unknown backend with `browser_config_invalid` naming the config path, and missing binaries report `browser_backend_unavailable` with the missing backend. `obscura` currently reports unavailable because its fetch adapter is not implemented; `stealth` is fixed off. Browser fetches validate every redirect hop against the same public-address policy as `web_fetch`.
+
 ## 6. Old databases, snapshots and encryption
 
 A database created before 4.0 cannot be opened by this release. It is identified and refused with

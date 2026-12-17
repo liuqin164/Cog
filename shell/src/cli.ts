@@ -51,6 +51,15 @@ function overridesFrom(parsed: ParsedArgs): Partial<ShellConfig> {
 }
 async function main(): Promise<number> {
   const parsed = parseArgs(process.argv.slice(2));
+  for (const [flag, min, max] of [['http-port', 0, 65535], ['turns', 1, Number.MAX_SAFE_INTEGER], ['tokens', 1, Number.MAX_SAFE_INTEGER]] as const) {
+    const raw = parsed.flags.get(flag);
+    if (typeof raw !== 'string') continue;
+    const value = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isInteger(value) || value < min || value > max) {
+      process.stderr.write(`--${flag} must be an integer ${min}-${max}\n`);
+      return 2;
+    }
+  }
   const overrides = overridesFrom(parsed);
   if (parsed.command === 'probe') {
     const config = defaultShellConfig({ ...overrides, dbPath: overrides.dbPath ?? ':memory:' });
