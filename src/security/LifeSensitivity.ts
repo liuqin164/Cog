@@ -1,7 +1,7 @@
 export const LIFE_SENSITIVITY_CATEGORIES = ['health', 'finance', 'id', 'family'] as const;
 export type LifeSensitivityCategory = (typeof LIFE_SENSITIVITY_CATEGORIES)[number];
 
-export const LIFE_SENSITIVITY_TIERS = ['private', 'high'] as const;
+const LIFE_SENSITIVITY_TIERS = ['private', 'high'] as const;
 export type LifeSensitivityTier = 'daily' | (typeof LIFE_SENSITIVITY_TIERS)[number];
 
 export interface LifeSensitivityPattern {
@@ -137,7 +137,7 @@ export function eventLifeSensitivityFindings(event: LifeMarkedEvent): LifeSensit
   return findings && Number(findings.total ?? 0) > 0 ? findings : undefined;
 }
 
-export function eventLifeSensitivityCorrection(event: LifeMarkedEvent): LifeSensitivityCorrection | undefined {
+function eventLifeSensitivityCorrection(event: LifeMarkedEvent): LifeSensitivityCorrection | undefined {
   const correction = metadataOf(event).lifeSensitivityCorrection as LifeSensitivityCorrection | undefined;
   return correction && (correction.tier === 'daily' || correction.tier === 'private' || correction.tier === 'high')
     ? correction

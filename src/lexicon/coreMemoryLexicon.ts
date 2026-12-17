@@ -25,7 +25,7 @@ export type ReferenceSignalKind = 'new_instance_signal' | 'update_instance_signa
 export type BindingReplyIntentKind = 'approved' | 'rejected' | 'entity_selection';
 export type CoreTemporalHint = 'today' | 'this_week' | 'this_month' | 'past_year' | 'around_half_year_ago';
 
-export const ENTITY_TYPE_LEXICON: Record<CoreEntityType, readonly string[]> = {
+const ENTITY_TYPE_LEXICON: Record<CoreEntityType, readonly string[]> = {
   device: [...ZH_ENTITY_TYPE_TERMS.device, ...EN_ENTITY_TYPE_TERMS.device],
   project: [...ZH_ENTITY_TYPE_TERMS.project, ...EN_ENTITY_TYPE_TERMS.project],
   person: [...ZH_ENTITY_TYPE_TERMS.person, ...EN_ENTITY_TYPE_TERMS.person],
@@ -33,7 +33,7 @@ export const ENTITY_TYPE_LEXICON: Record<CoreEntityType, readonly string[]> = {
   issue: [...ZH_ENTITY_TYPE_TERMS.issue, ...EN_ENTITY_TYPE_TERMS.issue]
 } as const;
 
-export const RELATION_PHRASE_MAP = {
+const RELATION_PHRASE_MAP = {
   owns: [...ZH_RELATION_PHRASES.owns, ...EN_RELATION_PHRASES.owns],
   purchased: [...ZH_RELATION_PHRASES.purchased, ...EN_RELATION_PHRASES.purchased],
   has_issue: [...ZH_RELATION_PHRASES.has_issue, ...EN_RELATION_PHRASES.has_issue],
@@ -44,13 +44,13 @@ export const RELATION_PHRASE_MAP = {
   rejected: ['user rejected']
 } as const;
 
-export const REFERENCE_SIGNAL_LEXICON: Record<ReferenceSignalKind, readonly string[]> = {
+const REFERENCE_SIGNAL_LEXICON: Record<ReferenceSignalKind, readonly string[]> = {
   new_instance_signal: [...ZH_REFERENCE_SIGNALS.newInstance, ...EN_REFERENCE_SIGNALS.newInstance],
   update_instance_signal: [...ZH_REFERENCE_SIGNALS.updateInstance, ...EN_REFERENCE_SIGNALS.updateInstance],
   ambiguous_reference_signal: [...ZH_REFERENCE_SIGNALS.ambiguous, ...EN_REFERENCE_SIGNALS.ambiguous]
 } as const;
 
-export const REFERENCE_SYNONYMS = {
+const REFERENCE_SYNONYMS = {
   latest: [...ZH_REFERENCE_SIGNALS.latest, ...EN_REFERENCE_SIGNALS.latest],
   previous: [...ZH_REFERENCE_SIGNALS.previous, ...EN_REFERENCE_SIGNALS.previous]
 } as const;
@@ -61,7 +61,7 @@ export const INTERACTION_EVENT_PREFIX = {
   entitySelection: 'user selected'
 } as const;
 
-export const SHORT_REPLY_BINDING_LEXICON = {
+const SHORT_REPLY_BINDING_LEXICON = {
   approved: [...ZH_SHORT_REPLY_BINDING.approved, ...EN_SHORT_REPLY_BINDING.approved],
   rejected: [...ZH_SHORT_REPLY_BINDING.rejected, ...EN_SHORT_REPLY_BINDING.rejected],
   entitySelection: [
@@ -72,7 +72,7 @@ export const SHORT_REPLY_BINDING_LEXICON = {
   ]
 } as const;
 
-export const PENDING_BINDING_PROMPT_PATTERNS = {
+const PENDING_BINDING_PROMPT_PATTERNS = {
   action: [
     ...ZH_PENDING_PATTERNS.action,
     ...EN_PENDING_PATTERNS.action
@@ -83,12 +83,12 @@ export const PENDING_BINDING_PROMPT_PATTERNS = {
   ]
 } as const;
 
-export const LONG_TERM_MEMORY_SIGNAL_TERMS = [
+const LONG_TERM_MEMORY_SIGNAL_TERMS = [
   ...ZH_LONG_TERM_SIGNAL_TERMS,
   ...EN_LONG_TERM_SIGNAL_TERMS
 ] as const;
 
-export const ISSUE_FAMILY_LEXICON: Record<IssueFamily, { keywords: readonly string[]; negations?: readonly string[] }> = {
+const ISSUE_FAMILY_LEXICON: Record<IssueFamily, { keywords: readonly string[]; negations?: readonly string[] }> = {
   connectivity_issue: {
     keywords: [...ZH_ISSUE_KEYWORDS.connectivity, ...EN_ISSUE_KEYWORDS.connectivity]
   },
@@ -103,7 +103,7 @@ export const ISSUE_FAMILY_LEXICON: Record<IssueFamily, { keywords: readonly stri
   }
 } as const;
 
-export const ISSUE_QUALIFIER_LEXICON = {
+const ISSUE_QUALIFIER_LEXICON = {
   left: [...ZH_ISSUE_QUALIFIERS.left, ...EN_ISSUE_QUALIFIERS.left],
   right: [...ZH_ISSUE_QUALIFIERS.right, ...EN_ISSUE_QUALIFIERS.right]
 } as const;
@@ -211,7 +211,7 @@ export function ownerAssertion(text: string): string {
   return out.join('\n').replace(/^\s*>\s?/gm, '').trim();
 }
 
-export function includesLexiconTerm(text: string, terms: readonly string[]): boolean {
+function includesLexiconTerm(text: string, terms: readonly string[]): boolean {
   return terms.some((term) => text.toLowerCase().includes(term.toLowerCase()));
 }
 
@@ -253,7 +253,7 @@ export function classifyIssueFamilies(text: string): IssueFamily[] {
   return families.length > 0 ? families : [];
 }
 
-export function detectIssueQualifier(text: string): 'left' | 'right' | 'generic' {
+function detectIssueQualifier(text: string): 'left' | 'right' | 'generic' {
   const lowered = text.toLowerCase();
   if (includesLexiconTerm(lowered, ISSUE_QUALIFIER_LEXICON.left)) return 'left';
   if (includesLexiconTerm(lowered, ISSUE_QUALIFIER_LEXICON.right)) return 'right';
@@ -429,7 +429,7 @@ export function isPurchaseSignal(text: string): boolean {
   return includesLexiconTerm(text, RELATION_PHRASE_MAP.purchased);
 }
 
-export function isWorkedOnSignal(text: string): boolean {
+function isWorkedOnSignal(text: string): boolean {
   return includesLexiconTerm(text, RELATION_PHRASE_MAP.worked_on);
 }
 

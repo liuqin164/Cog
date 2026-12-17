@@ -59,7 +59,7 @@ export function contentCueOverlap(query: string, text: string): string[] {
   return contentCues(query).filter((cue) => haystack.includes(cue));
 }
 const FILLER_CHARACTERS_BY_PACK = new WeakMap<readonly string[], Set<string>>();
-export function fillerCharacters(tokens: readonly string[]): Set<string> {
+function fillerCharacters(tokens: readonly string[]): Set<string> {
   let characters = FILLER_CHARACTERS_BY_PACK.get(tokens);
   if (!characters) {
     characters = new Set(tokens.join(''));
@@ -67,7 +67,7 @@ export function fillerCharacters(tokens: readonly string[]): Set<string> {
   }
   return characters;
 }
-export function isFillerProbe(probe: string): boolean {
+function isFillerProbe(probe: string): boolean {
   if (probe.length === 0) return false;
   const tokens = socialTurnResources().fillerTokens;
   let rest = probe;
@@ -213,7 +213,7 @@ export function localDateCue(query: string, options: Pick<AgentRecallQuery, 'now
   }
   return undefined;
 }
-export function padDatePart(value: number): string {
+function padDatePart(value: number): string {
   return pad2(value);
 }
 export function withRedactionMarks(item: AgentRecallItem): AgentRecallItem {

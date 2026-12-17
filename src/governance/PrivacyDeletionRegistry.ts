@@ -38,7 +38,7 @@ const BASELINE_SHARED_CANONICAL = [
 const BASELINE_OPERATIONAL_NON_PERSONAL = [
   'background_jobs','projection_observability_rollups','projection_observability_samples',
 ] as const;
-export const PRIVACY_BASELINE_CLASSIFICATION = explicitClassification(V0_5_BASELINE_TABLES, {
+const PRIVACY_BASELINE_CLASSIFICATION = explicitClassification(V0_5_BASELINE_TABLES, {
   project_owned: BASELINE_PROJECT_OWNED,
   provenance_owned: BASELINE_PROVENANCE_OWNED,
   shared_canonical: BASELINE_SHARED_CANONICAL,

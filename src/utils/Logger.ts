@@ -9,7 +9,7 @@ const LEVEL_PRIORITY: Record<LogLevel, number> = {
   warn: 2,
   error: 3
 };
-export class Logger {
+class Logger {
   private level: LogLevel;
   private prefix: string;
   constructor(options: LoggerOptions) {
@@ -56,7 +56,7 @@ export class Logger {
   }
 }
 let globalLogger: Logger | null = null;
-export function getLogger(prefix?: string, level?: LogLevel): Logger {
+function getLogger(prefix?: string, level?: LogLevel): Logger {
   if (!globalLogger) {
     globalLogger = new Logger({ 
       level: level || 'info',

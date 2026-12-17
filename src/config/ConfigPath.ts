@@ -72,7 +72,7 @@ function readCompanionInstall(env: EnvLike): CompanionInstall | undefined {
   }
 }
 
-export function companionCliConfigPath(env: EnvLike = process.env): string | undefined {
+function companionCliConfigPath(env: EnvLike = process.env): string | undefined {
   const install = readCompanionInstall(env);
   return install ? join(install.dataDir, 'cogmem-cli.toml') : undefined;
 }

@@ -22,19 +22,19 @@ const SUBJECT_FILLER = new Set([
   'the', 'a', 'an', 'for', 'of', 'to', 'and', 'or', 'our', 'its', 'their', 'his', 'her',
 ]);
 
-export function normalizeContentForTopicKey(content: string): string {
+function normalizeContentForTopicKey(content: string): string {
   return content
     .replace(/^(correction|update|updated)\s*[:：]\s*/i, '')
     .replace(/^(更正|纠正|已更新)\s*[:：]\s*/, '')
     .trim();
 }
 
-export function looksLikeCorrection(content: string): boolean {
+function looksLikeCorrection(content: string): boolean {
   return normalizeContentForTopicKey(content) !== content.trim()
     || /now\s+(?:is|scheduled|on)|现在[:：]\s*(?:是|安排在|为)|supersede|取代|替换|改到|改在|改成|调整到|调整为|挪到|推迟到|提前到|换到|换成/iu.test(content);
 }
 
-export function extractTopicKey(view: SupersessionView): string | undefined {
+function extractTopicKey(view: SupersessionView): string | undefined {
   if (view.topicPath) return view.topicPath;
   for (const tag of view.tags ?? []) {
     if (tag.startsWith('topic:')) return tag.slice(6);
@@ -59,7 +59,7 @@ export function extractTopicKey(view: SupersessionView): string | undefined {
   return subject.length >= 2 ? subject.join(' ') : undefined;
 }
 
-export function extractSpeaker(view: SupersessionView): string {
+function extractSpeaker(view: SupersessionView): string {
   if (view.hostId) return view.hostId;
   for (const tag of view.tags ?? []) {
     if (tag.startsWith('agent:')) return tag.slice(6);

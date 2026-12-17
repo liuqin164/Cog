@@ -51,7 +51,7 @@ export type ProcedureErrorCode = (typeof PROCEDURE_ERROR_CODES)[number];
 export const PROCEDURE_ESTABLISHED_SUCCESSES = 2;
 export const PROCEDURE_RECALL_LIMIT = 3;
 export const PROCEDURE_RECALL_MAX = 10;
-export const PROCEDURE_SEMANTIC_POOL = 100;
+const PROCEDURE_SEMANTIC_POOL = 100;
 export const PROCEDURE_DECAY_HALF_LIFE_MS = 90 * 24 * 60 * 60 * 1000;
 export const PROCEDURE_ORIGIN_WEIGHT: Readonly<Record<ProcedureOrigin, number>> = {
   correction: PROCEDURE_ORIGINS.length,

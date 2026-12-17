@@ -1,5 +1,5 @@
 import { logger } from '../utils/Logger.js';
-export class AAAKGenerator {
+class AAAKGenerator {
   async generateSummary(content: string, type: string = 'chat', importance: number = 3): Promise<string> {
     try {
       const summary = this.ruleBasedCompress(content, type, importance);

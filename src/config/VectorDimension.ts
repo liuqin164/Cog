@@ -5,8 +5,8 @@ export interface ConfigDiagnosticLike {
 }
 
 export const DEFAULT_VECTOR_DIMENSION = 384;
-export const HIGH_VECTOR_DIMENSION_THRESHOLD = 2048;
-export const VECTOR_DIMENSION_ESTIMATE_COUNT = 100_000;
+const HIGH_VECTOR_DIMENSION_THRESHOLD = 2048;
+const VECTOR_DIMENSION_ESTIMATE_COUNT = 100_000;
 
 export function parseVectorDimensionValue(
   value: unknown,
@@ -44,14 +44,14 @@ export function addVectorDimensionDiagnostics(
   });
 }
 
-export function vectorDimensionWarningMessage(dimension: number): string {
+function vectorDimensionWarningMessage(dimension: number): string {
   return [
     `High vector dimension ${dimension}: each neuron vector uses ${formatBytes(dimension * 4)} as Float32 data.`,
     `${VECTOR_DIMENSION_ESTIMATE_COUNT.toLocaleString('en-US')} memories need about ${formatBytes(estimateVectorBytes(dimension))} before SQLite/index overhead.`,
   ].join(' ');
 }
 
-export function estimateVectorBytes(
+function estimateVectorBytes(
   dimension: number,
   count = VECTOR_DIMENSION_ESTIMATE_COUNT,
 ): number {

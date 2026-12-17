@@ -32,7 +32,7 @@ export function parseCliArgs(argv: readonly string[], options: CliParseOptions):
     const equals = item.indexOf('=');
     const key = equals === -1 ? item.slice(2) : item.slice(2, equals);
     if (!flags.has(key)) {
-      throw new CliUsageError(`unknown flag --${key}; available: ${[...flags].sort().map((flag) => `--${flag}`).join(', ')}`);
+      throw new CliUsageError(`unknown_flag: unknown flag --${key}; available: ${[...flags].sort().map((flag) => `--${flag}`).join(', ')}`);
     }
     if (equals !== -1) { args[key] = item.slice(equals + 1); continue; }
     const next = rest[index + 1];
@@ -40,7 +40,7 @@ export function parseCliArgs(argv: readonly string[], options: CliParseOptions):
     else { args[key] = next; index += 1; }
   }
   if (options.commands && command && !options.commands.includes(command)) {
-    throw new CliUsageError(`unknown command ${command}; available: ${options.commands.join(', ')}`);
+    throw new CliUsageError(`unknown_command: unknown command ${command}; available: ${options.commands.join(', ')}`);
   }
   return args;
 }

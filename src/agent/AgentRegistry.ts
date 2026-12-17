@@ -8,7 +8,7 @@ export interface RegisteredAgent {
 export interface AgentRegistry {
   list(): RegisteredAgent[];
 }
-export function createAgentRegistry(agents: RegisteredAgent[]): AgentRegistry {
+function createAgentRegistry(agents: RegisteredAgent[]): AgentRegistry {
   const ordered: RegisteredAgent[] = [...agents];
   return {
     list: () => [...ordered],
@@ -52,7 +52,7 @@ export function loadRegisteredAgents(path: string): RegisteredAgent[] | undefine
   }
   return parseAgentRegistry(parsed);
 }
-export function defaultAgentRegistryPath(env: NodeJS.ProcessEnv = process.env): string {
+function defaultAgentRegistryPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(defaultCogmemHome(env), 'agents.json');
 }
 export interface AgentRegistryLookup {

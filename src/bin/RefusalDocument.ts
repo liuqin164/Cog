@@ -9,7 +9,7 @@ export interface RefusalNextStep {
 
 export type RefusalReason = 'unsupported_database_identity' | 'no_upgrade_path';
 
-export const REFUSAL_NEXT_STEPS: Record<RefusalReason, RefusalNextStep[]> = {
+const REFUSAL_NEXT_STEPS: Record<RefusalReason, RefusalNextStep[]> = {
   unsupported_database_identity: [
     {
       id: 'use_new_database',
@@ -38,14 +38,14 @@ export const REFUSAL_NEXT_STEPS: Record<RefusalReason, RefusalNextStep[]> = {
   ],
 };
 
-export function refusalReasonOf(error: unknown): RefusalReason | undefined {
+function refusalReasonOf(error: unknown): RefusalReason | undefined {
   const message = error instanceof Error ? error.message : String(error);
   if (message.startsWith('unsupported_database_identity')) return 'unsupported_database_identity';
   if (message.startsWith('no_upgrade_path')) return 'no_upgrade_path';
   return undefined;
 }
 
-export function refusalDocumentFor(error: unknown, command: string): Record<string, unknown> | undefined {
+function refusalDocumentFor(error: unknown, command: string): Record<string, unknown> | undefined {
   const reason = refusalReasonOf(error);
   if (!reason) return undefined;
   const message = error instanceof Error ? error.message : String(error);

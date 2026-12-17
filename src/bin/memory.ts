@@ -253,14 +253,14 @@ function modeArg(values: Record<string, string | boolean>, key: string): MemoryA
   const raw = stringArg(values, key);
   if (!raw) return undefined;
   if (raw === 'shadow' || raw === 'active') return raw;
-  throw new Error(`--${key} must be shadow or active`);
+  throw new Error(`invalid_${key}: --${key} must be shadow or active.`);
 }
 
 function reviewActionArg(values: Record<string, string | boolean>, key: string): MemoryArgs['reviewAction'] {
   const raw = stringArg(values, key);
   if (!raw) return undefined;
   if (raw === 'approve' || raw === 'reject' || raw === 'defer' || raw === 'supersede' || raw === 'relink') return raw;
-  throw new Error(`--${key} must be one of approve, reject, defer, supersede, relink`);
+  throw new Error(`invalid_${key}: --${key} must be one of approve, reject, defer, supersede, relink.`);
 }
 
 function recallIntentArg(
@@ -270,14 +270,14 @@ function recallIntentArg(
   const raw = stringArg(values, key);
   if (!raw) return undefined;
   if (raw === 'memory_recall' || raw === 'previous_session_summary' || raw === 'forensic_quote' || raw === 'historical_discussion' || raw === 'action_history') return raw;
-  throw new Error(`--${key} must be one of memory_recall, previous_session_summary, forensic_quote, historical_discussion, action_history`);
+  throw new Error(`invalid_${key}: --${key} must be one of memory_recall, previous_session_summary, forensic_quote, historical_discussion, action_history.`);
 }
 
 function orderArg(values: Record<string, string | boolean>, key: string): MemoryArgs['order'] {
   const raw = stringArg(values, key);
   if (!raw) return undefined;
   if (raw === 'asc' || raw === 'desc') return raw;
-  throw new Error(`--${key} must be one of asc, desc`);
+  throw new Error(`invalid_${key}: --${key} must be one of asc, desc.`);
 }
 
 function stringArg(values: Record<string, string | boolean>, key: string): string | undefined {
@@ -289,7 +289,7 @@ function numberArg(values: Record<string, string | boolean>, key: string): numbe
   const raw = stringArg(values, key);
   if (!raw) return undefined;
   const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < 0) throw new Error(`--${key} must be a non-negative number`);
+  if (!Number.isFinite(parsed) || parsed < 0) throw new Error(`invalid_number: --${key} must be a non-negative number.`);
   return parsed;
 }
 
@@ -309,7 +309,7 @@ function candidateStatusArg(
   ) {
     return raw;
   }
-  throw new Error(`--${key} must be one of shadow, candidate, promoted, rejected, needs_confirmation, superseded`);
+  throw new Error(`invalid_${key}: --${key} must be one of shadow, candidate, promoted, rejected, needs_confirmation, superseded.`);
 }
 
 function openKernel(args: MemoryArgs): MemoryKernel {
@@ -326,7 +326,7 @@ function inspectionDbPath(args: MemoryArgs): string {
     configPath: args.configPath ? resolve(args.configPath) : undefined,
     cwd: process.cwd(),
   });
-  if (!loaded.options.dbPath) throw new Error('Cog config does not define core.db_path');
+  if (!loaded.options.dbPath) throw new Error('missing_db_path: Cog config does not define core.db_path.');
   return loaded.options.dbPath;
 }
 
@@ -667,7 +667,7 @@ function runList(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown
 }
 
 function runSearch(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown> {
-  if (!args.query) throw new Error(`Missing --query.\n${usage()}`);
+  if (!args.query) throw new Error(`missing_option: --query is required.\n${usage()}`);
   const events = kernel.searchRawEvents(args.query, {
     projectId: args.projectId,
     workspaceId: args.workspaceId,
@@ -683,7 +683,7 @@ function runSearch(kernel: MemoryKernel, args: MemoryArgs): Record<string, unkno
 }
 
 function runRecall(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown> {
-  if (!args.query) throw new Error(`Missing --query.\n${usage()}`);
+  if (!args.query) throw new Error(`missing_option: --query is required.\n${usage()}`);
   const backend = new KernelAgentMemoryBackend(kernel, {
     binding: kernel.occasionScope.register({ channelId: 'cli', occasion: 'private' }),
   });
@@ -754,12 +754,12 @@ function runBind(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown
 
 function runFrame(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown> {
   if (args.command === 'frame-backfill') {
-    if (!args.projectId) throw new Error(`frame-backfill requires --project.\n${usage()}`);
+    if (!args.projectId) throw new Error(`missing_option: frame-backfill requires --project.\n${usage()}`);
     return kernel.backfillMemoryFrames({ projectId: args.projectId, limit: args.limit, cursor: args.cursor, mode: args.mode });
   }
   if (args.command === 'frame-review') {
     if (!args.nodeId || !args.projectId || !args.actor || !args.reason || !['approve', 'reject'].includes(args.reviewAction ?? '')) {
-      throw new Error(`frame-review requires --id, --project, --action approve|reject, --actor, and --reason.\n${usage()}`);
+      throw new Error(`missing_option: frame-review requires --id, --project, --action approve|reject, --actor, and --reason.\n${usage()}`);
     }
     try {
       return { frameId: args.nodeId, action: args.reviewAction, applied: kernel.reviewMemoryFrame({ frameId: args.nodeId, projectId: args.projectId, action: args.reviewAction as 'approve' | 'reject', actor: args.actor, reason: args.reason }) };
@@ -771,7 +771,7 @@ function runFrame(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknow
       throw error;
     }
   }
-  if (!args.episodeId) throw new Error(`frame requires --episode.\n${usage()}`);
+  if (!args.episodeId) throw new Error(`missing_option: frame requires --episode.\n${usage()}`);
   const frame = kernel.getMemoryFrame(args.episodeId, args.projectId, { includeStaged: args.includeStaged });
   if (frame) return frame as unknown as Record<string, unknown>;
   const staged = args.includeStaged ? undefined : kernel.getMemoryFrame(args.episodeId, args.projectId, { includeStaged: true });
@@ -783,7 +783,7 @@ function runFrame(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknow
 
 function runBeliefHistory(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown> {
   const key = args.key?.trim();
-  if (!key) throw new Error(`belief-history requires --key <canonicalKey>.\n${usage()}`);
+  if (!key) throw new Error(`missing_option: belief-history requires --key <canonicalKey>.\n${usage()}`);
   const history = kernel.beliefStore.getBeliefHistoryForCanonicalKeys([key], {
     projectId: args.projectId,
     includeStatuses: ['active', 'superseded', 'suspect', 'expired', 'revoked'],
@@ -808,58 +808,58 @@ function runBeliefHistory(kernel: MemoryKernel, args: MemoryArgs): Record<string
 
 function runGraphCommand(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown> {
   const projectId = args.projectId;
-  if (!projectId) throw new Error(`Memory Atlas commands require --project.\n${usage()}`);
+  if (!projectId) throw new Error(`missing_project: Memory Atlas commands require --project.\n${usage()}`);
   const options = { projectId, limit: args.limit, includeEvidence: args.includeEvidence,
     evidenceLimit: args.evidenceLimit, now: args.now, localDateNow: args.localDateNow, timeZone: args.timeZone,
     refresh: args.refresh,
     staleOk: true };
   if (args.command === 'graph-reindex') {
-    if (!args.eventId && !args.episodeId) throw new Error(`graph-reindex requires --event or --episode.\n${usage()}`);
-    if (args.eventId && args.episodeId) throw new Error(`graph-reindex accepts exactly one of --event or --episode.\n${usage()}`);
+    if (!args.eventId && !args.episodeId) throw new Error(`missing_option: graph-reindex requires --event or --episode.\n${usage()}`);
+    if (args.eventId && args.episodeId) throw new Error(`invalid_option: graph-reindex accepts exactly one of --event or --episode.\n${usage()}`);
     return kernel.reindexMemoryAtlas({ projectId, eventId: args.eventId, episodeId: args.episodeId }) as unknown as Record<string, unknown>;
   }
   if (args.command === 'graph') return kernel.graphOverview(options) as unknown as Record<string, unknown>;
   if (args.command === 'graph-search') {
-    if (!args.query) throw new Error(`graph-search requires --query.\n${usage()}`);
+    if (!args.query) throw new Error(`missing_option: graph-search requires --query.\n${usage()}`);
     return kernel.graphSearch(args.query, options) as unknown as Record<string, unknown>;
   }
   if (args.command === 'graph-explore') {
-    if (!args.query) throw new Error(`graph-explore requires --query.\n${usage()}`);
+    if (!args.query) throw new Error(`missing_option: graph-explore requires --query.\n${usage()}`);
     return kernel.graphExplore(args.query, options) as unknown as Record<string, unknown>;
   }
   if (args.command === 'graph-plan') {
-    if (!args.query) throw new Error(`graph-plan requires --query.\n${usage()}`);
+    if (!args.query) throw new Error(`missing_option: graph-plan requires --query.\n${usage()}`);
     return kernel.planMemoryQuery(args.query, options) as unknown as Record<string, unknown>;
   }
   if (args.command === 'graph-node') {
-    if (!args.nodeId) throw new Error(`graph-node requires --id.\n${usage()}`);
+    if (!args.nodeId) throw new Error(`missing_option: graph-node requires --id.\n${usage()}`);
     const result = kernel.graphNode(args.nodeId, options);
-    if (!result) throw new Error(`No Memory Atlas node found for ${args.nodeId}`);
+    if (!result) throw new Error(`not_found: No Memory Atlas node found for ${args.nodeId}.`);
     return result as unknown as Record<string, unknown>;
   }
   if (args.command === 'graph-neighbors') {
-    if (!args.nodeId) throw new Error(`graph-neighbors requires --id.\n${usage()}`);
+    if (!args.nodeId) throw new Error(`missing_option: graph-neighbors requires --id.\n${usage()}`);
     return kernel.graphNeighbors(args.nodeId, { ...options, hops: args.hops }) as unknown as Record<string, unknown>;
   }
   if (args.command === 'graph-path') {
-    if (!args.fromId || !args.toId) throw new Error(`graph-path requires --from and --to.\n${usage()}`);
+    if (!args.fromId || !args.toId) throw new Error(`missing_option: graph-path requires --from and --to.\n${usage()}`);
     return kernel.graphPath(args.fromId, args.toId, { ...options, maxHops: args.maxHops }) as unknown as Record<string, unknown>;
   }
-  if (!args.query) throw new Error(`graph-timeline requires --query.\n${usage()}`);
+  if (!args.query) throw new Error(`missing_option: graph-timeline requires --query.\n${usage()}`);
   return kernel.graphTimeline(args.query, options) as unknown as Record<string, unknown>;
 }
 
 function runShow(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown> {
-  if (!args.eventId) throw new Error(`Missing --event.\n${usage()}`);
+  if (!args.eventId) throw new Error(`missing_option: --event is required.\n${usage()}`);
   const beforeCount = args.before ?? 2;
   const afterCount = args.after ?? 2;
   const context = kernel.getEventContext(args.eventId, {
     before: beforeCount,
     after: afterCount,
   });
-  if (!context) throw new Error(`No raw ledger event found for ${args.eventId}`);
+  if (!context) throw new Error(`event_not_found: No raw ledger event found for ${args.eventId}.`);
   if (args.projectId && context.event.projectId !== args.projectId) {
-    throw new Error(`No raw ledger event found for ${args.eventId}`);
+    throw new Error(`event_not_found: No raw ledger event found for ${args.eventId}.`);
   }
   if (eventMemoryExcluded(context.event)) throw new Error('memory_event_excluded: 主人要求不要记住这条内容，原内容已屏蔽；如需恢复请明确说“记回来”。');
   const before = context.before.filter((event) => !eventMemoryExcluded(event));
@@ -898,7 +898,7 @@ function runGovern(kernel: MemoryKernel, args: MemoryArgs): Record<string, unkno
         reviewCommands: reviewCommandsFor(args.projectId ? ` --project ${cliArg(args.projectId)}` : ' --project <projectId>'),
       };
     }
-    throw new Error(`memory govern processes only candidate status; ${args.status} requires "cogmem memory review --id <candidateId> --action <action>"`);
+    throw new Error(`invalid_status: memory govern processes only candidate status; ${args.status} requires "cogmem memory review --id <candidateId> --action <action>".`);
   }
   const result = kernel.promoteDreamCandidates({
     projectId: args.projectId,
@@ -918,11 +918,11 @@ function runGovern(kernel: MemoryKernel, args: MemoryArgs): Record<string, unkno
 }
 
 function runReview(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown> {
-  if (!args.nodeId) throw new Error(`memory review requires --id.\n${usage()}`);
-  if (!args.reviewAction) throw new Error(`memory review requires --action.\n${usage()}`);
-  if (!args.projectId) throw new Error(`memory review requires --project.\n${usage()}`);
-  if (!args.actor) throw new Error(`memory review requires --actor.\n${usage()}`);
-  if (!args.reason) throw new Error(`memory review requires --reason.\n${usage()}`);
+  if (!args.nodeId) throw new Error(`missing_option: memory review requires --id.\n${usage()}`);
+  if (!args.reviewAction) throw new Error(`missing_option: memory review requires --action.\n${usage()}`);
+  if (!args.projectId) throw new Error(`missing_option: memory review requires --project.\n${usage()}`);
+  if (!args.actor) throw new Error(`missing_option: memory review requires --actor.\n${usage()}`);
+  if (!args.reason) throw new Error(`missing_option: memory review requires --reason.\n${usage()}`);
   const result = kernel.reviewDreamCandidate({
     candidateId: args.nodeId,
     projectId: args.projectId,
@@ -1098,8 +1098,8 @@ async function main(): Promise<void> {
   }
   if (!args.command) {
     const given = process.argv.slice(2).find((arg) => !arg.startsWith('-'));
-    if (given) throw new Error(`Unknown memory subcommand: ${given}\n${usage()}`);
-    throw new Error(`cogmem memory needs a subcommand\n${usage()}`);
+    if (given) throw new Error(`unknown_command: Unknown memory subcommand: ${given}\n${usage()}`);
+    throw new Error(`missing_subcommand: cogmem memory needs a subcommand\n${usage()}`);
   }
   if (args.command === 'status' || args.command === 'plan' || args.command === 'candidates') {
     runReadOnlyInspection(args);
@@ -1109,7 +1109,7 @@ async function main(): Promise<void> {
     'recall', 'graph', 'graph-search', 'graph-explore', 'graph-plan', 'graph-timeline'
   ]);
   if (args.dbPath && !args.timeZone && clockSensitiveCommands.has(args.command)) {
-    throw new Error(`${args.command} with --db requires --timezone <IANA> so date recall does not depend on the host environment`);
+    throw new Error(`missing_option: ${args.command} with --db requires --timezone <IANA> so date recall does not depend on the host environment`);
   }
   const kernelArgs: MemoryArgs = { ...args };
   const kernel = openKernel(kernelArgs);

@@ -1,6 +1,6 @@
 import { renameSync, rmSync, writeFileSync } from 'node:fs';
 
-export const CLI_JSON_SCHEMA_VERSION = 'cogmem.cli.v1' as const;
+const CLI_JSON_SCHEMA_VERSION = 'cogmem.cli.v1' as const;
 
 interface QueueCounters {
   candidate?: unknown;

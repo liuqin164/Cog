@@ -7,7 +7,7 @@ import type {
   AgentTurnReceiptAction,
 } from '../agent/AgentMemoryTypes.js';
 
-export const AGENT_TURN_RECEIPT_ACTIONS: readonly AgentTurnReceiptAction[] = ['confirm', 'intention', 'forget'];
+const AGENT_TURN_RECEIPT_ACTIONS: readonly AgentTurnReceiptAction[] = ['confirm', 'intention', 'forget'];
 
 const RECEIPT_LABELS: Record<AgentTurnReceiptAction, string> = {
   confirm: '对',
@@ -39,7 +39,7 @@ function zoneLabel(timeZone: string): string {
   return ZONE_LABELS[timeZone] ?? timeZone;
 }
 
-export function formatReceiptDue(dueAt: number, timeZone: string, japanese = false, english = false): string {
+function formatReceiptDue(dueAt: number, timeZone: string, japanese = false, english = false): string {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     weekday: 'short',
@@ -70,7 +70,7 @@ function bodyOf(receipt: AgentTurnReceipt): string {
   return promise || content;
 }
 
-export function formatAgentTurnReceipt(receipt: AgentTurnReceipt): string {
+function formatAgentTurnReceipt(receipt: AgentTurnReceipt): string {
   const japanese = /[\u3040-\u30ff]/u.test(receipt.content);
   const english = !japanese && !/[\u4e00-\u9fff]/u.test(receipt.content) && /[A-Za-z]/u.test(receipt.content);
   const label = japanese

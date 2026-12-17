@@ -69,7 +69,7 @@ const SCHEMA_SQL = [DERIVATION_TABLE_SQL, ...DERIVATION_INDEX_SQLS]
 
 const ensured = new WeakSet<object>();
 
-export function ensureDerivationSchema(db: Database): void {
+function ensureDerivationSchema(db: Database): void {
   if (ensured.has(db)) return;
   db.exec(SCHEMA_SQL);
   ensured.add(db);

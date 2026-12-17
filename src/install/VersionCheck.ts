@@ -130,7 +130,7 @@ export interface FetchLatestOptions {
   fetchImpl?: typeof fetch;
 }
 
-export async function fetchLatestVersion(options: FetchLatestOptions = {}): Promise<string | undefined> {
+async function fetchLatestVersion(options: FetchLatestOptions = {}): Promise<string | undefined> {
   const registryUrl = (options.registryUrl ?? DEFAULT_UPDATE_REGISTRY).replace(/\/+$/u, '');
   const packageName = options.packageName ?? DEFAULT_NPM_PACKAGE;
   const doFetch = options.fetchImpl ?? fetch;
@@ -217,7 +217,7 @@ export function maybeStartVersionCheck(options: UpdateCheckOptions = {}): { star
   }
 }
 
-export function resolveSiblingBin(name: string): string | undefined {
+function resolveSiblingBin(name: string): string | undefined {
   const binDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'bin');
   const compiled = join(binDir, `${name}.js`);
   if (existsSync(compiled)) return compiled;

@@ -180,4 +180,21 @@ describe('observatory deep views carry three-language chrome', () => {
     }
     expect(channelApp).toContain('data-receipt-action');
   });
+  test('every server-side Chinese dynamic message is mapped by localizeDynamic while stored data stays raw', () => {
+    const routes = readFileSync(join(root, 'src/observatory/routes.ts'), 'utf8');
+    const serverMessages = [...new Set([...routes.matchAll(/message:\s*['"`]([^'"`\n]*[\u4e00-\u9fff][^'"`\n]*)['"`]/gu)].map((match) => match[1]!))].sort();
+    expect(serverMessages).toEqual([
+      '主人要求不要记住这条内容，原内容已屏蔽；如需恢复请明确说“记回来”。',
+      '请在常驻星海操作',
+    ]);
+    const dynamicMap = observatoryApp.slice(observatoryApp.indexOf('function localizeDynamic'), observatoryApp.indexOf('const SERIES_COLORS'));
+    for (const message of serverMessages) {
+      expect(dynamicMap).toContain(message.slice(0, 10));
+    }
+    for (const marker of ['常駐の星海で操作してください', 'Open the resident Star Map to do this', 'オーナーがこの内容を覚えないよう指示しました。原文は伏せられています。戻すには「記回来」と明示してください。', 'The owner asked not to remember this; the content is hidden. Say “記回来” explicitly to restore it.']) {
+      expect(dynamicMap).toContain(marker);
+    }
+    expect(routes).toContain("criteria: String(body.criteria ?? '主人确认完成')");
+    expect(dynamicMap).not.toContain('主人确认完成');
+  });
 });

@@ -41,7 +41,7 @@ interface ParsedArgs {
   values: Record<string, string | boolean>;
 }
 
-export async function runNormalizeTranscript(argv: string[]): Promise<NormalizeTranscriptCliResult | void> {
+async function runNormalizeTranscript(argv: string[]): Promise<NormalizeTranscriptCliResult | void> {
   const args = parseArgs(argv);
   if (args.values.help === true || args.values.h === true) {
     console.log(USAGE);
@@ -122,7 +122,7 @@ function resolveFamily(inputPath: string, familyArg?: string, formatArg?: string
   if (ext === '.jsonl') return 'jsonl_transcript_export';
   if (ext === '.csv') return 'csv_transcript_export';
   if (ext === '.tsv') return 'tsv_transcript_export';
-  throw new Error('Unable to infer transcript family. Pass --family json-array|jsonl|csv|tsv|app-private-mixed-event|jsonl-mixed-event-log.');
+  throw new Error('unknown_family: Unable to infer transcript family. Pass --family json-array|jsonl|csv|tsv|app-private-mixed-event|jsonl-mixed-event-log.');
 }
 
 function normalizeFamilyAlias(value: string): NormalizationFamily {
@@ -145,7 +145,7 @@ function normalizeFamilyAlias(value: string): NormalizationFamily {
   };
   const family = aliases[normalized];
   if (!family) {
-    throw new Error(`Unsupported --family: ${value}`);
+    throw new Error(`unsupported_family: Unsupported --family: ${value}`);
   }
   return family;
 }
@@ -171,7 +171,7 @@ function parseArgs(argv: string[]): ParsedArgs {
 function requireString(args: ParsedArgs, key: string): string {
   const value = args.values[key];
   if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`Missing required --${key}. ${USAGE}`);
+    throw new Error(`missing_option: --${key} is required. ${USAGE}`);
   }
   return value;
 }

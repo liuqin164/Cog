@@ -1,5 +1,5 @@
 import type { MemoryImportanceLevel } from '../types/index.js';
-export const PERMANENT_SIGNALS: readonly RegExp[] = [
+const PERMANENT_SIGNALS: readonly RegExp[] = [
   /永远(记住|不能忘|不要忘|不能违反)/,
   /永久(记住|保留)/,
   /绝对不能/,
@@ -8,7 +8,7 @@ export const PERMANENT_SIGNALS: readonly RegExp[] = [
   /remember permanently/i,
   /core constraint/i
 ];
-export const IMPORTANT_SIGNALS: readonly RegExp[] = [
+const IMPORTANT_SIGNALS: readonly RegExp[] = [
   /这(件事|条|个)?.*(很|非常|相当)?重要/,
   /请记住/,
   /不要忘记/,
