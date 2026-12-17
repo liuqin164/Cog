@@ -83,12 +83,32 @@ describe('the companion CLI resolves to the companion database (#277)', () => {
         env: { ...process.env, COGMEM_UPDATE_CHECK: '0' }, encoding: 'utf8', timeout: 15_000,
       });
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain(`port ${server.port} in use`);
+      expect(result.stderr).toContain(`http_port_in_use: port ${server.port} in use`);
       expect(result.stderr).not.toContain('\n    at ');
     } finally {
       server.stop(true);
     }
   });
+
+  test('a failed occupied port start releases the lock for a later successful start', async () => {
+    const dir = makeTempDir('port-restart-');
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch() { return new Response('busy'); } });
+    const busyPort = server.port!;
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]), {
+      dream: NO_DREAM,
+      http: { enabled: true, port: busyPort, hostname: '127.0.0.1' },
+    });
+    await expect(shell.start()).rejects.toThrow(`http_port_in_use: port ${busyPort} in use`);
+    server.stop(true);
+    const restarted = makeShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]), { dream: NO_DREAM });
+    try {
+      await restarted.start();
+      expect(restarted.state).toBe('IDLE');
+    } finally {
+      server.stop(true);
+      await restarted.stop();
+    }
+  }, 30_000);
 
   test('malformed numeric flags fail with an actionable error', () => {
     const cli = join(import.meta.dir, '..', 'src', 'cli.ts');

@@ -59,7 +59,10 @@ hedges (`可能`, `应该`, `尽量`), habits (`一般`, `通常`, `每次`), th
 future marker), negation (`不会`, `不打算`), wishes (`希望`, `想`) and corrections (`不对，是周四`,
 `我记错了`). A correction revises an earlier fact; it promises nothing, so it earns no reminder.
 A third party's plan without a recipient ("他说他明天要去跑步") is refused; a reported promise to
-the owner is not.
+the owner is not. A future report clause such as `明天我会把X后告诉你` or `发完X跟你说一声` is an
+acknowledgement of the existing task, not a separate reminder; it does not open another promise.
+An earlier restatement of an already-open user promise with the same action and content does not
+create a duplicate unless it explicitly asks to reschedule.
 
 A conditional promise (`收到货以后我马上处理退款`, `等发货后我再联系你`) carries its
 `dueCondition` and no `dueAt`: only the event can start its clock. The soft markers (`稍后`, `尽快`)
@@ -77,7 +80,12 @@ evidence turn to its `sourceRefs`; a recorded artifact may also close it by nami
 event metadata (`completesCommitment`). A **hedged** report (`应该已经发了`, `好像交了`) is ambiguous:
 it closes nothing and earns **one** question, at a natural moment, ever — the `ASKED` row is the
 mark. Completion matching requires shared content cues, so "邮件已经回了" does not close the promise
-about the invoice.
+about the invoice. A report from someone else (`小周说我已经交了`) is not the owner's own
+confirmation and closes nothing. A completion claim dated before the promise was opened (`昨天已经
+交了` for a promise opened today in the project's local calendar) is treated as ambiguous and leaves
+the promise open with a question. A partial-payment report that states the remaining amount and date
+(`剩下的6000下周五前还`) opens a separate user promise for the remainder; it does not silently
+close or rewrite the original promise, and the receipt says the original remains unchanged.
 
 A bare 「做完了」 / 「搞定了」 / 「完成了」 immediately after one reminder (within 24 hours of its
 surface mark) closes that single advertised promise even with no shared cue. If two or more promises
@@ -150,7 +158,7 @@ guarantees is deterministic:
 | `correctContentFromText` | an `UPDATED` row | Apply a plain-chat wording correction when exactly one open promise matches; ambiguous targets are left alone. |
 | `skipOccurrence` | a `SKIPPED` row | Skip one occurrence of a recurring promise and advance to the next; the series stays open. |
 | `changeRecurrenceFromText` | a `SKIPPED` or `CLOSED` row | Apply a plain-chat recurring skip or series cancellation when exactly one series matches. |
-| `rescheduleFromText` | a `RESCHEDULED` row | Pin the one tentative promise that has a lead child when the owner gives a concrete date. |
+| `rescheduleFromText` | a `RESCHEDULED` row | Move an open promise's due instant from owner text (including a reported third-party reschedule) and synchronize its wording with the new time when the match is by content; an ambiguous target is refused. |
 | `cancelMinuteFromText` | a `CLOSED` row | Cancel the one open relative-minute reminder when the owner says not to remind; ambiguous sets are left alone. |
 | `changeLead` | an `UPDATED` row per child | Replace an advance reminder's lead on the owner's explicit instruction; the parent keeps its due and the child moves to parent minus lead. |
 | `resetDue` | an `UPDATED` row per parent and child | Return a promise and its lead to the tentative condition on the owner's instruction. |

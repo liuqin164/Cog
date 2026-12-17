@@ -119,4 +119,3 @@ class Config {
   }
 }
 export const config = new Config();
-export { Config as ConfigClass };

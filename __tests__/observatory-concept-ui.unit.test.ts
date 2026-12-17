@@ -143,6 +143,15 @@ describe('observatory deep views carry three-language chrome', () => {
     expect(observatoryApp).not.toMatch(/text:\s*['"`][^'"`\n]*[\u4e00-\u9fff]/u);
     expect(observatoryApp).not.toMatch(/(?:emptyState|panelHeader|addNotice|showResult)\(\s*['"`][^'"`\n]*[\u4e00-\u9fff]/u);
   });
+  test('static aria labels are driven by the three-language dictionary', () => {
+    expect(observatory).not.toMatch(/aria-label="[^"]*[\u4e00-\u9fff]/u);
+    for (const key of ['navMain', 'navDiagnostics', 'openInspector', 'mapAria', 'navMobile', 'inspectorAria', 'closeInspector', 'openFullMap']) {
+      expect(observatory).toContain(`data-i18n-aria="${key}"`);
+      expect(observatoryApp).toContain(`${key}:`);
+    }
+    expect(observatoryApp).toContain("querySelectorAll('[data-i18n-aria]')");
+    expect(observatoryApp).toContain('setAttribute(\'aria-label\', t(node.dataset.i18nAria))');
+  });
   test('web chat long cards register language refresh hooks for proposal, receipt, emergence and resend labels', () => {
     for (const marker of ['const langHooks', 'function onLang', 'for (const hook of langHooks)', 'プラグイン提案', '認証情報リクエスト', 'ただの予定で、通知不要', '約束の浮上', 'Resend failed', 'Snooze 1 hour']) {
       expect(channelApp).toContain(marker);

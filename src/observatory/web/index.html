@@ -398,7 +398,7 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
       <span id="source-badge" class="badge badge-live"><span class="dot"></span><span id="source-label">live</span></span>
       <span class="meta" id="waterline"></span>
     </div>
-    <nav class="nav" aria-label="主导航">
+    <nav class="nav" aria-label="Main navigation" data-i18n-aria="navMain">
       <div class="nav-group" data-group="chat"><!--ui:tabs:chat--></div>
       <div class="nav-group" data-group="memory"><span class="nav-group-label" data-i18n="memory">记忆</span><!--ui:tabs:memory-->
         <button class="nav-item" id="tab-starmap" role="tab" aria-controls="view-starmap" aria-selected="false" data-i18n="starmapTitle">记忆星图<span class="count" data-i18n="sixRoles">6 类</span></button>
@@ -411,7 +411,7 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
     <div class="sect" data-i18n="books">记忆册</div>
     <div class="books" id="sidebar-books"></div>
     <div class="sect" data-i18n="diagnostics">诊断</div>
-    <nav class="nav" aria-label="诊断">
+    <nav class="nav" aria-label="Diagnostics" data-i18n-aria="navDiagnostics">
       <button class="nav-item" id="tab-timeline" role="tab" aria-controls="view-timeline" aria-selected="false" data-i18n="timeline">时间线</button>
       <button class="nav-item" id="tab-recalls" role="tab" aria-controls="view-recalls" aria-selected="false" data-i18n="recalls">召回检查</button>
       <button class="nav-item" id="tab-round" role="tab" aria-controls="view-round" aria-selected="false" data-i18n="round">本轮记忆</button>
@@ -431,7 +431,7 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
       <div><div class="view-title" id="view-title">星海</div></div>
       <span class="view-note" id="view-note" data-i18n="viewNote">对话、星图、审计与灵魂，在一个外壳里切换</span>
       <div class="spacer"></div>
-      <button class="icon-btn only-mobile" id="insp-toggle" aria-label="打开本轮记忆面板">本轮记忆</button>
+      <button class="icon-btn only-mobile" id="insp-toggle" aria-label="Open this-turn memory panel" data-i18n-aria="openInspector">本轮记忆</button>
     </header>
     <!--ui:views-->
     <section class="view on" id="view-starmap" role="tabpanel" aria-labelledby="tab-starmap">
@@ -448,7 +448,7 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
           <div class="notice hidden" id="truncation-notice"></div>
         </div>
         <div class="map-stage">
-          <canvas id="map" tabindex="0" role="application" aria-label="三维记忆星图。方向键旋转，加号与减号缩放，回车选中屏幕中央最近的节点，Esc 取消选择。"></canvas>
+          <canvas id="map" tabindex="0" role="application" aria-label="3D memory starmap. Arrow keys rotate, plus and minus zoom, Enter selects the nearest node at screen center, Esc cancels selection." data-i18n-aria="mapAria"></canvas>
           <div class="hovercard" id="hovercard" role="presentation"></div>
           <div class="map-card" id="map-card">
             <span class="md-cat" id="map-card-cat"></span>
@@ -466,16 +466,16 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
     <section class="view" id="view-round" role="tabpanel" aria-labelledby="tab-round"></section>
     <section class="view" id="view-credentials" role="tabpanel" aria-labelledby="tab-credentials"></section>
     <section class="view" id="view-health" role="tabpanel" aria-labelledby="tab-health"></section>
-    <nav class="tabbar" aria-label="移动端导航">
+    <nav class="tabbar" aria-label="Mobile navigation" data-i18n-aria="navMobile">
       <div class="tabbar-main"><!--ui:tabbar:chat--><button class="tabbar-group" data-group="memory" data-i18n="memory">记忆</button><button class="tabbar-group" data-group="settings" data-i18n="settings">设置</button></div>
       <div class="tabbar-sub" data-group-panel="memory" hidden><!--ui:tabbar:memory--><button data-view="starmap" data-i18n="starmapTitle">星图</button><button data-view="classification" data-i18n="classification">审计</button></div>
       <div class="tabbar-sub" data-group-panel="settings" hidden><!--ui:tabbar:settings--><button data-view="soul" data-i18n="soul">灵魂</button></div>
     </nav>
   </div>
-  <aside class="insp" id="inspector" aria-label="本轮记忆面板">
-    <button class="insp-close" id="insp-close" aria-label="关闭本轮记忆面板">×</button>
+  <aside class="insp" id="inspector" aria-label="This-turn memory panel" data-i18n-aria="inspectorAria">
+    <button class="insp-close" id="insp-close" aria-label="Close this-turn memory panel" data-i18n-aria="closeInspector">×</button>
     <div class="insp-head"><h2 data-i18n="inspectorTitle">记忆星图 · 缩略</h2><p class="note" data-i18n="inspectorNote">点开进完整星图。亮起的星，是同伴此刻正用着的记忆。</p></div>
-    <div class="mini-map" id="mini-map" role="button" aria-label="打开完整记忆星图" tabindex="0"><canvas id="mini-canvas"></canvas><span class="mm-tag" id="mini-tag"></span></div>
+    <div class="mini-map" id="mini-map" role="button" aria-label="Open full memory starmap" data-i18n-aria="openFullMap" tabindex="0"><canvas id="mini-canvas"></canvas><span class="mm-tag" id="mini-tag"></span></div>
     <div id="panel" aria-live="polite"></div>
   </aside>
 </div>

@@ -74,10 +74,13 @@ function field(value: unknown): string | undefined {
 function readTelegramConfig(dataDir: string): TelegramConfig | undefined {
   const path = join(dataDir, 'telegram-channel.json');
   if (!existsSync(path)) return undefined;
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+  let parsed: Record<string, unknown>;
+  try { parsed = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>; } catch (error) { throw new Error(`invalid_telegram_config: ${path}: ${error instanceof Error ? error.message : String(error)}`); }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`invalid_telegram_config: ${path}: expected an object`);
+  if (parsed.apiBase !== undefined && typeof parsed.apiBase !== 'string') throw new Error(`invalid_telegram_config: ${path}: apiBase must be a string`);
   const credential = field(parsed.credential);
   const ownerId = field(parsed.ownerId);
-  if (ownerId && !credential) throw new Error('invalid_telegram_config: ownerId requires credential');
+  if (ownerId && !credential) throw new Error(`invalid_telegram_config: ${path}: ownerId requires credential`);
   return {
     ...(credential ? { credential } : {}),
     ...(ownerId ? { ownerId } : {}),

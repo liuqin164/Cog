@@ -141,7 +141,7 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
     life: options.life,
     emotion: options.emotion, profile: options.profile, search: options.search,
   });
-  const httpServer = Bun.serve({
+  let httpServer: Bun.Server<undefined>; try { httpServer = Bun.serve({
     port: options.port,
     hostname: options.hostname,
     async fetch(request: Request, server): Promise<Response> {
@@ -172,7 +172,7 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
       }
       return new Response('not_found', { status: 404, headers: { 'cache-control': 'no-store' } });
     },
-  });
+  }); } catch (error) { const message = error instanceof Error ? error.message : String(error); if (/EADDRINUSE|address already in use|Failed to start server|port \d+ in use/iu.test(message)) throw new Error(`http_port_in_use: port ${options.port} in use`); throw error; }
   const actualPort = httpServer.port ?? options.port;
   return {
     baseUrl: `http://${options.hostname}:${actualPort}`,

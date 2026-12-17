@@ -138,7 +138,7 @@ recallDecision=lane=raw_ledger; reason=raw_ledger_only; selected=1
 
 The value is quotable exactly because the block carries the raw turn. "Why do you remember that?" has an answer you can run: `sourceLocator` is a command. `recallDecision` names the lane and why it matched; `/surfacing why` shows the last one read-only.
 
-**Corrections stick.** A fact stated, corrected, then asked about by name is the scenario similarity search fails: the old and the new value look alike. Cog compares same-speaker statements that share a subject phrase inside one project, drops the older one when the newest reads as a correction, and resolves supersession before the candidate list is truncated. The rule is conservative: if the subject phrase does not match, both stay.
+**Corrections stick.** A fact stated, corrected, then asked about by name is the scenario similarity search fails: the old and the new value look alike. Cog compares same-speaker statements that share a subject phrase inside one project, drops the older one when the newest reads as a correction, and resolves supersession before the candidate list is truncated. The rule is conservative: if the subject phrase does not match, both stay. When a corrected place still appears in a reply, the shell's model-facing guard appends a note that the old place is the pre-correction wording and names the current place; this changes only the reply, not raw recall or observatory raw search, whose presentation remains pending a product decision.
 
 | recall path | current value found | superseded value leaked | provenance |
 | --- | --- | --- | --- |

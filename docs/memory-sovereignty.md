@@ -151,6 +151,20 @@ Every field is present on every result; a field that removed nothing is `0`.
 An attempted write during a paused window is not buffered and not written later. The owner's read
 is `status`, which names the pause instant; the shell can show it.
 
+## Exclusion directives (owner "don't remember this")
+
+An explicit exclusion marks the raw event `metadata.memoryExcluded` instead of deleting it. The raw
+ledger row remains (non-delete), and the exclusion is applied to derived surfaces: excluded events
+are omitted from FTS/CJK projections, profile/procedure/commitment/goal/dream inputs, episode
+summaries (redacted), and late-added or stale Atlas episode documents. A late exclusion also clears
+the affected episode's semantic summary and topic path and removes stale Atlas documents; the
+underlying raw history is not rewritten.
+
+Still pending a product decision for Ryu: whether backups and Markdown exports should omit excluded
+raw text, whether `memory status.rawEventCount` should exclude excluded rows, and whether raw recall
+or observatory raw search should continue to present the old corrected turn; the current code keeps
+raw history and raw presentation while derived surfaces filter it.
+
 ## Range deletion policy (frozen)
 
 The window is half-open: `start <= occurredAt < end`.

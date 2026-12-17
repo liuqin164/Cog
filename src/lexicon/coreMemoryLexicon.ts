@@ -55,11 +55,6 @@ export const REFERENCE_SYNONYMS = {
   previous: [...ZH_REFERENCE_SIGNALS.previous, ...EN_REFERENCE_SIGNALS.previous]
 } as const;
 
-export const ENTITY_INSTANCE_SIGNAL_LEXICON = {
-  strongNew: REFERENCE_SIGNAL_LEXICON.new_instance_signal,
-  strongUpdate: REFERENCE_SIGNAL_LEXICON.update_instance_signal
-} as const;
-
 export const INTERACTION_EVENT_PREFIX = {
   approved: 'user approved',
   rejected: 'user rejected',

@@ -27,7 +27,9 @@ describe('facilities section (#593)', () => {
       expect(tail).toContain('surface when due or on the next turn');
       expect(tail).toContain('Do not bring up an open commitment in unrelated turns');
       expect(tail).toContain('When the owner asks to move a due time');
-      expect(tail).toContain('Never repeat a password, one-time code, or API key');
+      expect(tail).toContain('Never repeat a password, one-time code, card number, or API key');
+      expect(tail).toContain('Never ask the owner to resend, repeat, or send a credential or card number again');
+      expect(tail).toContain('do not offer to store it again');
       expect(tail).toContain('Do not claim it was not stored');
       expect(tail).toContain('bash is not approval-gated');
       expect(tail).toContain('Never say an action was done, saved, or scheduled');

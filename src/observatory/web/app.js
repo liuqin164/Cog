@@ -2515,7 +2515,7 @@ const I18N = {
     relationNote: '本视图画 {shown} 条边，账本共 {total} 条。', demoNote: '当前是虚构演示数据，不来自任何真实数据库。', allRoles: '全部',
     noTopicEncoding: '这个项目没有主题节点，所以力导向从项目（{project}）起算。颜色 = 六类角色，点大小 = 连边数、support 与 activation。',
     armEncoding: '力导向团簇 = 帧/图谱关系，颜色 = 六类角色（{arms} 个顶层分组）。点大小 = 连边数、support 与 activation。',
-    links: '连边', evidence: '证据',
+    links: '连边', evidence: '证据', navMain: '主导航', navDiagnostics: '诊断', openInspector: '打开本轮记忆面板', mapAria: '三维记忆星图。方向键旋转，加号与减号缩放，回车选中屏幕中央最近的节点，Esc 取消选择。', navMobile: '移动端导航', inspectorAria: '本轮记忆面板', closeInspector: '关闭本轮记忆面板', openFullMap: '打开完整记忆星图',
   },
   ja: {
     title: 'Cog 記憶観測所', project: 'プロジェクト', language: '言語', goal: '目標', memory: '記憶', settings: '設定',
@@ -2542,7 +2542,7 @@ const I18N = {
     relationNote: 'この表示は {shown} 本の辺を描き、台帳全体は {total} 本です。', demoNote: '現在は架空のデモデータで、実データベースではありません。', allRoles: 'すべて',
     noTopicEncoding: 'このプロジェクトにはトピックノードがないため、力学配置はプロジェクト（{project}）から始まります。色 = 六類の役割、点の大きさ = 辺数、support、activation。',
     armEncoding: '力学クラスタ = フレーム/グラフ関係、色 = 六類の役割（{arms} 個の上位グループ）。点の大きさ = 辺数、support、activation。',
-    links: '辺', evidence: '根拠',
+    links: '辺', evidence: '根拠', navMain: 'メインナビゲーション', navDiagnostics: '診断', openInspector: '今回の記憶パネルを開く', mapAria: '3D 記憶星図。矢印キーで回転、プラスとマイナスで拡大縮小、Enter で中央に最も近いノードを選択、Esc で選択解除。', navMobile: 'モバイルナビゲーション', inspectorAria: '今回の記憶パネル', closeInspector: '今回の記憶パネルを閉じる', openFullMap: '完全な記憶星図を開く',
   },
   en: {
     title: 'Cog Memory Observatory', project: 'Project', language: 'Language', goal: 'Goal', memory: 'Memory', settings: 'Settings',
@@ -2569,7 +2569,7 @@ const I18N = {
     relationNote: 'This view draws {shown} edges; the ledger holds {total}.', demoNote: 'This is fictional demo data, not a real database.', allRoles: 'All',
     noTopicEncoding: 'This project has no topic nodes, so the force layout starts from the project ({project}). Colour = six roles; size = edges, support and activation.',
     armEncoding: 'Force clusters = frame/graph relations; colour = six roles ({arms} top groups). Size = edges, support and activation.',
-    links: 'links', evidence: 'evidence',
+    links: 'links', evidence: 'evidence', navMain: 'Main navigation', navDiagnostics: 'Diagnostics', openInspector: 'Open this-turn memory panel', mapAria: '3D memory starmap. Arrow keys rotate, plus and minus zoom, Enter selects the nearest node at screen center, Esc cancels selection.', navMobile: 'Mobile navigation', inspectorAria: 'This-turn memory panel', closeInspector: 'Close this-turn memory panel', openFullMap: 'Open full memory starmap',
   },
 };
 const LANG_KEY = 'cog-observatory-lang';
@@ -2581,6 +2581,7 @@ function applyLanguage() {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
   document.title = t('title');
   for (const node of document.querySelectorAll('[data-i18n]')) { const label = t(node.dataset.i18n); if (node.childElementCount > 0 && node.firstChild && node.firstChild.nodeType === Node.TEXT_NODE) node.firstChild.textContent = label; else node.textContent = label; }
+  for (const node of document.querySelectorAll('[data-i18n-aria]')) node.setAttribute('aria-label', t(node.dataset.i18nAria));
   const select = $('language-select');
   if (select) select.value = lang;
   for (const role of STAR_ROLES) { role.label = t(`roleLabel_${role.id}`); ROLE_LABEL[role.id] = role.label; }

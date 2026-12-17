@@ -154,11 +154,6 @@ export interface MemoryAnchor {
     version: string;
   };
 }
-export enum BrainMode {
-  FULL = 'FULL',
-  NO_SYNAPSE = 'NO_SYNAPSE',
-  TEXT_ONLY = 'TEXT_ONLY'
-}
 export interface EnergyPropagationResult {
   neuronId: string;
   energy: number;
