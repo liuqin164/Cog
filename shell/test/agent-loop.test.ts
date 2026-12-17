@@ -88,6 +88,27 @@ describe('Pi-aligned loop', () => {
     expect(secondCall.some((message) => message.role === 'user' && message.content === 'change of plan')).toBe(true);
   });
 
+  test('stop steering aborts the running tool and notes no auto state; redirect only steers', async () => {
+    const bus = new EventBus();
+    const provider = new ScriptedProvider([
+      { text: 'working', toolCalls: [{ toolCallId: 'c1', toolName: 'echo', input: {} }] },
+      { text: 'stopped', toolCalls: [] },
+    ]);
+    let runner: AgentRuntime;
+    const invoker = tools({
+      invoke: (name, call, ctx) => new Promise((_, reject) => {
+        ctx.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        queueMicrotask(() => runner.steer('  取消'));
+      }),
+    });
+    runner = runtime(bus, provider, invoker);
+    const summary = await runner.run({ runId: 'r', sessionId: 's', userText: 'start' });
+    expect(summary.toolResults[0]?.isError).toBe(true);
+    const messages = provider.calls[1].messages;
+    expect(messages.some((message) => message.role === 'user' && message.content === '  取消')).toBe(true);
+    expect(messages.some((message) => message.role === 'system' && message.content.includes('No promise or goal progress was auto-recorded'))).toBe(true);
+  });
+
   test('steering injected with no tools still gets a turn before follow-up', async () => {
     const bus = new EventBus();
     const provider = new ScriptedProvider([

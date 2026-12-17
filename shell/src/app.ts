@@ -799,7 +799,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         return live.config.sessionId;
       },
       channel: () => this.currentChannel,
-      paused: () => this.capturePaused, now: () => this.now(),
+      paused: () => this.capturePaused, now: () => this.now(), steeringPending: () => (this.runtimeInstance?.steeringMessages.length ?? 0) > 0,
     }));
     this.host.register(sessionContextPlugin({
       agentId: this.config.agentId,

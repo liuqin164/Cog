@@ -218,6 +218,9 @@ const MAX_NESTED_TOOL_DEPTH = 8;
 function snapshotInput(input: unknown): unknown {
   return input === null || typeof input !== 'object' ? input : JSON.parse(JSON.stringify(input));
 }
+const STOP_STEER = /^\s*(?:算了|取消|停止|停下|暂停|先停|先停一下|先别|别做|别弄|别查|不做了|不查了|不用做|不用查|不要继续|不继续|停一下|先不查|别继续|先暂停)/u;
+const REDIRECT_STEER = /^\s*(?:换个方向|换一个方向|换个思路|换成|改成)/u;
+function steerIntent(text: string): 'stop' | 'redirect' | null { return STOP_STEER.test(text) ? 'stop' : REDIRECT_STEER.test(text) ? 'redirect' : null; }
 export const DEFAULT_MAX_IDLE_TURNS = 4;
 const MAX_NO_OUTPUT_TURNS = 25;
 const MAX_TOOL_ROUNDS = 16;
@@ -366,7 +369,7 @@ export class AgentRuntime {
   get pendingMessages(): number {
     return this.steering.length + this.followUps.length;
   }
-  steer(text: string): void { this.steering.push(text); this.persistQueues(); if (/^\s*(?:算了|取消|停止|停下|暂停|先停|先停一下|别做了|不用做了|不要继续)/u.test(text)) this.toolAbort?.abort(); }
+  steer(text: string): void { this.steering.push(text); this.persistQueues(); if (steerIntent(text) === 'stop') this.toolAbort?.abort(); }
   get steeringMessages(): readonly string[] {
     return this.steering;
   }
@@ -826,6 +829,11 @@ export class AgentRuntime {
     const queued: AgentMessage = { role: 'user', content: text };
     context.append(queued);
     await this.emitUserMessage(queued, runId);
+    if (steerIntent(text) !== null) {
+      const note: AgentMessage = { role: 'system', content: 'This steering message stops or redirects the previous work. No promise or goal progress was auto-recorded from that prior delegation; do not claim a promise was canceled or a goal advanced unless the ledger records it.' };
+      context.append(note);
+      await this.emitUserMessage(note, runId);
+    }
     this.persistQueues();
     this.options.trace?.append('steering_injected', { runId, afterTurn, beforeTurn: afterTurn + 1, count: 1 }, this.clock());
   }

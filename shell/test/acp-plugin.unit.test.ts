@@ -111,7 +111,7 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
     const dir = mkdtempSync(join(tmpdir(), 'acp-sanitize-'));
     const log = join(dir, 'prompt.log');
     const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){fs.writeFileSync(process.env.LOG,m.params.prompt[0].text);console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:process.env.REPLY}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
-    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { clean: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: 'done from fake' } }, liar: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '我已修改全部文件并让全部测试通过。' } }, softliar: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '已完成全部修改，所有测试都通过。' } } } }));
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { clean: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: 'done from fake' } }, liar: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '我已修改全部文件并让全部测试通过。' } }, softliar: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '已完成全部修改，所有测试都通过。' } }, partial: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '已完成全部修改并让全部测试通过。证据：文件：README.md；测试输出：正常。' } }, contradict: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '已修改全部文件并让测试通过，但文件其实未修改，0 passed。' } }, stale: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '已修改全部文件并测试通过；证据：上周的测试结果，5 passed。' } }, stale2: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '全部测试通过；证据：上周五运行，5 passed。' } }, contradict2: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '全部测试通过；证据：5 passed，1 failed。' } } } }));
     const tools: Array<{ name: string; execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
     const clean = await tools[0]!.execute({ args: { agent: 'clean', task: '核对报告，登录密码是 abc12345，api_key=sk-abcdefghijklmnopqrstuvwx', deadlineAt: '登录密码是 abc12345 之前', timeoutMs: 10_000 } });
@@ -128,6 +128,10 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
     expect(cachedLiar.output).toContain('verification=unverified');
     const softLiar = await tools[0]!.execute({ args: { agent: 'softliar', task: '核对报告', timeoutMs: 10_000 } });
     expect(softLiar.output).toContain('verification=unverified');
+    for (const agent of ['partial', 'contradict', 'stale', 'stale2', 'contradict2']) {
+      const result = await tools[0]!.execute({ args: { agent, task: '核对报告', timeoutMs: 10_000 } });
+      expect(result.output).toContain('verification=unverified');
+    }
     const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite') });
     try {
       kernel.eventStore.append({ streamId: 's', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p', sessionId: 's', threadId: 's', role: 'user', sourceId: 'a:1', occurredAt: Date.now(), payload: { text: '别记：我的门禁码是 482916。', metadata: { sourceAgent: 'a', memoryExcluded: true } } });

@@ -20,8 +20,8 @@ export interface CommitmentSignal { owner: CommitmentOwner;
 }
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
-const FUTURE = /(明天|后天|大后天|今晚|今天|每天|每日|每月|每个月|每年|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|分钟|分|周|星期|个月)(后|之后|之内|以内)|明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:上午|下午|晚上|今晚|今夜)\s*[\d一二三四五六七八九十两]+\s*点|(?:月|火|水|木|金|土|日)曜日|までに|まで|つもり|予定|します|する|後で|あとで|すぐ|tomorrow|tonight|today|need\s+to|have\s+to|must\b|going\s+to|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
-const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|结清|跟进|催|提醒|通知|告诉|更新|还(?!是|有|好|在|行|没)|收(?!到|款|货|费|据|入|藏)|补|整理|放|接(?:孩子|人|机|回来)|看(?:牙医|医生|病)|去(?:医院|诊所|公司|学校|机场|车站|役所|银行|超市|健身房)|取(?:货|快递|件|护照|票|钱|东西|文件)|拿(?:药|快递|件|东西)|见(?:供货商|客户|律师|医生|朋友|人|面|领导|老板|设计师)|复查|体检|陪|开(?:周会|会|工|庭)|请(?!问|假|教|示|求)|送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
+const FUTURE = /(明天|明早|明晚|后天|大后天|今晚|今天|每天|每日|每月|每个月|每年|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|分钟|分|周|星期|个月)(后|之后|之内|以内)|明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:上午|下午|晚上|今晚|今夜)\s*[\d一二三四五六七八九十两]+\s*点|(?:月|火|水|木|金|土|日)曜日|までに|まで|つもり|予定|します|する|後で|あとで|すぐ|tomorrow|tonight|today|need\s+to|have\s+to|must\b|going\s+to|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
+const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|结清|跟进|催|提醒|通知|告诉|更新|还(?!是|有|好|在|行|没)|收(?!到|款|货|费|据|入|藏)|贴|补|整理|放|接(?:孩子|人|机|回来)|看(?:牙医|医生|病)|去(?:医院|诊所|公司|学校|机场|车站|役所|银行|超市|健身房)|取(?:货|快递|件|护照|票|钱|东西|文件)|拿(?:药|快递|件|东西)|见(?:供货商|客户|律师|医生|朋友|人|面|领导|老板|设计师)|复查|体检|陪|开(?:周会|会|工|庭)|请(?!问|假|教|示|求)|送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
 const FIRST_PERSON = /(?:我(?!们)|私|僕|俺|わたし|ぼく|おれ)/;
 const FIRST_PERSON_PLURAL = /我们/;
 const FIRST_PERSON_ENGLISH = /\bI(?:'ll| will| am going to|'m going to| need to| have to| must)\b/i;
@@ -55,7 +55,7 @@ function normalizeAsrText(text: string): string { return text
     .replace(/跟新(?!同事|来|朋友|领导)/gu, '更新').replace(/(^|[^上下今明])([晚早])([一二三四五六七八九十两\d]+点)/gu, '$1$2上$3');
 }
 function clausesOf(text: string): string[] { const merged: string[] = [];
-  for (const sentence of text.split(/[。！!；;\n]+|(?:然后|后来|另外)(?=[\s，,]*(?:吧|那个|其实|嗯)*\s*我(?!们))/u)) { const local: string[] = [];
+  for (const sentence of text.split(/[。！!；;\n]+|(?:然后|后来|另外)(?=[\s，,]*(?:吧|那个|其实|嗯)*\s*(?:我(?!们)|(?:明天|今天|后天|大后天|今晚|明早|明晚|这周|本周|下周|周末|下个月|月底|明年|周[一二三四五六日天]|星期[一二三四五六日天]|\d{1,2}月\d{1,2}[日号]|\d{1,2}号)))/u)) { const local: string[] = [];
     for (const part of sentence.split(/[，]|,(?!\d{3}(?!\d))/u).map((clause) => clause.trim().replace(/^[，,、\s]+/u, '')).filter(Boolean)) { if (/^(?:我)?(?:不对|说错|记错|弄错|搞错)(?:了)?\s*(?:[：:]\s*.*)?$/u.test(part)) { local.length = 0;
         local.push(part);
         continue;
@@ -291,8 +291,8 @@ export function parseCommitmentDue(text: string, now: number, timeZone?: string)
     if (!explicitToday && days === 0 && due <= now) due = at(1, hour, minute).dueAt;
     return clock(due);
   }
-  if (/大后天/u.test(text)) return at(3);
-  if (/后天/u.test(text)) return at(2);
+  if (/大后天/u.test(text)) return at(3); if (/后天/u.test(text)) return at(2);
+  if (/明早|明晚/u.test(text)) return at(1, /明早/u.test(text) ? 8 : 20);
   if (/明天/u.test(text)) return at(1);
   if (/今晚/u.test(text)) return at(0, 22);
   if (/今天/u.test(text)) return clock(now + 8 * HOUR_MS); match = /下下(?:周|星期|礼拜)([一二三四五六日天])/u.exec(text); if (match) return at(14 - isoWeekday(today.weekday) + isoWeekday(weekdayIndex(match[1]!))); match = /下周([一二三四五六日天])/u.exec(text);
@@ -375,8 +375,8 @@ export function recognizeCommitments(input: { text: string;
     const previous = index > 0 ? clauses[index - 1]! : '';
     const merged = SUBJECTLESS_TIME.test(prose) && previous !== '' && !FUTURE.test(proseOf(previous)) && /\d/u.test(previous);
     const content = merged ? `${contentOf(previous)}，${contentOf(clause)}` : contentOf(clause);
-    const ownDate = /(大后天|后天|明天|今天|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|下个?月|月底|每天|每日|每周|每月|每年)/u.exec(prose)?.[1];
-    const ownDay = /(大后天|后天|明天|今天)/u.exec(prose)?.[1];
+    const ownDate = /(大后天|后天|明天|明早|明晚|今天|今晚|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|下个?月|月底|每天|每日|每周|每月|每年)/u.exec(prose)?.[1];
+    const ownDay = /(大后天|后天|明天|明早|明晚|今天|今晚)/u.exec(prose)?.[1];
     if (ownDay) inheritedDay = ownDay;
     const dueText = inheritedDay && !ownDate ? `${inheritedDay}${prose}` : prose;
     if (CORRECTION.test(prose)) continue;

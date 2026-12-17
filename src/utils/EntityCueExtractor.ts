@@ -10,7 +10,7 @@ const FREE_BRAND_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
   ['无印良品', /无印良品/u],
 ];
 const FREE_CONTEXT_BRAND_PATTERNS: readonly RegExp[] = [
-  /(?:在|去|逛|从)?\s*([\p{Script=Han}A-Za-z0-9]{2,8}?)(?:买的|买了个|买了|入手|下单|旗舰店)/gu,
+  /(?:在|去|逛|从)\s*([\p{Script=Han}A-Za-z0-9]{2,8}?)(?:买的|买了个|买了|入手|下单|旗舰店)/gu, /(?:^|[，,。；;！？!?\s])([\p{Script=Han}A-Za-z0-9]{2,8}?)买的/gu,
   /([\p{Script=Han}A-Za-z0-9]{2,8}?)的?(?:新款|新品|新系列|新上市)/gu,
   /([\p{Script=Han}A-Za-z0-9]{2,8}?)(?:出了|发布了|上新了)(?:新款|新品)/gu,
 ];
@@ -38,7 +38,7 @@ function extractFreeCueLabels(text: string): string[] {
     const sources = pairs.length > 0 ? pairs.map((pair) => pair.to) : [piece];
     for (const source of sources) {
       for (const [brand, pattern] of FREE_BRAND_PATTERNS) if (pattern.test(source)) out.push(brand);
-      for (const pattern of FREE_CONTEXT_BRAND_PATTERNS) for (const match of source.matchAll(pattern)) { const candidate = (match[1] ?? '').split(FREE_CUE_SPLIT).at(-1)!.replace(/(?:说|讲|提到|听说|觉得|发现|看到|看过|试了|买了|入了|去了|逛了|是从|是在|出了|发布了|上新了|的)$/u, '').trim(); if (candidate.length < 2 || candidate.length > 8 || Object.hasOwn(FREE_CUE_STOP_WORDS, candidate) || FREE_CONTEXT_BRAND_STOP.test(candidate) || FREE_CONTEXT_BRAND_GENERIC.test(candidate) || /(?:我|你|他|她|它|们|的|了|过|着|喜欢|推荐|买|卖|出|发布|上新|刚|看|听|说|想|要|有|在|去|来|到|给|用|穿|吃|喝|觉得|发现|同事|朋友)/u.test(candidate)) continue; out.push(candidate); }
+      for (const pattern of FREE_CONTEXT_BRAND_PATTERNS) for (const match of source.matchAll(pattern)) { const candidate = (match[1] ?? '').split(FREE_CUE_SPLIT).at(-1)!.replace(/(?:说|讲|提到|听说|觉得|发现|看到|看过|试了|买了|入了|去了|逛了|是从|是在|出了|发布了|上新了|的)$/u, '').trim(); if (candidate.length < 2 || candidate.length > 8 || Object.hasOwn(FREE_CUE_STOP_WORDS, candidate) || FREE_CONTEXT_BRAND_STOP.test(candidate) || FREE_CONTEXT_BRAND_GENERIC.test(candidate) || /(?:我|你|他|她|它|们|的|了|过|着|喜欢|推荐|觉得|发现|同事|朋友|刚刚|今年|去年|明年|今天|明天|昨天|周末|现在|最近)/u.test(candidate) || /^(?:看看|听听|想想|说说|试试|买买|搞搞)/u.test(candidate) || /(?:听到|想到|遇到|看到|买到|得到|用到|来到|回到|去到|拿来|出差|上网|网上|想起|听说|说起|谈到|说到|查到|找到|收到|卖到|做到|写完|看完|买完|吃完|上课|下课|下班|上班|出门|回来|出去|进来|进去)/u.test(candidate) || /(?:买|卖|出|看|听|说|想|要|用|穿|吃|喝|做|写|修|改|发布|上新)$/u.test(candidate)) continue; out.push(candidate); }
       for (const match of source.matchAll(FREE_PERSON_PATTERN)) {
         const candidate = match[1] ?? '';
         if (candidate.length < 2 || candidate.length > 3 || FREE_PERSON_PREFIX_STOP.test(candidate) || /^(?:周|星期|礼拜)[一二三四五六日天末]/u.test(candidate) || Object.hasOwn(FREE_CUE_STOP_WORDS, candidate) || /(?:的|了|在|是|有|说|问|去|来|把|让|给|和|跟|与)$/u.test(candidate) || /(?:买|卖|出|看|听|想|要|用|穿|吃|喝|做|写|修|改|发布|上新)$/u.test(candidate)) continue;
