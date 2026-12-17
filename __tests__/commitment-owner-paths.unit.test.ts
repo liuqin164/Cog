@@ -60,14 +60,14 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
-  test('整理好了 closes a matching promise only with 已经 and no hedge, partial, or future wording', () => {
+  test('整理好了 closes a matching promise with 已经 or a bare statement, not hedge, partial, question, or future wording', () => {
     const open = () => {
       const k = kernel();
       record(k, '我答应月底前把夏季花艺课表整理好。', NOW);
       k.commitments.compile({ projectId: PROJECT, now: NOW });
       return k;
     };
-    for (const text of ['夏季花艺课表好像整理好了。', '夏季花艺课表应该整理好了吧。', '夏季花艺课表可能已经整理好了。', '夏季花艺课表已经整理了一半。', '夏季花艺课表整理了一部分。', '明天把夏季花艺课表整理好了发给你。', '等我明天把夏季花艺课表整理好了告诉你。', '如果夏季花艺课表整理好了告诉我。', '夏季花艺课表还没整理好。']) {
+      for (const text of ['夏季花艺课表好像整理好了。', '夏季花艺课表应该整理好了吧。', '夏季花艺课表可能已经整理好了。', '夏季花艺课表已经整理了一半。', '夏季花艺课表整理了一部分。', '明天把夏季花艺课表整理好了发给你。', '等我明天把夏季花艺课表整理好了告诉你。', '如果夏季花艺课表整理好了告诉我。', '夏季花艺课表整理好了吗？', '夏季花艺课表还没整理好。']) {
       const k = open();
       record(k, text, NOW + 30_000);
       k.commitments.compile({ projectId: PROJECT, now: NOW + 40_000 });
@@ -79,6 +79,11 @@ describe('owner commitment paths', () => {
     k.commitments.compile({ projectId: PROJECT, now: NOW + 70_000 });
     expect(k.commitments.list({ projectId: PROJECT, now: NOW + 70_000, limit: 20 }).find((entry) => entry.content.includes('答应') && entry.content.includes('夏季花艺课表'))!.status).toBe('completed');
     k.close();
+    const bare = open();
+    record(bare, '夏季花艺课表整理好了。', NOW + 60_000);
+    bare.commitments.compile({ projectId: PROJECT, now: NOW + 70_000 });
+    expect(bare.commitments.list({ projectId: PROJECT, now: NOW + 70_000, limit: 20 }).find((entry) => entry.content.includes('答应') && entry.content.includes('夏季花艺课表'))!.status).toBe('completed');
+    bare.close();
   });
 
   test('tense ambiguity, partial completion, and rhetorical questions stay honest', () => {
@@ -1462,6 +1467,31 @@ describe('owner commitment paths', () => {
     moved.commitments.compile({ projectId: PROJECT, now: NOW + 1500 });
     expect(moved.commitments.list({ projectId: PROJECT, now: NOW + 1500 })[0]!.dueAt).toBe(NOW + 1000);
     moved.close();
+  });
+
+  test('compound conditions require every part and keep the first satisfaction time', () => {
+    for (const phrase of ['收到货款而且确认地址后我马上发货。', '收到货款并且我确认地址后我马上发货。', '收到货款和确认地址后我马上发货。', '收到货款并确认地址后我马上发货。', '收到货款、确认地址后我马上发货。']) {
+      const k = kernel();
+      record(k, phrase, NOW);
+      k.commitments.compile({ projectId: PROJECT, now: NOW });
+      expect(k.commitments.list({ projectId: PROJECT, now: NOW })[0]!.dueCondition).toContain('收到货款');
+      record(k, '货款到了。', NOW + 1000);
+      k.commitments.compile({ projectId: PROJECT, now: NOW + 1000 });
+      expect(k.commitments.list({ projectId: PROJECT, now: NOW + 1000 })[0]!.status).toBe('pending');
+      record(k, '我已经确认地址了。', NOW + 2000);
+      k.commitments.compile({ projectId: PROJECT, now: NOW + 2000 });
+      const done = k.commitments.list({ projectId: PROJECT, now: NOW + 2000 })[0]!;
+      expect(done.status).toBe('due_soon');
+      expect(done.dueAt).toBe(NOW + 2000);
+      k.close();
+    }
+    const repeated = kernel();
+    record(repeated, '收到货款后我马上发货。', NOW);
+    record(repeated, '货款到了。', NOW + 1000);
+    record(repeated, '货款到了。', NOW + 2000);
+    repeated.commitments.compile({ projectId: PROJECT, now: NOW + 2000 });
+    expect(repeated.commitments.list({ projectId: PROJECT, now: NOW + 2000 })[0]!.dueAt).toBe(NOW + 1000);
+    repeated.close();
   });
 
   test('persona nuances keep meetings, third parties, past changes, and exclusion questions straight', () => {

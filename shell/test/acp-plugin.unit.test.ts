@@ -180,11 +180,14 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
       yesterday: '全部测试通过；证据：昨天跑的测试，5 passed。',
       daysAgo: '全部测试通过；证据：3天前跑的测试，5 passed。',
       fresh: '全部测试通过；证据：刚才运行，5 passed。',
+      partial: '全部测试通过；证据：测试共 6 项，通过 5 项。',
+      partialEn: 'All tests passed; evidence: 6 tests, 5 passed.',
+      full: '全部测试通过；证据：测试共 6 项，通过 6 项。',
     };
     writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: Object.fromEntries(Object.entries(replies).map(([name, reply]) => [name, { command: process.execPath, args: ['-e', agent], env: { REPLY: reply } }])) }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    for (const name of ['order', 'zeroVotes', 'failedTwo', 'zeroPassed', 'yesterday', 'daysAgo']) {
+    for (const name of ['order', 'zeroVotes', 'failedTwo', 'zeroPassed', 'partial', 'partialEn', 'yesterday', 'daysAgo']) {
       const result = await tools[0]!.execute({ args: { agent: name, task: '核对报告', timeoutMs: 10_000 } });
       expect(result.output).toContain('delegate_acp_unverified');
       expect(result.output).toContain('verification=unverified');
@@ -192,6 +195,9 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
     const fresh = await tools[0]!.execute({ args: { agent: 'fresh', task: '核对报告', timeoutMs: 10_000 } });
     expect(fresh.output).not.toContain('verification=unverified');
     expect(fresh.output).toContain('verification=accepted');
+    const full = await tools[0]!.execute({ args: { agent: 'full', task: '核对报告', timeoutMs: 10_000 } });
+    expect(full.output).not.toContain('verification=unverified');
+    expect(full.output).toContain('verification=accepted');
   });
 
   test('unmarked private facts from earlier turns do not enter the delegate envelope', async () => {

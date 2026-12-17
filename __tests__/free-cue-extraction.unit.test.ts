@@ -43,6 +43,14 @@ describe('free statement cue extraction', () => {
     for (const text of ['我在楼下超市买的牛奶。', '这个手机的新款发布了。', '普通品牌的新款。', '在附近小店买的杯子。', '今年出了新款背包。', '看看新款手机怎么样。', '我在北京买的特产。', '我喜欢的新款耳机。', '他买的新款手机。', '同事推荐的新款耳机。', '刚出的新款耳机。', '听到买的新款。', '想到买的新款。', '遇到买的新款。', '买到买的新款。', '出差买的新款。']) expect(extractEntityCues(text)).toEqual([]);
   });
 
+  test('new negative controls stay empty while release phrasing keeps the brand', () => {
+    expect(extractEntityCues('青柚发布的新品。').map((cue) => cue.label)).toEqual(['青柚']);
+    expect(extractEntityCues('听雨发布的新品。').map((cue) => cue.label)).toEqual(['听雨']);
+    expect(extractEntityCues('我平时爱喝云苓白茶，也常买白露的新款花瓶。').map((cue) => cue.label)).toEqual(['白露']);
+    expect(extractEntityCues('我也买听雨的新款茶具。').map((cue) => cue.label)).toEqual(['听雨']);
+    for (const text of ['公司发的新款电脑。', '公开的新品发布会。', '公平的新款分配方案。', '公园里的新款健身器材。', '经理买的新款手机。', '老板买的新款电脑。', '学生买的新款耳机。', '时间安排的新款方案。', '在平台买的新款。', '在公园买的新款。', '在食堂买的新款。', '星期天买的新款。', '月底买的新款。', '和平时一样买的新款。', '办公室里的新款。', '方案里的新款。', '牛奶的新款包装。', '马路的新款路灯。', '夏天的新款裙子。', '关于新款手机的消息。']) expect(extractEntityCues(text)).toEqual([]);
+  });
+
   test('no-suffix brands project to entity facets while generic negations stay empty', () => {
     const kernel = createMemoryKernel({ dbPath: join(makeTempDir('brand-cues-'), 'memory.sqlite'), vectorBackend: 'sqlite-vec' });
     const projectId = 'brand-cues';

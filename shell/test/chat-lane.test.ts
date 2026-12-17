@@ -244,9 +244,9 @@ describe('lane classification of the 2026-12-01 evening script', () => {
     expect(classifyLane('执行')).toBe('work');
     expect(classifyLane('继续', true)).toBe('work');
     expect(classifyLane('继续', false)).toBe('chat');
-    for (const line of ['这几个文档里的说法有点对不上，你帮我理一理，看看哪里有问题，列个清单给我。', '请逐个核对三份合同的日期和金额，把差异和风险汇总给我。', '请逐个核对三份合同的日期。', '请核对这三份合同。']) { expect(isComplexDelegationTask(line)).toBe(true); expect(classifyLane(line)).toBe('work'); }
+    for (const line of ['这几个文档里的说法有点对不上，你帮我理一理，看看哪里有问题，列个清单给我。', '请逐个核对三份合同的日期和金额，把差异和风险汇总给我。', '请逐个核对三份合同的日期。', '请核对这三份合同。', '这批数据需要审计，帮我看看。', '帮我把这批合同审计一下。', '帮我把这几条记录核对一下。', '帮我把每一份文件都核对一下。', '帮我把整份报告仔细看一遍。', '帮我把这几张表格整理一下。']) { expect(isComplexDelegationTask(line)).toBe(true); expect(classifyLane(line)).toBe('work'); }
     expect(isComplexDelegationTask('周五前把三份项目文档的差异清单整理好。')).toBe(false);
-    for (const line of ['帮我查一下合同什么时候到期', '今天有点累，怎么放松', '最近项目有点乱，你怎么看', '帮我读一下 notes.txt']) { expect(isComplexDelegationTask(line)).toBe(false); }
+    for (const line of ['帮我查一下合同什么时候到期', '今天有点累，怎么放松', '最近项目有点乱，你怎么看', '帮我读一下 notes.txt', '帮我把这三份饺子热一下。', '帮我把这三份文件删了。', '帮我把这批合同归档。']) { expect(isComplexDelegationTask(line)).toBe(false); }
   });
 
   test('a work tool attempted in the chat lane is vetoed by the cage', async () => {
