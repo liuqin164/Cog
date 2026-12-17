@@ -34,7 +34,7 @@ export const REMOTE_EMBEDDING_DEFAULTS: Record<Exclude<EmbeddingProviderKind, 'l
 export function embeddingModelsRoot(dataDir: string): string {
   return join(dataDir, 'models');
 }
-export function embeddingModelDir(dataDir: string): string {
+function embeddingModelDir(dataDir: string): string {
   return join(embeddingModelsRoot(dataDir), ...EMBEDDING_MODEL.split('/'));
 }
 export function embeddingModelPresent(dataDir: string): boolean {

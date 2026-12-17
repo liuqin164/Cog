@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeTempDir } from './helpers/tmp.js';
 
@@ -57,6 +57,31 @@ test('invalid option values report a code and a sentence', () => {
   const action = run(['memory', 'list', '--action', 'bogus'], dir);
   expect(action.code).toBe(1);
   expect(firstLine(action.err)).toBe('invalid_action: --action must be one of approve, reject, defer, supersede, relink.');
+});
+
+test('usage-only entrypoints report a readable code and sentence', () => {
+  const dir = makeTempDir('cli-code-usage-');
+  const snapshotMissing = run(['snapshot'], dir);
+  expect(snapshotMissing.code).toBe(1);
+  expect(firstLine(snapshotMissing.err)).toBe('missing_subcommand: cogmem snapshot needs a subcommand.');
+  const snapshotUnknown = run(['snapshot', 'bogus'], dir);
+  expect(snapshotUnknown.code).toBe(1);
+  expect(firstLine(snapshotUnknown.err)).toBe('unknown_command: Unknown snapshot command: bogus.');
+  const db = join(dir, 'memory.db');
+  const backupUnknown = run(['backup', 'bogus', '--db', db], dir);
+  expect(backupUnknown.code).toBe(1);
+  expect(firstLine(backupUnknown.err)).toBe('unknown_command: Unknown backup command: bogus.');
+  mkdirSync(join(dir, '.cogmem'), { recursive: true });
+  writeFileSync(join(dir, '.cogmem', 'config.toml'), '[core]\ndb_path = "memory.db"\n', 'utf8');
+  const backupMissing = run(['backup'], dir);
+  expect(backupMissing.code).toBe(1);
+  expect(firstLine(backupMissing.err)).toBe('missing_subcommand: cogmem backup needs a subcommand.');
+  const episodeUnknown = run(['episode', 'bogus', '--db', db], dir);
+  expect(episodeUnknown.code).toBe(1);
+  expect(firstLine(episodeUnknown.err)).toBe('unknown_command: Unknown episode command: bogus.');
+  const dreamUnknown = run(['dream', 'bogus'], dir);
+  expect(dreamUnknown.code).toBe(1);
+  expect(firstLine(dreamUnknown.err)).toBe('unknown_command: unknown command bogus; available: tick, night, status, retry');
 });
 
 test('transcript family errors carry a code prefix', () => {

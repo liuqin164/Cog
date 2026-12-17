@@ -37,7 +37,7 @@ import {
 } from '../embedding/model.ts';
 import { probeEmbedding, resolveEmbeddingDimensions, type EmbeddingProbeResult } from '../embedding/provider.ts';
 import { writeAtomicFile } from '../upgrade/records.ts';
-export const INSTALL_STEPS = ['preflight', 'place', 'model', 'rhythm', 'resident', 'awake'] as const;
+const INSTALL_STEPS = ['preflight', 'place', 'model', 'rhythm', 'resident', 'awake'] as const;
 export type InstallStepId = (typeof INSTALL_STEPS)[number];
 const STEP_LABELS: Record<InstallStepId, string> = {
   preflight: '预检（系统 / 运行时 / 磁盘 / 端口）',
@@ -991,7 +991,7 @@ export function parseInstallFlags(argv: string[]): InstallFlags {
   if (port !== undefined) flags.httpPort = Number(port);
   return flags;
 }
-export async function runInstallCli(argv: string[], streams?: TerminalStreams): Promise<number> {
+async function runInstallCli(argv: string[], streams?: TerminalStreams): Promise<number> {
   const resolvedStreams = streams ?? { input: process.stdin, output: process.stdout };
   const flags = parseInstallFlags(argv);
   if (flags.help) {

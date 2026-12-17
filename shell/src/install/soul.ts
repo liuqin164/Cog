@@ -24,7 +24,7 @@ export interface SoulRow {
   createdAt: number;
 }
 
-export function openSoulDb(dbPath: string): Database {
+function openSoulDb(dbPath: string): Database {
   const dir = dirname(dbPath);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);

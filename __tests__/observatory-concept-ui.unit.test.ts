@@ -180,6 +180,21 @@ describe('observatory deep views carry three-language chrome', () => {
     }
     expect(channelApp).toContain('data-receipt-action');
   });
+  test('web channel and observatory dynamic chrome stays trilingual without touching stored enums', () => {
+    const channelsScript = readFileSync(join(root, 'src/observatory/web/channels.js'), 'utf8');
+    for (const marker of ['function localizeDynamic', 'function stateLabel', '再送できる未送達メッセージはありません。', 'Reply failed: ', 'stateLabel(status.state)', 'Snoozed "', 'stateLabel(payload.state)']) {
+      expect(channelApp).toContain(marker);
+    }
+    expect(channelApp).not.toContain("IDLE: 'idle'");
+    expect(channelApp).not.toContain('throw new Error(payload.error || payload.text');
+    for (const marker of ['localizeServer', 'ペアリングコードが拒否されました', 'Pairing code refused']) {
+      expect(channelsScript).toContain(marker);
+    }
+    for (const marker of ['content-type must be application/json', '配对码被拒绝', "t('support')"]) {
+      expect(observatoryApp).toContain(marker);
+    }
+    expect(observatoryApp).not.toContain('· support ${num(node.support)}');
+  });
   test('every server-side Chinese dynamic message is mapped by localizeDynamic while stored data stays raw', () => {
     const routes = readFileSync(join(root, 'src/observatory/routes.ts'), 'utf8');
     const serverMessages = [...new Set([...routes.matchAll(/message:\s*['"`]([^'"`\n]*[\u4e00-\u9fff][^'"`\n]*)['"`]/gu)].map((match) => match[1]!))].sort();

@@ -66,7 +66,7 @@ function completedCommitments(input: AwayReportInput): PresenceReport['commitmen
     return [];
   }
 }
-export const AWAY_QUEUE_LIMIT = 50;
+const AWAY_QUEUE_LIMIT = 50;
 export function emergenceLabel(source?: string): string {
   switch (source) {
     case 'commitment': return '承诺到期';

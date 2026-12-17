@@ -30,7 +30,7 @@ export interface DreamResult {
   memoryModelUsed: boolean;
   memoryModelDegraded?: string;
 }
-export class DreamService {
+class DreamService {
   constructor(private readonly options: DreamServiceOptions) {}
   async integrate(localDate: string, dayThreadId: string, now = Date.now()): Promise<DreamResult> {
     const { kernel, backend, agentId, projectId, sessionId } = this.options;

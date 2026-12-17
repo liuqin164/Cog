@@ -65,7 +65,7 @@ function errorResponse(body: string, status: number, headers: Record<string, str
 function defaultWebRoot(): string {
   return fileURLToPath(new URL(SOURCE_LAYOUT ? '../../web-channel/' : '../web-channel/', import.meta.url));
 }
-export class WebChannel {
+class WebChannel {
   private readonly session: ChannelSession;
   private readonly streams = new Set<Stream>();
   private stopped = false;

@@ -315,7 +315,7 @@ export function defaultUpgradeOps(options: DefaultOpsOptions): UpgradeOps {
     },
   };
 }
-export function supervisorTraceFor(dataDir: string): (kind: string, record: Record<string, unknown>) => void {
+function supervisorTraceFor(dataDir: string): (kind: string, record: Record<string, unknown>) => void {
   const trace = new TraceLog(dataDir);
   return (kind, record) => trace.append(kind, record);
 }

@@ -230,7 +230,7 @@ async function emitToolStart(context: ToolCallPipelineContext, call: ToolCall): 
 async function emitToolEnd(context: ToolCallPipelineContext, call: ToolCall, result: ToolResult): Promise<void> {
   await context.bus.emit('tool_execution_end', { type: 'tool_execution_end', toolCallId: call.toolCallId, toolName: call.toolName, result, isError: result.isError }, { runId: context.runId });
 }
-export async function refuseTruncatedCall(context: ToolCallPipelineContext, call: ToolCall): Promise<ToolResult> {
+async function refuseTruncatedCall(context: ToolCallPipelineContext, call: ToolCall): Promise<ToolResult> {
   await emitToolStart(context, call);
   const result: ToolResult = {
     toolCallId: call.toolCallId,

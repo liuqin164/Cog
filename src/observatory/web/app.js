@@ -30,7 +30,7 @@ const locale = () => lang === 'ja' ? 'ja-JP' : lang === 'en' ? 'en-US' : 'zh-CN'
 function localizeDynamic(message) {
   const text = String(message ?? '');
   if (text === '请在常驻星海操作') return L('请在常驻星海操作', '常駐の星海で操作してください', 'Open the resident Star Map to do this');
-  if (text.startsWith('主人要求不要记住这条内容')) return L('主人要求不要记住这条内容，原内容已屏蔽；如需恢复请明确说“记回来”。', 'オーナーがこの内容を覚えないよう指示しました。原文は伏せられています。戻すには「記回来」と明示してください。', 'The owner asked not to remember this; the content is hidden. Say “記回来” explicitly to restore it.');
+  if (text.startsWith('主人要求不要记住这条内容')) return L('主人要求不要记住这条内容，原内容已屏蔽；如需恢复请明确说“记回来”。', 'オーナーがこの内容を覚えないよう指示しました。原文は伏せられています。戻すには「記回来」と明示してください。', 'The owner asked not to remember this; the content is hidden. Say “記回来” explicitly to restore it.'); if (text === 'content-type must be application/json') return L('请求头必须是 application/json', 'Content-Type は application/json である必要があります', 'content-type must be application/json'); if (text === 'no observatory write token: rerun the installer (or create <dataDir>/observatory-token) to enable the soul editor') return L('还没有观测台写入令牌：请重新运行安装程序（或创建 <dataDir>/observatory-token）以启用灵魂编辑器。', '観測台の書き込みトークンがありません：インストーラーを再実行するか <dataDir>/observatory-token を作成してソウル編集を有効にしてください。', 'No observatory write token: rerun the installer (or create <dataDir>/observatory-token) to enable the soul editor.'); if (text === 'pairing code refused') return L('配对码被拒绝', 'ペアリングコードが拒否されました', 'Pairing code refused');
   return text;
 }
 const SERIES_COLORS = ['#e6c26e', '#4fb286', '#6aa8d8', '#e0655f', '#b08fd4', '#8fa3b8', '#d9a441', '#7fc7cf'];
@@ -1497,7 +1497,7 @@ function renderRound() {
         el('b', { text: node.label || node.id }),
         el('span', { class: 'role-tag', style: `color:${colorFor(node)}` }, [el('i'), ROLE_LABEL[roleOf(node)]]),
       ]),
-      el('span', { class: 'm', text: `${stamp(node.occurredAt)} · ${node.type} · support ${num(node.support)}` }),
+      el('span', { class: 'm', text: `${stamp(node.occurredAt)} · ${node.type} · ${t('support')} ${num(node.support)}` }),
     ]);
     button.addEventListener('click', () => open(node, button));
     list.append(button);
@@ -2313,7 +2313,7 @@ function renderMapCard(node, detail) {
   category.textContent = ROLE_LABEL[roleOf(node)];
   category.style.color = colorFor(node);
   $('map-card-title').textContent = node.label || node.id;
-  $('map-card-body').textContent = detail?.summary || `${node.type} · support ${num(node.support)}`;
+  $('map-card-body').textContent = detail?.summary || `${node.type} · ${t('support')} ${num(node.support)}`;
   $('map-card-meta').textContent = `${stamp(node.occurredAt)} · ${node.type} · ${t('links')} ${num(node.degree ?? 0)} · ${t('evidence')} ${num(detail?.evidenceTotal ?? node.evidenceTotal ?? 0)}`;
 }
 function renderHeader() {

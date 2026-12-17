@@ -69,7 +69,7 @@ async function main(): Promise<void> {
         ? { ...kernel.getEpisodeDreamStatus(projectId), staleFrames: kernel.memoryFrameStore.listStaleFrames({ projectId }) }
         : args.command === 'retry'
           ? { retried: kernel.retryFailedEpisodeDreams(projectId), status: kernel.getEpisodeDreamStatus(projectId) }
-          : (() => { throw new Error(usage()); })();
+          : (() => { throw new Error(`unknown_command: Unknown dream command: ${args.command}.\n${usage()}`); })();
     printCliJson(`dream.${args.command}`, result);
   } finally { kernel.close(); }
 }

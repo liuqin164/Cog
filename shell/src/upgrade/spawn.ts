@@ -12,7 +12,7 @@ export interface SpawnSupervisorDeps {
   run: Runner;
   spawnDetached?: (command: string[], options: { cwd: string; env: Record<string, string> }) => number | undefined;
 }
-export function upgradeUnitName(id: string): string {
+function upgradeUnitName(id: string): string {
   return `cogmem-upgrade-${id.replace(/^upgrade-/u, '').slice(0, 20)}`;
 }
 export function systemdStartedThisProcess(env: Record<string, string | undefined> = process.env): boolean {

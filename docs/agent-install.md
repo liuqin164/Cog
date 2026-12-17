@@ -129,7 +129,7 @@ next step.
   and the CLI disagree about where the install lives: stop and report that
   disagreement. Do not create a second config to make the message go away.
 
-If a later data command reports `no_upgrade_path`, the database was created
+If a later data command reports `no_upgrade_path:`, the database was created
 before 4.0 and this release will not upgrade it. Do not import the old database
 file or a snapshot of it: that is the same file and meets the same refusal. The
 supported path is to keep the old install, export its conversations to files,

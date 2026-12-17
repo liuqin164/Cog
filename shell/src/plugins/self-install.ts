@@ -7,8 +7,8 @@ import type { CommandProposal } from '../proposals.ts';
 import { checkPluginSpec } from './load.ts';
 import { readPluginRegistry } from './registry.ts';
 import { RESERVED_BUILTIN_TOOLS, RESERVED_CORE_COMMANDS, RESERVED_PLUGIN_SERVICES, type NativePlugin, type ToolOutcome } from './host.ts';
-export const PLUGIN_WORKSPACE_DIR = 'plugin-workspace';
-export const RESERVED_PLUGIN_NAMES: readonly string[] = [
+const PLUGIN_WORKSPACE_DIR = 'plugin-workspace';
+const RESERVED_PLUGIN_NAMES: readonly string[] = [
   'clock',
   'model-router',
   'provided-model',
@@ -351,7 +351,7 @@ function statusOf(record: TraceRecord): PluginAuditStatus | undefined {
     default: return undefined;
   }
 }
-export function pluginAuditEntries(trace: TraceLog): PluginAuditEntry[] {
+function pluginAuditEntries(trace: TraceLog): PluginAuditEntry[] {
   const entries = new Map<string, PluginAuditEntry>();
   for (const record of trace.read()) {
     const id = typeof record.id === 'string' ? record.id : '';

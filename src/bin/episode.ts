@@ -147,7 +147,7 @@ async function main(): Promise<void> {
       result = kernel.repairEpisode({ operation: 'requeue-dream', projectId: requiredArg(args, 'project'),
         episodeId: requiredArg(args, 'episode'), mode: dreamModeArg(stringArg(args, 'mode')) });
     } else {
-      throw new Error(usage());
+      throw new Error(`unknown_command: Unknown episode command: ${args.command}.\n${usage()}`);
     }
     printCliJson(`episode.${args.command}`, result);
   } finally {

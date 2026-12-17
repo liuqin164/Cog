@@ -94,7 +94,8 @@ async function main(): Promise<void> {
   } finally {
     kernel.close();
   }
-  throw new Error(USAGE);
+  if (!command) throw new Error(`missing_subcommand: cogmem backup needs a subcommand.\n${USAGE}`);
+  throw new Error(`unknown_command: Unknown backup command: ${command}.\n${USAGE}`);
 }
 
 main().catch((error) => {

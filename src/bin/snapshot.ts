@@ -105,7 +105,8 @@ assertCliArgs(process.argv.slice(2), { usage: USAGE, extraFlags: ['config', 'db'
     }
     return;
   }
-  throw new Error(USAGE);
+  if (!command) throw new Error(`missing_subcommand: cogmem snapshot needs a subcommand.\n${USAGE}`);
+  throw new Error(`unknown_command: Unknown snapshot command: ${command}.\n${USAGE}`);
 }
 
 main().catch((error) => {

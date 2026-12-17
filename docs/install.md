@@ -142,6 +142,12 @@ override. `cogmem doctor` is deliberately outside this chain: it resolves the co
 directory from `install.json` (default `~/.cogmem/companion`) and reads the running host's `/health`
 and installation state, so it never opens the database and never picks a second config.
 
+Management CLI option and input errors are printed on stderr as `<code>: <sentence>` — for
+example `unknown_flag: unknown flag --typo; available: ...`, `missing_option: --snap is required.`,
+`unknown_command: Unknown memory subcommand: bogus`, or `missing_config: <path> does not exist.` —
+and exit 1. A missing config at a resolved path is the one plain-sentence error: Missing cogmem
+config at `<path>`. Run `cogmem install` first.
+
 ### The language the social vocabulary speaks
 
 Recall drops small talk before it looks anything up — `thanks so much!`, 「这次谢谢你啦」 — and the

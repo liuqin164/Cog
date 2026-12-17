@@ -2,6 +2,38 @@ const storedLang = localStorage.getItem('cog-observatory-lang');
 let uiLang = ['zh', 'ja', 'en'].includes(storedLang || '') ? storedLang : 'zh';
 if (storedLang !== null && storedLang !== uiLang) localStorage.setItem('cog-observatory-lang', uiLang);
 const T = (zh, ja, en) => uiLang === 'ja' ? ja : uiLang === 'en' ? en : zh;
+function localizeDynamic(message) {
+  const text = String(message ?? '');
+  if (text === '已确认。') return T('已确认。', '確認しました。', 'Confirmed.');
+  if (text === '已作废。') return T('已作废。', '破棄しました。', 'Discarded.');
+  if (text === '已执行。') return T('已执行。', '実行しました。', 'Executed.');
+  if (text === '未执行。') return T('未执行。', '実行しませんでした。', 'Not executed.');
+  if (text === '没有可重发的未送达消息。') return T('没有可重发的未送达消息。', '再送できる未送達メッセージはありません。', 'No undelivered message to resend.');
+  if (text === '没有到期的承诺可以顺延。') return T('没有到期的承诺可以顺延。', '延期できる期限付きの約束はありません。', 'No due promise to snooze.');
+  if (text === '已转为打算，不再提醒。') return T('已转为打算，不再提醒。', '予定として扱い、もう通知しません。', 'Moved to plans; no more reminders.');
+  if (text === '已不记这条。') return T('已不记这条。', 'この内容は覚えません。', 'Not remembering this.');
+  if (text === '已确认承诺') return T('已确认承诺', '約束を確認しました', 'Promise confirmed');
+  if (text.startsWith('已确认承诺：')) { const rest = text.slice('已确认承诺：'.length); return T(`已确认承诺：${rest}`, `約束を確認しました：${rest}`, `Promise confirmed: ${rest}`); }
+  if (text.startsWith('回复失败：')) { const rest = text.slice('回复失败：'.length); return T(`回复失败：${rest}`, `返信失敗：${rest}`, `Reply failed: ${rest}`); }
+  if (text.startsWith('回执处理失败：')) { const rest = text.slice('回执处理失败：'.length); return T(`回执处理失败：${rest}`, `領収書処理失敗：${rest}`, `Receipt handling failed: ${rest}`); }
+  if (text.startsWith('顺延失败：')) { const rest = text.slice('顺延失败：'.length); return T(`顺延失败：${rest}`, `延期失敗：${rest}`, `Snooze failed: ${rest}`); }
+  if (text.startsWith('没找到到期的承诺：')) { const rest = text.slice('没找到到期的承诺：'.length); return T(`没找到到期的承诺：${rest}`, `期限付きの約束が見つかりません：${rest}`, `No due promise found: ${rest}`); }
+  const snoozed = /^已顺延「(.*)」到 (.*)。$/u.exec(text);
+  if (snoozed) return T(`已顺延「${snoozed[1]}」到 ${snoozed[2]}。`, `「${snoozed[1]}」を ${snoozed[2]} に順延しました。`, `Snoozed "${snoozed[1]}" until ${snoozed[2]}.`);
+  const resent = /^已重发未送达消息（(.*)）。$/u.exec(text);
+  if (resent) return T(`已重发未送达消息（${resent[1]}）。`, `未送達メッセージを再送しました（${resent[1]}）。`, `Resent undelivered message (${resent[1]}).`);
+  return text;
+}
+function stateLabel(value) {
+  switch (String(value ?? '').toUpperCase()) {
+    case 'RUNNING': return T('思考中', '考え中', 'Thinking');
+    case 'SUSPENDED': return T('已暂停', '一時停止', 'Suspended');
+    case 'DORMANT': return T('休眠', '休止', 'Dormant');
+    case 'WAKING': return T('唤醒中', '起動中', 'Waking');
+    case 'DREAMING': return T('梦境中', '夢処理中', 'Dreaming');
+    default: return T('在线', 'オンライン', 'Online');
+  }
+}
 const langHooks = [];
 function onLang(fn) { langHooks.push(fn); fn(); }
 const slot = document.getElementById('view-chat');
@@ -136,7 +168,7 @@ function addMessage(role, textContent, prepend, at) {
 }
 
 function addNotice(textContent) {
-  addMessage('notice', textContent);
+  addMessage('notice', localizeDynamic(textContent));
 }
 
 function addProvenance(row, provenance) {
@@ -187,7 +219,7 @@ function showResult(card, textContent, ok) {
     result.classList.add('show', ok ? 'ok' : 'no');
     result.classList.remove(ok ? 'no' : 'ok');
   }
-  result.textContent = textContent;
+  result.textContent = localizeDynamic(textContent);
   result.style.color = ok ? '' : 'var(--warn)';
 }
 
@@ -199,7 +231,7 @@ async function post(path, body) {
     body: JSON.stringify(body),
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || payload.text || `HTTP ${response.status}`);
+  if (!response.ok) throw new Error(localizeDynamic(payload.message || payload.error || payload.text || `HTTP ${response.status}`));
   return payload;
 }
 
@@ -368,7 +400,7 @@ function resendCard(event) {
     button.disabled = true;
     try {
       const result = await post('/channel/web/resend', { id: event.id });
-      card.replaceChildren(el('div', '', result.text));
+      card.replaceChildren(el('div', '', localizeDynamic(result.text)));
       scroll();
     } catch (error) {
       addNotice(T(`重发失败：${error instanceof Error ? error.message : String(error)}`, `再送失敗：${error instanceof Error ? error.message : String(error)}`, `Resend failed: ${error instanceof Error ? error.message : String(error)}`));
@@ -435,7 +467,7 @@ function connect() {
   stream.addEventListener('state', (event) => {
     const payload = JSON.parse(event.data);
     if (typeof payload.failed === 'number') failedInbound = payload.failed;
-    showState(payload.state === 'RUNNING' ? T('思考中','考え中','Thinking') : T('在线','オンライン','Online'));
+    showState(stateLabel(payload.state));
   });
   stream.addEventListener('bye', () => {
     state.textContent = T('渠道已停止','チャネル停止','Channel stopped');
@@ -446,7 +478,7 @@ function connect() {
 function receiptCard(receipt) {
   if (!receipt || typeof receipt.text !== 'string') return;
   const card = el('div', 'notice');
-  const line = el('div', '', receipt.text);
+  const line = el('div', '', localizeDynamic(receipt.text));
   const actions = el('div', '');
   const labels = () => ({ confirm: T('对', 'はい', 'Right'), intention: T('只是打算，不用提醒', 'ただの予定で、通知不要', 'Just a plan, no reminder'), forget: T('别记', '覚えないで', 'Forget') });
   for (const action of receipt.actions || []) {
@@ -461,7 +493,7 @@ function receiptCard(receipt) {
           content: receipt.content,
           dueAt: receipt.dueAt,
         });
-        card.replaceChildren(el('div', '', result.text));
+        card.replaceChildren(el('div', '', localizeDynamic(result.text)));
         scroll();
       } catch (error) {
         addNotice(T(`回执处理失败：${error instanceof Error ? error.message : String(error)}`, `領収書処理失敗：${error instanceof Error ? error.message : String(error)}`, `Receipt handling failed: ${error instanceof Error ? error.message : String(error)}`));
@@ -531,7 +563,7 @@ async function saveToken() {
         body: JSON.stringify({ code: value }),
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok || typeof payload.token !== 'string') throw new Error(payload.message || payload.error || `HTTP ${response.status}`);
+      if (!response.ok || typeof payload.token !== 'string') throw new Error(localizeDynamic(payload.message || payload.error || `HTTP ${response.status}`));
       token = payload.token;
       tokenInput.value = '';
     } catch (error) {
@@ -609,8 +641,7 @@ async function refreshStatus() {
     const body = await response.json();
     const status = body.status;
     if (!status) return;
-    const word = { IDLE: 'idle', RUNNING: 'running', SUSPENDED: 'suspended', DORMANT: 'dormant', WAKING: 'waking', DREAMING: 'dreaming' }[status.state] || status.state.toLowerCase();
-    document.getElementById('state').textContent = word;
+    document.getElementById('state').textContent = stateLabel(status.state);
     turnTokens.textContent = `${T('本回合','今回','This run')} ${status.runTokens} token · ${T('今日','今日','Today')} ${status.dayTokens}`;
     contextUse.textContent = `${T('上下文','コンテキスト','Context')} ${status.contextTokens}/${status.contextSweetSpot}`;
     assignmentLabel.textContent = status.assignment ? `${T('任务','タスク','Task')}：${String(status.assignment.text).slice(0, 40)}${status.assignment.nextStep ? ` · ${String(status.assignment.nextStep).slice(0, 40)}` : ''}` : '';

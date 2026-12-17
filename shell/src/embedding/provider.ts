@@ -15,7 +15,7 @@ export interface ShellEmbeddingProvider extends EmbeddingProvider {
   embedSync?: (text: string) => Float32Array;
   embedSyncDocument?: (text: string) => Float32Array;
 }
-export function readEmbeddingApiKey(dataDir: string): string {
+function readEmbeddingApiKey(dataDir: string): string {
   const path = join(dataDir, 'env');
   if (!existsSync(path)) return '';
   for (const line of readFileSync(path, 'utf8').split('\n')) {

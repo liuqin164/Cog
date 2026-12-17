@@ -401,7 +401,7 @@ function enterTerminal(input: ReadStream, output: WriteStream): void {
   (input as unknown as { setRawMode?(mode: boolean): void }).setRawMode?.(true);
   input.resume();
 }
-export function extractWheel(chunk: string): { stripped: string; wheel: number } {
+function extractWheel(chunk: string): { stripped: string; wheel: number } {
   let wheel = 0;
   const stripped = chunk.replace(/\u001b\[<(\d+);(\d+);(\d+)([Mm])/gu, (_match, button: string) => {
     const code = Number(button) & 0b11000011;
