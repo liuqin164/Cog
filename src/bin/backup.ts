@@ -29,7 +29,7 @@ function parseArgs(argv: string[]): Record<string, string | boolean> {
 
 function requireString(args: Record<string, string | boolean>, key: string): string {
   const value = args[key];
-  if (typeof value !== 'string' || value.length === 0) throw new Error(`Missing required --${key}`);
+  if (typeof value !== 'string' || value.length === 0) throw new Error(`missing_option: --${key} is required.`);
   return value;
 }
 
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
   try {
     if (command === 'snapshot') {
       const manifest = await kernel.backup.snapshot();
-      if (!manifest) throw new Error('No snapshots directory is configured; run with --config or set snapshotsDir in the config.');
+      if (!manifest) throw new Error('missing_snapshots_dir: No snapshots directory is configured; run with --config or set snapshotsDir in the config.');
       printCliJson('backup.snapshot', { snapshot: manifest.snapshot, verification: manifest.verification, counts: manifest.counts }, { outExempt: true });
       return;
     }
@@ -94,7 +94,8 @@ async function main(): Promise<void> {
   } finally {
     kernel.close();
   }
-  throw new Error(USAGE);
+  if (!command) throw new Error(`missing_subcommand: cogmem backup needs a subcommand.\n${USAGE}`);
+  throw new Error(`unknown_command: Unknown backup command: ${command}.\n${USAGE}`);
 }
 
 main().catch((error) => {

@@ -137,7 +137,7 @@ function slug(value: string, fallback: string): string {
   const result = value.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 24);
   return result === '' ? fallback : result;
 }
-export class CredentialVault {
+class CredentialVault {
   readonly path: string;
   constructor(
     dataDir: string,

@@ -98,7 +98,7 @@ function refuseMemoryWrite(path: string, tool: 'write' | 'edit', trace?: TraceLo
 }
 let bwrapProbe: boolean | undefined;
 let sandboxExecProbe: boolean | undefined;
-export function sandboxExecUsable(): boolean { if (sandboxExecProbe !== undefined) return sandboxExecProbe; sandboxExecProbe = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec'); return sandboxExecProbe; }
+function sandboxExecUsable(): boolean { if (sandboxExecProbe !== undefined) return sandboxExecProbe; sandboxExecProbe = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec'); return sandboxExecProbe; }
 export function bashSandboxUsable(): boolean { return process.platform === 'darwin' ? sandboxExecUsable() : bwrapUsable(); }
 export function bwrapUsable(): boolean {
   if (bwrapProbe !== undefined) return bwrapProbe;

@@ -147,7 +147,7 @@ async function main(): Promise<void> {
       result = kernel.repairEpisode({ operation: 'requeue-dream', projectId: requiredArg(args, 'project'),
         episodeId: requiredArg(args, 'episode'), mode: dreamModeArg(stringArg(args, 'mode')) });
     } else {
-      throw new Error(usage());
+      throw new Error(`unknown_command: Unknown episode command: ${args.command}.\n${usage()}`);
     }
     printCliJson(`episode.${args.command}`, result);
   } finally {
@@ -158,7 +158,7 @@ async function main(): Promise<void> {
 async function importJsonl(kernel: MemoryKernel, args: Args) {
   const format = stringArg(args, 'format') || 'jsonl';
   if (format !== 'jsonl' && format !== 'generic-chat') {
-    throw new Error('episode import supports jsonl/generic-chat; use `cogmem import openclaw` or `cogmem import hermes` for source-specific formats');
+    throw new Error('unsupported_format: episode import supports jsonl/generic-chat; use `cogmem import openclaw` or `cogmem import hermes` for source-specific formats');
   }
   const projectId = requiredArg(args, 'project');
   const sessionId = requiredArg(args, 'session');
@@ -229,8 +229,8 @@ async function importJsonl(kernel: MemoryKernel, args: Args) {
     try {
       const message = JSON.parse(rawLine) as Record<string, unknown>;
       const text = typeof message.text === 'string' ? message.text : typeof message.content === 'string' ? message.content : undefined;
-      if (!text) throw new Error(`line ${lineNumber} is missing text/content`);
-      if (text.length > 64_000) throw new Error(`line ${lineNumber} exceeds the 64000 character CLI message limit`);
+      if (!text) throw new Error(`invalid_line: line ${lineNumber} is missing text/content.`);
+      if (text.length > 64_000) throw new Error(`line_too_long: line ${lineNumber} exceeds the 64000 character CLI message limit.`);
       const resolvedSessionId = typeof message.sessionId === 'string' ? message.sessionId : sessionId;
       const role = roleValue(message.role);
       const timestamp = timeValue(message.timestamp);
@@ -299,38 +299,38 @@ function sourcePrefixHash(file: string, lines: number): string {
 }
 
 function stringArg(args: Args, key: string): string | undefined { return typeof args[key] === 'string' && args[key] ? args[key] as string : undefined; }
-function requiredArg(args: Args, key: string): string { const value = stringArg(args, key); if (!value) throw new Error(`--${key} is required`); return value; }
-function numberArg(args: Args, key: string): number | undefined { const value = stringArg(args, key); if (!value) return undefined; const parsed = Number(value); if (!Number.isFinite(parsed)) throw new Error(`--${key} must be numeric`); return parsed; }
+function requiredArg(args: Args, key: string): string { const value = stringArg(args, key); if (!value) throw new Error(`missing_option: --${key} is required.`); return value; }
+function numberArg(args: Args, key: string): number | undefined { const value = stringArg(args, key); if (!value) return undefined; const parsed = Number(value); if (!Number.isFinite(parsed)) throw new Error(`invalid_number: --${key} must be numeric.`); return parsed; }
 function roleArg(value: string | boolean | undefined) { return roleValue(value); }
 function roleValue(value: unknown): 'user' | 'assistant' | 'agent' | 'tool' | 'system' | 'narrator' | 'other' {
   if (value === 'user' || value === 'assistant' || value === 'agent' || value === 'tool' || value === 'system' || value === 'narrator' || value === 'other') return value;
-  throw new Error('role must be user, assistant, agent, tool, system, narrator, or other');
+  throw new Error('invalid_role: role must be user, assistant, agent, tool, system, narrator, or other.');
 }
 function closureModeArg(value?: string): 'soft' | 'hard' | 'manual' | 'batch' {
   if (!value) return 'manual';
   if (value === 'soft' || value === 'hard' || value === 'manual' || value === 'batch') return value;
-  throw new Error('mode must be soft, hard, manual, or batch');
+  throw new Error('invalid_mode: mode must be soft, hard, manual, or batch.');
 }
 function dreamModeArg(value?: string): 'micro' | 'normal' | 'deep' {
   if (!value) return 'normal';
   if (value === 'micro' || value === 'normal' || value === 'deep') return value;
-  throw new Error('mode must be micro, normal, or deep');
+  throw new Error('invalid_mode: mode must be micro, normal, or deep.');
 }
 function statusArg(value?: string): 'open' | 'soft_sealed' | 'sealed' | undefined {
   if (!value) return undefined;
   if (value === 'open' || value === 'soft_sealed' || value === 'sealed') return value;
-  throw new Error('status must be open, soft_sealed, or sealed');
+  throw new Error('invalid_status: status must be open, soft_sealed, or sealed.');
 }
 function episodeTypeArg(value: string | undefined, allowed: readonly string[]): string | undefined {
   if (!value) return undefined;
   if (allowed.includes(value)) return value;
-  throw new Error(`invalid episode type: expected one of ${allowed.join(', ')}`);
+  throw new Error(`invalid_episode_type: expected one of ${allowed.join(', ')}.`);
 }
 function timeValue(value: unknown): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string') { const parsed = Date.parse(value); if (!Number.isNaN(parsed)) return parsed; }
-  throw new Error('timestamp must be a finite number or parseable date');
+  throw new Error('invalid_timestamp: timestamp must be a finite number or parseable date.');
 }
 
 main().catch((error) => {

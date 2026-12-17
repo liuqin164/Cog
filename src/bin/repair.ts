@@ -38,9 +38,9 @@ function dbPathFromArgs(): string {
   const explicit = readArg('--db');
   if (explicit) return explicit;
   const resolution = resolveCogmemConfigPath({ configPath: readArg('--config') });
-  if (resolution.kind === 'missing') throw new Error(`missing config file: ${resolution.path}`);
+  if (resolution.kind === 'missing') throw new Error(`missing_config: ${resolution.path} does not exist.`);
   const dbPath = loadCogmemConfig({ configPath: resolution.path }).options.dbPath;
-  if (!dbPath) throw new Error(`config does not define a database path: ${resolution.path}`);
+  if (!dbPath) throw new Error(`missing_db_path: config does not define a database path: ${resolution.path}`);
   return dbPath;
 }
 
@@ -82,7 +82,7 @@ function main(): void {
   if (command === 'profile') {
     const applyProfile = hasFlag('--apply');
     const projectId = readArg('--project');
-    if (!projectId) throw new Error(`profile repair requires --project.\n${usage()}`);
+    if (!projectId) throw new Error(`missing_option: profile repair requires --project.\n${usage()}`);
     const dbPathForRepair = dbPathFromArgs();
     const kernel = createMemoryKernel({ dbPath: dbPathForRepair, vectorBackend: 'sqlite-vec' });
     try {
@@ -173,7 +173,7 @@ function main(): void {
   }
   const from = readArg('--from');
   const to = readArg('--to');
-  if (from === undefined || !to) throw new Error(`Missing --from or --to.\n${usage()}`);
+  if (from === undefined || !to) throw new Error(`missing_option: --from and --to are required.\n${usage()}`);
   const apply = hasFlag('--apply');
   const dbPath = dbPathFromArgs();
   const db = new Database(dbPath);
@@ -189,11 +189,11 @@ function main(): void {
     if (from === '') {
       for (const projectId of nonEmpty) {
         if (projectId !== to) {
-          throw new Error(`Refusing project-scope repair: database already contains project_id "${projectId}" besides "${to}"; merging the unscoped id into one project would absorb rows that belong to another.`);
+          throw new Error(`project_scope_repair_refused: Refusing project-scope repair: database already contains project_id "${projectId}" besides "${to}"; merging the unscoped id into one project would absorb rows that belong to another.`);
         }
       }
     }
-    if (apply) throw new Error('Refusing project-scope repair: generic project_id rewrites are unsafe; use a schema migration or restore/import into the intended project.');
+    if (apply) throw new Error('project_scope_repair_refused: Refusing project-scope repair: generic project_id rewrites are unsafe; use a schema migration or restore/import into the intended project.');
     const changed = 0;
     const payload = {
       schemaVersion: 'cogmem.cli.v1',

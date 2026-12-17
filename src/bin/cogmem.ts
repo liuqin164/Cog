@@ -81,7 +81,7 @@ async function main(): Promise<void> {
   }
   const entrypoint = COMMANDS[command];
   if (!entrypoint) {
-    console.error(`Unknown cogmem command: ${command}`);
+    console.error(`unknown_command: Unknown cogmem command: ${command}`);
     console.error(usage());
     process.exit(1);
   }

@@ -37,8 +37,8 @@ export function defaultRunner(): Runner {
       });
     });
 }
-export const COMPANION_MEMORY_HIGH = '1536M';
-export const COMPANION_MEMORY_MAX = '2048M';
+const COMPANION_MEMORY_HIGH = '1536M';
+const COMPANION_MEMORY_MAX = '2048M';
 export interface ServiceSpec {
   serviceName: string;
   bunPath: string;
@@ -74,10 +74,10 @@ export function residentArgs(spec: ServiceSpec): string[] {
     '--http-port', String(spec.httpPort),
   ];
 }
-export function systemdUnitPath(spec: ServiceSpec): string {
+function systemdUnitPath(spec: ServiceSpec): string {
   return join(spec.homeDir, '.config', 'systemd', 'user', `${spec.serviceName}.service`);
 }
-export function launchdPlistPath(spec: ServiceSpec): string {
+function launchdPlistPath(spec: ServiceSpec): string {
   return join(spec.homeDir, 'Library', 'LaunchAgents', `${launchdLabel(spec.serviceName)}.plist`);
 }
 export function servicePath(spec: ServiceSpec, platform: Platform): string {

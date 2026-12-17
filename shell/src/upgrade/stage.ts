@@ -16,7 +16,7 @@ export interface StagedTree {
   version: string;
   linkedDeps: string[];
 }
-export class UpgradeStageError extends Error {
+class UpgradeStageError extends Error {
   readonly code: string;
   constructor(code: string, message: string) {
     super(`${code}: ${message}`);

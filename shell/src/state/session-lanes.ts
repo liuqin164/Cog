@@ -31,7 +31,7 @@ export interface ContextMetrics {
   drills: number;
   autoExpands: number;
 }
-export const LANE_LABELS: Record<SessionContextLaneName, string> = {
+const LANE_LABELS: Record<SessionContextLaneName, string> = {
   pinned: '钉死',
   profile: '画像',
   digest: '摘要',

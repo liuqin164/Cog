@@ -24,7 +24,7 @@ assertCliArgs(process.argv.slice(2), {
 const [host, ...rest] = process.argv.slice(2);
 const run = HOSTS[host as keyof typeof HOSTS];
 if (!run) {
-  console.error(`Unknown import host: ${host ?? '(none)'} — use openclaw or hermes.\n${USAGE}`);
+  console.error(`unknown_host: Unknown import host: ${host ?? '(none)'} — use openclaw or hermes.\n${USAGE}`);
   process.exit(1);
 }
 

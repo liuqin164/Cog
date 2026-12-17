@@ -18,7 +18,7 @@ export interface ProviderRetryPolicy {
   maxDelayMs: number;
   maxTotalMs: number;
 }
-export const DEFAULT_PROVIDER_RETRY_POLICY: ProviderRetryPolicy = {
+const DEFAULT_PROVIDER_RETRY_POLICY: ProviderRetryPolicy = {
   maxAttempts: 3,
   baseDelayMs: 1_000,
   maxDelayMs: 8_000,

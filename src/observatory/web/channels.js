@@ -3,7 +3,7 @@ const LANG_KEY = 'cog-observatory-lang';
 const storedLang = localStorage.getItem(LANG_KEY);
 let uiLang = ['zh', 'ja', 'en'].includes(storedLang || '') ? storedLang : 'zh';
 if (storedLang !== null && storedLang !== uiLang) localStorage.setItem(LANG_KEY, uiLang);
-const T = (zh, ja, en) => uiLang === 'ja' ? ja : uiLang === 'en' ? en : zh;
+const T = (zh, ja, en) => uiLang === 'ja' ? ja : uiLang === 'en' ? en : zh; function localizeServer(message) { const text = String(message ?? ''); if (text === '请在常驻星海操作') return T('请在常驻星海操作', '常駐の星海で操作してください', 'Open the resident Star Map to do this'); if (text === 'content-type must be application/json') return T('请求头必须是 application/json', 'Content-Type は application/json である必要があります', 'content-type must be application/json'); if (text === 'no observatory write token: rerun the installer (or create <dataDir>/observatory-token) to enable the soul editor') return T('还没有观测台写入令牌：请重新运行安装程序（或创建 <dataDir>/observatory-token）以启用灵魂编辑器。', '観測台の書き込みトークンがありません：インストーラーを再実行するか <dataDir>/observatory-token を作成してソウル編集を有効にしてください。', 'No observatory write token: rerun the installer (or create <dataDir>/observatory-token) to enable the soul editor.'); if (text === 'pairing code refused') return T('配对码被拒绝', 'ペアリングコードが拒否されました', 'Pairing code refused'); return text; }
 
 const TOKEN_KEY = 'observatory-write-token';
 let token = sessionStorage.getItem(TOKEN_KEY) || '';
@@ -41,7 +41,7 @@ async function api(path, body) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.message || payload.error || `HTTP ${response.status}`);
+  if (!response.ok) throw new Error(localizeServer(payload.message || payload.error || `HTTP ${response.status}`));
   return payload;
 }
 
@@ -81,7 +81,7 @@ function tokenRow() {
       try {
         const response = await fetch('/observatory/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: value }) });
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok || typeof payload.token !== 'string') throw new Error(payload.message || payload.error || `HTTP ${response.status}`);
+        if (!response.ok || typeof payload.token !== 'string') throw new Error(localizeServer(payload.message || payload.error || `HTTP ${response.status}`));
         token = payload.token;
         sessionStorage.setItem(TOKEN_KEY, token);
         error = '';
@@ -111,7 +111,7 @@ function tokenRow() {
 function begin(card) {
   void act(`channels/${card.id}/begin`).then((reply) => {
     if (!reply?.ok) {
-      if (reply?.error) error = reply.error;
+      if (reply?.error) error = localizeServer(reply.error);
       render();
       return;
     }
@@ -123,13 +123,13 @@ function begin(card) {
 function submitForm(card) {
   void act('credentials/submit', { id: form.requestId, values: form.values }).then((saved) => {
     if (!saved?.ok) {
-      if (saved?.error) error = saved.error;
+      if (saved?.error) error = localizeServer(saved.error);
       render();
       return;
     }
     void act(`channels/${card.id}/start`, { ref: saved.ref }).then((started) => {
       if (!started?.ok) {
-        if (started?.error) error = started.error;
+        if (started?.error) error = localizeServer(started.error);
         render();
         return;
       }

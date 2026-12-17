@@ -525,7 +525,7 @@ export function availableCoreCommand(
   if (command.needsMultipleRoutes === true && options.multipleRoutes !== true) return undefined;
   return command;
 }
-export function nearestCommand(name: string): string | undefined {
+function nearestCommand(name: string): string | undefined {
   let best: string | undefined;
   let bestDistance = Infinity;
   for (const command of CORE_COMMANDS) {

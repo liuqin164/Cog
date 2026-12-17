@@ -29,7 +29,7 @@ function parseArgs(argv: string[]): Record<string, string | boolean> {
 function requireString(args: Record<string, string | boolean>, key: string): string {
   const value = args[key];
   if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`Missing required --${key}`);
+    throw new Error(`missing_option: --${key} is required.`);
   }
   return value;
 }
@@ -43,12 +43,12 @@ function optionalPositiveIntegerArg(args: Record<string, string | boolean>, key:
   const value = args[key];
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`--${key} must be a positive integer.`);
+    throw new Error(`invalid_${key}: --${key} must be a positive integer.`);
   }
   const diagnostics: Array<{ severity: 'warning' | 'error'; code: string; message: string }> = [];
   const parsed = parseVectorDimensionValue(value, `--${key}`, diagnostics);
   const error = diagnostics.find((diagnostic) => diagnostic.severity === 'error');
-  if (error || parsed === undefined) throw new Error(error?.message ?? `--${key} must be a positive integer.`);
+  if (error || parsed === undefined) throw new Error(error ? `${error.code}: ${error.message}` : `invalid_${key}: --${key} must be a positive integer.`);
   return parsed;
 }
 
@@ -105,7 +105,8 @@ assertCliArgs(process.argv.slice(2), { usage: USAGE, extraFlags: ['config', 'db'
     }
     return;
   }
-  throw new Error(USAGE);
+  if (!command) throw new Error(`missing_subcommand: cogmem snapshot needs a subcommand.\n${USAGE}`);
+  throw new Error(`unknown_command: Unknown snapshot command: ${command}.\n${USAGE}`);
 }
 
 main().catch((error) => {

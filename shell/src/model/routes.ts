@@ -9,7 +9,7 @@ export interface ModelRoute {
   targetTokens?: number;
 }
 export const BUILTIN_ROUTE_NAME = 'mg';
-export const ROUTES_SCHEMA = 1;
+const ROUTES_SCHEMA = 1;
 interface RoutesFile {
   schema: number;
   active?: string;

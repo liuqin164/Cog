@@ -5,7 +5,7 @@ import type { TraceLog } from '../trace.ts';
 import type { NativePlugin } from './host.ts';
 import { correctCredentialFinding, credentialReplyFor, forgetCredentialsForRedactedText, redactCredentialText, rememberCredentialFindings } from './credential-vault.ts';
 let pendingCorrection: { projectId: string; from: string; to: string } | undefined;
-export const MAX_CAPTURED_TOOL_RESULT_CHARS = 48_000;
+const MAX_CAPTURED_TOOL_RESULT_CHARS = 48_000;
 const MEMORY_REQUEST_RE = /记住|不要忘记|别忘记|remember|don't forget/i;
 const TOOL_REFERENCE_RE = /工具|读取|读到|文件|结果|这条|这个|tool|read|result/i;
 const TOOL_OBSERVATION_PROMOTED_KEY = 'toolObservationPromoted';

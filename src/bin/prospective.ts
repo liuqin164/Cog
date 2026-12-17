@@ -53,10 +53,10 @@ async function main(): Promise<void> {
     const projectId = args.values.get('project')?.[0];
     let result: unknown;
     if (args.command === 'list') {
-      if (!projectId) throw new Error(`--project is required\n${usage()}`);
+      if (!projectId) throw new Error(`missing_option: --project is required.\n${usage()}`);
       result = service.list({ projectId, statuses: args.values.get('status') as ProspectiveMemoryStatus[] | undefined });
     } else if (args.command === 'due') {
-      if (!projectId) throw new Error(`--project is required\n${usage()}`);
+      if (!projectId) throw new Error(`missing_option: --project is required.\n${usage()}`);
       result = service.listDue({ projectId, atTime: numberValue(args.values, 'at') });
     } else if (args.command === 'create') {
       const candidateType = args.values.get('type')?.[0] as ProspectiveMemoryType | undefined;
@@ -64,7 +64,7 @@ async function main(): Promise<void> {
       const title = args.values.get('title')?.[0];
       const evidenceEventIds = args.values.get('evidence') ?? [];
       if (!projectId || !candidateType || !canonicalKey || !title || evidenceEventIds.length === 0) {
-        throw new Error('create requires --project --type --key --title and at least one --evidence');
+        throw new Error('missing_option: create requires --project --type --key --title and at least one --evidence.');
       }
       result = service.propose({
         projectId, candidateType, canonicalKey, title, evidenceEventIds,
@@ -74,20 +74,20 @@ async function main(): Promise<void> {
       });
     } else {
       const candidateId = args.values.get('id')?.[0];
-      if (!candidateId) throw new Error('--id is required');
-      if (!projectId) throw new Error(`--project is required\n${usage()}`);
+      if (!candidateId) throw new Error('missing_option: --id is required.');
+      if (!projectId) throw new Error(`missing_option: --project is required.\n${usage()}`);
       if (args.command === 'confirm') {
         const evidence = args.values.get('evidence')?.[0];
-        if (!evidence) throw new Error('confirm requires --evidence <userEventId>');
+        if (!evidence) throw new Error('missing_option: confirm requires --evidence <userEventId>.');
         result = service.resolve(candidateId, { action: 'confirm', confirmationEvidenceEventId: evidence }, projectId);
       } else if (args.command === 'reject') result = service.resolve(candidateId, { action: 'reject' }, projectId);
       else if (args.command === 'complete') result = service.resolve(candidateId, { action: 'complete' }, projectId);
       else if (args.command === 'expire') result = service.resolve(candidateId, { action: 'expire' }, projectId);
       else if (args.command === 'defer') {
         const deferredUntil = numberValue(args.values, 'until');
-        if (deferredUntil === undefined) throw new Error('defer requires --until <epoch-ms>');
+        if (deferredUntil === undefined) throw new Error('missing_option: defer requires --until <epoch-ms>.');
         result = service.resolve(candidateId, { action: 'defer', deferredUntil }, projectId);
-      } else throw new Error(`unknown prospective command: ${args.command}`);
+      } else throw new Error(`unknown_command: unknown prospective command: ${args.command}.`);
     }
     printCliJson(`prospective.${String(args.command)}`, result);
   } finally {
@@ -99,7 +99,7 @@ function numberValue(values: Map<string, string[]>, key: string): number | undef
   const value = values.get(key)?.[0];
   if (value === undefined) return undefined;
   const parsed = Number(value);
-  if (!Number.isFinite(parsed)) throw new Error(`--${key} must be a finite number`);
+  if (!Number.isFinite(parsed)) throw new Error(`invalid_number: --${key} must be a finite number.`);
   return parsed;
 }
 

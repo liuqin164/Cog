@@ -49,7 +49,7 @@ function shouldForget(record: TraceRecord, start: number, end: number, needles: 
   if (typeof record.at !== 'number' || record.at < start || record.at >= end) return false;
   return Object.entries(record).some(([key, value]) => TEXT_FIELDS.has(key) && typeof value === 'string' && value !== '');
 }
-export const TRACE_MAX_BYTES = 8 * 1024 * 1024;
+const TRACE_MAX_BYTES = 8 * 1024 * 1024;
 export class TraceLog {
   readonly path: string;
   private readonly maxBytes: number;

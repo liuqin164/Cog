@@ -9,7 +9,7 @@ import {
 } from '../observability/SurfacingObservability.js';
 import { assertSupportedDatabase } from '../migrations/v3_7_4/FinalSchema.js';
 
-export const DAILY_TOKEN_LEGACY_NOTE = 'trace predates the route field; attributed to the installed route';
+const DAILY_TOKEN_LEGACY_NOTE = 'trace predates the route field; attributed to the installed route';
 
 export interface DailyReportOptions {
   dataDir: string;

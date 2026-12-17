@@ -4,7 +4,7 @@ import type { NativePlugin } from './host.ts';
 export interface EmergenceConfig {
   limit: number;
 }
-export const FIRST_CLASS_PROACTIVE_SOURCES: readonly SurfacingSource[] = [
+const FIRST_CLASS_PROACTIVE_SOURCES: readonly SurfacingSource[] = [
   'commitment',
   'prospective-memory',
   'wake-intention',

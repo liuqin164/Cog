@@ -25,7 +25,7 @@ export interface ObservatoryRecallDetail extends ObservatoryRecall {
   chainTruncated: boolean;
   chainLimit: number;
 }
-export const RECALL_CHAIN_LIMIT = 32;
+const RECALL_CHAIN_LIMIT = 32;
 interface TraceRow {
   id: string;
   timestamp: number;

@@ -204,7 +204,7 @@ export function reduceMemoryEdges(db: Database, edgeIds: Iterable<string>, now =
   for (const edgeId of new Set(edgeIds)) reduceMemoryEdge(db, edgeId, now);
 }
 
-export function reduceMemoryEdge(db: Database, edgeId: string, now = Date.now()): void {
+function reduceMemoryEdge(db: Database, edgeId: string, now = Date.now()): void {
   const supports = db.prepare(`
     SELECT * FROM memory_edge_supports
     WHERE edge_id=? AND support_status='active'

@@ -118,7 +118,7 @@ export function parseJsonObject(value: string | null | undefined): Record<string
   }
 }
 
-export function parseJsonStringArray(value: string | null | undefined): string[] {
+function parseJsonStringArray(value: string | null | undefined): string[] {
   if (!value) return [];
   try {
     const parsed = JSON.parse(value);

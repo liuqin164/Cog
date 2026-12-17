@@ -76,7 +76,7 @@ A missing `--provider`, `--base-url` or `--model` stops the install before it to
 
 Without a memory model, Cog runs in `rule_only` mode: storing and literal recall work, paraphrases do not, and `cogmem doctor` reports `WARN — installed but degraded` rather than pretending. That is a legal configuration.
 
-What you get is the companion, not a memory library. `cog` attaches to the resident (or starts it) and opens the terminal interface; `cogmem` stays the management CLI (`doctor`, `observatory`, `memory`, `episode`, `dream`, `backup` and the rest). Upgrades are `/upgrade` inside `cog`, not a second command. Both bins live in the same package.
+What you get is the companion, not a memory library. `cog` attaches to the resident (or starts it) and opens the terminal interface; `cogmem` stays the management CLI (`doctor`, `observatory`, `memory`, `episode`, `dream`, `backup` and the rest). Management CLI errors are printed on stderr as `<code>: <sentence>` (for example `unknown_flag: unknown flag --typo; available: ...` or `missing_option: --snap is required.`) and exit 1; a resolved config that is absent stays the plain sentence `Missing cogmem config at <path>. Run cogmem install first.` without a code prefix. Upgrades are `/upgrade` inside `cog`, not a second command. Both bins live in the same package.
 
 ## Start the companion
 

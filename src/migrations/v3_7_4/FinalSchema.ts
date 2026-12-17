@@ -14,7 +14,7 @@ export function createFinalSchema(db: Database): void {
   db.transaction(() => installFinalSchema(db))();
 }
 
-export function finalSchemaIssue(db: Database): string | undefined {
+function finalSchemaIssue(db: Database): string | undefined {
   return multidimensionalMemoryGraph374Issue(db);
 }
 
@@ -67,7 +67,7 @@ function assertSupportedDatabaseOnce(db: Database): void {
   throw new Error(unknownIdentityMessage());
 }
 
-export function assertFinalSchema(db: Database): void {
+function assertFinalSchema(db: Database): void {
   const issue = finalSchemaIssue(db);
   if (issue === undefined) return;
   if (issue.startsWith('trigger_definition:trg_memory_atlas_dirty_')

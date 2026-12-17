@@ -56,7 +56,7 @@ export interface UpgradeOutcome {
   error?: string;
   reportedAt?: number;
 }
-export function upgradeDir(dataDir: string): string {
+function upgradeDir(dataDir: string): string {
   return join(dataDir, 'upgrade');
 }
 export function upgradeRequestPath(dataDir: string): string {
@@ -71,7 +71,7 @@ export function upgradeVersionsDir(dataDir: string): string {
 export function upgradeSupervisorPidPath(dataDir: string): string {
   return join(upgradeDir(dataDir), 'supervisor.pid');
 }
-export function readUpgradeSupervisorPid(dataDir: string): number | undefined {
+function readUpgradeSupervisorPid(dataDir: string): number | undefined {
   if (!existsSync(upgradeSupervisorPidPath(dataDir))) return undefined;
   try {
     const pid = Number.parseInt(readFileSync(upgradeSupervisorPidPath(dataDir), 'utf8').trim(), 10);

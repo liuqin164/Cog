@@ -86,7 +86,7 @@ function inline(text: string, width: number, env: RenderEnv, base: StyleName): R
   }
   return wrapSegments(segments, width);
 }
-export function wrapSegments(segments: Segment[], width: number): Row[] {
+function wrapSegments(segments: Segment[], width: number): Row[] {
   const rows: Row[] = [];
   let current: Row = [];
   let used = 0;

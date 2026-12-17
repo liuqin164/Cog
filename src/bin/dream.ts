@@ -8,7 +8,7 @@ const DREAM_COMMANDS = ['tick', 'night', 'status', 'retry'] as const;
 
 function parseArgs(argv: string[]): Args {
   if (argv.includes('--promote')) {
-    throw new Error('dream tick does not promote; run `cogmem memory govern --project <id>` after the tick');
+    throw new Error('invalid_option: dream tick does not promote; run `cogmem memory govern --project <id>` after the tick.');
   }
   return parseCliArgs(argv, { usage: usage(), commands: DREAM_COMMANDS });
 }
@@ -69,14 +69,14 @@ async function main(): Promise<void> {
         ? { ...kernel.getEpisodeDreamStatus(projectId), staleFrames: kernel.memoryFrameStore.listStaleFrames({ projectId }) }
         : args.command === 'retry'
           ? { retried: kernel.retryFailedEpisodeDreams(projectId), status: kernel.getEpisodeDreamStatus(projectId) }
-          : (() => { throw new Error(usage()); })();
+          : (() => { throw new Error(`unknown_command: Unknown dream command: ${args.command}.\n${usage()}`); })();
     printCliJson(`dream.${args.command}`, result);
   } finally { kernel.close(); }
 }
 
 function stringArg(args: Args, key: string): string | undefined { return typeof args[key] === 'string' && args[key] ? args[key] as string : undefined; }
-function numberArg(args: Args, key: string): number | undefined { const value = stringArg(args, key); if (!value) return undefined; const parsed = Number(value); if (!Number.isFinite(parsed)) throw new Error(`--${key} must be numeric`); return parsed; }
-function modeArg(value?: string): 'auto' | 'micro' | 'normal' | 'deep' | undefined { if (!value) return undefined; if (value === 'auto' || value === 'micro' || value === 'normal' || value === 'deep') return value; throw new Error('mode must be auto, micro, normal, or deep'); }
+function numberArg(args: Args, key: string): number | undefined { const value = stringArg(args, key); if (!value) return undefined; const parsed = Number(value); if (!Number.isFinite(parsed)) throw new Error(`invalid_number: --${key} must be numeric.`); return parsed; }
+function modeArg(value?: string): 'auto' | 'micro' | 'normal' | 'deep' | undefined { if (!value) return undefined; if (value === 'auto' || value === 'micro' || value === 'normal' || value === 'deep') return value; throw new Error('invalid_mode: mode must be auto, micro, normal, or deep.'); }
 
 main().catch((error) => {
   if (emitRefusalDocument(error, 'dream')) return; console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });

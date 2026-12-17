@@ -20,7 +20,7 @@ export interface ProbeOptions {
   provider?: ModelProvider;
   now?: () => number;
 }
-export const DEFAULT_PROBE_TIMEOUT_MS = 360_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 360_000;
 export function modelEnv(choice: ModelChoice): Record<string, string> {
   return { MG_BASE_URL: choice.baseUrl, MG_API_KEY: choice.apiKey, MG_MODEL: choice.model };
 }

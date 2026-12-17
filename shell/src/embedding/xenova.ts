@@ -12,7 +12,7 @@ import {
 export type { EmbeddingState, EmbeddingStatus } from './model.ts';
 type Pending = { resolve: (vectors: Float32Array[]) => void; reject: (error: Error) => void };
 const EMPTY = new Float32Array(0);
-export function embeddingWorkerScript(): string {
+function embeddingWorkerScript(): string {
   return fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js', import.meta.url));
 }
 export class XenovaEmbeddingProvider implements EmbeddingProvider {

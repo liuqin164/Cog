@@ -43,7 +43,7 @@ export const RESERVED_PLUGIN_SERVICES: readonly string[] = [
   'trace',
   'channelRegistry',
 ];
-export class ToolNameConflictError extends Error {
+class ToolNameConflictError extends Error {
   readonly code = 'tool_name_conflict';
   constructor(readonly toolName: string, readonly existingSource: string, readonly nextSource: string, readonly existingBuiltin = false) {
     super(
@@ -72,7 +72,7 @@ export class CommandNameConflictError extends Error {
 export class PluginDependencyError extends Error {
   readonly code = 'plugin_dependency_missing';
 }
-export class PluginCycleError extends Error {
+class PluginCycleError extends Error {
   readonly code = 'plugin_dependency_cycle';
 }
 export interface ToolExecuteInput {
@@ -103,7 +103,7 @@ export interface CommandDefinition {
   argumentHint?: string;
   handler(args: string, ctx: any): Promise<string | void> | string | void;
 }
-export class ToolRegistry {
+class ToolRegistry {
   private readonly registry = new Map<string, RegisteredTool>();
   register(definition: ToolDefinition, options: { source: string; builtin?: boolean }): RegisteredTool {
     const existing = this.registry.get(definition.name);
@@ -157,7 +157,7 @@ export class ToolRegistry {
     }
   }
 }
-export class CommandRegistry {
+class CommandRegistry {
   private readonly registry = new Map<string, CommandDefinition & { source: string }>();
   constructor(private readonly trace?: { append(kind: string, record?: Record<string, unknown>, now?: number): void }) {}
   register(definition: CommandDefinition, source: string): void {

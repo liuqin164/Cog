@@ -205,7 +205,7 @@ export function serializeFrame(frame: Frame, env: RenderEnv = { color: true, uni
   const prefix = options.clear ? `${env.unicode ? '' : ''}\u001b[2J\u001b[H` : '';
   return `${prefix}${body}`;
 }
-export function serializeRow(row: Row, env: RenderEnv): string {
+function serializeRow(row: Row, env: RenderEnv): string {
   if (!env.color) return row.map((segment) => segment.text).join('');
   let out = '';
   let active: StyleName | undefined;

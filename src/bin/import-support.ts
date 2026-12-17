@@ -147,10 +147,10 @@ async function runAgentImport(input: {
     return;
   }
   if (input.args.values['env-path'] !== undefined) {
-    throw new Error('--env-path is no longer supported. Use .cogmem/config.toml or pass --config <config.toml>.');
+    throw new Error('removed_option: --env-path is no longer supported. Use .cogmem/config.toml or pass --config <config.toml>.');
   }
   if (input.sources.length === 0) {
-    throw new Error(`No ${input.agent} memory sources found in ${input.workspaceRoot}. ${input.usage}`);
+    throw new Error(`no_memory_sources: No ${input.agent} memory sources found in ${input.workspaceRoot}. ${input.usage}`);
   }
 
   const window = buildWindow(input.args);
@@ -562,7 +562,7 @@ function openKernel(args: ParsedArgs, workspaceRoot: string): { kernel: MemoryKe
     const error = loaded.diagnostics.find((item) => item.severity === 'error');
     if (error) throw new Error(`${error.code}: ${error.message}`);
     if (!loaded.options.dbPath) {
-      throw new Error(`Missing core.db_path in ${configResolution.path}. Run cogmem install or pass --db <memory.db>.`);
+      throw new Error(`missing_db_path: Missing core.db_path in ${configResolution.path}. Run cogmem install or pass --db <memory.db>.`);
     }
     return {
       kernel: createMemoryKernelFromConfig({ configPath: configResolution.path, cwd: workspaceRoot }),
@@ -577,7 +577,7 @@ function openKernel(args: ParsedArgs, workspaceRoot: string): { kernel: MemoryKe
 function buildWindow(args: ParsedArgs): AgentImportResult['window'] {
   const start = parseTime(stringArg(args, 'since'), 0, '--since');
   const end = parseTime(stringArg(args, 'until'), Number.MAX_SAFE_INTEGER, '--until');
-  if (end <= start) throw new Error('--until must be later than --since');
+  if (end <= start) throw new Error('invalid_range: --until must be later than --since.');
   return {
     start,
     end,
@@ -589,7 +589,7 @@ function parseTime(value: string | undefined, fallback: number, flag: string): n
   if (!value) return fallback;
   if (/^\d+$/.test(value)) return Number(value);
   const parsed = Date.parse(value);
-  if (Number.isNaN(parsed)) throw new Error(`Invalid ${flag}: ${value}`);
+  if (Number.isNaN(parsed)) throw new Error(`invalid_value: Invalid ${flag}: ${value}.`);
   return parsed;
 }
 

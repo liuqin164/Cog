@@ -25,9 +25,9 @@ const EN: SocialTurnResources = {
   ackLead: EN_SOCIAL_ACK_LEAD,
 };
 
-export const SOCIAL_TURN_PACKS: Readonly<Record<string, SocialTurnResources>> = { zh: ZH, en: EN };
+const SOCIAL_TURN_PACKS: Readonly<Record<string, SocialTurnResources>> = { zh: ZH, en: EN };
 
-export const DEFAULT_LANGUAGE = 'zh';
+const DEFAULT_LANGUAGE = 'zh';
 
 let configuredLanguage: string | undefined;
 

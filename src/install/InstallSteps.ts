@@ -57,7 +57,7 @@ export function buildGate(
   };
 }
 
-export function installGateStep(bin: string, when = 'after the install'): InstallStep {
+function installGateStep(bin: string, when = 'after the install'): InstallStep {
   return {
     id: 'install_gate',
     actor: 'agent',
@@ -121,7 +121,7 @@ export function resolveCliBinDir(
   return undefined;
 }
 
-export function cogmemLauncherDir(env: Record<string, string | undefined> = process.env): string {
+function cogmemLauncherDir(env: Record<string, string | undefined> = process.env): string {
   return env.COGMEM_LAUNCHER_DIR?.trim() || join(env.HOME || homedir(), '.cogmem', 'bin');
 }
 
@@ -129,7 +129,7 @@ export function cogmemLauncherPath(env: Record<string, string | undefined> = pro
   return join(cogmemLauncherDir(env), 'cogmem');
 }
 
-export function cogmemLauncherRecordPath(env: Record<string, string | undefined> = process.env): string {
+function cogmemLauncherRecordPath(env: Record<string, string | undefined> = process.env): string {
   return join(cogmemLauncherDir(env), 'cogmem.target');
 }
 
@@ -172,7 +172,7 @@ export function resolveCogmemInvocation(
   return isOnPath(dirname(installation), env) ? 'cogmem' : installation;
 }
 
-export function resolveCogmemInstallation(
+function resolveCogmemInstallation(
   env: Record<string, string | undefined> = process.env,
   argv1: string | undefined = process.argv[1],
 ): string | undefined {

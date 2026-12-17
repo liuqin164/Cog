@@ -101,7 +101,7 @@ export interface CredentialPrompt {
   secret: boolean;
   error?: string;
 }
-export const MAX_TOOL_OUTPUT_ROWS = 12;
+const MAX_TOOL_OUTPUT_ROWS = 12;
 export const MAX_TRANSCRIPT_ENTRIES = 500;
 export class TuiView {
   private readonly maxEntries: number;
@@ -432,7 +432,7 @@ export class TuiView {
     this.scrollTop = 0;
   }
 }
-export function summarizeInput(input: unknown): string {
+function summarizeInput(input: unknown): string {
   if (input === undefined || input === null) return '';
   if (typeof input === 'string') return input;
   if (typeof input !== 'object') return String(input);
@@ -446,7 +446,7 @@ export function summarizeInput(input: unknown): string {
     return String(input);
   }
 }
-export function toolSummary(block: ToolBlock): string {
+function toolSummary(block: ToolBlock): string {
   const status = block.status === 'running' ? '进行中' : block.status === 'ok' ? '完成' : '失败';
   const duration = block.endedAt === undefined ? '' : ` · ${formatDuration(block.endedAt - block.startedAt)}`;
   const input = block.input === '' ? '' : ` ${block.input}`;
@@ -577,7 +577,7 @@ function renderTool(block: ToolBlock, width: number, env: RenderEnv): Row[] {
   rows.push([]);
   return rows;
 }
-export function fullOutputPointer(output: string): string | undefined {
+function fullOutputPointer(output: string): string | undefined {
   const match = /full output: (\S+)/u.exec(output);
   if (match) return `全文在 ${match[1]}`;
   return undefined;

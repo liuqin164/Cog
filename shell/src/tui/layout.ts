@@ -2,9 +2,9 @@ import { boxGlyphs, cellWidth, compactNumber, fitRow, formatWakeAt, makeFrame, p
 import { flattenEntry, formatDuration, LIFECYCLE_WORD, TuiView, type TranscriptEntry } from './view.ts';
 import type { LineEditor } from './editor.ts';
 import { overlayRows, paletteRows } from './commands.ts';
-export const MIN_WIDTH = 60;
-export const MIN_HEIGHT = 16;
-export const MAX_INPUT_LINES = 8;
+const MIN_WIDTH = 60;
+const MIN_HEIGHT = 16;
+const MAX_INPUT_LINES = 8;
 export interface TuiSize {
   width: number;
   height: number;
@@ -132,7 +132,7 @@ function signatureOf(entry: TranscriptEntry): number {
   if (entry.kind === 'proposal') return 2_000_000_000 + (entry.proposal.resultText?.length ?? 0) * 4 + entry.proposal.status.length;
   return entry.text.length;
 }
-export function paletteQueryOf(editor: LineEditor): string | undefined {
+function paletteQueryOf(editor: LineEditor): string | undefined {
   if (!editor.text.startsWith('/')) return undefined;
   if (/[\s]/u.test(editor.text)) return undefined;
   return editor.text;
@@ -327,7 +327,7 @@ function bar(value: number, max: number, env: RenderEnv = { color: true, unicode
 function ratio(value: number, max: number): number {
   return max <= 0 ? 0 : value / max;
 }
-export function sleepScreen(view: TuiView, width: number, height: number, env: RenderEnv): { rows: Row[] } {
+function sleepScreen(view: TuiView, width: number, height: number, env: RenderEnv): { rows: Row[] } {
   const elapsed = Date.now() - view.sleepStartedAt();
   const phase = elapsed < 60_000 ? '整理今日' : elapsed < 5 * 60_000 ? '编译' : '浮现准备';
   const lines = [

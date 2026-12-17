@@ -57,18 +57,18 @@ type LooseRecord = Record<string, unknown>;
 const NORMALIZED_SOURCE_FAMILY: NormalizedSourceFamily = 'normalized_conversation_markdown';
 const NORMALIZATION_CONTRACT_VERSION = 'v1';
 const DEFAULT_ONBOARDING_PATH = 'export/preprocess -> normalize -> batch:preflight -> batch:consolidate --strict -> recall';
-export function normalizeRole(input: string | undefined): 'user' | 'agent' | 'system' | 'narrator' {
+function normalizeRole(input: string | undefined): 'user' | 'agent' | 'system' | 'narrator' {
   const lowered = (input || '').trim().toLowerCase();
   if (['assistant', 'agent', 'ai', 'bot', 'model'].includes(lowered)) return 'agent';
   if (['system', 'sys'].includes(lowered)) return 'system';
   if (['narrator', 'note', 'notes', 'memo'].includes(lowered)) return 'narrator';
   return 'user';
 }
-export function pickMessageText(item: LooseRecord): string {
+function pickMessageText(item: LooseRecord): string {
   const direct = coerceText(item.content) || coerceText(item.text) || coerceText(item.message);
   return direct.trim();
 }
-export function pickTimestamp(item: LooseRecord, fallback: number): string {
+function pickTimestamp(item: LooseRecord, fallback: number): string {
   const raw = coerceText(item.occurredAt)
     || coerceText(item.occurred_at)
     || coerceText(item.timestamp)
@@ -307,7 +307,7 @@ export function normalizeJsonlMixedEventLogExport(inputPath: string): BridgeNorm
     }
   }));
 }
-export function createExportBridge<TRecord, TRoot = TRecord[]>(
+function createExportBridge<TRecord, TRoot = TRecord[]>(
   recipe: ExportBridgeRecipe<TRecord, TRoot>
 ): ExportBridge<TRecord, TRoot> {
   const createContext = (record: TRecord, index: number, root: TRoot, records: TRecord[]): ExportBridgeContext<TRecord, TRoot> => ({
@@ -361,7 +361,7 @@ export function createExportBridge<TRecord, TRoot = TRecord[]>(
     collectRootMarkers
   };
 }
-export function normalizeEventExportToConversationMarkdown<TRecord, TRoot = TRecord[]>(
+function normalizeEventExportToConversationMarkdown<TRecord, TRoot = TRecord[]>(
   input: TRoot,
   bridge: ExportBridge<TRecord, TRoot>
 ): BridgeNormalizationResult {

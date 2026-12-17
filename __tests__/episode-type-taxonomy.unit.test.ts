@@ -59,7 +59,7 @@ test('a project vocabulary lets the CLI name its own kind, and still refuses an 
 
   const bad = runCli(['reclassify', '--project', 'p', '--episode', episodeId, '--episode-type', 'bogus', '--config', configPath, '--json']);
   expect(bad.status).not.toBe(0);
-  expect(bad.output).toContain('invalid episode type: expected one of story, other');
+  expect(bad.output).toContain('invalid_episode_type: expected one of story, other');
 });
 
 /**
@@ -80,7 +80,7 @@ test('the CLI without a taxonomy accepts a shipped type and refuses a frame-only
 
   const frameKind = runCli(['reclassify', '--project', 'p', '--episode', episodeId, '--episode-type', 'operation', '--config', configPath]);
   expect(frameKind.status).not.toBe(0);
-  expect(frameKind.output).toContain('invalid episode type: expected one of discussion, decision');
+  expect(frameKind.output).toContain('invalid_episode_type: expected one of discussion, decision');
 });
 
 /**

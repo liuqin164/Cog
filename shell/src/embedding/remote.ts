@@ -10,7 +10,7 @@ export interface RemoteEmbeddingSettings {
   apiKey: string;
   dimensions: number;
 }
-export function openAiEndpoint(baseUrl: string): string {
+function openAiEndpoint(baseUrl: string): string {
   if (baseUrl === '') return 'https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings';
   return /\/embeddings\/?$/u.test(baseUrl) ? baseUrl.replace(/\/+$/u, '') : `${baseUrl.replace(/\/+$/u, '')}/embeddings`;
 }
@@ -26,10 +26,10 @@ export function buildInnerProvider(settings: RemoteEmbeddingSettings): Embedding
     timeoutMs,
   });
 }
-export function remoteModelId(kind: RemoteKind, model: string, dimensions: number): string {
+function remoteModelId(kind: RemoteKind, model: string, dimensions: number): string {
   return `${kind}/${model}@${dimensions}`;
 }
-export function remoteWorkerScript(): string {
+function remoteWorkerScript(): string {
   return fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './remote-worker.ts' : './remote-worker.js', import.meta.url));
 }
 type Pending = { resolve: (vectors: Float32Array[]) => void; reject: (error: Error) => void };

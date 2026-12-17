@@ -7,7 +7,7 @@ import type { CommandReply } from '../commands.ts';
 import type { CommandProposal } from '../proposals.ts';
 import type { CredentialSubmission } from '../credentials.ts';
 import { TuiView, type PresenceReport, type StatusState, type TranscriptEntry, type WorkState } from '../tui/view.ts';
-export const TUI_EVENTS = [
+const TUI_EVENTS = [
   'message_start',
   'message_update',
   'message_end',

@@ -1,6 +1,6 @@
 import type { AgentMessage } from './agent-loop.ts';
 import { sessionTokens } from 'cogmem';
-export const CONTEXT_CALIBRATION_THRESHOLD = 0.2;
+const CONTEXT_CALIBRATION_THRESHOLD = 0.2;
 const CONTEXT_CALIBRATION_MIN = 0.5;
 const CONTEXT_CALIBRATION_MAX = 2;
 export interface ToolDeclaration {
@@ -65,7 +65,7 @@ export function accountRequest(input: {
   };
 }
 export const TOOL_RESULT_TOKEN_LIMIT = 2_000;
-export const TOOL_OUTPUT_TOKEN_LIMIT = 4_000;
+const TOOL_OUTPUT_TOKEN_LIMIT = 4_000;
 export const TOOL_RESULT_RESERVE = TOOL_RESULT_TOKEN_LIMIT;
 export interface ToolOutputAccount {
   requestBudgetTokens?: number;
@@ -197,7 +197,7 @@ function foldKey(message: AgentMessage, input: unknown): string | undefined {
   }
   return undefined;
 }
-export function headToTokens(text: string, budget: number): string {
+function headToTokens(text: string, budget: number): string {
   if (budget <= 0) return '';
   let used = 0;
   let end = 0;
@@ -209,7 +209,7 @@ export function headToTokens(text: string, budget: number): string {
   }
   return text.slice(0, end);
 }
-export function tailToTokens(text: string, budget: number): string {
+function tailToTokens(text: string, budget: number): string {
   if (budget <= 0) return '';
   let used = 0;
   let start = text.length;

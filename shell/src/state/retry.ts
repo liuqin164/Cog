@@ -4,7 +4,7 @@ export interface RetryPolicy {
   baseDelayMs: number;
   maxDelayMs: number;
 }
-export const DEFAULT_MAX_RETRY_DELAY_MS = 60_000;
+const DEFAULT_MAX_RETRY_DELAY_MS = 60_000;
 export const DEFAULT_RETRY_POLICY: RetryPolicy = {
   enabled: true,
   maxRetries: 3,
