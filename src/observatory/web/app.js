@@ -25,6 +25,7 @@ function roleOf(node) {
   return 'ordinary';
 }
 const colorFor = (node) => ROLE_COLOR[roleOf(node)];
+const L = (zh, ja, en) => lang === 'ja' ? ja : lang === 'en' ? en : zh;
 const SERIES_COLORS = ['#e6c26e', '#4fb286', '#6aa8d8', '#e0655f', '#b08fd4', '#8fa3b8', '#d9a441', '#7fc7cf'];
 const DEMO_SOURCE = 'demo';
 const MOBILE_L1_LIMIT = 3000;
@@ -94,9 +95,9 @@ function api(path, params = {}) {
 }
 const WRITE_TOKEN_KEY = 'observatory-write-token';
 let writeToken = sessionStorage.getItem(WRITE_TOKEN_KEY) || null;
-const writeTokenHint = () => `配对码在安装或启动输出里；也可粘贴 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容。`;
+const writeTokenHint = () => L(`配对码在安装或启动输出里；也可粘贴 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容。`, `ペアリングコードはインストールまたは起動出力にあります；${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} の内容も貼り付けできます。`, `The pairing code is in the install or startup output; you can also paste the contents of ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'}.`);
 async function postJson(path, body) {
-  if (!writeToken) throw new Error('没有写入令牌：把数据目录下 observatory-token 的内容粘贴到凭据或 Soul 页的令牌框。');
+  if (!writeToken) throw new Error(L('没有写入令牌：把数据目录下 observatory-token 的内容粘贴到凭据或 Soul 页的令牌框。', '書き込みトークンがありません：データディレクトリの observatory-token の内容を認証情報またはソウルページのトークン欄に貼り付けてください。', 'No write token: paste the contents of observatory-token from the data directory into the token field on the Credentials or Soul page.'));
   const url = new URL(`./${path.replace(/^\//, '')}`, location.href);
   const response = await fetch(url, {
     method: 'POST',
@@ -109,7 +110,7 @@ async function postJson(path, body) {
   });
   const data = await response.json().catch(() => ({}));
   if (response.status === 403 && data.error === 'invalid_observatory_token') {
-    throw new Error('写入令牌不对：重新粘贴数据目录下 observatory-token 的内容。');
+    throw new Error(L('写入令牌不对：重新粘贴数据目录下 observatory-token 的内容。', '書き込みトークンが違います：データディレクトリの observatory-token の内容を貼り直してください。', 'Write token is invalid: paste the contents of observatory-token from the data directory again.'));
   }
   if (!response.ok) throw new Error(data.message || data.error || `HTTP ${response.status}`);
   return data;
@@ -741,7 +742,7 @@ function onPointerMove(event) {
     card.append(el('span', { class: 't', text: node.label || node.id }));
     card.append(el('span', {
       class: 's',
-      text: `${ROLE_LABEL[roleOf(node)]} · ${node.type}${node.status && node.status !== 'active' ? ` · ${node.status}` : ''} · ${num(node.degree ?? 0)} 条连边 · 证据 ${num(node.evidenceTotal)}`,
+      text: `${ROLE_LABEL[roleOf(node)]} · ${node.type}${node.status && node.status !== 'active' ? ` · ${node.status}` : ''} · ${num(node.degree ?? 0)} ${L('条连边', '本の辺', 'edges')} · ${L('证据', '根拠', 'evidence')} ${num(node.evidenceTotal)}`,
     }));
     card.classList.add('on');
     card.style.left = `${Math.min(event.clientX - rect.left + 14, rect.width - 240)}px`;
@@ -797,7 +798,7 @@ function demoDetail(node) {
   return {
     ...node,
     status: 'active',
-    summary: `（虚构演示条目，不对应任何真实记忆）${node.label}`,
+    summary: `${L('（虚构演示条目，不对应任何真实记忆）', '（架空のデモ項目。実在の記憶には対応しません）', '(Fictional demo item; no real memory) ')}${node.label}`,
     evidenceTotal: 2,
     evidenceReturned: 1,
     evidence: [{
@@ -935,7 +936,7 @@ function renderTimeline() {
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svg.setAttribute('class', 'chart');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `按天的事件分布，共 ${num(days.length)} 天`);
+  svg.setAttribute('aria-label', L(`按天的事件分布，共 ${num(days.length)} 天`, `日ごとのイベント分布、全 ${num(days.length)} 日`, `Events by day, ${num(days.length)} days`));
   for (let tick = 0; tick <= 4; tick += 1) {
     const value = (max / 4) * tick;
     const y = yFor(value);
@@ -1042,17 +1043,17 @@ function renderDayPanel(host) {
   if (!timeline) return;
   if (state.range) {
     host.append(el('div', {}, [
-      el('h3', { text: `范围 ${state.range[0]} → ${state.range[1]}` }),
-      el('p', { class: 'dim', text: '星图里落在范围外的节点已变暗。' }),
-      el('button', { class: 'chip', type: 'button', text: '清除范围', onclick: () => { state.range = null; applyWeights(); renderDayPanel(host); renderPanel(); } }),
+      el('h3', { text: L(`范围 ${state.range[0]} → ${state.range[1]}`, `範囲 ${state.range[0]} → ${state.range[1]}`, `Range ${state.range[0]} → ${state.range[1]}`) }),
+      el('p', { class: 'dim', text: L('星图里落在范围外的节点已变暗。', '星図で範囲外のノードは暗くなっています。', 'Nodes outside the range are dimmed in the starmap.') }),
+      el('button', { class: 'chip', type: 'button', text: L('清除范围', '範囲をクリア', 'Clear range'), onclick: () => { state.range = null; applyWeights(); renderDayPanel(host); renderPanel(); } }),
     ]));
     return;
   }
   const day = state.selectedDay;
   if (!day) {
     host.append(el('div', {}, [
-      el('h3', { text: '选一天' }),
-      el('p', { class: 'dim', text: '拖动刷选一段时间范围，或点一天看当天的构成与当天新建的 L1 节点。' }),
+      el('h3', { text: L('选一天', '日を選択', 'Select a day') }),
+      el('p', { class: 'dim', text: L('拖动刷选一段时间范围，或点一天看当天的构成与当天新建的 L1 节点。', 'ドラッグで期間を選択するか、日を押してその日の構成と新しく作られた L1 ノードを見ます。', 'Drag to select a range, or click a day to see its composition and newly created L1 nodes.') }),
     ]));
     return;
   }
@@ -1071,16 +1072,16 @@ function renderDayPanel(host) {
       ? el('ul', { class: 'plain' }, composition.map((item) => el('li', {}, [
         el('span', { text: item.type }), el('span', { class: 'num', text: num(item.value) }),
       ])))
-      : el('p', { class: 'dim', text: '这一天没有记录在案的事件。' }),
+      : el('p', { class: 'dim', text: L('这一天没有记录在案的事件。', 'この日は記録されたイベントがありません。', 'No events were recorded on this day.') }),
   ]));
   host.append(el('div', {}, [
-    el('h3', { text: `当天新建的 L1 节点（${num(created.length)}）` }),
+    el('h3', { text: L(`当天新建的 L1 节点（${num(created.length)}）`, `その日に作られた L1 ノード（${num(created.length)}）`, `L1 nodes created that day (${num(created.length)})`) }),
     created.length
       ? el('ul', { class: 'plain' }, created.map((node) => el('li', {}, [
         el('button', { type: 'button', text: node.label || node.id, onclick: () => { showView('starmap'); selectNode(node, { fromSnapshot: true }); } }),
         el('span', { class: 'num dim', text: node.type }),
       ])))
-      : el('p', { class: 'dim', text: '当天没有新建的聚合节点。' }),
+      : el('p', { class: 'dim', text: L('当天没有新建的聚合节点。', 'その日に新しく作られた集約ノードはありません。', 'No aggregate nodes were created that day.') }),
   ]));
 }
 function renderRecalls() {
@@ -1094,22 +1095,19 @@ function renderRecalls() {
   split.append(list, detail);
   host.append(split);
   if (!recalls || !recalls.available) {
-    list.append(emptyState(
-      '这个库还没有存过召回决策',
-      '召回检查页只读已经落库的 trace（trace_events），首版不在页面里现场跑 explain。这个数据库里还没有那张表，或者它还是空的。',
-    ));
-    detail.append(emptyState('没有可展开的决策', '等宿主侧把 recall.request / recall.result 落进 trace 之后，这里会按任务列出每一次决策。'));
+    list.append(emptyState(L('这个库还没有存过召回决策', 'この庫にはまだ想起判断が保存されていません', 'No recall decisions stored yet'), L('召回检查页只读已经落库的 trace（trace_events），首版不在页面里现场跑 explain。这个数据库里还没有那张表，或者它还是空的。', '想起検査ページは保存済みの trace（trace_events）を読むだけで、ページ内で explain を実行しません。このデータベースにはまだその表がないか、空です。', 'Recall check only reads stored traces (trace_events); it does not run explain live in this page. This database has no trace table yet, or it is empty.')));
+    detail.append(emptyState(L('没有可展开的决策', '展開できる判断がありません', 'No decision to expand'), L('等宿主侧把 recall.request / recall.result 落进 trace 之后，这里会按任务列出每一次决策。', 'ホスト側が recall.request / recall.result を trace に書き込むと、ここにタスクごとの判断が表示されます。', 'Once the host writes recall.request / recall.result into trace, each decision is listed here by task.')));
     return;
   }
   if (!recalls.recalls.length) {
-    list.append(emptyState('当前范围内没有召回决策', '换一个项目或智能体范围再试。'));
-    detail.append(emptyState('没有可展开的决策', '列表为空时没有详情可看。'));
+    list.append(emptyState(L('当前范围内没有召回决策', 'この範囲に想起判断がありません', 'No recall decisions in this scope'), L('换一个项目或智能体范围再试。', '別のプロジェクトまたはエージェント範囲で試してください。', 'Try another project or agent scope.')));
+    detail.append(emptyState(L('没有可展开的决策', '展開できる判断がありません', 'No decision to expand'), L('列表为空时没有详情可看。', '一覧が空のときは詳細がありません。', 'No details to show when the list is empty.')));
     return;
   }
   const items = [];
   for (const recall of recalls.recalls) {
     const button = el('button', { class: 'recall-item', type: 'button' }, [
-      el('span', { class: 'q', text: recall.query || '(无查询文本)' }),
+      el('span', { class: 'q', text: recall.query || L('(无查询文本)', '（クエリなし）', '(no query text)') }),
       el('span', { class: 'm', text: `${stamp(recall.startedAt)} · ${recall.decision} · ${recall.taskId || recall.recallId}` }),
     ]);
     button.addEventListener('click', () => {
@@ -1128,7 +1126,7 @@ function showRecallDetail(host, recallId) {
   if (state.demo) {
     const recall = (state.recalls?.recalls ?? []).find((item) => (item.taskId || item.recallId) === recallId);
     if (recall) renderRecallDetail(host, { ...recall, chain: [] });
-    else host.append(emptyState('这条 trace 打不开', '演示数据里没有这一条。'));
+    else host.append(emptyState(L('这条 trace 打不开', 'この trace は開けません', 'Cannot open this trace'), L('演示数据里没有这一条。', 'デモデータにこの項目はありません。', 'Demo data has no such recall.')));
     return;
   }
   host.append(el('div', { class: 'skeleton w80' }), el('div', { class: 'skeleton w60' }), el('div', { class: 'skeleton w40' }));
@@ -1136,33 +1134,33 @@ function showRecallDetail(host, recallId) {
     .then((detail) => renderRecallDetail(host, detail))
     .catch((error) => {
       host.innerHTML = '';
-      host.append(emptyState('这条 trace 打不开', error.message));
+      host.append(emptyState(L('这条 trace 打不开', 'この trace は開けません', 'Cannot open this trace'), error.message));
     });
 }
 function renderRecallDetail(host, detail) {
   host.innerHTML = '';
   const payload = detail.payload ?? {};
-  host.append(el('h3', { text: detail.query || '(无查询文本)' }));
+  host.append(el('h3', { text: detail.query || L('(无查询文本)', '（クエリなし）', '(no query text)') }));
   host.append(el('dl', { class: 'kv' }, [
-    el('dt', { text: '决策 id' }), el('dd', { text: detail.recallId }),
-    el('dt', { text: '时间' }), el('dd', { text: stamp(detail.startedAt) }),
-    el('dt', { text: '任务' }), el('dd', { text: detail.taskId || '—' }),
+    el('dt', { text: L('决策 id', '判断 ID', 'Decision id') }), el('dd', { text: detail.recallId }),
+    el('dt', { text: L('时间', '時刻', 'Time') }), el('dd', { text: stamp(detail.startedAt) }),
+    el('dt', { text: L('任务', 'タスク', 'Task') }), el('dd', { text: detail.taskId || '—' }),
   ]));
   const suppressed = Array.isArray(payload.suppressed) ? payload.suppressed : [];
   if (suppressed.length) {
-    host.append(el('h2', { class: 'head', text: '被门控 / 抑制', style: 'margin-top:0.875rem' }));
+    host.append(el('h2', { class: 'head', text: L('被门控 / 抑制', 'ゲート / 抑制', 'Gated / suppressed'), style: 'margin-top:0.875rem' }));
     host.append(el('div', { class: 'suppressed' }, suppressed.map((entry) =>
       el('span', { text: `${entry.reason ?? 'unknown'} × ${num(entry.count ?? 0)}` }))));
   }
   if (detail.chain?.length > 1) {
-    host.append(el('h2', { class: 'head', text: '决策链', style: 'margin-top:0.875rem' }));
+    host.append(el('h2', { class: 'head', text: L('决策链', '判断チェーン', 'Decision chain'), style: 'margin-top:0.875rem' }));
     host.append(el('ul', { class: 'plain' }, detail.chain.map((step) =>
       el('li', {}, [el('span', { text: step.eventType }), el('span', { class: 'dim', text: stamp(step.timestamp) })]))));
     if (detail.chainTruncated) {
-      host.append(el('div', { class: 'notice', text: `决策链已截断：仅显示最近 ${num(detail.chainLimit)} 跳。` }));
+      host.append(el('div', { class: 'notice', text: L(`决策链已截断：仅显示最近 ${num(detail.chainLimit)} 跳。`, `判断チェーンは切り詰められました：直近 ${num(detail.chainLimit)} ステップのみ表示します。`, `Decision chain truncated: only the latest ${num(detail.chainLimit)} hops are shown.`) }));
     }
   }
-  host.append(el('h2', { class: 'head', text: '完整 payload', style: 'margin-top:0.875rem' }));
+  host.append(el('h2', { class: 'head', text: L('完整 payload', '完全な payload', 'Full payload'), style: 'margin-top:0.875rem' }));
   host.append(el('pre', { class: 'json', text: JSON.stringify(payload, null, 2) }));
 }
 function roleTotals() {
@@ -1186,7 +1184,11 @@ function filterRole(roleId) {
   map.needsFrame = true;
   updateMapStats();
 }
-const CANDIDATE_ACTION_LABEL = { promote: '批准', reject: '拒绝', defer: '延期' };
+function candidateActionLabel(action) {
+  if (action === 'promote') return L('批准', '承認', 'Promote');
+  if (action === 'reject') return L('拒绝', '拒否', 'Reject');
+  return L('延期', '延期', 'Defer');
+}
 async function loadCandidates() {
   if (state.demo) {
     state.candidates = { candidates: [] };
@@ -1216,16 +1218,16 @@ function candidatePreview(candidate) {
   return lines.length > 3 ? `${lines.slice(0, 3).join('\n')}\n…` : lines.join('\n');
 }
 function candidateBatchConfirm(label, selected) {
-  return `对 ${selected.length} 条候选执行「${label}」？\n\n${selected.map((candidate) => `${candidate.candidateId}\n${candidatePreview(candidate)}`).join('\n\n')}`;
+  return L(`对 ${selected.length} 条候选执行「${label}」？\n\n${selected.map((candidate) => `${candidate.candidateId}\n${candidatePreview(candidate)}`).join('\n\n')}`, `${selected.length} 件の候補に「${label}」を実行しますか？\n\n${selected.map((candidate) => `${candidate.candidateId}\n${candidatePreview(candidate)}`).join('\n\n')}`, `Apply "${label}" to ${selected.length} candidates?\n\n${selected.map((candidate) => `${candidate.candidateId}\n${candidatePreview(candidate)}`).join('\n\n')}`);
 }
 function candidateExpiry(candidate) {
   const left = Math.ceil((candidate.expiresAt - Date.now()) / 86_400_000);
-  return left <= 0 ? '已逾期' : left <= 7 ? `${left} 天内过期` : `${stamp(candidate.expiresAt)} 过期`;
+  return left <= 0 ? L('已逾期', '期限切れ', 'Expired') : left <= 7 ? L(`${left} 天内过期`, `${left} 日以内に期限切れ`, `Expires in ${left} days`) : L(`${stamp(candidate.expiresAt)} 过期`, `${stamp(candidate.expiresAt)} に期限切れ`, `Expires ${stamp(candidate.expiresAt)}`);
 }
 async function reviewCandidate(candidate, action) {
   let reviewAfter;
   if (action === 'defer') {
-    const days = Number(prompt('延期天数', '7'));
+    const days = Number(prompt(L('延期天数', '延長日数', 'Defer days'), '7'));
     if (!Number.isFinite(days) || days <= 0) return;
     reviewAfter = Date.now() + Math.round(days * 86_400_000);
   }
@@ -1237,7 +1239,7 @@ async function reviewCandidate(candidate, action) {
       reason: 'star_sea_review',
       ...(reviewAfter ? { reviewAfter } : {}),
     });
-    state.candidateNotice = `已${CANDIDATE_ACTION_LABEL[action]} 1 条候选。`;
+    state.candidateNotice = L(`已${candidateActionLabel(action)} 1 条候选。`, `候補 1 件を「${candidateActionLabel(action)}」しました。`, `${candidateActionLabel(action)}: 1 candidate.`);
     await reload();
   } catch (error) {
     state.candidateNotice = error.message;
@@ -1247,22 +1249,22 @@ async function reviewCandidate(candidate, action) {
 async function reviewCandidateBatch(action) {
   const selected = (state.candidates?.candidates ?? []).filter((candidate) => state.selectedCandidates.has(candidate.candidateId));
   if (selected.length === 0) {
-    state.candidateNotice = '先勾选候选。';
+    state.candidateNotice = L('先勾选候选。', '先に候補を選択してください。', 'Select candidates first.');
     renderClassification();
     return;
   }
   if (selected.length > 20) {
-    state.candidateNotice = '一次最多处理 20 条候选。';
+    state.candidateNotice = L('一次最多处理 20 条候选。', '一度に処理できる候補は最大 20 件です。', 'At most 20 candidates can be reviewed at once.');
     renderClassification();
     return;
   }
   let reviewAfter;
   if (action === 'defer') {
-    const days = Number(prompt('延期天数', '7'));
+    const days = Number(prompt(L('延期天数', '延長日数', 'Defer days'), '7'));
     if (!Number.isFinite(days) || days <= 0) return;
     reviewAfter = Date.now() + Math.round(days * 86_400_000);
   }
-  const label = CANDIDATE_ACTION_LABEL[action];
+  const label = candidateActionLabel(action);
   if (!confirm(candidateBatchConfirm(label, selected))) return;
   state.candidateNotice = null;
   try {
@@ -1274,7 +1276,7 @@ async function reviewCandidateBatch(action) {
       items: selected.map((candidate) => ({ candidateId: candidate.candidateId, contentHash: candidate.contentHash })),
       ...(reviewAfter ? { reviewAfter } : {}),
     });
-    state.candidateNotice = `已${label} ${selected.length} 条候选。`;
+    state.candidateNotice = L(`已${label} ${selected.length} 条候选。`, `候補 ${selected.length} 件を「${label}」しました。`, `${label}: ${selected.length} candidates.`);
     await reload();
   } catch (error) {
     state.candidateNotice = error.message;
@@ -1283,8 +1285,8 @@ async function reviewCandidateBatch(action) {
 }
 function candidateReviewSection() {
   const section = el('div', { class: 'section' });
-  section.append(el('h2', { class: 'head', text: '候选审核' }));
-  section.append(el('p', { class: 'dim', text: '待确认候选按过期时间从近到远排列；批准、拒绝、延期都写同一审核账本，审计行 surface=observatory。' }));
+  section.append(el('h2', { class: 'head', text: L('候选审核', '候補審査', 'Candidate review') }));
+  section.append(el('p', { class: 'dim', text: L('待确认候选按过期时间从近到远排列；批准、拒绝、延期都写同一审核账本，审计行 surface=observatory。', '保留中の候補を期限の近い順に並べます。承認・却下・延期は同じ審査台帳に記録され、監査行の surface=observatory になります。', 'Pending candidates are ordered by nearest expiry; promote, reject and defer all write the same review ledger with audit row surface=observatory.') }));
   if (state.candidateNotice) section.append(el('p', { class: 'notice', text: state.candidateNotice }));
   section.append(el('p', { class: 'hint', text: writeTokenHint() }));
   section.append(credentialTokenInput());
@@ -1298,49 +1300,49 @@ function candidateReviewSection() {
   }
   const candidates = state.candidates?.candidates ?? [];
   if (candidates.length === 0) {
-    section.append(el('p', { class: 'dim', text: '没有待确认候选。' }));
+    section.append(el('p', { class: 'dim', text: L('没有待确认候选。', '保留中の候補はありません。', 'No pending candidates.') }));
     return section;
   }
-  const selected = el('span', { class: 'dim', text: '已选 0 条' });
+  const selected = el('span', { class: 'dim', text: L('已选 0 条', '0 件選択中', '0 selected') });
   const toolbar = el('div', { class: 'soul-toolbar' }, [
     selected,
     ...['promote', 'reject', 'defer'].map((action) => el('button', {
       class: 'chip',
       type: 'button',
-      text: `批量${CANDIDATE_ACTION_LABEL[action]}`,
+      text: L(`批量${candidateActionLabel(action)}`, `一括${candidateActionLabel(action)}`, `Batch ${candidateActionLabel(action)}`),
       onclick: () => void reviewCandidateBatch(action),
     })),
   ]);
   section.append(toolbar);
   const table = el('table', { class: 'audit-table' }, [
     el('thead', {}, [el('tr', {}, [
-      el('th', { text: '选' }),
-      el('th', { text: '候选' }),
-      el('th', { text: '置信度' }),
-      el('th', { text: '过期' }),
-      el('th', { text: '操作' }),
+      el('th', { text: L('选', '選択', 'Select') }),
+      el('th', { text: L('候选', '候補', 'Candidate') }),
+      el('th', { text: L('置信度', '信頼度', 'Confidence') }),
+      el('th', { text: L('过期', '期限', 'Expiry') }),
+      el('th', { text: L('操作', '操作', 'Actions') }),
     ])]),
   ]);
   const body = el('tbody');
   for (const candidate of candidates) {
     const checkbox = el('input', {
       type: 'checkbox',
-      'aria-label': `选择 ${candidate.candidateId}`,
+      'aria-label': L(`选择 ${candidate.candidateId}`, `${candidate.candidateId} を選択`, `Select ${candidate.candidateId}`),
     });
     checkbox.addEventListener('change', () => {
       if (checkbox.checked) state.selectedCandidates.add(candidate.candidateId);
       else state.selectedCandidates.delete(candidate.candidateId);
-      selected.textContent = `已选 ${state.selectedCandidates.size} 条`;
+      selected.textContent = L(`已选 ${state.selectedCandidates.size} 条`, `${state.selectedCandidates.size} 件選択中`, `${state.selectedCandidates.size} selected`);
     });
     const text = candidateContent(candidate);
     const details = text.length > 260 ? el('details', { class: 'candidate-content', open: true }, [
-      el('summary', { text: '完整内容' }),
+      el('summary', { text: L('完整内容', '全文', 'Full content') }),
       el('pre', { class: 'json', text }),
     ]) : null;
-    const promote = el('button', { class: 'primary', type: 'button', text: CANDIDATE_ACTION_LABEL.promote, onclick: () => void reviewCandidate(candidate, 'promote') });
+    const promote = el('button', { class: 'primary', type: 'button', text: candidateActionLabel('promote'), onclick: () => void reviewCandidate(candidate, 'promote') });
     if (details) details.addEventListener('toggle', () => { promote.disabled = !details.open; });
     const actions = [promote, ...['reject', 'defer'].map((action) => el('button', {
-      class: 'chip', type: 'button', text: CANDIDATE_ACTION_LABEL[action], onclick: () => void reviewCandidate(candidate, action),
+      class: 'chip', type: 'button', text: candidateActionLabel(action), onclick: () => void reviewCandidate(candidate, action),
     }))];
     body.append(el('tr', {}, [
       el('td', {}, [checkbox]),
@@ -1362,7 +1364,7 @@ function renderClassification() {
   const host = $('view-classification');
   host.innerHTML = '';
   if (!state.snapshot) {
-    host.append(emptyState('还没有快照', '等星图加载完再来看分类审计。'));
+    host.append(emptyState(L('还没有快照', 'スナップショットがありません', 'No snapshot yet'), L('等星图加载完再来看分类审计。', '星図の読み込み後に分類監査を見てください。', 'Open the classification audit after the starmap has loaded.')));
     return;
   }
   const totals = roleTotals();
@@ -1370,8 +1372,8 @@ function renderClassification() {
   const total = Math.max(1, state.snapshot.nodes.length);
   const audit = el('div', { class: 'audit' });
   audit.append(el('div', { class: 'audit-head' }, [
-    el('h2', { text: '分类审计' }),
-    el('p', { class: 'dim', text: `六类角色与记忆类型的只读对照。本视图共 ${num(state.snapshot.nodes.length)} 个节点，数据截至事件 #${num(state.snapshot.watermark)}。` }),
+    el('h2', { text: L('分类审计', '分類監査', 'Classification audit') }),
+    el('p', { class: 'dim', text: L(`六类角色与记忆类型的只读对照。本视图共 ${num(state.snapshot.nodes.length)} 个节点，数据截至事件 #${num(state.snapshot.watermark)}。`, `六類の役割と記憶型の読み取り専用対応表。この表示は全 ${num(state.snapshot.nodes.length)} ノード、イベント #${num(state.snapshot.watermark)} 時点。`, `Read-only map of six roles and memory types. This view has ${num(state.snapshot.nodes.length)} nodes, through event #${num(state.snapshot.watermark)}.`) }),
   ]));
   const grid = el('div', { class: 'role-grid' });
   for (const role of STAR_ROLES) {
@@ -1389,10 +1391,10 @@ function renderClassification() {
     ]));
     card.append(topTypes.length
       ? el('div', { class: 'role-types' }, topTypes.map(([type, count]) => el('span', { text: `${type} ${num(count)}` })))
-      : el('p', { class: 'hint', text: '本视图没有这一类的节点。' }));
+      : el('p', { class: 'hint', text: L('本视图没有这一类的节点。', 'この表示にはこの分類のノードがありません。', 'This view has no nodes of this role.') }));
     if (roleCount > 0) {
       card.append(el('button', {
-        class: 'chip', type: 'button', text: '在星图中只看这类', onclick: () => filterRole(role.id),
+        class: 'chip', type: 'button', text: L('在星图中只看这类', '星図でこの分類だけ表示', 'Show only this role in starmap'), onclick: () => filterRole(role.id),
       }));
     }
     grid.append(card);
@@ -1401,7 +1403,7 @@ function renderClassification() {
   const byType = Object.entries(state.snapshot.counts.nodesByType).sort((left, right) => right[1] - left[1]);
   const table = el('table', { class: 'audit-table' }, [
     el('thead', {}, [el('tr', {}, [
-      el('th', { text: '类型' }), el('th', { text: '节点' }), el('th', { text: '主要角色' }),
+      el('th', { text: L('类型', '種類', 'Type') }), el('th', { text: L('节点', 'ノード', 'Nodes') }), el('th', { text: L('主要角色', '主な役割', 'Top role') }),
     ])]),
     el('tbody', {}, byType.map(([type, count]) => {
       const roleCounts = STAR_ROLES.map((role) => ({
@@ -1426,16 +1428,16 @@ function roundDetail(node) {
   const block = el('div');
   block.append(el('h3', { text: node.label || node.id }));
   block.append(el('dl', { class: 'kv' }, [
-    el('dt', { text: '角色' }), el('dd', {}, [el('span', { class: 'role-tag', style: `color:${colorFor(node)}` }, [el('i'), ROLE_LABEL[roleOf(node)]])]),
-    el('dt', { text: '类型' }), el('dd', { text: node.type }),
-    el('dt', { text: '时间' }), el('dd', { text: stamp(node.occurredAt) }),
+    el('dt', { text: L('角色', '役割', 'Role') }), el('dd', {}, [el('span', { class: 'role-tag', style: `color:${colorFor(node)}` }, [el('i'), ROLE_LABEL[roleOf(node)]])]),
+    el('dt', { text: L('类型', '種類', 'Type') }), el('dd', { text: node.type }),
+    el('dt', { text: L('时间', '時刻', 'Time') }), el('dd', { text: stamp(node.occurredAt) }),
     el('dt', { text: 'support' }), el('dd', { text: num(node.support) }),
     el('dt', { text: 'activation' }), el('dd', { text: (node.activation ?? 0).toFixed(3) }),
     el('dt', { text: 'id' }), el('dd', { text: node.id }),
   ]));
-  block.append(el('p', { class: 'hint', text: '原文与证据在星图详情面读取，本页不新开写路径。' }));
+  block.append(el('p', { class: 'hint', text: L('原文与证据在星图详情面读取，本页不新开写路径。', '原文と根拠は星図の詳細面で読めます。このページから書き込み経路は開きません。', 'Read full text and evidence in the starmap detail face; this page opens no write path.') }));
   block.append(el('button', {
-    class: 'chip', type: 'button', text: '在星图中打开',
+    class: 'chip', type: 'button', text: L('在星图中打开', '星図で開く', 'Open in starmap'),
     onclick: () => { showView('starmap'); selectNode(node, { fromSnapshot: true }); },
   }));
   return block;
@@ -1444,7 +1446,7 @@ function renderRound() {
   const host = $('view-round');
   host.innerHTML = '';
   if (!state.snapshot) {
-    host.append(emptyState('还没有快照', '等星图加载完再来看本轮记忆。'));
+    host.append(emptyState(L('还没有快照', 'スナップショットがありません', 'No snapshot yet'), L('等星图加载完再来看本轮记忆。', '星図の読み込み後に今回の記憶を見てください。', 'Open this turn after the starmap has loaded.')));
     return;
   }
   const nodes = [...state.snapshot.nodes]
@@ -1454,14 +1456,14 @@ function renderRound() {
   const grid = el('div', { class: 'round-grid' });
   const list = el('div', { class: 'round-list' });
   const side = el('div', { class: 'round-side' });
-  list.append(el('h2', { class: 'head', text: '本轮记忆 · inspector' }));
+  list.append(el('h2', { class: 'head', text: L('本轮记忆 · inspector', '今回の記憶 · inspector', 'This turn · inspector') }));
   list.append(el('p', {
     class: 'dim',
-    text: '按 occurredAt 倒序的最近写入，来自当前只读快照；不推断对话轮次，也不新增写路径。',
+    text: L('按 occurredAt 倒序的最近写入，来自当前只读快照；不推断对话轮次，也不新增写路径。', 'occurredAt の新しい順の最近の書き込みで、現在の読み取り専用スナップショットから取得します。会話ターンは推測せず、書き込み経路も増やしません。', 'Recent writes ordered by occurredAt from the current read-only snapshot; no turn inference and no new write path.'),
   }));
   if (!nodes.length) {
-    list.append(el('p', { class: 'hint', text: '快照里没有带时间的节点。' }));
-    side.append(emptyState('没有可查看的节点', '这个项目的节点都没有 occurredAt。'));
+    list.append(el('p', { class: 'hint', text: L('快照里没有带时间的节点。', 'スナップショットに時刻付きノードがありません。', 'No timestamped nodes in the snapshot.') }));
+    side.append(emptyState(L('没有可查看的节点', '表示できるノードがありません', 'No nodes to view'), L('这个项目的节点都没有 occurredAt。', 'このプロジェクトのノードには occurredAt がありません。', 'No node in this project has occurredAt.')));
     grid.append(list, side);
     host.append(grid);
     return;
@@ -1475,9 +1477,9 @@ function renderRound() {
     side.append(roundDetail(node));
     const recalls = (state.recalls?.recalls ?? []).slice(0, 4);
     if (recalls.length) {
-      side.append(el('h2', { class: 'head', text: '最近召回', style: 'margin-top:1.25rem' }));
+      side.append(el('h2', { class: 'head', text: L('最近召回', '最近の想起', 'Recent recalls'), style: 'margin-top:1.25rem' }));
       side.append(el('ul', { class: 'plain' }, recalls.map((recall) => el('li', {}, [
-        el('span', { text: recall.query || '(无查询文本)' }),
+        el('span', { text: recall.query || L('(无查询文本)', '（クエリなし）', '(no query text)') }),
         el('span', { class: 'dim', text: stamp(recall.startedAt) }),
       ]))));
     }
@@ -1517,33 +1519,33 @@ function renderPanel(options = {}) {
   renderOverviewPanel(panel);
 }
 function renderSoulPanel(panel) {
-  panel.append(panelHeader('灵魂', '每个智能体各自保存；每次保存追加一个版本。'));
+  panel.append(panelHeader(L('灵魂', '魂', 'Soul'), L('每个智能体各自保存；每次保存追加一个版本。', 'エージェントごとに保存され、保存のたびにバージョンが追加されます。', 'Saved per agent; each save appends a version.')));
   if (!state.agent) {
-    panel.append(el('p', { class: 'dim', text: '先在范围里选择一个智能体；「全部」只合并记忆，不合并灵魂。' }));
+    panel.append(el('p', { class: 'dim', text: L('先在范围里选择一个智能体；「全部」只合并记忆，不合并灵魂。', '先に範囲でエージェントを選択してください。「すべて」は記憶だけを統合し、魂は統合しません。', 'Select an agent in the scope first; All merges memory only, not souls.') }));
     return;
   }
-  panel.append(el('p', { class: 'dim', text: `当前智能体：${state.agent}` }));
+  panel.append(el('p', { class: 'dim', text: L(`当前智能体：${state.agent}`, `現在のエージェント：${state.agent}`, `Current agent: ${state.agent}`) }));
   if (state.soul?.current) {
     panel.append(el('dl', { class: 'kv' }, [
-      el('dt', { text: '版本' }), el('dd', { text: `v${state.soul.current.version}` }),
+      el('dt', { text: L('版本', 'バージョン', 'Version') }), el('dd', { text: `v${state.soul.current.version}` }),
       el('dt', { text: 'tokens' }), el('dd', { text: `${state.soul.current.tokenCount} / ${state.soul.maxTokens}` }),
-      el('dt', { text: '字节' }), el('dd', { text: String(new TextEncoder().encode(state.soul.current.content).length) }),
+      el('dt', { text: L('字节', 'バイト', 'Bytes') }), el('dd', { text: String(new TextEncoder().encode(state.soul.current.content).length) }),
     ]));
   }
-  panel.append(el('p', { class: 'hint', text: '保存会追加版本；回滚也是追加，不删除旧版本。智能体只能起草建议，不能保存。' }));
+  panel.append(el('p', { class: 'hint', text: L('保存会追加版本；回滚也是追加，不删除旧版本。智能体只能起草建议，不能保存。', '保存はバージョンを追加し、ロールバックも追加です。旧バージョンは削除されません。エージェントは提案を起草できますが保存できません。', 'Saving appends a version; rollback also appends and never deletes old versions. The agent can draft proposals but cannot save.') }));
 }
 function renderSoul() {
   const root = $('view-soul');
   root.innerHTML = '';
   if (state.demo) {
-    root.append(emptyState('演示模式没有 soul', '演示数据只覆盖星图、时间线与召回；soul 编辑只对真实数据库开放。'));
+    root.append(emptyState(L('演示模式没有 soul', 'デモモードには soul がありません', 'Demo mode has no soul'), L('演示数据只覆盖星图、时间线与召回；soul 编辑只对真实数据库开放。', 'デモデータは星図・タイムライン・想起のみを対象にしています。soul 編集は実データベースでのみ使えます。', 'Demo data covers only the starmap, timeline and recalls; soul editing is available only for a real database.')));
     return;
   }
   if (!state.agent) {
     const hasAgents = (state.snapshot?.agents ?? []).length > 0;
     root.append(hasAgents
-      ? emptyState('先选择一个智能体', '灵魂按智能体分开保存；「全部」只合并记忆，不合并灵魂。')
-      : emptyState('还没有灵魂记录', '同伴第一次保存灵魂后，这里会出现按智能体分开的版本。'));
+      ? emptyState(L('先选择一个智能体', '先にエージェントを選択してください', 'Select an agent first'), L('灵魂按智能体分开保存；「全部」只合并记忆，不合并灵魂。', '魂はエージェントごとに分けて保存されます。「すべて」は記憶だけを統合します。', 'Souls are stored per agent; All merges memory, not souls.'))
+      : emptyState(L('还没有灵魂记录', 'まだ魂の記録がありません', 'No soul records yet'), L('同伴第一次保存灵魂后，这里会出现按智能体分开的版本。', '相棒が最初に魂を保存すると、エージェントごとのバージョンがここに表示されます。', 'After the companion first saves its soul, versions appear here per agent.')));
     return;
   }
   if (state.soulLoading || !state.soul || state.soul.agentId !== state.agent) {
@@ -1557,16 +1559,16 @@ function renderSoul() {
   const data = state.soul;
   const editor = el('div', { class: 'soul-editor' });
   editor.append(el('h2', { text: `Soul · ${data.agentId}` }));
-  editor.append(el('p', { class: 'hint', text: '当前版本逐字注入钉死车道的身份+规矩层；保存会落一个新版本，旧版本仍可回滚。' }));
+  editor.append(el('p', { class: 'hint', text: L('当前版本逐字注入钉死车道的身份+规矩层；保存会落一个新版本，旧版本仍可回滚。', '現在のバージョンは固定レーンの身元+ルール層へ逐語注入されます。保存で新しいバージョンが作られ、旧バージョンはロールバック可能です。', 'The current version is injected verbatim into the pinned identity+rules layer; saving creates a new version and old versions remain rollbackable.') }));
   if (state.soulError) editor.append(el('p', { class: 'soul-error', text: state.soulError }));
   const textarea = el('textarea', { class: 'soul-text', rows: '18', spellcheck: 'false' });
   textarea.value = data.current?.content ?? '';
   const counter = el('span', { class: 'soul-count' });
-  const save = el('button', { type: 'button', class: 'primary', text: '保存新版本' });
+  const save = el('button', { type: 'button', class: 'primary', text: L('保存新版本', '新バージョンを保存', 'Save new version') });
   const tokenInput = el('input', {
     class: 'soul-token',
     type: 'password',
-    placeholder: '写入令牌',
+    placeholder: L('写入令牌', '書き込みトークン', 'Write token'),
     autocomplete: 'off',
     spellcheck: 'false',
   });
@@ -1586,22 +1588,22 @@ function renderSoul() {
   save.addEventListener('click', () => { void saveSoul(textarea.value); });
   if (data.proposal) {
     const proposal = el('div', { class: 'soul-proposal' });
-    proposal.append(el('strong', { text: '智能体的修改建议' }));
-    proposal.append(el('p', { class: 'hint', text: data.proposal.reason ? `理由：${data.proposal.reason}` : '它只能起草，不能保存。' }));
+    proposal.append(el('strong', { text: L('智能体的修改建议', 'エージェントの変更提案', 'Agent proposal') }));
+    proposal.append(el('p', { class: 'hint', text: data.proposal.reason ? L(`理由：${data.proposal.reason}`, `理由：${data.proposal.reason}`, `Reason: ${data.proposal.reason}`) : L('它只能起草，不能保存。', '起草のみ可能で保存はできません。', 'It can draft only, not save.') }));
     if (data.proposal.diff) {
-      proposal.append(el('p', { class: 'hint', text: '相对当前版本的逐行差异：' }));
+      proposal.append(el('p', { class: 'hint', text: L('相对当前版本的逐行差异：', '現在のバージョンとの行単位の差分：', 'Line diff against the current version:') }));
       proposal.append(el('pre', { class: 'json', text: data.proposal.diff }));
     }
     if (Array.isArray(data.proposal.sourceRefs) && data.proposal.sourceRefs.length > 0) {
-      proposal.append(el('p', { class: 'hint', text: `依据：${data.proposal.sourceRefs.join('；')}` }));
+      proposal.append(el('p', { class: 'hint', text: L(`依据：${data.proposal.sourceRefs.join('；')}`, `根拠：${data.proposal.sourceRefs.join('；')}`, `Evidence: ${data.proposal.sourceRefs.join('; ')}`) }));
     }
     if (data.proposal.counterexample) {
-      proposal.append(el('p', { class: 'hint', text: `反例：${data.proposal.counterexample}` }));
+      proposal.append(el('p', { class: 'hint', text: L(`反例：${data.proposal.counterexample}`, `反例：${data.proposal.counterexample}`, `Counterexample: ${data.proposal.counterexample}`) }));
     } else if (data.proposal.noCounterexampleScope) {
-      proposal.append(el('p', { class: 'hint', text: `无反例（检索范围：${data.proposal.noCounterexampleScope}）` }));
+      proposal.append(el('p', { class: 'hint', text: L(`无反例（检索范围：${data.proposal.noCounterexampleScope}）`, `反例なし（検索範囲：${data.proposal.noCounterexampleScope}）`, `No counterexample (search scope: ${data.proposal.noCounterexampleScope})`) }));
     }
     proposal.append(el('pre', { class: 'json', text: data.proposal.content }));
-    const use = el('button', { type: 'button', class: 'primary', text: '载入建议' });
+    const use = el('button', { type: 'button', class: 'primary', text: L('载入建议', '提案を読み込む', 'Load proposal') });
     use.addEventListener('click', () => {
       textarea.value = data.proposal.content;
       updateCount();
@@ -1616,10 +1618,10 @@ function renderSoul() {
   editor.append(el('div', { class: 'soul-toolbar' }, [
     counter,
     save,
-    el('span', { class: 'hint', text: '超过上限会被拒绝，不会截断。' }),
+    el('span', { class: 'hint', text: L('超过上限会被拒绝，不会截断。', '上限を超えると拒否され、切り詰められません。', 'Over-limit saves are refused, never truncated.') }),
   ]));
   updateCount();
-  editor.append(el('h2', { text: '版本史' }));
+  editor.append(el('h2', { text: L('版本史', 'バージョン履歴', 'Version history') }));
   const history = el('ul', { class: 'soul-history' });
   for (const row of data.versions) {
     const item = el('li', { class: 'soul-version' });
@@ -1628,10 +1630,10 @@ function renderSoul() {
       class: 'meta',
       text: `${stamp(row.createdAt)} · ${row.createdBy} · ${row.tokenCount} tokens${row.reason ? ` · ${row.reason}` : ''}`,
     }));
-    const rollback = el('button', { type: 'button', text: '回滚' });
+    const rollback = el('button', { type: 'button', text: L('回滚', 'ロールバック', 'Rollback') });
     rollback.disabled = row.version === data.current?.version;
     rollback.addEventListener('click', () => {
-      if (confirm(`回滚到 v${row.version}？这会追加一个新版本。`)) void rollbackSoul(row.version);
+      if (confirm(L(`回滚到 v${row.version}？这会追加一个新版本。`, `v${row.version} にロールバックしますか？新しいバージョンが追加されます。`, `Roll back to v${row.version}? This appends a new version.`))) void rollbackSoul(row.version);
     });
     item.append(rollback);
     history.append(item);
@@ -1640,22 +1642,22 @@ function renderSoul() {
   root.append(editor);
 }
 function renderCredentialsPanel(panel) {
-  panel.append(panelHeader('凭据', '请求在可信面输入；值直达 0600 保险库，不进对话、日志或模型上下文。'));
+  panel.append(panelHeader(L('凭据', '認証情報', 'Credentials'), L('请求在可信面输入；值直达 0600 保险库，不进对话、日志或模型上下文。', '入力は信頼できる画面で行い、値は 0600 の保管庫に直接入り、会話・ログ・モデル文脈には入りません。', 'Requests are entered on a trusted face; values go straight to the 0600 vault and never enter chat, logs or model context.')));
   const data = state.credentials;
   if (!data) {
-    panel.append(el('p', { class: 'dim', text: state.credentialsLoading ? '读取中…' : (state.credentialsError || '没有待处理的凭据请求。') }));
+    panel.append(el('p', { class: 'dim', text: state.credentialsLoading ? L('读取中…', '読み込み中…', 'Loading…') : (state.credentialsError || L('没有待处理的凭据请求。', '待機中の認証情報リクエストはありません。', 'No pending credential requests.')) }));
     return;
   }
   panel.append(el('dl', { class: 'kv' }, [
-    el('dt', { text: '待处理' }), el('dd', { text: num(data.pending?.length ?? 0) }),
-    el('dt', { text: '已保存引用' }), el('dd', { text: num(data.refs?.length ?? 0) }),
+    el('dt', { text: L('待处理', '待機中', 'Pending') }), el('dd', { text: num(data.pending?.length ?? 0) }),
+    el('dt', { text: L('已保存引用', '保存済み参照', 'Saved references') }), el('dd', { text: num(data.refs?.length ?? 0) }),
   ]));
 }
 function credentialTokenInput() {
   const input = el('input', {
     class: 'soul-token',
     type: 'password',
-    placeholder: '写入令牌',
+    placeholder: L('写入令牌', '書き込みトークン', 'Write token'),
     autocomplete: 'off',
     spellcheck: 'false',
   });
@@ -1671,12 +1673,12 @@ function renderCredentials() {
   const root = $('view-credentials');
   root.innerHTML = '';
   if (state.demo) {
-    root.append(emptyState('演示模式没有凭据', '凭据只对真实数据目录开放。'));
+    root.append(emptyState(L('演示模式没有凭据', 'デモモードには認証情報がありません', 'Demo mode has no credentials'), L('凭据只对真实数据目录开放。', '認証情報は実際のデータディレクトリでのみ使えます。', 'Credentials are available only for a real data directory.')));
     return;
   }
   const editor = el('div', { class: 'soul-editor' });
-  editor.append(el('h2', { text: '凭据请求' }));
-  editor.append(el('p', { class: 'hint', text: '接下来的输入不会进入对话与账本，模型看不到。账号正常回显，密码完全不回显。' }));
+  editor.append(el('h2', { text: L('凭据请求', '認証情報リクエスト', 'Credential requests') }));
+  editor.append(el('p', { class: 'hint', text: L('接下来的输入不会进入对话与账本，模型看不到。账号正常回显，密码完全不回显。', 'この後の入力は会話や台帳に入らず、モデルからも見えません。アカウントは通常通り表示され、パスワードは完全に非表示です。', 'Following input never enters chat or the ledger and is hidden from the model. Accounts echo normally; passwords never echo.') }));
   editor.append(el('p', { class: 'hint', text: writeTokenHint() }));
   editor.append(credentialTokenInput());
   if (state.credentialsError) editor.append(el('p', { class: 'soul-error', text: state.credentialsError }));
@@ -1685,11 +1687,11 @@ function renderCredentials() {
   }
   const data = state.credentials;
   const pending = data?.pending ?? [];
-  if (data && pending.length === 0) editor.append(el('p', { class: 'dim', text: '当前没有待处理的凭据请求。' }));
+  if (data && pending.length === 0) editor.append(el('p', { class: 'dim', text: L('当前没有待处理的凭据请求。', '現在、待機中の認証情報リクエストはありません。', 'There are no pending credential requests.') }));
   for (const request of pending) {
     const form = el('div', { class: 'section' });
     form.append(el('h3', { text: `${request.service} · ${request.purpose}` }));
-    form.append(el('p', { class: 'hint', text: `请求方 ${request.requestedBy} · ${stamp(request.createdAt)}` }));
+    form.append(el('p', { class: 'hint', text: L(`请求方 ${request.requestedBy} · ${stamp(request.createdAt)}`, `依頼元 ${request.requestedBy} · ${stamp(request.createdAt)}`, `Requested by ${request.requestedBy} · ${stamp(request.createdAt)}`) }));
     const fields = [];
     for (const field of request.fields) {
       const input = el('input', {
@@ -1706,37 +1708,37 @@ function renderCredentials() {
     const origins = el('input', {
       class: 'soul-token',
       type: 'text',
-      placeholder: 'https://api.example.com（多个用逗号分隔）',
+      placeholder: L('https://api.example.com（多个用逗号分隔）', 'https://api.example.com（複数はカンマ区切り）', 'https://api.example.com (comma-separated)'),
       autocomplete: 'off',
       spellcheck: 'false',
     });
     origins.value = (request.allowedOrigins ?? []).join(', ');
-    form.append(el('label', { class: 'hint', text: '允许请求的主机' }));
+    form.append(el('label', { class: 'hint', text: L('允许请求的主机', '許可するリクエスト先ホスト', 'Allowed request hosts') }));
     form.append(origins);
-    const save = el('button', { type: 'button', class: 'primary', text: '保存到保险库' });
+    const save = el('button', { type: 'button', class: 'primary', text: L('保存到保险库', '保管庫に保存', 'Save to vault') });
     save.addEventListener('click', () => {
       const values = {};
       for (const field of fields) values[field.name] = field.input.value;
       const allowedOrigins = origins.value.split(',').map((entry) => entry.trim()).filter(Boolean);
       void saveCredential(request.id, values, allowedOrigins);
     });
-    const cancel = el('button', { type: 'button', text: '取消' });
+    const cancel = el('button', { type: 'button', text: L('取消', 'キャンセル', 'Cancel') });
     cancel.addEventListener('click', () => { void cancelCredential(request.id); });
     form.append(el('div', { class: 'soul-toolbar' }, [save, cancel]));
     editor.append(form);
   }
-  editor.append(el('h2', { text: '已保存的引用' }));
+  editor.append(el('h2', { text: L('已保存的引用', '保存済みの参照', 'Saved references') }));
   const refs = data?.refs ?? [];
-  if (data && refs.length === 0) editor.append(el('p', { class: 'dim', text: '还没有保存过凭据。' }));
+  if (data && refs.length === 0) editor.append(el('p', { class: 'dim', text: L('还没有保存过凭据。', 'まだ認証情報は保存されていません。', 'No credentials saved yet.') }));
   const history = el('ul', { class: 'soul-history' });
   for (const entry of refs) {
     const item = el('li', { class: 'soul-version' });
     item.append(el('span', { class: 'v', text: entry.ref }));
     const origins = (entry.allowedOrigins ?? []).join(', ');
     item.append(el('span', { class: 'meta', text: `${entry.service}${origins ? ` · ${origins}` : ''} · ${stamp(entry.createdAt)}` }));
-    const revoke = el('button', { type: 'button', text: '撤销' });
+    const revoke = el('button', { type: 'button', text: L('撤销', '取り消す', 'Revoke') });
     revoke.addEventListener('click', () => {
-      if (confirm(`撤销 ${entry.ref}？撤销后使用会立即失败。`)) void revokeCredential(entry.ref);
+      if (confirm(L(`撤销 ${entry.ref}？撤销后使用会立即失败。`, `${entry.ref} を取り消しますか？取り消すと使用は即座に失敗します。`, `Revoke ${entry.ref}? Use will fail immediately after revocation.`))) void revokeCredential(entry.ref);
     });
     item.append(revoke);
     history.append(item);
@@ -1816,28 +1818,28 @@ async function loadSoul() {
   }
 }
 function renderHealthPanel(panel) {
-  panel.append(panelHeader('健康', '内核自检、最近做梦与编译、预算与异常。'));
+  panel.append(panelHeader(L('健康', '健全性', 'Health'), L('内核自检、最近做梦与编译、预算与异常。', 'カーネル自己診断、最近の夢とコンパイル、予算と異常。', 'Kernel self-check, recent dreams and compiles, budget and anomalies.')));
   const health = state.health;
   if (!health) {
-    panel.append(el('p', { class: 'dim', text: state.healthError ?? '正在读取健康状态。' }));
+    panel.append(el('p', { class: 'dim', text: state.healthError ?? L('正在读取健康状态。', '健全性を読み込み中…', 'Reading health status…') }));
     return;
   }
   const report = health.report;
   panel.append(el('dl', { class: 'kv' }, [
-    el('dt', { text: '状态' }), el('dd', { text: report ? (report.status === 'ok' ? '正常' : '降级') : '尚未自检' }),
-    el('dt', { text: '模式' }), el('dd', { text: report?.mode === 'read_only' ? '只读陪伴' : '正常' }),
-    el('dt', { text: '自检时间' }), el('dd', { text: stamp(report?.checkedAt) }),
+    el('dt', { text: L('状态', '状態', 'Status') }), el('dd', { text: report ? (report.status === 'ok' ? L('正常', '正常', 'OK') : L('降级', '低下', 'Degraded')) : L('尚未自检', '未診断', 'Not checked yet') }),
+    el('dt', { text: L('模式', 'モード', 'Mode') }), el('dd', { text: report?.mode === 'read_only' ? L('只读陪伴', '読み取り専用', 'Read-only companion') : L('正常', '正常', 'Normal') }),
+    el('dt', { text: L('自检时间', '診断時刻', 'Checked at') }), el('dd', { text: stamp(report?.checkedAt) }),
   ]));
-  panel.append(el('p', { class: 'hint', text: '健康页只读；自检由 cogmem doctor 或常驻进程写入。' }));
+  panel.append(el('p', { class: 'hint', text: L('健康页只读；自检由 cogmem doctor 或常驻进程写入。', '健全性ページは読み取り専用です。診断は cogmem doctor または常駐プロセスが書き込みます。', 'The health page is read-only; self-checks are written by cogmem doctor or the resident.') }));
 }
 const SURFACING_GATE_LABELS = {
-  keychain: '密钥标记',
-  policy: '通道策略',
-  expired: '过期',
-  modulation: '反馈调制',
-  occasion_private_tier: '私密场合',
-  occasion_third_party: '第三方场合',
-  no_due_instant: '无到期时刻',
+  keychain: ['密钥标记', 'キー印', 'Keychain mark'],
+  policy: ['通道策略', 'チャネル方針', 'Channel policy'],
+  expired: ['过期', '期限切れ', 'Expired'],
+  modulation: ['反馈调制', 'フィードバック変調', 'Feedback modulation'],
+  occasion_private_tier: ['私密场合', '私的な場面', 'Private occasion'],
+  occasion_third_party: ['第三方场合', '第三者の場面', 'Third-party occasion'],
+  no_due_instant: ['无到期时刻', '期限時刻なし', 'No due instant'],
 };
 function surfacingChannelPolicy(policy) {
   return Object.entries(policy ?? {})
@@ -1848,26 +1850,26 @@ function renderHealth() {
   const root = $('view-health');
   root.innerHTML = '';
   if (state.demo) {
-    root.append(emptyState('演示模式没有健康页', '演示数据只覆盖星图、时间线与召回；健康只对真实数据库开放。'));
+    root.append(emptyState(L('演示模式没有健康页', 'デモモードには健全性ページがありません', 'Demo mode has no health page'), L('演示数据只覆盖星图、时间线与召回；健康只对真实数据库开放。', 'デモデータは星図・タイムライン・想起のみを対象にしています。健全性は実際のデータベースでのみ使えます。', 'Demo data covers only the starmap, timeline and recalls; health is available only for a real database.')));
     return;
   }
   if (state.healthLoading || !state.health) {
-    root.append(emptyState(state.healthError ? '读不到健康状态' : '正在读取健康状态',
-      state.healthError ?? '自检、最近做梦与编译、预算与异常会在这里显示。'));
+    root.append(emptyState(state.healthError ? L('读不到健康状态', '健全性を読めません', 'Cannot read health status') : L('正在读取健康状态', '健全性を読み込み中', 'Reading health status'),
+      state.healthError ?? L('自检、最近做梦与编译、预算与异常会在这里显示。', '自己診断、最近の夢とコンパイル、予算と異常がここに表示されます。', 'Self-checks, recent dreams and compiles, budget and anomalies appear here.')));
     return;
   }
   const health = state.health;
   const report = health.report;
   const wrap = el('div', { class: 'section' });
-  wrap.append(el('h2', { text: '内核健康' }));
+  wrap.append(el('h2', { text: L('内核健康', 'カーネル健全性', 'Kernel health') }));
   if (!report) {
-    wrap.append(el('p', { class: 'dim', text: '还没有自检记录。运行 `cogmem doctor` 或让常驻进程跑一轮自检。' }));
+    wrap.append(el('p', { class: 'dim', text: L('还没有自检记录。运行 `cogmem doctor` 或让常驻进程跑一轮自检。', 'まだ自己診断の記録がありません。`cogmem doctor` を実行するか、常駐プロセスに一巡させてください。', 'No self-check yet. Run `cogmem doctor` or let the resident run a check.') }));
   } else {
     wrap.append(el('dl', { class: 'kv' }, [
-      el('dt', { text: '状态' }), el('dd', { text: report.status === 'ok' ? '正常' : '降级' }),
-      el('dt', { text: '模式' }), el('dd', { text: report.mode === 'read_only' ? '只读陪伴' : '正常' }),
-      el('dt', { text: '自检时间' }), el('dd', { text: stamp(report.checkedAt) }),
-      el('dt', { text: '降级项' }), el('dd', { text: report.degradations?.length ? report.degradations.join('、') : '无' }),
+      el('dt', { text: L('状态', '状態', 'Status') }), el('dd', { text: report.status === 'ok' ? L('正常', '正常', 'OK') : L('降级', '低下', 'Degraded') }),
+      el('dt', { text: L('模式', 'モード', 'Mode') }), el('dd', { text: report.mode === 'read_only' ? L('只读陪伴', '読み取り専用', 'Read-only companion') : L('正常', '正常', 'Normal') }),
+      el('dt', { text: L('自检时间', '診断時刻', 'Checked at') }), el('dd', { text: stamp(report.checkedAt) }),
+      el('dt', { text: L('降级项', '低下項目', 'Degradations') }), el('dd', { text: report.degradations?.length ? report.degradations.join(L('、', '、', ', ')) : L('无', 'なし', 'None') }),
     ]));
     const checks = el('ul', { class: 'plain' });
     for (const check of report.checks ?? []) {
@@ -1878,93 +1880,94 @@ function renderHealth() {
     }
     wrap.append(checks);
   }
-  wrap.append(el('h2', { text: '最近做梦', style: 'margin-top:0.875rem' }));
+  wrap.append(el('h2', { text: L('最近做梦', '最近の夢', 'Recent dream'), style: 'margin-top:0.875rem' }));
   if (!health.lastDream) {
-    wrap.append(el('p', { class: 'dim', text: '还没有做梦记录。' }));
+    wrap.append(el('p', { class: 'dim', text: L('还没有做梦记录。', 'まだ夢の記録がありません。', 'No dream runs yet.') }));
   } else {
     wrap.append(el('dl', { class: 'kv' }, [
-      el('dt', { text: '时间' }), el('dd', { text: stamp(health.lastDream.createdAt) }),
-      el('dt', { text: '状态' }), el('dd', { text: health.lastDream.status }),
-      el('dt', { text: '模式' }), el('dd', { text: health.lastDream.selectedMode }),
-      el('dt', { text: '处理' }), el('dd', { text: `${num(health.lastDream.episodeCount)} 集 / ${num(health.lastDream.candidateCount)} 候选 / 失败 ${num(health.lastDream.failedEpisodeCount)}` }),
+      el('dt', { text: L('时间', '時刻', 'Time') }), el('dd', { text: stamp(health.lastDream.createdAt) }),
+      el('dt', { text: L('状态', '状態', 'Status') }), el('dd', { text: health.lastDream.status }),
+      el('dt', { text: L('模式', 'モード', 'Mode') }), el('dd', { text: health.lastDream.selectedMode }),
+      el('dt', { text: L('处理', '処理', 'Processed') }), el('dd', { text: L(`${num(health.lastDream.episodeCount)} 集 / ${num(health.lastDream.candidateCount)} 候选 / 失败 ${num(health.lastDream.failedEpisodeCount)}`, `${num(health.lastDream.episodeCount)} エピソード / ${num(health.lastDream.candidateCount)} 候補 / 失敗 ${num(health.lastDream.failedEpisodeCount)}`, `${num(health.lastDream.episodeCount)} episodes / ${num(health.lastDream.candidateCount)} candidates / ${num(health.lastDream.failedEpisodeCount)} failed`) }),
     ]));
   }
-  wrap.append(el('h2', { text: '最近编译', style: 'margin-top:0.875rem' }));
+  wrap.append(el('h2', { text: L('最近编译', '最近のコンパイル', 'Recent compiles'), style: 'margin-top:0.875rem' }));
   wrap.append(el('dl', { class: 'kv' }, [
-    el('dt', { text: '记忆帧' }), el('dd', { text: stamp(health.lastCompile?.framesUpdatedAt) }),
-    el('dt', { text: '图谱' }), el('dd', { text: stamp(health.lastCompile?.atlasUpdatedAt) }),
+    el('dt', { text: L('记忆帧', '記憶フレーム', 'Memory frames') }), el('dd', { text: stamp(health.lastCompile?.framesUpdatedAt) }),
+    el('dt', { text: L('图谱', 'グラフ', 'Graph') }), el('dd', { text: stamp(health.lastCompile?.atlasUpdatedAt) }),
   ]));
-  wrap.append(el('h2', { text: '预算消耗', style: 'margin-top:0.875rem' }));
+  wrap.append(el('h2', { text: L('预算消耗', '予算消費', 'Budget usage'), style: 'margin-top:0.875rem' }));
   if (!health.budget) {
-    wrap.append(el('p', { class: 'dim', text: '还没有上下文预算回执。' }));
+    wrap.append(el('p', { class: 'dim', text: L('还没有上下文预算回执。', 'まだコンテキスト予算の領収書がありません。', 'No context budget receipt yet.') }));
   } else {
     wrap.append(el('dl', { class: 'kv' }, [
-      el('dt', { text: '意图' }), el('dd', { text: health.budget.intent }),
-      el('dt', { text: '用量' }), el('dd', { text: `${num(health.budget.usedTokens)} / ${num(health.budget.budgetTokens)} tokens` }),
-      el('dt', { text: '时间' }), el('dd', { text: stamp(health.budget.createdAt) }),
+      el('dt', { text: L('意图', '意図', 'Intent') }), el('dd', { text: health.budget.intent }),
+      el('dt', { text: L('用量', '使用量', 'Used') }), el('dd', { text: `${num(health.budget.usedTokens)} / ${num(health.budget.budgetTokens)} tokens` }),
+      el('dt', { text: L('时间', '時刻', 'Time') }), el('dd', { text: stamp(health.budget.createdAt) }),
     ]));
   }
-  wrap.append(el('h2', { text: '异常计数（7 天）', style: 'margin-top:0.875rem' }));
+  wrap.append(el('h2', { text: L('异常计数（7 天）', '異常件数（7 日）', 'Anomaly counts (7 days)'), style: 'margin-top:0.875rem' }));
   wrap.append(el('dl', { class: 'kv' }, [
-    el('dt', { text: '降级转换' }), el('dd', { text: num(health.anomalies?.degradedTransitions) }),
-    el('dt', { text: '做梦部分失败' }), el('dd', { text: num(health.anomalies?.failedDreamRuns) }),
+    el('dt', { text: L('降级转换', '低下遷移', 'Degraded transitions') }), el('dd', { text: num(health.anomalies?.degradedTransitions) }),
+    el('dt', { text: L('做梦部分失败', '夢の部分失敗', 'Partial dream failures') }), el('dd', { text: num(health.anomalies?.failedDreamRuns) }),
   ]));
-  wrap.append(el('h2', { text: '浮现反馈闸门', style: 'margin-top:0.875rem' }));
+  wrap.append(el('h2', { text: L('浮现反馈闸门', '浮上フィードバックゲート', 'Surfacing feedback gate'), style: 'margin-top:0.875rem' }));
   const surfacing = health.surfacing;
   if (!surfacing) {
-    wrap.append(el('p', { class: 'dim', text: '还没有浮现计数。' }));
+    wrap.append(el('p', { class: 'dim', text: L('还没有浮现计数。', 'まだ浮上件数がありません。', 'No surfacing counts yet.') }));
   } else {
     const windowLabel = `${stamp(surfacing.window?.from)} – ${stamp(surfacing.window?.to)}`;
     const counts = surfacing.counts ?? {};
-    wrap.append(el('p', { class: 'hint', text: `窗口 ${windowLabel} · ${num((surfacing.window?.windowMs ?? 0) / 86_400_000)} 天；反馈行${surfacing.sources?.feedback?.readable ? '可读' : '不可读'}，浮现轨迹${surfacing.sources?.trace?.readable ? '可读' : '不可读'}。` }));
+    const readable = (ok) => ok ? L('可读', '読める', 'readable') : L('不可读', '読めない', 'unreadable');
+    wrap.append(el('p', { class: 'hint', text: L(`窗口 ${windowLabel} · ${num((surfacing.window?.windowMs ?? 0) / 86_400_000)} 天；反馈行${readable(surfacing.sources?.feedback?.readable)}，浮现轨迹${readable(surfacing.sources?.trace?.readable)}。`, `期間 ${windowLabel} · ${num((surfacing.window?.windowMs ?? 0) / 86_400_000)} 日；フィードバック行は${readable(surfacing.sources?.feedback?.readable)}、浮上トレースは${readable(surfacing.sources?.trace?.readable)}。`, `Window ${windowLabel} · ${num((surfacing.window?.windowMs ?? 0) / 86_400_000)} days; feedback rows ${readable(surfacing.sources?.feedback?.readable)}, surfacing traces ${readable(surfacing.sources?.trace?.readable)}.`) }));
     wrap.append(el('dl', { class: 'kv' }, [
-      el('dt', { text: '候选总数' }), el('dd', { text: num(counts.considered) }),
-      el('dt', { text: '可浮现候选' }), el('dd', { text: num(counts.candidates) }),
-      el('dt', { text: '闸门挡下' }), el('dd', { text: num(counts.withheld) }),
-      el('dt', { text: '无到期排除' }), el('dd', { text: num(counts.excluded) }),
-      el('dt', { text: '尝试浮现' }), el('dd', { text: num(counts.attempted) }),
-      el('dt', { text: '实际浮现' }), el('dd', { text: num(counts.surfaced) }),
-      el('dt', { text: '浮现失败' }), el('dd', { text: num(counts.runFailed) }),
-      el('dt', { text: '按住未发' }), el('dd', { text: num(counts.held) }),
-      el('dt', { text: '被忽略' }), el('dd', { text: num(counts.ignored) }),
-      el('dt', { text: '被接住' }), el('dd', { text: num(counts.engaged) }),
-      el('dt', { text: '被停止' }), el('dd', { text: num(counts.stopped) }),
-      el('dt', { text: '决策次数' }), el('dd', { text: num(counts.decisions) }),
+      el('dt', { text: L('候选总数', '候補総数', 'Candidates total') }), el('dd', { text: num(counts.considered) }),
+      el('dt', { text: L('可浮现候选', '浮上可能候補', 'Surfaced candidates') }), el('dd', { text: num(counts.candidates) }),
+      el('dt', { text: L('闸门挡下', 'ゲート阻止', 'Gated') }), el('dd', { text: num(counts.withheld) }),
+      el('dt', { text: L('无到期排除', '期限なし除外', 'Excluded no-due') }), el('dd', { text: num(counts.excluded) }),
+      el('dt', { text: L('尝试浮现', '浮上試行', 'Attempted') }), el('dd', { text: num(counts.attempted) }),
+      el('dt', { text: L('实际浮现', '実際に浮上', 'Surfaced') }), el('dd', { text: num(counts.surfaced) }),
+      el('dt', { text: L('浮现失败', '浮上失敗', 'Surfacing failed') }), el('dd', { text: num(counts.runFailed) }),
+      el('dt', { text: L('按住未发', '保留中', 'Held') }), el('dd', { text: num(counts.held) }),
+      el('dt', { text: L('被忽略', '無視された', 'Ignored') }), el('dd', { text: num(counts.ignored) }),
+      el('dt', { text: L('被接住', '受け止められた', 'Engaged') }), el('dd', { text: num(counts.engaged) }),
+      el('dt', { text: L('被停止', '停止された', 'Stopped') }), el('dd', { text: num(counts.stopped) }),
+      el('dt', { text: L('决策次数', '判断回数', 'Decisions') }), el('dd', { text: num(counts.decisions) }),
     ]));
     if (!surfacing.sources?.trace?.readable) {
-      wrap.append(el('p', { class: 'hint', text: '候选/闸门/浮现计数来自常驻进程的 shell-events.jsonl；轨迹不可读时只显示反馈计数。' }));
+      wrap.append(el('p', { class: 'hint', text: L('候选/闸门/浮现计数来自常驻进程的 shell-events.jsonl；轨迹不可读时只显示反馈计数。', '候補/ゲート/浮上件数は常駐プロセスの shell-events.jsonl から来ます。トレースが読めないときはフィードバック件数のみ表示します。', 'Candidate/gate/surfacing counts come from the resident shell-events.jsonl; when traces are unreadable only feedback counts are shown.') }));
     }
     const gates = surfacing.gates ?? [];
     if (gates.length > 0) {
       const list = el('ul', { class: 'plain' });
       for (const entry of gates) {
         list.append(el('li', {}, [
-          el('span', { text: SURFACING_GATE_LABELS[entry.gate] ?? entry.gate }),
+          el('span', { text: L(...(SURFACING_GATE_LABELS[entry.gate] ?? [entry.gate, entry.gate, entry.gate])) }),
           el('span', { class: 'dim', text: ` ${num(entry.count)}` }),
         ]));
       }
-      wrap.append(el('p', { class: 'hint', text: '按闸门分（同一候选可同时被通道与场合挡下）。' }), list);
+      wrap.append(el('p', { class: 'hint', text: L('按闸门分（同一候选可同时被通道与场合挡下）。', 'ゲート別（同じ候補がチャネルと場面の両方で止められることがあります）。', 'By gate (one candidate may be blocked by both channel and occasion).') }), list);
     }
     const priors = surfacing.priors ?? {};
     const feedback = priors.feedback ?? {};
     const policy = priors.channelPolicy ?? {};
-    wrap.append(el('p', { class: 'hint', text: '当前生效的先验（尚未从样本学习，按固定规则执行）：' }));
+    wrap.append(el('p', { class: 'hint', text: L('当前生效的先验（尚未从样本学习，按固定规则执行）：', '現在有効な事前値（サンプル学習前の固定ルール）：', 'Active priors (fixed rules before learning from samples):') }));
     wrap.append(el('dl', { class: 'kv' }, [
-      el('dt', { text: '连续忽略阈值' }), el('dd', { text: num(feedback.ignoredThreshold) }),
-      el('dt', { text: '最大等级' }), el('dd', { text: num(feedback.maxLevel) }),
-      el('dt', { text: '基础冷却' }), el('dd', { text: `${num((feedback.baseCooldownMs ?? 0) / 3_600_000)} 小时` }),
-      el('dt', { text: '通道策略' }), el('dd', { text: surfacingChannelPolicy(policy) }),
-      el('dt', { text: '闸门' }), el('dd', { text: (priors.gates ?? []).join('、') }),
+      el('dt', { text: L('连续忽略阈值', '連続無視しきい値', 'Ignore threshold') }), el('dd', { text: num(feedback.ignoredThreshold) }),
+      el('dt', { text: L('最大等级', '最大レベル', 'Max level') }), el('dd', { text: num(feedback.maxLevel) }),
+      el('dt', { text: L('基础冷却', '基本クールダウン', 'Base cooldown') }), el('dd', { text: L(`${num((feedback.baseCooldownMs ?? 0) / 3_600_000)} 小时`, `${num((feedback.baseCooldownMs ?? 0) / 3_600_000)} 時間`, `${num((feedback.baseCooldownMs ?? 0) / 3_600_000)} h`) }),
+      el('dt', { text: L('通道策略', 'チャネル方針', 'Channel policy') }), el('dd', { text: surfacingChannelPolicy(policy) }),
+      el('dt', { text: L('闸门', 'ゲート', 'Gates') }), el('dd', { text: (priors.gates ?? []).join(L('、', '、', ', ')) }),
     ]));
   }
-  wrap.append(el('h2', { text: '最近快照', style: 'margin-top:0.875rem' }));
+  wrap.append(el('h2', { text: L('最近快照', '最近のスナップショット', 'Recent snapshot'), style: 'margin-top:0.875rem' }));
   if (!health.snapshot) {
-    wrap.append(el('p', { class: 'dim', text: '还没有整脑快照。' }));
+    wrap.append(el('p', { class: 'dim', text: L('还没有整脑快照。', 'まだ全体スナップショットがありません。', 'No whole-brain snapshot yet.') }));
   } else {
     wrap.append(el('dl', { class: 'kv' }, [
-      el('dt', { text: '文件' }), el('dd', { text: health.snapshot.file }),
-      el('dt', { text: '时间' }), el('dd', { text: health.snapshot.createdAt || '—' }),
-      el('dt', { text: '校验' }), el('dd', { text: health.snapshot.ok ? '通过' : '未通过' }),
+      el('dt', { text: L('文件', 'ファイル', 'File') }), el('dd', { text: health.snapshot.file }),
+      el('dt', { text: L('时间', '時刻', 'Time') }), el('dd', { text: health.snapshot.createdAt || '—' }),
+      el('dt', { text: L('校验', '検証', 'Verification') }), el('dd', { text: health.snapshot.ok ? L('通过', '合格', 'Passed') : L('未通过', '不合格', 'Failed') }),
     ]));
   }
   root.append(wrap);
@@ -2081,32 +2084,32 @@ function renderNodePanel(panel, options) {
   const node = options.node ?? state.selectedNode;
   panel.append(panelHeader(node.label || node.id, `${ROLE_LABEL[roleOf(node)]} · ${node.type} · LOD ${node.lod}`));
   if (options.error) {
-    panel.append(el('div', { class: 'section' }, [el('p', { class: 'dim', text: `详情读取失败：${options.error}` })]));
+    panel.append(el('div', { class: 'section' }, [el('p', { class: 'dim', text: L(`详情读取失败：${options.error}`, `詳細の読み込みに失敗：${options.error}`, `Failed to load detail: ${options.error}`) })]));
     return;
   }
   if (options.detail === 'loading') { panel.append(loadingPanel()); return; }
   const detail = options.detail;
   const facts = el('div', { class: 'section' });
   facts.append(el('dl', { class: 'kv' }, [
-    el('dt', { text: '角色' }), el('dd', { text: ROLE_LABEL[roleOf(node)] }),
-    el('dt', { text: '连边' }), el('dd', { text: num(node.degree ?? 0) }),
+    el('dt', { text: L('角色', '役割', 'Role') }), el('dd', { text: ROLE_LABEL[roleOf(node)] }),
+    el('dt', { text: L('连边', '辺', 'Edges') }), el('dd', { text: num(node.degree ?? 0) }),
     el('dt', { text: 'support' }), el('dd', { text: num(node.support) }),
     el('dt', { text: 'activation' }), el('dd', { text: (node.activation ?? 0).toFixed(3) }),
-    el('dt', { text: '状态' }), el('dd', { text: detail?.status ?? '—' }),
-    el('dt', { text: '时间' }), el('dd', { text: stamp(node.occurredAt) }),
+    el('dt', { text: L('状态', '状態', 'Status') }), el('dd', { text: detail?.status ?? '—' }),
+    el('dt', { text: L('时间', '時刻', 'Time') }), el('dd', { text: stamp(node.occurredAt) }),
     el('dt', { text: 'id' }), el('dd', { text: node.id }),
   ]));
   panel.append(facts);
   if (detail?.summary) {
     const summary = el('div', { class: 'section' });
-    summary.append(el('h2', { class: 'head', text: '原文' }));
+    summary.append(el('h2', { class: 'head', text: L('原文', '原文', 'Text') }));
     summary.append(el('p', { class: 'prose', text: detail.summary }));
     panel.append(summary);
   }
   const evidence = detail?.evidence ?? [];
   const evidenceSection = el('div', { class: 'section' });
-  evidenceSection.append(el('h2', { class: 'head', text: `证据（${num(detail?.evidenceTotal ?? evidence.length)}）` }));
-  if (!evidence.length) evidenceSection.append(el('p', { class: 'dim', text: '这个节点没有直接的下钻证据。' }));
+  evidenceSection.append(el('h2', { class: 'head', text: L(`证据（${num(detail?.evidenceTotal ?? evidence.length)}）`, `根拠（${num(detail?.evidenceTotal ?? evidence.length)}）`, `Evidence (${num(detail?.evidenceTotal ?? evidence.length)})`) }));
+  if (!evidence.length) evidenceSection.append(el('p', { class: 'dim', text: L('这个节点没有直接的下钻证据。', 'このノードには直接の掘り下げ根拠がありません。', 'This node has no direct drilldown evidence.') }));
   evidenceSection.append(el('ul', { class: 'evidence' }, evidence.map((item) => {
     const locator = item.sourceLocator;
     return el('li', {}, [
@@ -2117,15 +2120,15 @@ function renderNodePanel(panel, options) {
       item.excerpt ? el('p', { class: 'prose excerpt', text: item.excerpt }) : null,
       el('div', { class: 'cmd' }, [
         el('span', { text: locator?.command || item.drilldown }),
-        el('button', { type: 'button', text: '复制', onclick: (event) => copyCommand(event, locator?.command || item.drilldown) }),
+        el('button', { type: 'button', text: L('复制', 'コピー', 'Copy'), onclick: (event) => copyCommand(event, locator?.command || item.drilldown) }),
       ]),
     ]);
   })));
   panel.append(evidenceSection);
   const neighbors = detail?.neighbors ?? [];
   const edgeSection = el('div', { class: 'section' });
-  edgeSection.append(el('h2', { class: 'head', text: `一跳邻域（${num(neighbors.length)}）` }));
-  if (!neighbors.length) edgeSection.append(el('p', { class: 'dim', text: '没有相邻节点。' }));
+  edgeSection.append(el('h2', { class: 'head', text: L(`一跳邻域（${num(neighbors.length)}）`, `1 ホップ近傍（${num(neighbors.length)}）`, `One-hop neighborhood (${num(neighbors.length)})`) }));
+  if (!neighbors.length) edgeSection.append(el('p', { class: 'dim', text: L('没有相邻节点。', '隣接ノードはありません。', 'No neighboring nodes.') }));
   edgeSection.append(el('ul', { class: 'edges' }, neighbors.map((edge) => {
     const otherId = edge.source === node.id ? edge.target : edge.source;
     const other = state.nodeIndex.get(otherId);
@@ -2140,37 +2143,37 @@ function renderNodePanel(panel, options) {
 }
 function copyCommand(event, text) {
   navigator.clipboard?.writeText(text).then(() => {
-    event.target.textContent = '已复制';
-    setTimeout(() => { event.target.textContent = '复制'; }, 1400);
+    event.target.textContent = L('已复制', 'コピーしました', 'Copied');
+    setTimeout(() => { event.target.textContent = L('复制', 'コピー', 'Copy'); }, 1400);
   }).catch(() => {});
 }
 function renderTimelinePanel(panel) {
-  panel.append(panelHeader('时间线', '按天 × 事件类型统计，来自 memory_events。'));
+  panel.append(panelHeader(L('时间线', 'タイムライン', 'Timeline'), L('按天 × 事件类型统计，来自 memory_events。', '日ごと・イベント種別の集計で、memory_events から取得します。', 'Daily counts by event type from memory_events.')));
   if (state.range) {
-    panel.append(el('div', { class: 'section' }, [el('p', { class: 'dim', text: `已选范围 ${state.range[0]} → ${state.range[1]}，星图同步高亮。` })]));
+    panel.append(el('div', { class: 'section' }, [el('p', { class: 'dim', text: L(`已选范围 ${state.range[0]} → ${state.range[1]}，星图同步高亮。`, `範囲 ${state.range[0]} → ${state.range[1]} を選択中、星図も同期して強調表示します。`, `Selected range ${state.range[0]} → ${state.range[1]}; the starmap highlights it too.`) })]));
   } else if (state.selectedDay) {
-    panel.append(el('div', { class: 'section' }, [el('p', { class: 'dim', text: `已选 ${state.selectedDay}。` })]));
+    panel.append(el('div', { class: 'section' }, [el('p', { class: 'dim', text: L(`已选 ${state.selectedDay}。`, `${state.selectedDay} を選択中。`, `${state.selectedDay} selected.`) })]));
   } else {
-    panel.append(el('div', { class: 'section' }, [el('p', { class: 'dim', text: '拖动刷选范围，或点一天看当天。' })]));
+    panel.append(el('div', { class: 'section' }, [el('p', { class: 'dim', text: L('拖动刷选范围，或点一天看当天。', 'ドラッグで範囲を選択するか、日を押してその日を見ます。', 'Drag to select a range, or click a day to view it.') })]));
   }
 }
 function renderRecallsPanel(panel) {
-  panel.append(panelHeader('召回检查', '只读已经落库的决策 trace，不在页面里现场跑 explain。'));
+  panel.append(panelHeader(L('召回检查', '想起検査', 'Recall check'), L('只读已经落库的决策 trace，不在页面里现场跑 explain。', '保存済みの判断 trace を読むだけで、ページ内で explain を実行しません。', 'Reads stored decision traces; it does not run explain live in this page.')));
   const recalls = state.recalls;
   const section = el('div', { class: 'section' });
   section.append(el('dl', { class: 'kv' }, [
-    el('dt', { text: 'trace 表' }), el('dd', { text: recalls?.available ? '存在' : '不存在' }),
-    el('dt', { text: '决策条数' }), el('dd', { text: num(recalls?.recalls?.length ?? 0) }),
-    el('dt', { text: '范围' }), el('dd', { text: state.agent ?? '全部' }),
+    el('dt', { text: L('trace 表', 'trace 表', 'Trace table') }), el('dd', { text: recalls?.available ? L('存在', 'あり', 'Present') : L('不存在', 'なし', 'Absent') }),
+    el('dt', { text: L('决策条数', '判断件数', 'Decisions') }), el('dd', { text: num(recalls?.recalls?.length ?? 0) }),
+    el('dt', { text: L('范围', '範囲', 'Scope') }), el('dd', { text: state.agent ?? L('全部', 'すべて', 'All') }),
   ]));
   panel.append(section);
 }
 function renderClassificationPanel(panel) {
-  panel.append(panelHeader('分类审计', '六类角色来自快照的只读映射；点击角色卡片可在星图中单独查看。'));
+  panel.append(panelHeader(L('分类审计', '分類監査', 'Classification audit'), L('六类角色来自快照的只读映射；点击角色卡片可在星图中单独查看。', '六類の役割はスナップショットの読み取り専用対応表から来ます。役割カードを押すと星図で単独表示できます。', 'Six roles come from the read-only snapshot mapping; click a role card to isolate it in the starmap.')));
   if (!state.snapshot) { panel.append(loadingPanel()); return; }
   const totals = roleTotals();
   const section = el('div', { class: 'section' });
-  section.append(el('h2', { class: 'head', text: '角色计数' }));
+  section.append(el('h2', { class: 'head', text: L('角色计数', '役割の件数', 'Role counts') }));
   section.append(el('ul', { class: 'plain' }, STAR_ROLES.map((role) => el('li', {}, [
     el('span', {}, [el('span', { class: 'swatch', style: `color:${role.color};margin-right:0.375rem` }), role.label]),
     el('span', { class: 'num', text: num(totals[role.id]) }),
@@ -2178,33 +2181,33 @@ function renderClassificationPanel(panel) {
   panel.append(section);
   const types = Object.entries(state.snapshot.counts.nodesByType).sort((left, right) => right[1] - left[1]).slice(0, 12);
   const typeSection = el('div', { class: 'section' });
-  typeSection.append(el('h2', { class: 'head', text: '类型计数' }));
+  typeSection.append(el('h2', { class: 'head', text: L('类型计数', '種類の件数', 'Type counts') }));
   typeSection.append(el('ul', { class: 'plain' }, types.map(([type, count]) => el('li', {}, [
     el('span', { text: type }), el('span', { class: 'num', text: num(count) }),
   ]))));
   panel.append(typeSection);
 }
 function renderRoundPanel(panel) {
-  panel.append(panelHeader('本轮记忆', '最近写入的节点按时间倒序；点选后看右侧 inspector 或到星图读原文。'));
+  panel.append(panelHeader(L('本轮记忆', '今回の記憶', 'This turn'), L('最近写入的节点按时间倒序；点选后看右侧 inspector 或到星图读原文。', '最近の書き込みノードを新しい順に表示します。選択すると右の inspector または星図で原文を読めます。', 'Recent written nodes newest first; select one to read its text in the inspector or starmap.')));
   if (!state.snapshot) { panel.append(loadingPanel()); return; }
   const latest = [...state.snapshot.nodes]
     .filter((node) => node.occurredAt)
     .sort((left, right) => right.occurredAt - left.occurredAt)
     .slice(0, 5);
   const section = el('div', { class: 'section' });
-  section.append(el('h2', { class: 'head', text: '最近 5 条' }));
+  section.append(el('h2', { class: 'head', text: L('最近 5 条', '最近 5 件', 'Latest 5') }));
   section.append(latest.length
     ? el('ul', { class: 'plain' }, latest.map((node) => el('li', {}, [
       el('span', { text: node.label || node.id }),
       el('span', { class: 'dim', text: stamp(node.occurredAt) }),
     ])))
-    : el('p', { class: 'dim', text: '没有带时间的节点。' }));
+    : el('p', { class: 'dim', text: L('没有带时间的节点。', '時刻付きノードがありません。', 'No timestamped nodes.') }));
   panel.append(section);
   const scope = el('div', { class: 'section' });
   scope.append(el('dl', { class: 'kv' }, [
-    el('dt', { text: '视图节点' }), el('dd', { text: num(state.snapshot.nodes.length) }),
+    el('dt', { text: L('视图节点', '表示ノード', 'View nodes') }), el('dd', { text: num(state.snapshot.nodes.length) }),
     el('dt', { text: t('dataThrough') }), el('dd', { text: `#${num(state.snapshot.watermark)}` }),
-    el('dt', { text: '范围' }), el('dd', { text: state.agent ?? '全部' }),
+    el('dt', { text: L('范围', '範囲', 'Scope') }), el('dd', { text: state.agent ?? L('全部', 'すべて', 'All') }),
   ]));
   panel.append(scope);
 }
@@ -2643,7 +2646,7 @@ async function boot() {
     await reload();
   } catch (error) {
     $('panel').innerHTML = '';
-    $('panel').append(emptyState('读不到记忆库', `${error.message}。确认 cogmem observatory 正在运行，并且这个工作区里有记忆数据库。`));
+    $('panel').append(emptyState(L('读不到记忆库', '記憶データベースを読めません', 'Cannot read the memory database'), L(`${error.message}。确认 cogmem observatory 正在运行，并且这个工作区里有记忆数据库。`, `${error.message}。cogmem observatory が動していることと、このワークスペースに記憶データベースがあることを確認してください。`, `${error.message}. Confirm cogmem observatory is running and this workspace has a memory database.`)));
   }
 }
 for (const button of document.querySelectorAll('.nav-item[id^="tab-"]')) {

@@ -71,6 +71,8 @@ function env(name: string): string | undefined {
 function envAllowEmpty(name: string): string | undefined {
   return process.env[name];
 }
+function envInt(name: string, fallback: number, min: number, max: number): number { const raw = env(name); if (raw === undefined) return fallback; const value = Number(raw); if (!/^\d+$/.test(raw) || !Number.isInteger(value) || value < min || value > max) throw new Error(`invalid_env_integer: ${name}=${raw}; expected integer ${min}-${max}`); return value; }
+function envBool(name: string, fallback: boolean): boolean { const raw = env(name); if (raw === undefined) return fallback; const value = raw.toLowerCase(); if (value === 'on' || value === 'true' || value === '1') return true; if (value === 'off' || value === 'false' || value === '0') return false; throw new Error(`invalid_env_boolean: ${name}=${raw}; expected on|off|true|false|1|0`); }
 function tailTurnsFromEnv(): number {
   const raw = env('COG_TAIL_TURNS');
   if (raw === undefined) return 8;
@@ -216,10 +218,10 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
   const night: NightBudget = { ...DEFAULT_NIGHT_BUDGET, ...operating.night };
   const maxIdleTurns = overrides.maxIdleTurns ?? operating.maxIdleTurns ?? DEFAULT_MAX_IDLE_TURNS;
   const dream = overrides.dream ?? {
-    windowStartHour: Number(env('COG_DREAM_START') ?? 2),
-    windowEndHour: Number(env('COG_DREAM_END') ?? 5),
-    runKernelNight: env('COG_DREAM_KERNEL') !== 'off',
-    maxEpisodes: Number(env('COG_DREAM_MAX_EPISODES') ?? 25),
+    windowStartHour: envInt('COG_DREAM_START', 2, 0, 23),
+    windowEndHour: envInt('COG_DREAM_END', 5, 0, 23),
+    runKernelNight: envBool('COG_DREAM_KERNEL', true),
+    maxEpisodes: envInt('COG_DREAM_MAX_EPISODES', 25, 1, Number.MAX_SAFE_INTEGER),
   };
   if (dream.windowStartHour === dream.windowEndHour) {
     throw new Error(`invalid_dream_window: start ${dream.windowStartHour} equals end ${dream.windowEndHour}; a zero-length window never runs Dream`);
@@ -257,16 +259,16 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
     tickIntervalMs: overrides.tickIntervalMs ?? 30_000,
     freshness: overrides.freshness ?? { intervalMs: 60_000, embeddingBatch: 16, bindingBatch: 50 },
     http: overrides.http ?? {
-      enabled: env('COG_HTTP') !== 'off',
-      port: Number(env('COG_HTTP_PORT') ?? (typeof choices.httpPort === 'number' ? choices.httpPort : undefined) ?? 7338),
+      enabled: envBool('COG_HTTP', true),
+      port: envInt('COG_HTTP_PORT', typeof choices.httpPort === 'number' ? choices.httpPort : 7338, 0, 65535),
       hostname: '127.0.0.1',
     },
     plugins: overrides.plugins ?? registryPlugins,
-    terminalEnabled: overrides.terminalEnabled ?? env('COG_TERMINAL') !== 'off',
-    receipts: overrides.receipts ?? env('COG_RECEIPTS') !== 'off',
+    terminalEnabled: overrides.terminalEnabled ?? envBool('COG_TERMINAL', true),
+    receipts: overrides.receipts ?? envBool('COG_RECEIPTS', true),
     embedding: overrides.embedding ?? embeddingFromEnv(),
     attach: overrides.attach ?? {
-      enabled: env('COG_ATTACH') === 'on',
+      enabled: envBool('COG_ATTACH', false),
       socketPath: env('COG_ATTACH_SOCKET'),
     },
   };

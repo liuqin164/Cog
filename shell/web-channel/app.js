@@ -1,34 +1,36 @@
-const uiLang = localStorage.getItem('cog-observatory-lang') || 'zh';
+let uiLang = localStorage.getItem('cog-observatory-lang') || 'zh';
 const T = (zh, ja, en) => uiLang === 'ja' ? ja : uiLang === 'en' ? en : zh;
+const langHooks = [];
+function onLang(fn) { langHooks.push(fn); fn(); }
 const slot = document.getElementById('view-chat');
 if (slot && !document.getElementById('messages')) {
   slot.innerHTML = `
-    <div class="chat-status"><span id="state">未连接</span><span id="turn-tokens"></span><span id="context-use"></span><span id="assignment"></span></div>
+    <div class="chat-status"><span id="state">${T('未连接','未接続','Disconnected')}</span><span id="turn-tokens"></span><span id="context-use"></span><span id="assignment"></span></div>
     <main id="messages" aria-live="polite"><div class="daymark" id="daymark"></div></main>
     <div id="token-bar" class="hidden">
-      <input id="token" type="password" placeholder="8 位配对码" autocomplete="off" spellcheck="false">
-      <button id="token-save" type="button">配对</button>
-      <button id="token-mode" type="button">改用令牌粘贴</button>
+      <input id="token" type="password" placeholder="${T('8 位配对码','8桁のペアリングコード','8-digit pairing code')}" autocomplete="off" spellcheck="false">
+      <button id="token-save" type="button">${T('配对','ペアリング','Pair')}</button>
+      <button id="token-mode" type="button">${T('改用令牌粘贴','トークン貼り付けに切替','Use token paste')}</button>
       <div id="token-help" class="token-help"></div>
     </div>
     <footer class="composer">
       <div class="composer-inner">
         <div class="composer-box">
-          <textarea id="text" rows="1" placeholder="跟同伴说话…（Enter 发送）" aria-label="输入消息"></textarea>
-          <button id="attach-btn" class="model-route" type="button" title="添加图片">图</button><input id="image-file" type="file" accept="image/*" multiple hidden>
-          <button id="model-route" class="model-route" type="button" aria-haspopup="listbox">模型</button>
+          <textarea id="text" rows="1" placeholder="${T('跟同伴说话…（Enter 发送）','相棒と話す…（Enter で送信）','Talk to your companion… (Enter to send)')}" aria-label="${T('输入消息','メッセージを入力','Message input')}"></textarea>
+          <button id="attach-btn" class="model-route" type="button" title="${T('添加图片','画像を追加','Add image')}">${T('图','図','Img')}</button><input id="image-file" type="file" accept="image/*" multiple hidden>
+          <button id="model-route" class="model-route" type="button" aria-haspopup="listbox">${T('模型','モデル','Model')}</button>
           <div id="model-menu" class="model-menu" role="listbox" hidden></div>
-          <button id="send" class="send-btn" type="button" aria-label="发送">
+          <button id="send" class="send-btn" type="button" aria-label="${T('发送','送信','Send')}">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
           </button>
         </div>
-        <div class="hint">Enter 发送 · Shift+Enter 换行</div>
+        <div class="hint">${T('Enter 发送 · Shift+Enter 换行','Enter で送信 · Shift+Enter で改行','Enter to send · Shift+Enter for newline')}</div>
       </div>
     </footer>
     <div id="modal" class="hidden">
       <div class="sheet">
-        <div class="bar"><button id="modal-close" type="button">关闭</button></div>
-        <iframe id="modal-frame" title="保密输入面"></iframe>
+        <div class="bar"><button id="modal-close" type="button">${T('关闭','閉じる','Close')}</button></div>
+        <iframe id="modal-frame" title="${T('保密输入面','秘匿入力面','Secret input')}"></iframe>
       </div>
     </div>`;
 }
@@ -54,15 +56,18 @@ const send = document.getElementById('send');
 const attachBtn = document.getElementById('attach-btn');
 const imageFile = document.getElementById('image-file');
 let pendingAttachments = [];
-function addAttachment(file) { if (!file || !file.type.startsWith('image/')) return; const reader = new FileReader(); reader.onload = () => { pendingAttachments.push({ kind: 'image', dataUrl: String(reader.result) }); addNotice(`已添加图片（${pendingAttachments.length}）`); }; reader.readAsDataURL(file); }
+function addAttachment(file) { if (!file || !file.type.startsWith('image/')) return; const reader = new FileReader(); reader.onload = () => { pendingAttachments.push({ kind: 'image', dataUrl: String(reader.result) }); addNotice(T(`已添加图片（${pendingAttachments.length}）`, `画像を追加しました（${pendingAttachments.length}）`, `Image added (${pendingAttachments.length})`)); }; reader.readAsDataURL(file); }
 if (attachBtn && imageFile) { attachBtn.addEventListener('click', () => imageFile.click()); imageFile.addEventListener('change', () => { for (const file of imageFile.files || []) addAttachment(file); imageFile.value = ''; }); }
 text.addEventListener('paste', (event) => { const items = event.clipboardData?.items || []; for (const item of items) { if (item.kind === 'file' && item.type.startsWith('image/')) { const file = item.getAsFile(); if (file) { event.preventDefault(); addAttachment(file); } } } });
 const modal = document.getElementById('modal');
 const modalFrame = document.getElementById('modal-frame');
 const daymark = document.getElementById('daymark');
 
-const now = new Date();
-daymark.textContent = `${T('今天','今日','Today')} · ${now.getMonth() + 1} ${T('月','月','/')} ${now.getDate()} ${T('日','日','')} ${T('周','曜','')}${T('日一二三四五六','日月火水木金土','SMTWTFS')[now.getDay()]}`;
+function updateDaymark() {
+  const now = new Date();
+  daymark.textContent = `${T('今天','今日','Today')} · ${now.getMonth() + 1} ${T('月','月','/')} ${now.getDate()} ${T('日','日','')} ${T('周','曜','')}${T('日一二三四五六','日月火水木金土','SMTWTFS')[now.getDay()]}`;
+}
+updateDaymark();
 
 function el(tag, className, textContent) {
   const node = document.createElement(tag);
@@ -76,10 +81,22 @@ function syncTokenBar() {
 }
 
 function syncTokenMode() {
-  tokenInput.placeholder = pairing ? '8 位配对码' : 'observatory-token';
-  document.getElementById('token-save').textContent = pairing ? '配对' : '保存令牌';
-  tokenModeButton.textContent = pairing ? '改用令牌粘贴' : '改用配对码';
-  tokenHelp.textContent = `配对码在安装或启动输出里；也可以用 ${companion.tokenPath || '<dataDir>/observatory-token'} 的内容粘贴。`;
+  tokenInput.placeholder = pairing ? T('8 位配对码', '8桁のペアリングコード', '8-digit pairing code') : 'observatory-token';
+  document.getElementById('token-save').textContent = pairing ? T('配对', 'ペアリング', 'Pair') : T('保存令牌', 'トークンを保存', 'Save token');
+  tokenModeButton.textContent = pairing ? T('改用令牌粘贴', 'トークン貼り付けに切替', 'Use token paste') : T('改用配对码', 'ペアリングコードに切替', 'Use pairing code');
+  tokenHelp.textContent = T(`配对码在安装或启动输出里；也可以用 ${companion.tokenPath || '<dataDir>/observatory-token'} 的内容粘贴。`, `ペアリングコードはインストールまたは起動出力にあります；${companion.tokenPath || '<dataDir>/observatory-token'} の内容を貼り付けても使えます。`, `The pairing code is in the install or startup output; you can also paste the contents of ${companion.tokenPath || '<dataDir>/observatory-token'}.`);
+}
+function localizeStatic() {
+  const textEl = document.getElementById('text'); if (!textEl) return;
+  textEl.placeholder = T('跟同伴说话…（Enter 发送）', '相棒と話す…（Enter で送信）', 'Talk to your companion… (Enter to send)');
+  textEl.setAttribute('aria-label', T('输入消息', 'メッセージを入力', 'Message input'));
+  const attach = document.getElementById('attach-btn'); if (attach) { attach.title = T('添加图片', '画像を追加', 'Add image'); attach.textContent = T('图', '図', 'Img'); }
+  document.getElementById('send')?.setAttribute('aria-label', T('发送', '送信', 'Send'));
+  const hint = document.querySelector('.composer .hint'); if (hint) hint.textContent = T('Enter 发送 · Shift+Enter 换行', 'Enter で送信 · Shift+Enter で改行', 'Enter to send · Shift+Enter for newline');
+  const close = document.getElementById('modal-close'); if (close) close.textContent = T('关闭', '閉じる', 'Close');
+  const frame = document.getElementById('modal-frame'); if (frame) frame.title = T('保密输入面', '秘匿入力面', 'Secret input');
+  const model = document.getElementById('model-route'); if (model && !modelActive) model.textContent = T('模型', 'モデル', 'Model');
+  updateDaymark(); syncTokenMode();
 }
 
 function scroll() {
@@ -87,7 +104,7 @@ function scroll() {
 }
 
 function showState(label) {
-  state.textContent = failedInbound > 0 ? `${label} · 未送达 ${failedInbound}` : label;
+  state.textContent = failedInbound > 0 ? `${label} · ${T('未送达', '未送達', 'Undelivered')} ${failedInbound}` : label;
 }
 
 function clock(at) {
@@ -173,7 +190,7 @@ function showResult(card, textContent, ok) {
 }
 
 async function post(path, body) {
-  if (!token) throw new Error('先完成配对或填写 observatory-token');
+  if (!token) throw new Error(T('先完成配对或填写 observatory-token', '先にペアリングを完了するか observatory-token を入力してください', 'Pair first or enter observatory-token'));
   const response = await fetch(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-observatory-token': token },
@@ -186,17 +203,18 @@ async function post(path, body) {
 
 function commandProposalCard(proposal) {
   if (proposal.status && proposal.status !== 'pending') {
-    addNotice(proposal.rejectedReason || proposal.resultText || '提议已结束。');
+    addNotice(proposal.rejectedReason || proposal.resultText || T('提议已结束。', '提案は終了しました。', 'Proposal ended.'));
     return;
   }
   const run = (card, action, ok) => post('/channel/web/proposal', { id: proposal.id, action })
     .then((result) => showResult(card, result.text, ok(result)))
     .catch((error) => showResult(card, error.message, false));
-  const card = addCard(`提议 /${proposal.command || ''}${proposal.args ? ` ${proposal.args}` : ''}`, proposal.reason || '', [
-    { label: '确认执行', primary: true, run: (target) => run(target, 'confirm', (result) => result.ok) },
-    { label: '作废', run: (target) => run(target, 'discard', () => true) },
+  const card = addCard(`${T('提议', '提案', 'Proposal')} /${proposal.command || ''}${proposal.args ? ` ${proposal.args}` : ''}`, proposal.reason || '', [
+    { label: T('确认执行', '実行を確認', 'Confirm execution'), primary: true, run: (target) => run(target, 'confirm', (result) => result.ok) },
+    { label: T('作废', '破棄', 'Discard'), run: (target) => run(target, 'discard', () => true) },
   ]);
   card.dataset.proposal = proposal.id;
+  onLang(() => { if (!card.isConnected) return; card.querySelector('h2').textContent = `${T('提议', '提案', 'Proposal')} /${proposal.command || ''}${proposal.args ? ` ${proposal.args}` : ''}`; const buttons = card.querySelectorAll('.actions button'); if (buttons[0]) buttons[0].textContent = T('确认执行', '実行を確認', 'Confirm execution'); if (buttons[1]) buttons[1].textContent = T('作废', '破棄', 'Discard'); });
 }
 
 function proposalCard(proposal) {
@@ -205,23 +223,24 @@ function proposalCard(proposal) {
   if (existing) {
     if (!proposal.status || proposal.status === 'pending') return;
     for (const button of existing.querySelectorAll('.actions button, .p-actions button')) button.disabled = true;
-    if (proposal.status === 'discarded') showResult(existing, '已作废。', true);
-    else if (proposal.status === 'rejected') showResult(existing, proposal.rejectedReason || proposal.resultText || '已拒绝。', false);
-    else showResult(existing, proposal.resultText || '已执行。', true);
+    if (proposal.status === 'discarded') showResult(existing, T('已作废。', '破棄しました。', 'Discarded.'), true);
+    else if (proposal.status === 'rejected') showResult(existing, proposal.rejectedReason || proposal.resultText || T('已拒绝。', '拒否しました。', 'Rejected.'), false);
+    else showResult(existing, proposal.resultText || T('已执行。', '実行しました。', 'Executed.'), true);
     return;
   }
   if (proposal.kind === 'credential') {
     const fields = (proposal.credential?.fields ?? []).map((field) => field.label || field.name);
     const card = addCard(
-      `凭据请求：${proposal.credential?.service ?? ''}`,
-      `${proposal.reason || proposal.credential?.purpose || ''}\n字段：${fields.join('、') || '（无）'}`,
+      `${T('凭据请求', '認証情報リクエスト', 'Credential request')}：${proposal.credential?.service ?? ''}`,
+      `${proposal.reason || proposal.credential?.purpose || ''}\n${T('字段', 'フィールド', 'Fields')}：${fields.join(T('、', '、', ', ')) || T('（无）', '（なし）', '(none)')}`,
       [{
-        label: '打开保密输入面',
+        label: T('打开保密输入面', '秘匿入力面を開く', 'Open secret input'),
         primary: true,
         run: () => openModal('/observatory/#credentials'),
       }],
     );
     card.dataset.proposal = proposal.id;
+    onLang(() => { if (!card.isConnected) return; card.querySelector('h2').textContent = `${T('凭据请求', '認証情報リクエスト', 'Credential request')}：${proposal.credential?.service ?? ''}`; card.querySelector('p').textContent = `${proposal.reason || proposal.credential?.purpose || ''}\n${T('字段', 'フィールド', 'Fields')}：${fields.join(T('、', '、', ', ')) || T('（无）', '（なし）', '(none)')}`; const button = card.querySelector('.actions button'); if (button) button.textContent = T('打开保密输入面', '秘匿入力面を開く', 'Open secret input'); });
     return;
   }
   if (proposal.kind !== 'plugin') {
@@ -232,20 +251,29 @@ function proposalCard(proposal) {
   const card = el('div', 'proposal');
   card.dataset.proposal = proposal.id;
   const head = el('div', 'p-head');
-  head.append(el('span', 'tag', '插件提案'), el('b', '', proposal.name || proposal.args || ''), el('span', 'from', '同伴起草 · 待你批准'));
+  const tag = el('span', 'tag', T('插件提案', 'プラグイン提案', 'Plugin proposal'));
+  const from = el('span', 'from', T('同伴起草 · 待你批准', '相棒が起草 · 承認待ち', 'Drafted by companion · awaiting approval'));
+  head.append(tag, el('b', '', proposal.name || proposal.args || ''), from);
   const list = el('dl');
-  const rows = [['装什么', proposal.purpose || proposal.reason || '']];
+  const whatLabel = el('dt', '', T('装什么', '何を入れるか', 'What'));
+  const rowList = [[whatLabel, proposal.purpose || proposal.reason || '']];
+  let detailLabel = null;
+  let removalLabel = null;
   for (const line of detail) {
     const split = line.search(/[：:]/);
-    if (split > 0) rows.push([line.slice(0, split), line.slice(split + 1).trim()]);
-    else rows.push(['明细', line]);
+    if (split > 0) rowList.push([el('dt', '', line.slice(0, split)), line.slice(split + 1).trim()]);
+    else { detailLabel = detailLabel || el('dt', '', T('明细', '詳細', 'Detail')); rowList.push([detailLabel, line]); }
   }
-  if (proposal.removal && !detail.some((line) => line.includes(proposal.removal))) rows.push(['怎么摘', proposal.removal]);
-  for (const [label, value] of rows) list.append(el('dt', '', label), el('dd', '', value));
+  if (proposal.removal && !detail.some((line) => line.includes(proposal.removal))) { removalLabel = el('dt', '', T('怎么摘', '外し方', 'Removal')); rowList.push([removalLabel, proposal.removal]); }
+  for (const [label, value] of rowList) list.append(label, el('dd', '', value));
   const steps = el('div', 'steps');
-  for (const label of ['写入注册表', '重启并加载插件', '健康检查', '连通性自检']) {
+  const stepLabels = [T('写入注册表', 'レジストリに書き込み', 'Write registry'), T('重启并加载插件', '再起動してプラグインを読み込む', 'Restart and load plugin'), T('健康检查', '健全性チェック', 'Health check'), T('连通性自检', '接続自己テスト', 'Connectivity self-test')];
+  const stepSpans = [];
+  for (const label of stepLabels) {
     const step = el('div', 'st');
-    step.append(el('i'), el('span', '', label));
+    const span = el('span', '', label);
+    step.append(el('i'), span);
+    stepSpans.push(span);
     steps.append(step);
   }
   const status = el('p', 'p-status');
@@ -266,29 +294,42 @@ function proposalCard(proposal) {
       settle(false, error.message);
     }
   };
-  const approve = el('button', 'btn primary', '批准安装');
+  const approve = el('button', 'btn primary', T('批准安装', 'インストールを承認', 'Approve install'));
   approve.type = 'button';
   approve.addEventListener('click', () => run('confirm', (result) => result.ok));
-  const reject = el('button', 'btn ghost', '拒绝');
+  const reject = el('button', 'btn ghost', T('拒绝', '拒否', 'Reject'));
   reject.type = 'button';
   reject.addEventListener('click', () => run('discard', () => true));
   actions.append(approve, reject);
   card.append(head, list, steps, status, actions);
   messages.append(card);
+  onLang(() => {
+    if (!card.isConnected) return;
+    tag.textContent = T('插件提案', 'プラグイン提案', 'Plugin proposal');
+    from.textContent = T('同伴起草 · 待你批准', '相棒が起草 · 承認待ち', 'Drafted by companion · awaiting approval');
+    whatLabel.textContent = T('装什么', '何を入れるか', 'What');
+    if (detailLabel) detailLabel.textContent = T('明细', '詳細', 'Detail');
+    if (removalLabel) removalLabel.textContent = T('怎么摘', '外し方', 'Removal');
+    const labels = [T('写入注册表', 'レジストリに書き込み', 'Write registry'), T('重启并加载插件', '再起動してプラグインを読み込む', 'Restart and load plugin'), T('健康检查', '健全性チェック', 'Health check'), T('连通性自检', '接続自己テスト', 'Connectivity self-test')];
+    stepSpans.forEach((span, index) => { span.textContent = labels[index]; });
+    approve.textContent = T('批准安装', 'インストールを承認', 'Approve install');
+    reject.textContent = T('拒绝', '拒否', 'Reject');
+  });
   scroll();
 }
 
 function emergenceCard(event) {
   const commitment = typeof event.id === 'string' && event.id.startsWith('surfacing:commitment:');
   if (!commitment) {
-    addNotice(`浮现：${event.text || event.reason || ''}`);
+    addNotice(T(`浮现：${event.text || event.reason || ''}`, `浮上：${event.text || event.reason || ''}`, `Surfacing: ${event.text || event.reason || ''}`));
     return;
   }
   const card = el('div', 'surface-card');
   const icon = el('div', 'sc-ic');
   icon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>';
   const body = el('div');
-  body.append(el('b', '', '承诺浮现'), el('p', '', event.text || ''));
+  const title = el('b', '', T('承诺浮现', '約束の浮上', 'Promise surfaced'));
+  body.append(title, el('p', '', event.text || ''));
   body.append(el('p', 'result'));
   const actions = el('div', 'sc-actions');
   const act = async (action, minutes, okOnSuccess) => {
@@ -300,24 +341,26 @@ function emergenceCard(event) {
       showResult(card, error.message, false);
     }
   };
-  const confirm = el('button', '', '知道了');
+  const confirm = el('button', '', T('知道了', 'わかりました', 'Got it'));
   confirm.type = 'button';
   confirm.addEventListener('click', () => act('confirm', undefined, true));
-  const snooze = el('button', '', '顺延 1 小时');
+  const snooze = el('button', '', T('顺延 1 小时', '1 時間延期', 'Snooze 1 hour'));
   snooze.type = 'button';
   snooze.addEventListener('click', () => act('snooze', 60, true));
   actions.append(snooze, confirm);
   body.append(actions);
   card.append(icon, body);
   messages.append(card);
+  onLang(() => { if (!card.isConnected) return; title.textContent = T('承诺浮现', '約束の浮上', 'Promise surfaced'); confirm.textContent = T('知道了', 'わかりました', 'Got it'); snooze.textContent = T('顺延 1 小时', '1 時間延期', 'Snooze 1 hour'); });
   scroll();
 }
 
 function resendCard(event) {
   const card = el('div', 'notice');
-  card.append(el('div', '', '模型线路故障，这句我没回答。'));
+  const label = el('div', '', T('模型线路故障，这句我没回答。', 'モデル経路の障害で、この文に答えられませんでした。', 'Model route failed; I did not answer this one.'));
+  card.append(label);
   const actions = el('div', '');
-  const button = el('button', '', '重发');
+  const button = el('button', '', T('重发', '再送', 'Resend'));
   button.type = 'button';
   button.addEventListener('click', async () => {
     button.disabled = true;
@@ -326,12 +369,13 @@ function resendCard(event) {
       card.replaceChildren(el('div', '', result.text));
       scroll();
     } catch (error) {
-      addNotice(`重发失败：${error instanceof Error ? error.message : String(error)}`);
+      addNotice(T(`重发失败：${error instanceof Error ? error.message : String(error)}`, `再送失敗：${error instanceof Error ? error.message : String(error)}`, `Resend failed: ${error instanceof Error ? error.message : String(error)}`));
     }
   });
   actions.append(button);
   card.append(actions);
   messages.append(card);
+  onLang(() => { if (!card.isConnected) return; label.textContent = T('模型线路故障，这句我没回答。', 'モデル経路の障害で、この文に答えられませんでした。', 'Model route failed; I did not answer this one.'); button.textContent = T('重发', '再送', 'Resend'); });
   scroll();
 }
 
@@ -402,9 +446,10 @@ function receiptCard(receipt) {
   const card = el('div', 'notice');
   const line = el('div', '', receipt.text);
   const actions = el('div', '');
-  const labels = { confirm: '对', intention: '只是打算，不用提醒', forget: '别记' };
+  const labels = () => ({ confirm: T('对', 'はい', 'Right'), intention: T('只是打算，不用提醒', 'ただの予定で、通知不要', 'Just a plan, no reminder'), forget: T('别记', '覚えないで', 'Forget') });
   for (const action of receipt.actions || []) {
-    const button = el('button', '', labels[action] || action);
+    const button = el('button', '', labels()[action] || action);
+    button.dataset.receiptAction = action;
     button.type = 'button';
     button.addEventListener('click', async () => {
       try {
@@ -417,13 +462,14 @@ function receiptCard(receipt) {
         card.replaceChildren(el('div', '', result.text));
         scroll();
       } catch (error) {
-        addNotice(`回执处理失败：${error instanceof Error ? error.message : String(error)}`);
+        addNotice(T(`回执处理失败：${error instanceof Error ? error.message : String(error)}`, `領収書処理失敗：${error instanceof Error ? error.message : String(error)}`, `Receipt handling failed: ${error instanceof Error ? error.message : String(error)}`));
       }
     });
     actions.append(button);
   }
   card.append(line, actions);
   messages.append(card);
+  onLang(() => { if (!card.isConnected) return; const map = labels(); for (const button of card.querySelectorAll('button[data-receipt-action]')) button.textContent = map[button.dataset.receiptAction] || button.dataset.receiptAction; });
   scroll();
 }
 
@@ -487,7 +533,7 @@ async function saveToken() {
       token = payload.token;
       tokenInput.value = '';
     } catch (error) {
-      addNotice(`配对失败：${error.message}`);
+      addNotice(T(`配对失败：${error.message}`, `ペアリング失敗：${error.message}`, `Pairing failed: ${error.message}`));
       return;
     }
   } else {
@@ -529,7 +575,7 @@ async function loadModels() {
     const data = body.data?.companion_model_routes;
     modelRoutes = data?.routes ?? [];
     modelActive = data?.active ?? '';
-    modelButton.textContent = modelActive || '模型';
+    modelButton.textContent = modelActive || T('模型', 'モデル', 'Model');
     modelMenu.innerHTML = '';
     for (const label of modelRoutes) {
       const name = label.split('/')[0];
@@ -544,7 +590,7 @@ async function loadModels() {
       };
       modelMenu.append(item);
     }
-  } catch { modelButton.textContent = '模型'; }
+  } catch { modelButton.textContent = T('模型', 'モデル', 'Model'); }
 }
 modelButton.addEventListener('click', () => {
   modelMenu.hidden = !modelMenu.hidden;
@@ -570,3 +616,9 @@ async function refreshStatus() {
 }
 void refreshStatus();
 setInterval(refreshStatus, 3000);
+document.addEventListener('observatory-language', (event) => {
+  uiLang = ['zh', 'ja', 'en'].includes(event.detail) ? event.detail : 'zh';
+  localizeStatic();
+  for (const hook of langHooks) hook();
+  void refreshStatus();
+});

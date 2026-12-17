@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createMemoryKernel, KernelAgentMemoryBackend } from 'cogmem';
 import { CompanionShell } from './app.ts';
@@ -49,8 +49,11 @@ function overridesFrom(parsed: ParsedArgs): Partial<ShellConfig> {
   if (stringFlag('tokens')) overrides.budgets = { ...(overrides.budgets ?? base.budgets), maxTokensPerRun: Number(stringFlag('tokens')) };
   return overrides;
 }
+function dataDirError(dataDir: string): string | undefined { try { mkdirSync(dataDir, { recursive: true }); if (!statSync(dataDir).isDirectory()) return `data_dir_not_directory: ${dataDir}`; accessSync(dataDir, constants.R_OK | constants.W_OK | constants.X_OK); return undefined; } catch (error) { const code = (error as NodeJS.ErrnoException).code; return code === 'EEXIST' ? `data_dir_not_directory: ${dataDir}` : `data_dir_unusable: ${dataDir}: ${error instanceof Error ? error.message : String(error)}`; } }
 async function main(): Promise<number> {
   const parsed = parseArgs(process.argv.slice(2));
+  const valueFlags = new Set(['workspace', 'data', 'db', 'project', 'agent', 'http-port', 'tools', 'turns', 'tokens', 'browser']); const boolFlags = new Set(['no-terminal', 'attach', 'no-http', 'json']);
+  for (const [name, value] of parsed.flags) { if (!valueFlags.has(name) && !boolFlags.has(name)) { process.stderr.write(`unknown flag: --${name}\n`); return 2; } if (valueFlags.has(name) && (typeof value !== 'string' || value === '')) { process.stderr.write(`--${name} requires a value\n`); return 2; } if (boolFlags.has(name) && value !== true) { process.stderr.write(`--${name} does not take a value\n`); return 2; } }
   for (const [flag, min, max] of [['http-port', 0, 65535], ['turns', 1, Number.MAX_SAFE_INTEGER], ['tokens', 1, Number.MAX_SAFE_INTEGER]] as const) {
     const raw = parsed.flags.get(flag);
     if (typeof raw !== 'string') continue;
@@ -91,6 +94,8 @@ async function main(): Promise<number> {
     return result.ok ? 0 : 1;
   }
   const config = defaultShellConfig({ ...overrides, terminalEnabled: parsed.command === 'once' ? false : overrides.terminalEnabled });
+  const dirError = dataDirError(config.dataDir);
+  if (dirError) { process.stderr.write(`[companion-shell] fatal: ${dirError}\n`); return 1; }
   const browserFlag = parsed.flags.get('browser');
   if (typeof browserFlag === 'string') {
     if (!BROWSER_BACKENDS.includes(browserFlag as never)) {

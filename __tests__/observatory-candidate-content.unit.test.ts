@@ -14,7 +14,7 @@ function sourceOf(name: string): string {
 }
 
 function load<T>(...names: string[]): T {
-  return new Function(`${names.map(sourceOf).join('\n')}\nreturn { ${names.join(', ')} };`)() as T;
+  return new Function(`const L = (zh, _ja, _en) => zh;\n${names.map(sourceOf).join('\n')}\nreturn { ${names.join(', ')} };`)() as T;
 }
 
 const { candidateContent, candidateBatchConfirm } = load<{

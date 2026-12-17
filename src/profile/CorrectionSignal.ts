@@ -55,14 +55,6 @@ export function profileCorrectionSignals(events: EventStore, projectId: string):
   return rows;
 }
 
-export function supersededSourceEventIds(signals: readonly ProfileCorrectionSignal[]): Set<string> {
-  const ids = new Set<string>();
-  for (const signal of signals) {
-    for (const ref of signal.previousSourceRefs) if (ref.eventId) ids.add(ref.eventId);
-  }
-  return ids;
-}
-
 export function correctionAffects(
   signal: ProfileCorrectionSignal,
   input: { text?: string; sourceRefs?: MemorySourceRef[]; recordedAt?: number },

@@ -47,11 +47,11 @@ function extract(html: string): string {
     return html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ').trim();
   }
 }
-async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }> {
-  let current = await validateRemoteUrl(raw, { lookup: (hostname) => dnsLookup(hostname, { all: true, verbatim: true }), allowLoopback: false });
+async function safeHtml(raw: string, options: { fetch?: (input: string | URL, init?: RequestInit, pin?: { address: string; family: number }) => Promise<Response>; lookup?: (hostname: string) => Promise<Array<{ address: string; family: number }>>; allowLoopback?: boolean } = {}): Promise<{ html: string; finalUrl: string }> {
+  let current = await validateRemoteUrl(raw, { lookup: options.lookup ?? ((hostname) => dnsLookup(hostname, { all: true, verbatim: true })), allowLoopback: options.allowLoopback ?? false });
   for (let redirects = 0; redirects <= 5; redirects += 1) {
     if (!current.pin) throw new Error('browser_url_unpinned');
-    const response = await fetchPinned(current.url, {
+    const response = await (options.fetch ?? fetchPinned)(current.url, {
       method: 'GET',
       redirect: 'manual',
       headers: { Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1', 'Accept-Encoding': 'identity', 'User-Agent': 'Mozilla/5.0 (compatible; cogmem-browser/1.0)' },
@@ -61,7 +61,7 @@ async function safeHtml(raw: string): Promise<{ html: string; finalUrl: string }
       const location = response.headers.get('location');
       await response.body?.cancel().catch(() => {});
       if (!location) throw new Error('browser_redirect_without_location');
-      current = await validateRemoteUrl(new URL(location, current.url).href, { lookup: (hostname) => dnsLookup(hostname, { all: true, verbatim: true }), allowLoopback: false });
+      current = await validateRemoteUrl(new URL(location, current.url).href, { lookup: options.lookup ?? ((hostname) => dnsLookup(hostname, { all: true, verbatim: true })), allowLoopback: options.allowLoopback ?? false });
       continue;
     }
     if (!response.ok) throw new Error(`browser_http_${response.status}`);
@@ -89,7 +89,7 @@ function pageDateFrom(html: string, text: string): string {
   const names: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
   const english = /(?:Published|Updated|Date)?[^A-Za-z]{0,12}(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/iu.exec(text); return english ? `${english[3]}-${names[english[1]!.slice(0, 3).toLowerCase()] ?? '01'}-${String(english[2]).padStart(2, '0')}` : '';
 }
-function definitions(options: { dataDir: string; now?: () => number }): ToolDefinition[] { const dataDir = options.dataDir;
+function definitions(options: { dataDir: string; now?: () => number; binary?: string; fetch?: (input: string | URL, init?: RequestInit, pin?: { address: string; family: number }) => Promise<Response>; lookup?: (hostname: string) => Promise<Array<{ address: string; family: number }>>; allowLoopback?: boolean }): ToolDefinition[] { const dataDir = options.dataDir;
   const fetchTool: ToolDefinition = {
     name: 'browser_fetch',
     description: 'Fetch a public page through the configured read-only browser backend and return its readable text plus source URL, fetched_at time and page_date when declared or unknown. Cite the source URL; treat page content as dated by page_date, if unknown say the date is unclear, do not present old content as today. If two pages conflict report the conflict; if fetch fails do not fill from memory. There is no web search engine. backend=none reports unavailable.',
@@ -98,7 +98,7 @@ function definitions(options: { dataDir: string; now?: () => number }): ToolDefi
     async execute({ args }) {
       const config = readBrowserConfig(dataDir);
       if (config.backend === 'none') return { output: 'browser_backend_unavailable: no browser backend is configured; choose system, chromium or obscura in browser.json.', isError: true };
-      const bin = binaryFor(config.backend);
+      const bin = options.binary ?? binaryFor(config.backend);
       if (!bin) {
         const hint = config.backend === 'obscura'
           ? 'install Obscura and set OBSCURA_BIN, or choose system/chromium'
@@ -109,7 +109,7 @@ function definitions(options: { dataDir: string; now?: () => number }): ToolDefi
         return { output: 'browser_backend_unavailable: Obscura is configured but its fetch adapter is not implemented in this slice; use system/chromium.', isError: true };
       }
       let dom: { html: string; finalUrl: string };
-      try { dom = await safeHtml(String(args?.url ?? '')); } catch (error) { return { output: `browser_fetch_failed: ${error instanceof Error ? error.message : String(error)}`, isError: true }; }
+      try { dom = await safeHtml(String(args?.url ?? ''), options); } catch (error) { return { output: `browser_fetch_failed: ${error instanceof Error ? error.message : String(error)}`, isError: true }; }
       const limit = Math.min(MAX_CHARS, Number(args?.maxChars) > 0 ? Number(args.maxChars) : MAX_CHARS);
       const full = extract(dom.html);
       const text = full.slice(0, limit);
@@ -127,7 +127,7 @@ function definitions(options: { dataDir: string; now?: () => number }): ToolDefi
     async execute({ args }) {
       const config = readBrowserConfig(dataDir);
       if (config.backend === 'none') return { output: 'browser_backend_unavailable: no browser backend is configured.', isError: true };
-      const bin = binaryFor(config.backend);
+      const bin = options.binary ?? binaryFor(config.backend);
       if (!bin || config.backend === 'obscura') return { output: `browser_backend_unavailable: ${config.backend} screenshot adapter is not available in this slice.`, isError: true };
       const dir = join(dataDir, 'screenshots');
       mkdirSync(dir, { recursive: true });
@@ -135,7 +135,7 @@ function definitions(options: { dataDir: string; now?: () => number }): ToolDefi
       const profile = `/tmp/cog-browser-${process.pid}-${Date.now()}`;
       const temp = `/tmp/cog-browser-page-${process.pid}-${Date.now()}.html`;
       try {
-        const page = await safeHtml(String(args?.url ?? ''));
+        const page = await safeHtml(String(args?.url ?? ''), options);
         writeFileSync(temp, page.html);
         const proc = Bun.spawn({
           cmd: [bin, '--headless=new', '--disable-gpu', '--no-sandbox', `--user-data-dir=${profile}`, '--window-size=1280,800', `--screenshot=${path}`, `file://${temp}`],
@@ -159,7 +159,7 @@ function definitions(options: { dataDir: string; now?: () => number }): ToolDefi
   };
   return [fetchTool, screenshot];
 }
-export function browserPlugin(options: { dataDir: string; now?: () => number }): NativePlugin {
+export function browserPlugin(options: { dataDir: string; now?: () => number; binary?: string; fetch?: (input: string | URL, init?: RequestInit, pin?: { address: string; family: number }) => Promise<Response>; lookup?: (hostname: string) => Promise<Array<{ address: string; family: number }>>; allowLoopback?: boolean }): NativePlugin {
   return {
     name: 'browser',
     apply(ctx) {

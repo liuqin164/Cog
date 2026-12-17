@@ -277,14 +277,6 @@ export function hasIssueSignal(text: string): boolean {
   return classifyIssueFamilies(text).length > 0;
 }
 
-export function isStrongNewInstanceSignal(text: string): boolean {
-  return includesLexiconTerm(normalizeLexiconText(text), ENTITY_INSTANCE_SIGNAL_LEXICON.strongNew);
-}
-
-export function isStrongUpdateInstanceSignal(text: string): boolean {
-  return includesLexiconTerm(normalizeLexiconText(text), ENTITY_INSTANCE_SIGNAL_LEXICON.strongUpdate);
-}
-
 export function matchBindingReplyIntent(text: string): { kind: BindingReplyIntentKind; reference?: string } | null {
   const raw = normalizeLexiconText(text);
   if (/[？?]/.test(raw) || raw.length > 24) {
@@ -392,20 +384,6 @@ export function extractLatestIssueReference(text: string): { reference: string; 
     reference,
     issue: inferIssueValue(target)
   };
-}
-
-export function extractIssueRankingTokensFromText(text: string): string[] {
-  const normalized = normalizeLexiconText(text);
-  const tokens: string[] = [];
-  const qualifier = detectIssueQualifier(normalized);
-  if (qualifier === 'left') tokens.push('left-ear');
-  if (qualifier === 'right') tokens.push('right-ear');
-  for (const family of classifyIssueFamilies(normalized)) {
-    if (family === 'connectivity_issue') tokens.push('disconnect');
-    if (family === 'sound_issue') tokens.push('noise');
-    if (family === 'performance_issue') tokens.push('performance');
-  }
-  return Array.from(new Set(tokens));
 }
 
 export function extractDeviceCandidate(text: string): string | undefined {

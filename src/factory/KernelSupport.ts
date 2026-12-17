@@ -190,16 +190,6 @@ export function sameProvided(left: unknown, right: unknown): boolean {
   return right === undefined || (left ?? undefined) === right;
 }
 
-export function extractNavigationTerms(query: string): string[] {
-  return uniqueStrings(
-    query
-      .toLowerCase()
-      .split(/[\s,，。！？、:：/]+/)
-      .map((token) => token.trim())
-      .filter((token) => token.length >= 2)
-  );
-}
-
 export function requireProjectId(projectId: string): string {
   const normalized = projectId?.trim();
   if (!normalized) throw new Error('project_id_required');

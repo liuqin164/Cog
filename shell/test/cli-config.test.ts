@@ -8,13 +8,88 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
 const NO_DREAM = { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 };
 
 describe('the companion CLI resolves to the companion database (#277)', () => {
+  test('unknown flags, missing values and malformed boolean flags fail with exit 2', () => {
+    const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
+    const dir = makeTempDir('bad-flag-shape-');
+    for (const [args, expected] of [
+      [['start', '--data', dir, '--bogus', '--no-terminal', '--no-http'], 'unknown flag: --bogus'],
+      [['start', '--data', '--no-terminal', '--no-http'], '--data requires a value'],
+      [['start', '--data', dir, '--no-terminal=1'], '--no-terminal does not take a value'],
+    ] as const) {
+      const result = spawnSync(process.execPath, ['run', cli, ...args], { env: { ...process.env, COGMEM_UPDATE_CHECK: '0' }, encoding: 'utf8', timeout: 15_000 });
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain(expected);
+    }
+  });
+
+  test('malformed COG_* numeric and boolean env values fail honestly', () => {
+    const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
+    const cases = [
+      [['COG_HTTP_PORT', 'abc'], ['--data', '/tmp/x', '--no-terminal'], 'invalid_env_integer: COG_HTTP_PORT=abc'],
+      [['COG_HTTP', 'maybe'], ['--data', '/tmp/x', '--no-terminal'], 'invalid_env_boolean: COG_HTTP=maybe'],
+      [['COG_DREAM_START', '99'], ['--data', '/tmp/x', '--no-terminal', '--no-http'], 'invalid_env_integer: COG_DREAM_START=99'],
+      [['COG_DREAM_KERNEL', 'maybe'], ['--data', '/tmp/x', '--no-terminal', '--no-http'], 'invalid_env_boolean: COG_DREAM_KERNEL=maybe'],
+    ] as const;
+    for (const [[name, value], args, expected] of cases) {
+      const dir = makeTempDir('bad-env-');
+      const result = spawnSync(process.execPath, ['run', cli, 'start', ...args.map((arg) => arg === '/tmp/x' ? dir : arg)], {
+        env: { ...process.env, COGMEM_UPDATE_CHECK: '0', [name]: value }, encoding: 'utf8', timeout: 15_000,
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(expected);
+      expect(result.stderr).not.toContain('\n    at ');
+    }
+  });
+
+  test('data directory as file or unwritable fails before shell startup', () => {
+    const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
+    const base = makeTempDir('bad-datadir-');
+    const asFile = join(base, 'occupied');
+    writeFileSync(asFile, 'not a directory', 'utf8');
+    const fileResult = spawnSync(process.execPath, ['run', cli, 'start', '--data', asFile, '--no-terminal', '--no-http'], {
+      env: { ...process.env, COGMEM_UPDATE_CHECK: '0' }, encoding: 'utf8', timeout: 15_000,
+    });
+    expect(fileResult.status).toBe(1);
+    expect(fileResult.stderr).toContain(`data_dir_not_directory: ${asFile}`);
+    expect(fileResult.stderr).not.toContain('\n    at ');
+    const readonly = join(base, 'readonly');
+    mkdirSync(readonly, { recursive: true });
+    chmodSync(readonly, 0o500);
+    try {
+      const readOnlyResult = spawnSync(process.execPath, ['run', cli, 'start', '--data', readonly, '--no-terminal', '--no-http'], {
+        env: { ...process.env, COGMEM_UPDATE_CHECK: '0' }, encoding: 'utf8', timeout: 15_000,
+      });
+      expect(readOnlyResult.status).toBe(1);
+      expect(readOnlyResult.stderr).toContain(`data_dir_unusable: ${readonly}`);
+    } finally {
+      chmodSync(readonly, 0o700);
+      rmSync(readonly, { recursive: true, force: true });
+    }
+  });
+
+  test('occupied HTTP port fails honestly and releases the data directory lock', () => {
+    const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
+    const dir = makeTempDir('port-busy-');
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch() { return new Response('busy'); } });
+    try {
+      const result = spawnSync(process.execPath, ['run', cli, 'start', '--data', dir, '--no-terminal', '--http-port', String(server.port)], {
+        env: { ...process.env, COGMEM_UPDATE_CHECK: '0' }, encoding: 'utf8', timeout: 15_000,
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`port ${server.port} in use`);
+      expect(result.stderr).not.toContain('\n    at ');
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test('malformed numeric flags fail with an actionable error', () => {
     const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
     for (const [flag, value] of [['--http-port', 'abc'], ['--turns', '0'], ['--tokens', 'x']]) {

@@ -127,3 +127,26 @@ describe('the chat view keeps the concept card and bubble shapes', () => {
     expect(channelApp).not.toContain("'伴'");
   });
 });
+
+describe('observatory deep views carry three-language chrome', () => {
+  const viewScripts = ['emotion.js', 'life.js', 'profile.js', 'search.js'].map((file) => readFileSync(join(root, 'src/observatory/web', file), 'utf8'));
+  test('every deep view script listens for the language event and holds ja/en strings', () => {
+    for (const script of viewScripts) {
+      expect(script).toContain('observatory-language');
+      expect(script).toContain('ja');
+      expect(script).toContain('en');
+    }
+    expect(observatoryApp).toContain('observatory-language');
+    for (const marker of ['function renderSoulPanel', 'function renderCredentialsPanel', 'function renderHealthPanel', 'function renderRecalls', 'function renderClassification', 'function renderRound']) {
+      expect(observatoryApp).toContain(marker);
+    }
+    expect(observatoryApp).not.toMatch(/text:\s*['"`][^'"`\n]*[\u4e00-\u9fff]/u);
+    expect(observatoryApp).not.toMatch(/(?:emptyState|panelHeader|addNotice|showResult)\(\s*['"`][^'"`\n]*[\u4e00-\u9fff]/u);
+  });
+  test('web chat long cards register language refresh hooks for proposal, receipt, emergence and resend labels', () => {
+    for (const marker of ['const langHooks', 'function onLang', 'for (const hook of langHooks)', 'プラグイン提案', '認証情報リクエスト', 'ただの予定で、通知不要', '約束の浮上', 'Resend failed', 'Snooze 1 hour']) {
+      expect(channelApp).toContain(marker);
+    }
+    expect(channelApp).toContain('data-receipt-action');
+  });
+});

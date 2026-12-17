@@ -12,9 +12,6 @@ export function parseJsonObject(value: string | null | undefined): Record<string
     return {};
   }
 }
-export function stringOrEmpty(value: unknown): string {
-  return typeof value === 'string' ? value : '';
-}
 export function truncate(value: string, maxLength: number): string {
   return value.length <= maxLength ? value : `${value.slice(0, maxLength)}...`;
 }
