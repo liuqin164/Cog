@@ -563,7 +563,7 @@ export class ProcedureCompiler {
     for (let page = 1; out.length < RAW_EVENT_WINDOW; page += 1) {
       const result = this.events.queryEvents(page, LEDGER_PAGE_SIZE, filters);
       if (result.records.length === 0) break;
-      out.push(...result.records);
+      out.push(...result.records.filter((event) => metadataOf(event).memoryExcluded !== true));
       if (out.length >= result.total) break;
     }
     return out.reverse();
@@ -635,10 +635,11 @@ export class ProcedureCompiler {
   }
   private entryGroups(projectId: string): Map<string, EntryGroup> {
     const byEntry = new Map<string, EntryGroup>();
+    const excluded = this.events.excludedEventIds(projectId);
     for (const row of this.loadProjectRows(projectId)) {
       if (row.event.eventType === 'PROCEDURE_BOOK_RECOMPILED') continue;
       const entry = entryFromPayload(row.payload, row.event);
-      if (!entry) continue;
+      if (!entry || entry.sourceRefs.some((ref) => ref.eventId && excluded.has(ref.eventId))) continue;
       const group = byEntry.get(entry.entryId) ?? { versions: [], retired: false };
       group.versions.push(entry);
       group.retired = row.event.eventType === 'PROCEDURE_ENTRY_RETIRED';

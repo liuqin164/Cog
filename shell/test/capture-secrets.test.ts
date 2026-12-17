@@ -257,4 +257,134 @@ describe('secret discipline: everything captured goes through the kernel redacte
       await shell.stop();
     }
   });
+
+  test('split credential fragments with explanations and cross-topic insertions are redacted without harming ordinary numbers', async () => {
+    expect(scanCredentials('我的密码是 Kae').some((item) => item.kind === 'password' && item.secret === 'Kae')).toBe(true);
+    expect(scanCredentials('認証コードは 48').some((item) => item.kind === 'one_time_code' && item.secret === '48')).toBe(true);
+    expect(scanCredentials('パスワードは Kae').some((item) => item.kind === 'password' && item.secret === 'Kae')).toBe(true);
+    expect(scanCredentials('验证码是 6 位数字')).toEqual([]);
+    expect(scanCredentials('我的密码是 6 位数字')).toEqual([]);
+    expect(scanCredentials('我的密码是 45 位')).toEqual([]);
+    expect(scanCredentials('我的密码是 6位数字')).toEqual([]);
+    expect(scanCredentials('我的密码是 忘了')).toEqual([]);
+    expect(scanCredentials('我的密码是 不知道')).toEqual([]);
+    expect(scanCredentials('パスワードは 4 桁です')).toEqual([]);
+    expect(scanCredentials('パスワードは OK です')).toEqual([]);
+    expect(scanCredentials('パスワードは abc です')).toEqual([]);
+    expect(scanCredentials('パスワードは NG です')).toEqual([]);
+    expect(scanCredentials('パスワードは no です')).toEqual([]);
+    const dir = makeTempDir();
+    const provider = new ScriptedProvider(Array.from({ length: 10 }, () => ({ text: 'ok', toolCalls: [] })));
+    const shell = makeShell(dir, provider);
+    await shell.start();
+    try {
+      const clock = shell.host.getService<{ localDate(at?: number): string }>('clock');
+      const threadId = `companion-day:${clock.localDate()}`;
+      for (const text of [
+        '私の確認コードは 604',
+        '今日はいい天気ですね。',
+        '続きは 821 です。',
+        '我的密码是 Kae',
+        '剩下的部分是 de-7924 です。',
+        '認証コードは 48',
+        '29',
+        '13',
+        '注文番号は 2026',
+        '1217',
+      ]) await shell.submit(text);
+      const texts = payloadTexts(shell, threadId).join('\n');
+      for (const leaked of ['604', '821', 'Kae', 'de-7924', '48', '29', '13']) expect(texts).not.toContain(leaked);
+      expect(texts).toContain('[REDACTED_CREDENTIAL:one_time_code]');
+      expect(texts).toContain('[REDACTED_CREDENTIAL:password]');
+      expect(texts).toContain('注文番号は 2026');
+      expect(texts).toContain('1217');
+    } finally {
+      await shell.stop();
+    }
+  });
+});
+
+test('continuation cue chooses the sentence-final token and keeps intervening ordinary numbers', async () => {
+  const dir = makeTempDir();
+  const provider = new ScriptedProvider(Array.from({ length: 3 }, () => ({ text: 'ok', toolCalls: [] })));
+  const shell = makeShell(dir, provider);
+  await shell.start();
+  try {
+    const clock = shell.host.getService<{ localDate(at?: number): string }>('clock');
+    const threadId = `companion-day:${clock.localDate()}`;
+    await shell.submit('認証コードは 48');
+    await shell.submit('残りの作業は 3 件。続きは 821 です。');
+    const texts = payloadTexts(shell, threadId).join('\n');
+    expect(texts).not.toContain('821');
+    expect(texts).toContain('残りの作業は 3 件');
+  } finally {
+    await shell.stop();
+  }
+  const dir2 = makeTempDir();
+  const provider2 = new ScriptedProvider(Array.from({ length: 3 }, () => ({ text: 'ok', toolCalls: [] })));
+  const shell2 = makeShell(dir2, provider2);
+  await shell2.start();
+  try {
+    const clock = shell2.host.getService<{ localDate(at?: number): string }>('clock');
+    const threadId = `companion-day:${clock.localDate()}`;
+    await shell2.submit('認証コードは 48');
+    await shell2.submit('注文番号は 2026');
+    await shell2.submit('1217');
+    const texts = payloadTexts(shell2, threadId).join('\n');
+    expect(texts).toContain('注文番号は 2026');
+    expect(texts).toContain('1217');
+  } finally {
+    await shell2.stop();
+  }
+});
+
+test('particle-less continuations redact at end while direct-path turns advance pending state', async () => {
+  const dir = makeTempDir();
+  const shell = makeShell(dir, new ScriptedProvider(Array.from({ length: 2 }, () => ({ text: 'ok', toolCalls: [] }))));
+  await shell.start();
+  try {
+    const clock = shell.host.getService<{ localDate(at?: number): string }>('clock');
+    const threadId = `companion-day:${clock.localDate()}`;
+    await shell.submit('認証コードは 48');
+    await shell.submit('残り821です。');
+    const texts = payloadTexts(shell, threadId).join('\n');
+    expect(texts).not.toContain('821');
+    expect(texts).toContain('残り[REDACTED_CREDENTIAL:one_time_code]です。');
+  } finally {
+    await shell.stop();
+  }
+  const dir2 = makeTempDir();
+  const shell2 = makeShell(dir2, new ScriptedProvider(Array.from({ length: 3 }, () => ({ text: 'ok', toolCalls: [] }))));
+  await shell2.start();
+  try {
+    const clock = shell2.host.getService<{ localDate(at?: number): string }>('clock');
+    const threadId = `companion-day:${clock.localDate()}`;
+    await shell2.submit('認証コードは 48');
+    const capture = shell2.host.getService<{ markWithVault(value: unknown, remember?: boolean, isUser?: boolean): unknown }>('capture');
+    capture.markWithVault('我的密码是什么', true, true);
+    await shell2.submit('1217');
+    const texts = payloadTexts(shell2, threadId).join('\n');
+    expect(texts).toContain('1217');
+  } finally {
+    await shell2.stop();
+  }
+});
+
+test('matched split fragment followed by a direct-path turn still ages pending state', async () => {
+  const dir = makeTempDir();
+  const shell = makeShell(dir, new ScriptedProvider(Array.from({ length: 3 }, () => ({ text: 'ok', toolCalls: [] }))));
+  await shell.start();
+  try {
+    const clock = shell.host.getService<{ localDate(at?: number): string }>('clock');
+    const threadId = `companion-day:${clock.localDate()}`;
+    await shell.submit('認証コードは 48');
+    await shell.submit('29');
+    const capture = shell.host.getService<{ markWithVault(value: unknown, remember?: boolean, isUser?: boolean): unknown }>('capture');
+    capture.markWithVault('我的密码是什么', true, true);
+    await shell.submit('1217');
+    const texts = payloadTexts(shell, threadId).join('\n');
+    expect(texts).toContain('1217');
+  } finally {
+    await shell.stop();
+  }
 });

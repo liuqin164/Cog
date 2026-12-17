@@ -5,15 +5,14 @@ export type CredentialKind = 'password' | 'api_key' | 'card' | 'secret' | 'one_t
 export interface CredentialFinding { kind: CredentialKind; label: string; qualifier?: string; secret: string; start: number; end: number; }
 export interface VaultEntry { kind: CredentialKind; label: string; qualifier?: string; secret: string; originalText: string; at: number; superseded?: boolean; }
 const PATTERNS: Array<{ kind: CredentialKind; label: string; pattern: RegExp }> = [
-  { kind: 'password', label: '密码', pattern: /(?:密码|口令|支付密码|银行卡密码)\s*(?:(?:是|为|改成|改为|换成|更新为)\s*[:：]?|[:：=])\s*([^\s，。,.!?！？：:]{4,})/gu },
+  { kind: 'password', label: '密码', pattern: /(?:密码|口令|支付密码|银行卡密码)\s*(?:(?:是|为|改成|改为|换成|更新为)\s*[:：]?|[:：=])\s*(?!\s*\d{1,4}\s*(?:位|个|组|条|次|字符|文字|桁))([^\s，。,.!?！？：:]{1,})(?=$|[\s，。,.!?！？：:])(?!\s*(?:位|个|组|条|次|分钟|小时|天|年|月|日|号|元|块|回|秒|文字|桁|つ|通り|種類|回目|個|人|件|本|枚|台|匹|歳|才|円|時|週|か月|ヶ月|箇月))/gu },
   { kind: 'password', label: '密码', pattern: /\b(?:password|passwd|pwd)\s*[:=]\s*["']?([^\s"',;]{4,})/giu },
   { kind: 'api_key', label: 'API key', pattern: /\b(?:api[\s_-]?key|token|secret[\s_-]?key)\s*[:：=]\s*["']?([A-Za-z0-9_./+=-]{8,})/giu },
   { kind: 'api_key', label: 'API key', pattern: /\bsk-[A-Za-z0-9_-]{16,}\b/gu },
   { kind: 'secret', label: '密钥', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._~+/=-]{12,})\b/gu },
   { kind: 'password', label: 'パスワード', pattern: /(?:パスワード|暗証番号|ログインパスワード)\s*(?:は|[:：=])\s*["']?((?=(?:[^\s、。,.!?！？：:]{4,}?)(?:です|ます|ました|ません|[。.!！、,，？?]|\s|$))(?=[^\s、。,.!?！？：:]*[A-Za-z0-9])(?![0-9]+\s*(?:つ|通り|種類|回目|個|人|件|本|枚|台|匹|歳|才|円|時|分|秒|週|か月|ヶ月|箇月))(?![^\s、。,.!?！？：:]*(?:文字|桁|以上|以下|設定|入力|確認|変更|リセット|ください|お願い|必要|長さ|英数字|記号|数字|まで|有効|期限|間違|何|なに|なん|教えて|忘れ|不明))[^\s、。,.!?！？：:]{4,}?)(?=です|ます|ました|ません|[。.!！、,，？?]|\s|$)/giu },
-  { kind: 'one_time_code', label: '验证码', pattern: /(?:一次性(?:验证码|校验码|密码)|验证码|校验码|动态码|短信码|确认码|OTP|one[- ]time (?:pass(?:word|code)?|code)|verification code|認証コード|確認コード|検証コード|ワンタイム(?:パスワード|コード)?|認証番号|確認番号|セキュリティコード)\s*(?:(?:は|を|が|是|为|is\b|[:：=])\s*)?["']?(\d{3,8})(?![0-9年月日元块号])["']?/giu },
-  { kind: 'recovery_code', label: '恢复码', pattern: /(?:恢复码|恢复代码|找回码|救援码|recovery code|backup code|recovery key|復旧コード|復元コード|リカバリーコード|バックアップコード|予備コード)\s*(?:(?:は|を|が|是|为|is\b|[:：=])\s*)?["']?([A-Za-z0-9][A-Za-z0-9_-]{7,})["']?/giu },
-];
+  { kind: 'one_time_code', label: '验证码', pattern: /(?:一次性(?:验证码|校验码|密码)|验证码|校验码|动态码|短信码|确认码|OTP|one[- ]time (?:pass(?:word|code)?|code)|verification code|認証コード|確認コード|検証コード|ワンタイム(?:パスワード|コード)?|認証番号|確認番号|セキュリティコード)\s*(?:(?:は|を|が|是|为|is\b|[:：=])\s*)?["']?(\d{1,8})(?![0-9年月日元块号]|\s*(?:位|个|组|条|次|分|分钟|小时|天|年|月|日|号|元|块|回|秒|文字|桁|つ|通り|種類|回目|個|人|件|本|枚|台|匹|歳|才|円|時|週|か月|ヶ月|箇月))["']?/giu },
+  { kind: 'recovery_code', label: '恢复码', pattern: /(?:恢复码|恢复代码|找回码|救援码|recovery code|backup code|recovery key|復旧コード|復元コード|リカバリーコード|バックアップコード|予備コード)\s*(?:(?:は|を|が|是|为|is\b|[:：=])\s*)?["']?([A-Za-z0-9][A-Za-z0-9_-]{7,})["']?/giu }, { kind: 'password', label: '密码片段', pattern: /(?:パスワード|暗証番号|ログインパスワード)\s*(?:は|[:：=])\s*["']?([A-Za-z0-9][A-Za-z0-9_-]{0,2})(?!\s*(?:桁|文字|つ|通り|種類|回目|個|人|件|本|枚|台|匹|歳|才|円|時|分|秒|週|か月|ヶ月|箇月|回|日|年|月))(?=$|[。.!！、,，？?]|\s)/giu } ];
 function luhn(digits: string): boolean { let sum = 0; let even = false; for (let i = digits.length - 1; i >= 0; i -= 1) { const n = digits.charCodeAt(i) - 48; if (even) { const doubled = n * 2; sum += doubled > 9 ? doubled - 9 : doubled; } else sum += n; even = !even; } return sum % 10 === 0; }
 export function scanCredentials(text: string): CredentialFinding[] {
   const found: CredentialFinding[] = [];
@@ -26,7 +25,7 @@ export function scanCredentials(text: string): CredentialFinding[] {
       const start = match.index ?? 0;
       const end = start + match[0].length;
       if (!secret || overlap(start, end)) continue;
-      if (kind === 'password' && (/(?:什么|多少|来着|哪个|哪里|怎么|吗|？|\?)/u.test(secret) || /(?:です|ます|ました|ません)$/u.test(secret))) continue;
+      if (kind === 'password' && (/(?:什么|多少|来着|哪个|哪里|怎么|吗|？|\?|忘了|不知道|记不清|想不起来|不清楚|没记住|忘记了|不记得)/u.test(secret) || /(?:です|ます|ました|ません)$/u.test(secret) || (secret.length < 4 && !/[A-Za-z0-9]/u.test(secret)) || /^(?:ok|ng|no|yes|on|off|true|false|none|null|abc|test|password|pass|secret|foo|bar|baz|xxx|err|error|todo)$/iu.test(secret))) continue;
       const prefix = text.slice(Math.max(0, start - 18), start).split(/[，,。.!！?？;；\s]/u).at(-1) ?? ''; const qualifier = prefix.replace(/^(?:请|你|我的|我那个|我记的|之前记的|刚才记的|把|将|告诉|给|一下|的)+/u, '').replace(/(?:的|登录)$/u, '').trim(); found.push({ kind, label, ...(qualifier ? { qualifier } : {}), secret, start, end }); taken.push([start, end]);
     }
   }
@@ -132,7 +131,6 @@ export function correctCredentialFinding(dataDir: string | undefined, text: stri
   entries.splice(index, 1); writeEntries(dataDir, entries);
   return safe;
 }
-
 export function forgetCredentialsForRedactedText(dataDir: string | null | undefined, redactedText: string): number {
   if (!dataDir) return 0; const target = String(redactedText ?? '').trim(); if (target === '') return 0;
   const entries = readEntries(dataDir); const kept = entries.filter((entry) => redactCredentialText(entry.originalText).text.trim() !== target);

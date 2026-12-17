@@ -103,6 +103,7 @@ function samePromiseContent(left: string, right: string): boolean { const a = no
   if (a === '' || b === '') return false;
   return a === b || longestCommonSubstring(a, b) >= Math.min(a.length, b.length) - 1;
 }
+function promiseActionTokens(value: string): Set<string> { return new Set(value.match(/[寄发送交还付转做写整理提交处理完成]/gu) ?? []); }
 function commitmentError(code: CommitmentErrorCode, detail?: string): Error { return new Error(detail ? `${code}: ${detail}` : code);
 }
 function requiredText(value: string | undefined, code: CommitmentErrorCode): string { const trimmed = value?.trim() ?? '';
@@ -202,7 +203,7 @@ export class CommitmentBook { private readonly events: EventStore;
       .map((state) => state.base!);
     for (const promise of derived) { let state = stored.get(promise.commitmentId);
       if (!state?.base) { const duplicate = promise.owner === 'user' && promise.dueAt !== undefined && openPromises.some((existing) => existing.owner === 'user'
-          && existing.dueAt === promise.dueAt
+          && (existing.dueAt === promise.dueAt || (typeof promise.dueAt === 'number' && typeof existing.dueAt === 'number' && promise.dueAt < existing.dueAt && !/(?:改到|改成|改期|推迟|延后|挪到|推后|延至|调整到|提前到)/u.test(promise.content) && sharesCommitmentContent(existing.content, promise.content) && [...promiseActionTokens(existing.content)].some((action) => promiseActionTokens(promise.content).has(action))))
           && existing.parentCommitmentId === promise.parentCommitmentId
           && samePromiseContent(existing.content, promise.content));
         if (duplicate) continue;
@@ -545,7 +546,7 @@ export class CommitmentBook { private readonly events: EventStore;
           const seriesCancel = /(?:以后都不|以后不|再也不|全部取消|以后都别|永久取消|彻底取消|系列取消)/u.test(clause); const failureText = /(?:被退回|退回|被拒|驳回|没通过|未通过|失败|没成功|没办成|没交上|退回了|被退|没批|白跑|没成|不成功)/u; const nextClause = clauses[clauseIndex + 1]; const clauseFailed = completion === 'completed' && (failureText.test(clause) || Boolean(nextClause && failureText.test(nextClause) && !derived.some((other) => other !== promise && sharesCommitmentContent(other.content, nextClause)))); if (clauseFailed) continue;
           if (completion === 'completed') { const actionGroups: Record<string, string> = { 送: '发', 寄: '发', 转: '发', 回复: '回', 答复: '回', 提交: '交', 上传: '发' }; const actionTokens = (value: string) => new Set(Array.from(value.matchAll(/(?:发|回|交|提交|送|寄|转|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|还|补|整理|放|接|看|取|拿|见|复查|体检|陪|带|盘|列|收)/gu), (match) => actionGroups[match[0]] ?? match[0])); const promiseActions = actionTokens(promise.content); const evidenceActions = actionTokens(clause); if (promiseActions.size > 0 && evidenceActions.size > 0 && ![...promiseActions].some((action) => evidenceActions.has(action))) continue; }
           if (cancellation && !/(?:我(?:一个人|自己|来)|由我来|还是我)/u.test(text) && !/我(?:也|自己)?不做了/u.test(text) && !(/(?:[\p{Script=Han}]{2,3})(?:也)?不做了/u.test(text) && !/(?:取消|整条|不用做|别做)/u.test(text)) && (!recurring || seriesCancel)) { promise.closed = { status: 'cancelled', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
-          } else if (completion === 'completed') { const evidenceCues = commitmentContentCues(clause); const score = (content: string) => { const wanted = new Set(commitmentContentCues(content)); let count = 0; for (const cue of evidenceCues) if (wanted.has(cue)) count += 1; return count; }; const myScore = score(promise.content); const namedOk = (content: string) => { const name = /(?:和|跟|给|与|提醒)([\p{Script=Han}]{2,3})(?=[，,。；;]|交|开|吃|送|打|确认|预算|表|报告|文件|会)/u.exec(content)?.[1]; return !name || clause.includes(name); }; const better = derived.some((other) => other !== promise && (!other.closed || other.closed.at === event.occurredAt) && !(other.owner === 'user' && nonOwnerReport) && !(other.owner !== 'agent' && hypothetical) && ownerMatches(other.owner, event) && namedOk(other.content) && sharesCommitmentContent(other.content, clause) && score(other.content) > myScore);
+          } else if (completion === 'completed') { const zone = resolveTimeZone(this.events.getProjectTimeZone()); const dayOf = (value: number) => { const [y, m, d] = localDateFor(value, zone).split('-').map(Number); return Date.UTC(y!, m! - 1, d!); }; const pastClaim = /(?:昨天|昨日|前天|上周|上星期|上礼拜)/u.exec(clause); if (pastClaim && dayOf(promise.openedAt) > dayOf(event.occurredAt) - (pastClaim[0] === '前天' ? 2 : pastClaim[0] === '上周' || pastClaim[0] === '上星期' || pastClaim[0] === '上礼拜' ? 7 : 1) * 86400000) { promise.ambiguousEvidenceEventId = event.eventId; continue; } const evidenceCues = commitmentContentCues(clause); const score = (content: string) => { const wanted = new Set(commitmentContentCues(content)); let count = 0; for (const cue of evidenceCues) if (wanted.has(cue)) count += 1; return count; }; const myScore = score(promise.content); const namedOk = (content: string) => { const name = /(?:和|跟|给|与|提醒)([\p{Script=Han}]{2,3})(?=[，,。；;]|交|开|吃|送|打|确认|预算|表|报告|文件|会)/u.exec(content)?.[1]; return !name || clause.includes(name); }; const better = derived.some((other) => other !== promise && (!other.closed || other.closed.at === event.occurredAt) && !(other.owner === 'user' && nonOwnerReport) && !(other.owner !== 'agent' && hypothetical) && ownerMatches(other.owner, event) && namedOk(other.content) && sharesCommitmentContent(other.content, clause) && score(other.content) > myScore);
             if (!better) { promise.closed = { status: 'completed', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
             matchedCompletion = true; }
           } else if (!promise.closed) { promise.ambiguousEvidenceEventId = event.eventId;
@@ -611,6 +612,7 @@ export class CommitmentBook { private readonly events: EventStore;
       }
       states.set(commitmentId, state);
     }
+    const excluded = this.events.excludedEventIds(projectId); for (const [id, state] of states) if (state.base?.sourceRefs.some((ref) => ref.eventId && excluded.has(ref.eventId))) states.delete(id);
     return states;
   }
   private appendOpened(projectId: string, promise: DerivedCommitment, now: number): void { this.events.append({ streamId: `commitment:${promise.commitmentId}`, streamType: 'system', eventType: 'COMMITMENT_OPENED', projectId, sourceId: 'commitment', occurredAt: now, payload: { ...promise, projectId, version: 1 }, });

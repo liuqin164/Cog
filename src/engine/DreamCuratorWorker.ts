@@ -110,7 +110,7 @@ export class DreamCuratorWorker {
   async run(options: DreamCuratorRunOptions = {}): Promise<DreamCuratorRunResult> {
     const before = this.deps.dreamLedgerStore.getStatus(options.projectId);
     const explicitEpisodeRun = Array.isArray(options.eventIds);
-    const events = explicitEpisodeRun
+    const fetched = explicitEpisodeRun
       ? options.eventIds!
         .slice(0, Math.max(1, Math.min(options.limit ?? 100, 500)))
         .map((eventId) => this.deps.eventStore.getEvent(eventId))
@@ -121,7 +121,12 @@ export class DreamCuratorWorker {
         afterGlobalSeq: before.lastDreamedGlobalSeq,
         limit: options.limit ?? 100,
       });
+    const now = options.now ?? Date.now();
+    const events = fetched.filter((event) => ((event.payload as { metadata?: { memoryExcluded?: unknown } } | undefined)?.metadata?.memoryExcluded !== true));
     if (events.length === 0) {
+      const status = !explicitEpisodeRun && options.projectId && fetched.length > 0
+        ? this.deps.dreamLedgerStore.markDreamed(options.projectId, Math.max(...fetched.map((event) => event.globalSeq || 0)), now)
+        : before;
       return {
         projectId: options.projectId,
         skipped: true,
@@ -129,11 +134,10 @@ export class DreamCuratorWorker {
         processedEventCount: 0,
         dreamableEventCount: 0,
         candidateCount: 0,
-        status: before,
+        status,
         candidates: [],
       };
     }
-    const now = options.now ?? Date.now();
     const frameIds: string[] = [];
     let semanticProcessorUnavailable = false;
     let semanticProcessorReason: string | undefined;

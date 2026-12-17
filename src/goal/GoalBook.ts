@@ -83,6 +83,7 @@ export class GoalBook {
     if (!opened) return undefined;
     const body = (event: (typeof events)[number]) => event.payload as Record<string, unknown>;
     const first = body(opened);
+    if ((first.metadata as { memoryExcluded?: unknown } | undefined)?.memoryExcluded === true) return undefined;
     let status: GoalStatus = 'active';
     let deadlineAt: number | undefined;
     let deadlineCleared = false;
@@ -90,6 +91,7 @@ export class GoalBook {
     const progress: GoalProgress[] = [];
     for (const event of events) {
       const payload = body(event);
+      if ((payload.metadata as { memoryExcluded?: unknown } | undefined)?.memoryExcluded === true) continue;
       if (event.eventType === 'GOAL_UPDATED' && (payload.status === 'active' || payload.status === 'paused')) status = payload.status;
       if (event.eventType === 'GOAL_UPDATED' && payload.deadlineAt === null) { deadlineAt = undefined; deadlineCleared = true; }
       if (event.eventType === 'GOAL_UPDATED' && typeof payload.deadlineAt === 'number') deadlineAt = payload.deadlineAt;

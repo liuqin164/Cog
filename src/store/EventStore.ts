@@ -1743,11 +1743,17 @@ export class EventStore {
           const text = eventTextForMemory({ payload: decoded }).replace(/\s+/g, ' ').trim().slice(0, 240);
           return `${label}: ${text}`;
         });
-        this.db.prepare('UPDATE memory_episodes SET summary=? WHERE episode_id=?').run(lines.join('\n').slice(0, 1600), episode_id);
+        this.db.prepare('UPDATE memory_episodes SET summary=?, semantic_summary_json=NULL, topic_path=NULL WHERE episode_id=?').run(lines.join('\n').slice(0, 1600), episode_id);
       }
+    }
+    if (excluded && this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_atlas_documents'").get()) {
+      const docs = this.db.prepare("SELECT node_id FROM memory_atlas_documents WHERE evidence_event_ids_json LIKE ?").all(`%"${eventId}"%`) as Array<{ node_id: string }>;
+      const hasFts = Boolean(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_atlas_fts'").get());
+      for (const doc of docs) { if (hasFts) this.db.prepare('DELETE FROM memory_atlas_fts WHERE node_id=?').run(doc.node_id); this.db.prepare('DELETE FROM memory_atlas_documents WHERE node_id=?').run(doc.node_id); }
     }
     return true;
   }
+  excludedEventIds(projectId: string): Set<string> { const rows = this.db.prepare("SELECT event_id, payload_json FROM memory_events WHERE project_id=? AND (payload_json LIKE 'enc:v1:%' OR payload_json LIKE '%memoryExcluded%')").all(projectId) as Array<{ event_id: string; payload_json: string }>; const out = new Set<string>(); for (const row of rows) { try { const payload = JSON.parse(this.decodePayload(row.payload_json)) as { metadata?: { memoryExcluded?: unknown } }; if (payload?.metadata?.memoryExcluded === true) out.add(row.event_id); } catch {} } return out; }
   addSecretFindings(eventId: string, key: 'secretFindings' | 'secretFindingsAssistant', findings: { total: number; byKind: Record<string, number> }): boolean {
     const row = this.db.prepare('SELECT payload_json FROM memory_events WHERE event_id=?').get(eventId) as { payload_json: string } | undefined;
     if (!row) return false;
