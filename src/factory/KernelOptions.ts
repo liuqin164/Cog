@@ -42,12 +42,6 @@ export interface MemoryKernelFromConfigOptions extends MemoryKernelOptions {
   env?: EnvLike;
 }
 
-export interface MemoryKernelConsolidationOptions {
-  projectId?: string;
-  startTime?: number;
-  endTime?: number;
-}
-
 export interface MemoryKernelNavigationOptions {
   projectId?: string;
   limit?: number;

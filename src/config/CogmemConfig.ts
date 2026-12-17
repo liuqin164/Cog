@@ -81,10 +81,13 @@ export function loadCogmemConfig(options: LoadCogmemConfigOptions = {}): LoadedC
   try {
     parsed = Bun.TOML.parse(readFileSync(configPath, 'utf8'));
   } catch (error) {
+    const failure = error as NodeJS.ErrnoException;
+    const detail = String((error as { message?: unknown })?.message ?? error).replace(/^BuildMessage:\s*/, '').split('\n')[0];
+    if (failure.code) throw new Error(`invalid_toml: cannot read ${configPath} (${failure.code}).`);
     diagnostics.push({
       severity: 'error',
       code: 'invalid_toml',
-      message: error instanceof Error ? error.message : String(error),
+      message: `Cannot parse TOML config at ${configPath}: ${detail}.`,
     });
     parsed = {};
   }

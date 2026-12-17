@@ -60,8 +60,15 @@ async function main(): Promise<void> {
   if (command === 'restore') {
     const bundlePath = requireString(args, 'bundle');
     const targetDb = requireString(args, 'db');
-    const result = restoreBrainBundle(bundlePath, targetDb, { overwrite: args.overwrite === true });
-    printCliJson('backup.restore', result, { outExempt: true });
+    try {
+      const result = restoreBrainBundle(bundlePath, targetDb, { overwrite: args.overwrite === true });
+      printCliJson('backup.restore', result, { outExempt: true });
+    } catch (error) {
+      const failure = error as NodeJS.ErrnoException;
+      if (failure.code === 'ENOENT') throw new Error(`bundle_not_found: ${bundlePath} does not exist.`);
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`bundle_restore_failed: cannot restore ${bundlePath}: ${detail}`);
+    }
     return;
   }
 

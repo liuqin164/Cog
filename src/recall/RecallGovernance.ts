@@ -1,12 +1,3 @@
-export type RecallGovernanceSuppressionReason =
-  | 'archived'
-  | 'operational_noise'
-  | 'imported_summary_support'
-  | 'suspect_llm_inference'
-  | 'suspect_external_tool_observation'
-  | 'suspect_unverified_claim'
-  | 'non_recallable_status';
-
 export function isOperationalNoiseText(text: string | null | undefined): boolean {
   const normalized = String(text || '').trim().toLowerCase();
   if (!normalized) return false;

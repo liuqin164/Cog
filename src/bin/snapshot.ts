@@ -91,11 +91,18 @@ assertCliArgs(process.argv.slice(2), { usage: USAGE, extraFlags: ['config', 'db'
     const importer = new SnapshotImporter({
       expectedEmbeddingDimension: optionalPositiveIntegerArg(args, 'dimension') ?? config.vector.dimension,
     });
-    const result = await importer.import(snapshotPath, dbPath, {
-      dryRun: args['dry-run'] === true,
-      overwrite: args.overwrite === true,
-    });
-    printCliJson('snapshot.import', result, { outExempt: true });
+    try {
+      const result = await importer.import(snapshotPath, dbPath, {
+        dryRun: args['dry-run'] === true,
+        overwrite: args.overwrite === true,
+      });
+      printCliJson('snapshot.import', result, { outExempt: true });
+    } catch (error) {
+      const failure = error as NodeJS.ErrnoException;
+      if (failure.code === 'ENOENT') throw new Error(`snapshot_not_found: ${snapshotPath} does not exist.`);
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`snapshot_import_failed: cannot import ${snapshotPath}: ${detail}`);
+    }
     return;
   }
   throw new Error(USAGE);

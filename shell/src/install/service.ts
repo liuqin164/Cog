@@ -155,10 +155,6 @@ export function renderLaunchdPlist(spec: ServiceSpec): string {
     '',
   ].join('\n');
 }
-export interface ServiceHandle {
-  platform: Platform;
-  spec: ServiceSpec;
-}
 async function must(run: Runner, command: string, args: string[]): Promise<CommandResult> {
   const result = await run(command, args);
   if (result.code !== 0) {

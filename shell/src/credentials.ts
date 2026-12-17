@@ -1,7 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { CommandProposal, CredentialField } from './proposals.ts';
-export type CredentialSurface = 'terminal' | 'web';
 export interface CredentialRequestInput {
   service: string;
   purpose: string;
