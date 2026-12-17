@@ -109,11 +109,11 @@ describe('batch 0814 residuals', () => {
     }
   });
 
-  test('compound names extract while brand and topic false fragments stay out', () => {
+  test('compound names and no-suffix brands extract while topic false fragments stay out', () => {
     expect(extractEntityCues('欧阳娜娜负责这次活动。').map((cue) => cue.label)).toEqual(['欧阳娜娜']);
     expect(extractEntityCues('王副总负责预算。').map((cue) => cue.label)).toEqual(['王副总']);
-    expect(extractEntityCues('我跟特斯拉的工程师聊过电池。').map((cue) => cue.label)).toEqual(['电池']);
-    expect(extractEntityCues('我跟星巴克谈过联名。')).toEqual([]);
+    expect(extractEntityCues('我跟特斯拉的工程师聊过电池。').map((cue) => cue.label)).toEqual(['电池', '特斯拉']);
+    expect(extractEntityCues('我跟星巴克谈过联名。').map((cue) => cue.label)).toEqual(['星巴克']);
   });
 
   test('shared completion closes a joint user promise', () => {

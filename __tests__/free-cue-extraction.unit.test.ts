@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { createMemoryKernel } from '../src/factory.js';
-import { extractEntityCues } from '../src/utils/EntityCueExtractor.js';
+import { extractEntityCues, freeCorrectionRemovedLabels } from '../src/utils/EntityCueExtractor.js';
 import { makeTempDir } from './helpers/tmp.js';
 
 describe('free statement cue extraction', () => {
@@ -12,8 +12,37 @@ describe('free statement cue extraction', () => {
   });
 
   test('does not extract pronouns, verbs, or generic nouns', () => {
-    for (const text of ['我们明天讨论一下方案。', '这个项目需要重新排期。', '预算确认后再发报告。', '这是一个好计划。', '公司负责采购。', '预算有限但计划可行。']) {
+    for (const text of ['我们明天讨论一下方案。', '这个项目需要重新排期。', '预算确认后再发报告。', '这是一个好计划。', '公司负责采购。', '预算有限但计划可行。', '我最近在考虑未来几个月的计划，公司楼下新开了一家普通的咖啡店。', '这款精华为您准备。', '他的才华为何这么高？', '饭盒马上要洗。', '祥瑞幸福。']) {
       expect(extractEntityCues(text)).toEqual([]);
+    }
+  });
+
+  test('extracts conservative no-suffix brands and rejects common-word lookalikes', () => {
+    expect(extractEntityCues('我最近常喝星巴克的美式。').map((cue) => cue.label)).toEqual(['星巴克']);
+    expect(extractEntityCues('周末去试驾了蔚来，觉得内饰不错。').map((cue) => cue.label)).toEqual(['蔚来']);
+    expect(extractEntityCues('我的华为平板用了两年，平时主要看资料。').map((cue) => cue.label)).toEqual(['华为']);
+    expect(extractEntityCues('朋友推荐了特斯拉的充电方案。').map((cue) => cue.label)).toEqual(['特斯拉', '充电方案']);
+    expect(extractEntityCues('我月底前把一万五千块货款结给许姨。').map((cue) => cue.label)).toEqual(['许姨']);
+    expect(extractEntityCues('不是林晓，是周敏。不是蓝鲸项目，是海豚计划。').map((cue) => cue.label)).toEqual(['周敏', '海豚计划']);
+    expect(freeCorrectionRemovedLabels('不是林晓，是周敏。不是蓝鲸项目，是海豚计划。').sort()).toEqual(['林晓', '蓝鲸项目'].sort());
+  });
+
+  test('no-suffix brands project to entity facets while generic negations stay empty', () => {
+    const kernel = createMemoryKernel({ dbPath: join(makeTempDir('brand-cues-'), 'memory.sqlite'), vectorBackend: 'sqlite-vec' });
+    const projectId = 'brand-cues';
+    const base = Date.parse('2027-06-01T01:00:00Z');
+    try {
+      const texts = ['我喜欢星巴克的美式。', '周末去试驾了蔚来。', '我最近在考虑未来几个月的计划，平时主要看资料。'];
+      texts.forEach((text, index) => {
+        const sessionId = `brand-${index}`;
+        const event = kernel.eventStore.append({ streamId: sessionId, streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId, sessionId, threadId: sessionId, role: 'user', sourceId: 'a:1', occurredAt: base + index * 86_400_000, payload: { text, metadata: { sourceAgent: 'a' } } });
+        kernel.appendRawEventToEpisode(event, { projectId, sessionId, sourceAgent: 'a', now: base + index * 86_400_000 });
+      });
+      kernel.rebuildMemoryAtlas({ projectId });
+      const targets = kernel.eventStore.getDatabase().query("SELECT target_id FROM memory_edges WHERE project_id=? AND relation_type='INVOLVES_ENTITY' ORDER BY target_id").all(projectId).map((row: any) => row.target_id);
+      expect(targets).toEqual(['facet:星巴克', 'facet:蔚来']);
+    } finally {
+      kernel.close();
     }
   });
 

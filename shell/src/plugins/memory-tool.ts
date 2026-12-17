@@ -89,7 +89,7 @@ function memoryTool(
         const oldPlaces = suppressionTrace.map((entry) => {
           const correction = kernel.eventStore.getEvent(entry.sourceEventId);
           const text = String((correction?.payload as any)?.text ?? (correction?.payload as any)?.content ?? '');
-          const match = /(?:不是|不在)(?:在)?\s*([^，,。；;]{1,15}?)(?:了)?(?:[，,]|而是|是|在)/u.exec(text);
+          const match = /(?:并不是|并非(?:是)?|不是|不在)(?:在|去|到)?\s*([^，,。；;]{1,15}?)(?:了)?(?:[，,]|而是|是|在)/u.exec(text);
           return match ? { ...entry, oldPlace: match[1]!.trim() } : null;
         }).filter((entry): entry is { sourceEventId: string; windowFrom: number; windowTo: number; oldPlace: string } => entry !== null && entry.oldPlace.length >= 2);
         const visibleItems = oldPlaces.length === 0 ? items : items.filter((item) => {

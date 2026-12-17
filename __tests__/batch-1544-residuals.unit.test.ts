@@ -21,6 +21,11 @@ test('remaining amount with a new date creates its own user commitment', () => {
   expect(signals[0]!.owner).toBe('user');
   expect(signals[0]!.content).toContain('剩下的6000');
   expect(signals[0]!.dueAt).toBe(Date.parse('2027-05-28T09:00:00Z'));
+  const jieqing = recognizeCommitments({ text: '我先结了五千块，剩下的一万下周五前结清。', role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' });
+  expect(jieqing).toHaveLength(1);
+  expect(jieqing[0]!.owner).toBe('user');
+  expect(jieqing[0]!.content).toContain('剩下的一万');
+  expect(jieqing[0]!.dueAt).toBe(Date.parse('2027-05-28T09:00:00Z'));
 });
 
 test('completion dated before the promise was opened stays pending', () => {

@@ -148,6 +148,7 @@ export function placeMentions(text: string): { added: string[]; removed: string[
       if (ranges.some((range) => start < range.end && end > range.start)) continue;
       const place = match[1]?.trim().replace(/[，。；、,.;:!?！？]+$/u, '') ?? '';
       if (place.length < 2) continue;
+      if (place.includes('而')) continue;
       if (/(?:开了|開店|有一家|一家|叫做?|名为|经营|卖|制作)/u.test(place)) continue;
       ranges.push({ start, end });
       const clauseStart = Math.max(...['。', '！', '？', '；', ';', '!', '?'].map((mark) => scan.lastIndexOf(mark, start - 1) + 1), 0);
@@ -158,7 +159,24 @@ export function placeMentions(text: string): { added: string[]; removed: string[
       added.push(place);
     }
   }
-  return { added: [...new Set(added)], removed: [...new Set(removed)] };
+  if (/(?:不是|并非|并不是|不在)/u.test(scan)) {
+    const correctionPattern = /(?:并不是|并非(?:是)?|不是|不在|而是|，是|,是|改在|改到|改为|改成|换到|搬到|移到|转到|回到|是在|\s是)\s*(?:在|去|到)?\s*([^\s，。；、,.;!?！？而]{0,12}?(?:办公室|会议室|门店|总部|现场|车站|地铁站|火车站|机场|酒店|饭店|餐厅|咖啡馆|咖啡店|公园|商场|医院|学校|公司|大楼|广场|体育馆|健身房|图书馆|超市|工作室|宿舍|实验室))/gu;
+    for (const match of scan.matchAll(correctionPattern)) {
+      const start = match.index ?? 0;
+      const end = start + (match[0]?.length ?? 0);
+      const clauseStart = Math.max(...['。', '！', '？', '；', ';', '!', '?'].map((mark) => scan.lastIndexOf(mark, start - 1) + 1), 0);
+      const prefix = scan.slice(clauseStart, start);
+      const suffix = scan.slice(end, end + 36);
+      if (/(?:如果|假如|假设|要是|倘若|万一|若是|设想|想象|希望|想去|打算去|计划去|准备去|可能会|也许会|做梦|梦到)/u.test(prefix) || /(?:他说|她说|他们说|朋友说|同事说|听说|据说|转述|别人说)/u.test(prefix) || PLACE_EN_HYPOTHETICAL_PREFIX.test(prefix) || PLACE_EN_REPORTED_PREFIX.test(prefix) || PLACE_EN_HYPOTHETICAL_SUFFIX.test(suffix)) continue;
+      const place = (match[1]?.trim().replace(/[，。；、,.;:!?！？]+$/u, '') ?? '').replace(/^(?:在|去|到)/u, '');
+      if (place.length < 2) continue;
+      if (/(?:开了|開店|有一家|一家|叫做?|名为|经营|卖|制作)/u.test(place)) continue;
+      if (/^(?:不是|并非|并不是|不在)/u.test(match[0])) removed.push(place);
+      else added.push(place);
+    }
+  }
+  const removedSet = new Set(removed);
+  return { added: [...new Set(added)].filter((place) => !removedSet.has(place)), removed: [...removedSet] };
 }
 export class GraphCurator {
   private readonly titleGenerator: EpisodeTitleGenerator;
@@ -626,7 +644,7 @@ export class GraphCurator {
       SELECT event_id, payload_json FROM memory_events
       WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND role='user'
         AND (raw_event_type IS NULL OR raw_event_type='message')
-        AND (${textExpr} LIKE '%在%' OR ${textExpr} LIKE '%at%' OR ${textExpr} LIKE '%in%')
+        AND (${textExpr} LIKE '%在%' OR ${textExpr} LIKE '%不是%' OR ${textExpr} LIKE '%并非%' OR ${textExpr} LIKE '%at%' OR ${textExpr} LIKE '%in%')
       ORDER BY global_seq ASC
     `).all(projectId) as Array<{ event_id: string; payload_json: string }>;
     const candidatePayloads = new Map(rows.map((row) => [row.event_id, row.payload_json]));

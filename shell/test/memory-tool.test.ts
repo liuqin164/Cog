@@ -133,6 +133,42 @@ describe('the memory tool (#323)', () => {
     }
   });
 
+  test('a correction without zai suppresses the stale raw sentence', async () => {
+    const shell = makeShell(makeTempDir('memory-tool-place-nozai-'), new ScriptedProvider([{ text: '嗯。', toolCalls: [] }]), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const base = Date.UTC(2027, 4, 1);
+      const sessionId = 'seeded-earlier';
+      const seed = (content: string, at: number, index: number) => shell.kernel.recordRawEvent({
+        projectId: shell.config.projectId,
+        threadId: sessionId,
+        sessionId,
+        turnSeq: index,
+        role: 'user',
+        content,
+        occurredAt: at,
+        sourceId: `${shell.config.agentId}:${sessionId}`,
+        metadata: { sourceAgent: shell.config.agentId },
+      });
+      seed('明天我在翠湖门店盘点库存。', base, 0);
+      seed('不对，不是翠湖门店，是滇池门店盘点库存。', base + 60_000, 1);
+      seed('明天我在东湖门店盘点库存。', base + 120_000, 2);
+      seed('不对，并非东湖门店，是去西湖门店盘点库存。', base + 180_000, 3);
+      const result = await shell.host.tools.invoke(
+        'memory',
+        { toolCallId: 'm-place-nozai', input: { action: 'search', query: '门店 盘点库存' } },
+        { runId: 'r' },
+      );
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('滇池门店');
+      expect(result.output).toContain('西湖门店');
+      expect(result.output).not.toContain('明天我在翠湖门店盘点库存');
+      expect(result.output).not.toContain('明天我在东湖门店盘点库存');
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('search reaches this session outside the tail and still skips the tail', async () => {
     const shell = makeShell(makeTempDir('memory-tool-session-tail-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
     await shell.start();
