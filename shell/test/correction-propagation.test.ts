@@ -122,7 +122,6 @@ describe('/correct propagates through the system triggers', () => {
       }
       shell.kernel.profile.compile({ projectId, now: base + 100 });
       shell.kernel.procedures.compile({ projectId, now: base + 200 });
-      const procedure = shell.kernel.procedures.entries({ projectId })[0]!;
       shell.kernel.recordRawEvent({
         projectId,
         threadId: 'release-intention',

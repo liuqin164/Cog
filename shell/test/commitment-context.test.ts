@@ -20,6 +20,24 @@ describe('open commitments in the prompt', () => {
     }
   }, 30_000);
 
+  test('sending something to a third party does not close their promise', async () => {
+    const shell = makeShell(makeTempDir('commitment-third-party-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }, { text: '好。', toolCalls: [] }, { text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      await shell.submit('周叔答应周四前把样品报价发给我。');
+      await shell.submit('冬季新品清单已经发给周叔了。');
+      await shell.submit('我已经把样品报价发给了周叔了。');
+      const now = Date.now();
+      shell.kernel.commitments.compile({ projectId: shell.config.projectId, now });
+      const rows = shell.kernel.commitments.list({ projectId: shell.config.projectId, now });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.owner).toBe('third-party');
+      expect(rows[0]?.status).not.toBe('completed');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
   test('a recorded promise is visible, and disappears once cancelled', async () => {
     const shell = makeShell(makeTempDir('commitment-context-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
     await shell.start();

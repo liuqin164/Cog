@@ -108,8 +108,18 @@ const PROFILE_CUE_STOP_WORDS = new Set([
   'the', 'a', 'an', 'what', 'did', 'do', 'we', 'you', 'last', 'about',
 ]);
 export class AgentRecallEngine {
+  private recallContextCache?: Map<string, { ids: string[]; index: Map<string, number> }>;
   constructor(private readonly kernel: MemoryKernel, private readonly binding?: ChannelBinding) {}
   recall(query: AgentRecallQuery): AgentRecallResult {
+    const previous = this.recallContextCache;
+    this.recallContextCache = new Map();
+    try {
+      return this.recallInternal(query);
+    } finally {
+      this.recallContextCache = previous;
+    }
+  }
+  private recallInternal(query: AgentRecallQuery): AgentRecallResult {
     query = this.withRelativeDates(query);
     const rewrite = this.rewriteBackReference(query);
     if (rewrite?.topicAnchors !== undefined && rewrite.topicAnchors.length >= 2) {
@@ -2042,7 +2052,9 @@ export class AgentRecallEngine {
   private toAgentSourceContext(eventId: string, scope?: AgentRecallQuery): AgentRecallSourceContext | undefined {
     const beforeCount = 2;
     const afterCount = 2;
-    const context = this.kernel.getEventContext(eventId, { before: beforeCount, after: afterCount });
+    const context = this.recallContextCache
+      ? this.kernel.eventStore.getEventContext(eventId, { before: beforeCount, after: afterCount }, this.recallContextCache)
+      : this.kernel.getEventContext(eventId, { before: beforeCount, after: afterCount });
     if (!context) return undefined;
     const normalized = normalizeSourceContextWindow(context.event, context.before, context.after, {
       before: beforeCount,

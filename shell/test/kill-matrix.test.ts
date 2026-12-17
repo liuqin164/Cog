@@ -13,8 +13,6 @@
  * on the same data dir and asserts on the JSON it reports back.
  */
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { CheckpointStore } from '../src/state/checkpoint.ts';
 import { TraceLog } from '../src/trace.ts';
 import { makeTempDir, spawnFixture } from './helpers.ts';

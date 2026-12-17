@@ -4,7 +4,6 @@ import {
   PluginDependencyError,
   PluginHost,
   ServiceConflictError,
-  ToolNameConflictError,
   type NativePlugin,
 } from '../src/plugins/host.ts';
 

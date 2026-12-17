@@ -1,4 +1,4 @@
-import { EventBus, type BusHandler, type BusResult } from '../bus.ts';
+import { EventBus, type BusHandler } from '../bus.ts';
 import type { ToolResult } from '../state/agent-loop.ts';
 export const RESERVED_BUILTIN_TOOLS: readonly string[] = ['read', 'write', 'edit', 'bash', 'http_request'];
 const BUILTIN_SOURCE = 'plugin:builtin-tools';

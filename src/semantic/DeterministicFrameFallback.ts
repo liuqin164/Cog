@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { MemoryEvent } from '../types/index.js';
+import { placeMentions } from '../atlas/GraphCurator.js';
 import { normalizeEpisodeKind, type MemoryFrameV1 } from './MemoryFrameTypes.js';
 
 export function deterministicFrameFallback(input: { projectId: string; episodeId: string; episodeType?: string; episodeKinds?: readonly string[]; events: MemoryEvent[]; promptVersion?: string; now?: number }): MemoryFrameV1 {
@@ -25,10 +26,6 @@ export function deterministicFrameFallback(input: { projectId: string; episodeId
     const actor = event.actorId ?? event.role;
     if (actor) relations.push({ sourceFrameNodeId: `actor:${actor}`, relationType: 'PARTICIPATED_IN', targetFrameNodeId: `event:${event.eventId}`, confidence: 0.7, evidenceEventIds: [event.eventId] });
   }
-  const placePatterns: Array<{ pattern: RegExp; label: (match: RegExpMatchArray) => string }> = [
-    { pattern: /在\s*([^\s，。；、]{1,12}?(?:办公室|会议室|门店|总部|现场))/u, label: (m) => m[1]! },
-    { pattern: /\b(?:at|in)\s+(?:the\s+)?([A-Z][\w'-]*(?:\s+(?!(?:and|or|but|while|when|because|so|that|to|for|with|we|i|they|it|he|she)\b)[A-Za-z][\w'-]*){0,2})/u, label: (m) => m[1]! },
-  ];
   const statePatterns = [
     /(?:当时还是|用的还是)\s*([^\s，。；、]{1,24})/u,
     /while\s+still\s+on\s+([^\s,.;]{1,24})/iu,
@@ -37,17 +34,13 @@ export function deterministicFrameFallback(input: { projectId: string; episodeId
   const placeNodeId = (value: string) => `place:${value.toLowerCase()}`;
   for (const event of events) {
     const text = String((event.payload as { text?: string } | undefined)?.text ?? '');
-    for (const { pattern, label } of placePatterns) {
-      const match = text.match(pattern);
-      if (!match) continue;
-      const place = label(match).trim().replace(/[，。；、,.;:]+$/u, '');
-      if (!place) continue;
+    const place = placeMentions(text).added[0]?.trim().replace(/[，。；、,.;:]+$/u, '') ?? '';
+    if (place) {
       const frameNodeId = placeNodeId(place);
       if (!nodes.some((node) => node.frameNodeId === frameNodeId)) {
         nodes.push({ frameNodeId, dimension: 'location', label: place, description: text.slice(0, 200), aliases: [place], confidence: 0.6, evidenceEventIds: [event.eventId] });
       }
       relations.push({ sourceFrameNodeId: eventNodeId(event), relationType: 'LOCATED_AT', targetFrameNodeId: frameNodeId, confidence: 0.6, evidenceEventIds: [event.eventId] });
-      break;
     }
     for (const pattern of statePatterns) {
       const match = text.match(pattern);

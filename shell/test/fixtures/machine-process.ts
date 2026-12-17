@@ -9,7 +9,6 @@ import { TraceLog } from '../../src/trace.ts';
 import { RuntimeLockHeldError } from '../../src/process-lock.ts';
 
 const dir = process.argv[2];
-const mode = process.argv[3] ?? 'hold';
 if (!dir) throw new Error('machine-process: a data directory is required');
 const now = Date.now();
 const trace = new TraceLog(dir);

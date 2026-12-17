@@ -18,7 +18,7 @@ class LineSource {
   private readonly ready: string[] = [];
   private readonly pending: Array<(line: string | null) => void> = [];
   private ended = false;
-  constructor(private readonly input: NodeJS.ReadableStream) {
+  constructor(input: NodeJS.ReadableStream) {
     input.on('data', (chunk: Buffer | string) => this.feed(chunk.toString('utf8')));
     input.on('end', () => {
       this.ended = true;

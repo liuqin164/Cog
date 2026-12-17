@@ -1,4 +1,4 @@
-import { renderBrowseStub, type AgentRecallItem, type KernelAgentMemoryBackend, type SessionContextAssembly, type SessionContextItem, type SessionContextLane, type SessionDigestEntry } from 'cogmem'; import { accessSync, constants as fsConstants, existsSync, readdirSync, statSync } from 'node:fs'; import { join } from 'node:path';
+import { renderBrowseStub, type AgentRecallItem, type KernelAgentMemoryBackend, type SessionContextAssembly, type SessionContextItem, type SessionContextLane, type SessionDigestEntry } from 'cogmem'; import { accessSync, constants as fsConstants, readdirSync, statSync } from 'node:fs'; import { join } from 'node:path';
 import type { AgentMessage } from '../state/agent-loop.ts';
 import { accountRequest, TOOL_RESULT_RESERVE, type ToolDeclaration } from '../state/context-budget.ts';
 import type { NativePlugin } from './host.ts';

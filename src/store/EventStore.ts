@@ -989,19 +989,49 @@ export class EventStore {
     return rows.map((row) => this.mapRow(row));
   }
 
-  getEventContext(eventId: string, options: { before?: number; after?: number } = {}): MemoryEventContext | null {
+  getEventContext(eventId: string, options: { before?: number; after?: number } = {}, threadCache?: Map<string, { ids: string[]; index: Map<string, number> }>): MemoryEventContext | null {
     const event = this.getEvent(eventId);
     if (!event) return null;
     const beforeCount = Math.max(0, options.before ?? 2);
     const afterCount = Math.max(0, options.after ?? 2);
-    const ordered = beforeCount === 0 && afterCount === 0
-      ? []
-      : event.threadId
-        ? this.getThreadContextWindow(event, beforeCount, afterCount)
-        : this.getEventsByStreamId(event.streamId, event.projectId ?? '');
-    const index = ordered.findIndex((item) => item.eventId === event.eventId);
-    const before = index >= 0 ? ordered.slice(Math.max(0, index - beforeCount), index) : [];
-    const after = index >= 0 ? ordered.slice(index + 1, index + 1 + afterCount) : [];
+    let before: MemoryEvent[] = [];
+    let after: MemoryEvent[] = [];
+    if (beforeCount > 0 || afterCount > 0) {
+      if (event.threadId && threadCache) {
+        const cacheKey = `${event.projectId ?? ''}\u0000${event.threadId}`;
+        let cached = threadCache.get(cacheKey);
+        if (!cached) {
+          const projectFilter = event.projectId !== undefined ? ' AND project_scope = ?' : '';
+          const projectParams: string[] = event.projectId !== undefined ? [event.projectId] : [];
+          const rows = this.db.prepare(`
+            WITH keys AS (
+              SELECT event_id, COALESCE(thread_seq, event_version) AS sort1, COALESCE(event_ordinal, 0) AS sort2, COALESCE(global_seq, 0) AS sort3
+              FROM memory_events WHERE thread_id = ?${projectFilter}
+              UNION ALL
+              SELECT event_id, COALESCE(thread_seq, event_version) AS sort1, COALESCE(event_ordinal, 0) AS sort2, COALESCE(global_seq, 0) AS sort3
+              FROM memory_events WHERE thread_id IS NULL AND stream_type = 'thread' AND stream_id = ?${projectFilter}
+            )
+            SELECT event_id FROM keys
+            ORDER BY sort1 ASC, sort2 ASC, sort3 ASC, event_id ASC
+          `).all(event.threadId, ...projectParams, event.threadId, ...projectParams) as Array<{ event_id: string }>;
+          const ids = rows.map((row) => row.event_id);
+          cached = { ids, index: new Map(ids.map((id, index) => [id, index])) };
+          threadCache.set(cacheKey, cached);
+        }
+        const index = cached.index.get(event.eventId);
+        if (index !== undefined) {
+          before = this.getEventsByIds(cached.ids.slice(Math.max(0, index - beforeCount), index));
+          after = this.getEventsByIds(cached.ids.slice(index + 1, index + 1 + afterCount));
+        }
+      } else {
+        const ordered = event.threadId
+          ? this.getThreadContextWindow(event, beforeCount, afterCount)
+          : this.getEventsByStreamId(event.streamId, event.projectId ?? '');
+        const index = ordered.findIndex((item) => item.eventId === event.eventId);
+        before = index >= 0 ? ordered.slice(Math.max(0, index - beforeCount), index) : [];
+        after = index >= 0 ? ordered.slice(index + 1, index + 1 + afterCount) : [];
+      }
+    }
     return {
       event,
       before,

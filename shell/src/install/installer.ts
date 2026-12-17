@@ -29,7 +29,6 @@ import { cliEntry, cogEntry, defaultShellHome, isSourceShell } from './layout.ts
 import {
   EMBEDDING_DIMENSIONS,
   EMBEDDING_MODEL,
-  EMBEDDING_QUERY_PREFIX,
   LOCAL_EMBEDDING_RUNTIME,
   REMOTE_EMBEDDING_DEFAULTS,
   embeddingRuntimePresent,

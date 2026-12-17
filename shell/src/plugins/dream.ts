@@ -183,10 +183,6 @@ function summarize(localDate: string, events: MemoryEvent[], nightNote?: string)
   if (nightNote) lines.push(`内核 dream 备注：${nightNote}`);
   return lines.join('\n');
 }
-function textOf(event: MemoryEvent): string {
-  const text = (event.payload as { text?: unknown } | undefined)?.text;
-  return typeof text === 'string' ? text : '';
-}
 export function dreamPlugin(config: DreamPluginConfig): NativePlugin {
   return {
     name: 'dream',

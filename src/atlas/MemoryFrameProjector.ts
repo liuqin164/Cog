@@ -22,7 +22,7 @@ export class MemoryFrameProjector {
   private rebuildAliasIndex = new Map<string, string[]>();
   private affectedNodeIds = new Set<string>();
 
-  constructor(private readonly db: Database, private readonly frameStore: MemoryFrameStore, private readonly atlasStore: MemoryAtlasStore, private readonly projectTimeZone?: string) {}
+  constructor(private readonly db: Database, private readonly frameStore: MemoryFrameStore, private readonly atlasStore: MemoryAtlasStore, private readonly projectTimeZone?: string, private readonly placeSuppressed?: (projectId: string, place: string, at: number) => boolean) {}
 
   rebuild(projectId: string, now = Date.now(), options: { canonicalDocumentsRebuilt?: boolean } = {}): MemoryFrameProjectionResult {
     return this.db.transaction(() => this.rebuildUnsafe(projectId, now, options))();
@@ -118,7 +118,16 @@ export class MemoryFrameProjector {
           this.contributeSupport(nodeSnapshots, id, frame, node.evidenceEventIds, { label: node.label, summary: node.description, confidence: node.confidence, kind: 'node' });
           for (const alias of [node.label, ...(node.aliases ?? []), ...(node.canonicalHint?.canonicalLabel ? [node.canonicalHint.canonicalLabel] : [])]) this.contributeAlias(aliasSnapshots, projectId, id, node, alias);
         }
+        const legacyPlaces = new Set<string>();
         for (const relation of frame.relations) {
+          if (relation.relationType === 'LOCATED_AT') {
+            const targetNode = frame.nodes.find((node) => node.frameNodeId === relation.targetFrameNodeId);
+            if (!targetNode || targetNode.dimension !== 'location') continue;
+            const labelKey = targetNode.label.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/gu, '');
+            if (!labelKey || legacyPlaces.has(labelKey)) continue;
+            if (this.placeSuppressed?.(projectId, targetNode.label, this.evidenceTime(relation.evidenceEventIds, frame.processor.generatedAt))) continue;
+            legacyPlaces.add(labelKey);
+          }
           const source = nodeIds.get(relation.sourceFrameNodeId); const target = nodeIds.get(relation.targetFrameNodeId);
           if (!source || !target || blocked.has(source) || blocked.has(target)) continue;
           this.contributeEdge(edgeSnapshots, projectId, source, target, relation, frame, now);

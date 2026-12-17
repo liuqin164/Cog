@@ -54,7 +54,7 @@ export class LifeLoop {
     if (state.day !== day) { state.day = day; state.spent = 0; }
     const item = (quiet ? QUIET_ITEMS : ITEMS)[state.cursor % (quiet ? QUIET_ITEMS.length : ITEMS.length)]!;
     state.cursor += 1;
-    state.lastRunAt = at; const goalDecisions = await this.advanceGoals(at, state);
+    state.lastRunAt = at; await this.advanceGoals(at, state);
     if (state.spent >= DAILY_TOKEN_BUDGET) { state.entries.push({ at, item, summary: '生活记录：今天的预算用完了，这项跳过。', tokens: 0 }); this.write(state); return; }
     try {
       if (item === 'diary') await this.diary(state, at);

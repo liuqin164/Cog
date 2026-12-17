@@ -769,8 +769,8 @@ describe('owner commitment paths', () => {
     const weeklyEvent = record(pinned, '每周一上午九点提醒我开周会。', NOW + 1000);
     expect(pinned.commitments.rescheduleFromText({ projectId: PROJECT, text: '每周一上午九点提醒我开周会。', evidenceEventId: weeklyEvent.eventId, now: NOW + 1000 })).toBeUndefined();
     expect(recognizeCommitments({ text: '晚上整理了明天的预订清单。', role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toEqual([]);
-    for (const text of ['今晚整理了明天的预订清单。', '周一整理了明天的预订清单。', '本周整理了明天的预订清单。']) expect(recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toEqual([]);
-    for (const text of ['明天整理了方案发你。', '明天查了资料发你。', '明天交了报告发你。']) expect(recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toHaveLength(1);
+    for (const text of ['今晚整理了明天的预订清单。', '周一整理了明天的预订清单。', '本周整理了明天的预订清单。', '晚上列了明天要补的文具清单。']) expect(recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toEqual([]);
+    for (const text of ['明天整理了方案发你。', '明天查了资料发你。', '明天交了报告发你。', '这周整理了方案要发你。', '今晚整理了方案要发你。']) expect(recognizeCommitments({ text, role: 'user', occurredAt: NOW, timeZone: 'Asia/Tokyo' })).toHaveLength(1);
     const fillerEvent = record(pinned, '晚上整理了明天的预订清单。', NOW + 2000);
     expect(pinned.commitments.rescheduleFromText({ projectId: PROJECT, text: '晚上整理了明天的预订清单。', evidenceEventId: fillerEvent.eventId, now: NOW + 2000 })).toBeUndefined();
     record(pinned, '货款到了。', NOW + 60_000);

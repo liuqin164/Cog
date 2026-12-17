@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { EventBus } from '../src/bus.ts';
 import { AgentRuntime, type ToolInvoker } from '../src/state/agent-loop.ts';
 import { RunCage } from '../src/plugins/cage.ts';
-import { recordEvents, ScriptedProvider, type RecordedEvent } from './helpers.ts';
+import { recordEvents, ScriptedProvider } from './helpers.ts';
 
 function tools(overrides: Partial<ToolInvoker> = {}): ToolInvoker {
   const definitions = [{ name: 'echo', description: 'echo', parameters: {}, source: 'test' }];

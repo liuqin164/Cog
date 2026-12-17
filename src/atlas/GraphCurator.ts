@@ -136,7 +136,7 @@ function placeEventInactive(event: MemoryEvent): boolean {
 function placeKey(place: string): string {
   return place.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/gu, '');
 }
-function placeMentions(text: string): { added: string[]; removed: string[] } {
+export function placeMentions(text: string): { added: string[]; removed: string[] } {
   const added: string[] = [];
   const removed: string[] = [];
   const ranges: Array<{ start: number; end: number }> = [];
@@ -148,6 +148,7 @@ function placeMentions(text: string): { added: string[]; removed: string[] } {
       if (ranges.some((range) => start < range.end && end > range.start)) continue;
       const place = match[1]?.trim().replace(/[，。；、,.;:!?！？]+$/u, '') ?? '';
       if (place.length < 2) continue;
+      if (/(?:开了|開店|有一家|一家|叫做?|名为|经营|卖|制作)/u.test(place)) continue;
       ranges.push({ start, end });
       const clauseStart = Math.max(...['。', '！', '？', '；', ';', '!', '?'].map((mark) => scan.lastIndexOf(mark, start - 1) + 1), 0);
       const prefix = scan.slice(clauseStart, start);
@@ -218,7 +219,7 @@ export class GraphCurator {
         occurredAt: row.started_at,
         evidenceEventIds,
         metadata: {
-          originalSummary: row.summary || undefined,
+          originalSummary: events.length === allEvents.length ? (row.summary || undefined) : undefined,
           displayTitle: title.displayTitle,
           titleConfidence: title.confidence,
           topicHints: title.topicHints,
@@ -276,6 +277,25 @@ export class GraphCurator {
   rebuildEpisodes(projectId: string, episodeIds: string[], now = Date.now()): GraphCuratorResult {
     this.placeSuppressedAt = this.placeSuppressions(projectId); this.freeRemoved.set(projectId, this.freeRemovedFor(projectId));
     const boundedSet = new Set(Array.from(new Set(episodeIds.filter(Boolean))));
+    const freeRemoved = this.freeRemoved.get(projectId);
+    if (freeRemoved?.size) {
+      const rows = this.db.prepare(`
+        SELECT DISTINCT e.source_id AS episode_id, e.target_type, e.target_id
+        FROM memory_edges e
+        WHERE e.project_id=? AND e.source_type='episode'
+          AND e.relation_type IN ('INVOLVES_ENTITY','ABOUT_TOPIC')
+          AND e.status IN ('active','weak')
+      `).all(projectId) as Array<{ episode_id: string; target_type: string; target_id: string }>;
+      const topicPrefix = `PROJECT/${projectId}/`;
+      for (const row of rows) {
+        const key = row.target_type === 'entity' && row.target_id.startsWith('facet:')
+          ? normalizeEntityCueId(row.target_id.slice('facet:'.length))
+          : row.target_type === 'topic' && row.target_id.startsWith(topicPrefix)
+            ? normalizeEntityCueId(row.target_id.slice(topicPrefix.length))
+            : '';
+        if (key && freeRemoved.has(key)) boundedSet.add(row.episode_id);
+      }
+    }
     const carried: Map<string, PlaceSuppressedEntry[]> = new Map();
     const previous = this.placeSuppressedEpisodes.get(projectId);
     if (previous) {
@@ -365,7 +385,7 @@ export class GraphCurator {
       occurredAt: row.started_at,
       evidenceEventIds,
       metadata: {
-        originalSummary: row.summary || undefined,
+        originalSummary: events.length === allEvents.length ? (row.summary || undefined) : undefined,
         displayTitle: title.displayTitle,
         titleConfidence: title.confidence,
         topicHints: title.topicHints,
@@ -551,6 +571,11 @@ export class GraphCurator {
       now,
     });
   }
+  placeSuppressed(projectId: string, place: string, at: number): boolean {
+    const key = placeKey(place);
+    if (!key) return false;
+    return Boolean(this.placeSuppressions(projectId).get(key)?.some((range) => at >= range.from && at <= range.to));
+  }
   placeSuppressionTrace(projectId: string): Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> {
     const seen = new Set<string>(); const out: Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> = [];
     const active = this.placeSuppressions(projectId);
@@ -654,7 +679,32 @@ export class GraphCurator {
     }
     return Array.from(hints).filter((hint) => !(this.freeRemoved.get(projection.row.project_id)?.has(normalizeEntityCueId(hint)) ?? false));
   }
-  private freeRemovedFor(projectId: string): Set<string> { const rows = this.db.prepare("SELECT payload_json FROM memory_events WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND role='user' AND (payload_json LIKE '%不是%' OR payload_json LIKE '%并非%')").all(projectId) as Array<{ payload_json: string }>; return new Set(rows.flatMap((row) => { try { const text = (JSON.parse(row.payload_json) as { text?: unknown })?.text; return typeof text === 'string' ? freeCorrectionRemovedLabels(text).map(normalizeEntityCueId) : []; } catch { return []; } })); }
+  private freeRemovedFor(projectId: string): Set<string> {
+    const removed = new Set<string>();
+    const collect = (text: string): void => {
+      for (const label of freeCorrectionRemovedLabels(text)) removed.add(normalizeEntityCueId(label));
+    };
+    const encrypted = this.db.prepare("SELECT 1 AS hit FROM memory_events WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND payload_json LIKE 'enc:v1:%' LIMIT 1").get(projectId);
+    if (encrypted) {
+      for (let page = 1; ; page += 1) {
+        const result = this.eventStore.queryEvents(page, 500, { projectId: [projectId], eventType: ['RAW_EVENT_RECORDED'], order: 'asc' });
+        if (!result.records.length) break;
+        for (const event of result.records) {
+          if (event.role !== 'user' || placeEventInactive(event)) continue;
+          collect(eventTextForMemory(event));
+        }
+        if ((page * 500) >= result.total && result.records.length < 500) break;
+      }
+      return removed;
+    }
+    const rows = this.db.prepare("SELECT event_id FROM memory_events WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND role='user' AND (payload_json LIKE '%不是%' OR payload_json LIKE '%并非%')").all(projectId) as Array<{ event_id: string }>;
+    for (const row of rows) {
+      const event = this.eventStore.getEvent(row.event_id);
+      if (!event || placeEventInactive(event)) continue;
+      collect(eventTextForMemory(event));
+    }
+    return removed;
+  }
   private deleteFacetEdges(projectId: string, now: number): string[] {
     const relations = Array.from(FACET_EDGE_RELATIONS);
     const supportIds = (this.db.prepare(`

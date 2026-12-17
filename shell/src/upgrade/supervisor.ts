@@ -1,12 +1,12 @@
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createMemoryKernel, SnapshotImporter } from 'cogmem';
-import { defaultRunner, launchdLabel, renderLaunchdPlist, renderSystemdUnit, serviceStatus, type Platform, type Runner } from '../install/service.ts';
+import { launchdLabel, renderLaunchdPlist, renderSystemdUnit, serviceStatus, type Platform, type Runner } from '../install/service.ts';
 import { parseEnvFile } from '../install/installer.ts';
 import { defaultFetchHealth, runDoctor, type HealthPayload } from '../install/doctor.ts';
 import { cliEntry } from '../install/layout.ts';
 import { TraceLog } from '../trace.ts';
-import { residentArgsFor, serviceSpecFromRequest, shellDirOfTree, supervisorEntryPath } from './paths.ts';
+import { residentArgsFor, serviceSpecFromRequest, shellDirOfTree } from './paths.ts';
 import { spawnDetached, systemdStartedThisProcess } from './spawn.ts';
 import { processAlive } from './records.ts';
 import { clearUpgradeRequest, mergeUpgradeChecks, readSnapshotDimension, writeUpgradeJson, upgradeOutcomePath, upgradeSupervisorPidPath, type UpgradeCheck, type UpgradeOutcome, type UpgradeRequest, type UpgradeStep } from './records.ts';

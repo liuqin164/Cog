@@ -9,7 +9,6 @@ import { ensureWorkspaceDirectory } from './workspace.ts';
 import { StateMachine } from './state/machine.ts';
 import { CheckpointStore, type InFlightToolCall } from './state/checkpoint.ts';
 import { ShellStateLedger } from './state/state-ledger.ts';
-import type { Trigger } from './state/table.ts';
 import { ProcessLock } from './process-lock.ts';
 import { TraceLog } from './trace.ts';
 import { PluginHost, type NativePlugin } from './plugins/host.ts';

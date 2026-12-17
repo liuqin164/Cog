@@ -18,7 +18,7 @@ export class MemoryAtlasIndexer {
     installAtlasProjectionDirtyTriggersV3(db);
     this.actions = new ActionFrameExtractor(db, eventStore, store);
     this.curator = new GraphCurator(db, eventStore, store, taxonomy);
-    if (frameStore) this.frameProjector = new MemoryFrameProjector(db, frameStore, store, eventStore.getProjectTimeZone());
+    if (frameStore) this.frameProjector = new MemoryFrameProjector(db, frameStore, store, eventStore.getProjectTimeZone(), (projectId, place, at) => this.curator.placeSuppressed(projectId, place, at));
   }
   placeSuppressionTrace(projectId: string): Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> {
     return this.curator.placeSuppressionTrace(projectId);

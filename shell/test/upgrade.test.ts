@@ -755,7 +755,6 @@ describe('handing off to the supervisor', () => {
   });
 
   test('with no service manager it is a detached process, and its argv names the request', async () => {
-    const dir = makeTempDir();
     const dataDir = makeDataDir();
     const request = makeRequest(dataDir, treeOfThisProcess(), '/staged');
     const spawned: Array<{ command: string[]; cwd: string }> = [];

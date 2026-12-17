@@ -11,7 +11,6 @@ export const BROWSER_BACKENDS = ['none', 'obscura', 'chromium', 'system'] as con
 export type BrowserBackend = (typeof BROWSER_BACKENDS)[number];
 export interface BrowserConfig { backend: BrowserBackend; stealth: false }
 const CONFIG_FILE = 'browser.json';
-const TOOLS = ['browser_fetch', 'browser_screenshot'] as const;
 const MAX_CHARS = 30_000;
 const MAX_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 20_000;
