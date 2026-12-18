@@ -93,7 +93,6 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
               const assembly = assemble(turn.recall, recent, busCtx?.runId, turn.assembly.digest, query, toolNames, toolTokens, model, turn.sediment);
               turn.assembly = assembly;
               turn.recent = recent;
-              turn.sediment = turn.sediment;
               turn.toolNames = toolNames;
               turn.stablePrompt = accept(assembly);
               turn.pendingBlock = pendingBlock;

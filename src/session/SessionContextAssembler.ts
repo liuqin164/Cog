@@ -463,11 +463,12 @@ function mergeTaskStubs(digest: SessionDigest, stubs: readonly SessionDigestEntr
 }
 
 function renderSedimentLane(items: SessionContextItem[]): string {
-  const lines = ['[sediment: conclusion, not raw transcript]'];
+  const lines = ['[sediment: conclusion (not raw transcript)]'];
   for (const item of items) {
-    lines.push(`- ${serializeUntrustedLaneText(item.text)}`);
+    lines.push(`- [沉淀结论（非原文）] ${serializeUntrustedLaneText(item.text)}`);
     const keys: string[] = [];
     if (item.anchorEvent) keys.push('anchorEvent=' + serializeUntrustedMemory(item.anchorEvent, 160));
+    if (item.whyMatched) keys.push(serializeUntrustedMemory(item.whyMatched, 400));
     if (item.sourceLocator) keys.push('sourceLocator=' + serializeUntrustedMemory(item.sourceLocator, 200));
     if (item.sourceRefs?.length) keys.push('anchors=' + serializeUntrustedMemory(item.sourceRefs.join(','), 400));
     if (keys.length) lines.push('  ' + keys.join('; '));
@@ -485,6 +486,7 @@ function renderRecallLane(items: SessionContextItem[]): string {
     lines.push(`- ${prefix}${serializeUntrustedLaneText(item.text)}`);
     const keys: string[] = [];
     if (item.anchorEvent) keys.push('anchorEvent=' + serializeUntrustedMemory(item.anchorEvent, 160));
+    if (item.whyMatched) keys.push(serializeUntrustedMemory(item.whyMatched, 400));
     if (item.whyMatched) keys.push('whyMatched=' + serializeUntrustedMemory(item.whyMatched, 180));
     if (item.pulseTrace?.length) keys.push('pulseTrace=' + serializeUntrustedMemory(item.pulseTrace.map((entry) => `pulse=${entry.pulse} stage=${entry.stage} edge=${entry.edge?.from ?? ''} -[${entry.edge?.relation ?? ''}]-> ${entry.edge?.to ?? ''} conf=${entry.edge?.confidence ?? ''} seed=${entry.seedEventId ?? ''} neighbor=${entry.neighborEpisodeId ?? ''} candidates=${entry.candidateCount} reason=${entry.reason}${entry.truncated ? ' truncated=true' : ''}${entry.scanCapped ? ' scanCapped=true' : ''}`).join(' | '), 800));
     if (item.sourceLocator) keys.push('sourceLocator=' + serializeUntrustedMemory(item.sourceLocator, 500));

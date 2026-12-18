@@ -1,4 +1,5 @@
 import type { MemoryKernel } from '../factory.js';
+import { sessionTokens } from '../session/SessionContextAssembler.js';
 import type { MemoryEvent } from '../types/index.js';
 import type { ConversationTurnInput, ConversationTurnQuery, ConversationTurnRecord } from '../conversation/index.js';
 import type {
@@ -297,8 +298,8 @@ export class KernelAgentMemoryBackend {
     let gTokens = 0;
     for (const g of globalRaw) {
       const t = String(g.text ?? '');
-      if (gTokens + Math.ceil(t.length/4) > 300) break;
-      global.push(g); gTokens += Math.ceil(t.length/4);
+      if (gTokens + sessionTokens(t) > 300) break;
+      global.push(g); gTokens += sessionTokens(t);
     }
     const relevant = input.query ? (store.findRelevant(input.query, input.projectId, limit) as any[]) : [];
     const seen = new Set<string>();
