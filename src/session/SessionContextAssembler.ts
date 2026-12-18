@@ -5,13 +5,14 @@ import { sessionError } from './SessionErrors.js';
 import { serializeUntrustedLaneText, serializeUntrustedMemory } from '../agent/UntrustedMemorySerializer.js';
 import type { ConversationSpeaker } from '../conversation/index.js';
 
-export const SESSION_CONTEXT_LANES = ['pinned', 'profile', 'digest', 'working_set', 'tail', 'recall'] as const;
+export const SESSION_CONTEXT_LANES = ['pinned', 'profile', 'digest', 'working_set', 'tail', 'recall', 'sediment'] as const;
 export type SessionContextLaneName = (typeof SESSION_CONTEXT_LANES)[number];
 
 export const SESSION_CONTEXT_LANE_PRIORITY: Readonly<Record<SessionContextLaneName, number>> = {
   pinned: 60,
   profile: 50,
   recall: 45,
+  sediment: 42,
   tail: 40,
   working_set: 20,
   digest: 10,
@@ -56,6 +57,7 @@ export interface AssembleSessionContextInput {
   workingSet?: string[];
   openLoops?: SessionContextItem[];
   recall?: SessionContextItem[];
+  sediment?: SessionContextItem[];
   protectedIds?: readonly string[];
   tailTurns?: number;
   excludeTurnIds?: readonly string[];
@@ -308,6 +310,7 @@ function buildLanes(input: AssembleSessionContextInput, digest: SessionDigest): 
     working_set: workingItems,
     recall: [...(input.recall ?? [])],
     tail: digest.tail.map((turn) => ({ id: turn.eventId, text: turn.text, speaker: turn.speaker, sourceRefs: [turn.eventId], ...(turn.sessionId !== input.sessionId ? { sourceSession: turn.sessionId } : {}) })),
+    sediment: [...(input.sediment ?? [])],
   };
   itemsByLane.working_set = [
     ...workingItems,
@@ -431,6 +434,7 @@ function lastFoldableIndex(items: readonly SessionContextItem[]): number {
 function renderLane(lane: SessionContextLaneName, items: SessionContextItem[]): string {
   if (items.length === 0) return '';
   if (lane === 'recall') return renderRecallLane(items);
+  if (lane === 'sediment') return renderSedimentLane(items);
   if (lane === 'digest') return renderDigestLane(items);
   return [`[${lane}]`, ...items.map(renderItemLine)].join('\n');
 }
@@ -456,6 +460,19 @@ function mergeTaskStubs(digest: SessionDigest, stubs: readonly SessionDigestEntr
   const turns = [...digest.entries.filter((entry) => entry.kind !== 'deep' && !stubIds.has(entry.entryId)), ...stubs]
     .sort((left, right) => left.occurredAt - right.occurredAt || left.entryId.localeCompare(right.entryId));
   return { ...digest, entries: [...digest.entries.filter((entry) => entry.kind === 'deep'), ...turns] };
+}
+
+function renderSedimentLane(items: SessionContextItem[]): string {
+  const lines = ['[sediment: conclusion, not raw transcript]'];
+  for (const item of items) {
+    lines.push(`- [沉淀结论（非原文）] ${serializeUntrustedLaneText(item.text)}`);
+    const keys: string[] = [];
+    if (item.anchorEvent) keys.push('anchor=' + serializeUntrustedMemory(item.anchorEvent, 160));
+    if (item.sourceLocator) keys.push('sourceLocator=' + serializeUntrustedMemory(item.sourceLocator, 200));
+    if (item.sourceRefs?.length) keys.push('anchors=' + serializeUntrustedMemory(item.sourceRefs.join(','), 400));
+    if (keys.length) lines.push('  ' + keys.join('; '));
+  }
+  return lines.join('\n');
 }
 
 function renderRecallLane(items: SessionContextItem[]): string {

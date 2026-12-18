@@ -38,7 +38,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
       let turn:
         | { runId?: string; seq: number; query?: string; recent: string[]; recall: SessionContextItem[]; toolNames: string[]; assembly: SessionContextAssembly; pendingBlock: string; stablePrompt: string }
         | undefined;
-      const assemble = (recall: SessionContextItem[], recent: string[], runId?: string, cachedDigest?: SessionContextAssembly['digest'], query?: string, toolNames?: readonly string[], toolTokens = 0, model?: string): SessionContextAssembly => {
+      const assemble = (recall: SessionContextItem[], recent: string[], runId?: string, cachedDigest?: SessionContextAssembly['digest'], query?: string, toolNames?: readonly string[], toolTokens = 0, model?: string, sediment: SessionContextItem[] = []): SessionContextAssembly => {
         const factor = config.calibrationFactor?.(model) ?? 1;
         const memoryBase = config.memoryTokens?.();
         const laneTarget = memoryBase !== undefined
@@ -58,6 +58,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
           workingSet: config.workingSet?.() ?? [],
           openLoops: config.openLoops?.(query, toolNames, runId) ?? [],
           recall,
+          sediment,
           digestStubs: config.digestStubs?.() ?? [],
           recentText: recent,
           ...(cachedDigest ? { cachedDigest } : {}),
@@ -120,7 +121,8 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
                 .filter((item) => { const pulse2 = item.pulseTrace?.some((entry) => entry.pulse === 2) === true; const text = item.text.replace(/\s+/gu, ' ').trim(); if (!pulse2 || text.length < 8) return true; return !stableLaneLines.some((line) => { const idx = line.indexOf(text); if (idx < 0) return false; const before = idx === 0 ? '' : line[idx - 1]!; const after = idx + text.length >= line.length ? '' : line[idx + text.length]!; return !/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after); }); })
                 .map((item) => toContextItem(item, config.dataDir))
             : [];
-          const assembly = assemble(recall, recent, busCtx?.runId, undefined, query, toolNames, toolTokens, model);
+          const sediment = (backend as any).sediments ? (backend as any).sediments({ projectId: config.projectId, query, limit: typeof config.recallLimit === 'function' ? config.recallLimit() : config.recallLimit ?? 3 }) : [];
+          const assembly = assemble(recall, recent, busCtx?.runId, undefined, query, toolNames, toolTokens, model, sediment);
           const stablePrompt = accept(assembly);
           turn = busCtx?.runId
             ? { runId: busCtx.runId, seq, query, recent, recall, toolNames, assembly, pendingBlock, stablePrompt }

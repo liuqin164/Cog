@@ -4,6 +4,7 @@ import type { ConversationTurnInput, ConversationTurnQuery, ConversationTurnReco
 import type {
   AssembleSessionContextInput,
   SessionContextAssembly,
+  SessionContextItem,
   SessionDigest,
   SessionDigestInput,
   SessionRecallInput,
@@ -286,6 +287,28 @@ export class KernelAgentMemoryBackend {
   }
   recallSession(input: SessionRecallInput): SessionRecallPage {
     return this.kernel.sessionContext.recall(input);
+  }
+  sediments(input: { projectId: string; query?: string; limit?: number }): SessionContextItem[] {
+    const store = (this.kernel as any).sedimentStore;
+    if (!store) return [];
+    const limit = input.limit ?? 5;
+    const global = store.listGlobal(input.projectId) as any[];
+    const relevant = input.query ? (store.findRelevant(input.query, input.projectId, limit) as any[]) : [];
+    const seen = new Set<string>();
+    const out: SessionContextItem[] = [];
+    for (const s of [...global, ...relevant]) {
+      if (seen.has(s.sedimentId)) continue;
+      seen.add(s.sedimentId);
+      const anchors = Array.isArray(s.anchors) ? s.anchors : [];
+      const first = anchors[0];
+      out.push({
+        id: s.sedimentId,
+        text: `[沉淀结论（非原文）] ${s.text}`,
+        sourceRefs: anchors.map((a: any) => a.eventId),
+        ...(first ? { anchorEvent: first.eventId, sourceLocator: `read mem:${first.eventId}` } : {}),
+      });
+    }
+    return out.slice(0, 20);
   }
   assembleSessionContext(input: AssembleSessionContextInput): SessionContextAssembly {
     return this.kernel.sessionContext.assemble(input);

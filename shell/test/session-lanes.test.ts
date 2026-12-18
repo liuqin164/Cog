@@ -29,6 +29,7 @@ const LANE_LABELS: Record<SessionContextLaneName, string> = {
   digest: '摘要',
   working_set: '工作集',
   recall: '召回',
+  sediment: '沉淀',
   tail: '尾巴',
 };
 
