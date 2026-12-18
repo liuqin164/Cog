@@ -1,3 +1,4 @@
+import { readWriteToken, rejectWriteToken, saveWriteToken } from './token-store.js';
 const slot = document.getElementById('view-channels');
 const LANG_KEY = 'cog-observatory-lang';
 const storedLang = localStorage.getItem(LANG_KEY);
@@ -5,8 +6,7 @@ let uiLang = ['zh', 'ja', 'en'].includes(storedLang || '') ? storedLang : 'zh';
 if (storedLang !== null && storedLang !== uiLang) localStorage.setItem(LANG_KEY, uiLang);
 const T = (zh, ja, en) => uiLang === 'ja' ? ja : uiLang === 'en' ? en : zh; function localizeServer(message) { const text = String(message ?? ''); if (text === '请在常驻星海操作') return T('请在常驻星海操作', '常駐の星海で操作してください', 'Open the resident Star Map to do this'); if (text === 'content-type must be application/json') return T('请求头必须是 application/json', 'Content-Type は application/json である必要があります', 'content-type must be application/json'); if (text === 'no observatory write token: rerun the installer (or create <dataDir>/observatory-token) to enable the soul editor') return T('还没有观测台写入令牌：请重新运行安装程序（或创建 <dataDir>/observatory-token）以启用灵魂编辑器。', '観測台の書き込みトークンがありません：インストーラーを再実行するか <dataDir>/observatory-token を作成してソウル編集を有効にしてください。', 'No observatory write token: rerun the installer (or create <dataDir>/observatory-token) to enable the soul editor.'); if (text === 'pairing code refused') return T('配对码被拒绝', 'ペアリングコードが拒否されました', 'Pairing code refused'); return text; }
 
-const TOKEN_KEY = 'observatory-write-token';
-let token = sessionStorage.getItem(TOKEN_KEY) || '';
+let token = readWriteToken();
 let cards = [];
 let error = '';
 let form = null;
@@ -41,7 +41,14 @@ async function api(path, body) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(localizeServer(payload.message || payload.error || `HTTP ${response.status}`));
+  if (!response.ok) {
+    if (rejectWriteToken(response)) {
+      token = '';
+      cards = [];
+      throw new Error(T('写入令牌已失效：重新配对或粘贴 observatory-token 的内容。', '書き込みトークンが無効です：再ペアリングするか、observatory-token の内容を貼り付けてください。', 'Write token is invalid: pair again or paste the contents of observatory-token.'));
+    }
+    throw new Error(localizeServer(payload.message || payload.error || `HTTP ${response.status}`));
+  }
   return payload;
 }
 
@@ -83,14 +90,14 @@ function tokenRow() {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || typeof payload.token !== 'string') throw new Error(localizeServer(payload.message || payload.error || `HTTP ${response.status}`));
         token = payload.token;
-        sessionStorage.setItem(TOKEN_KEY, token);
+        saveWriteToken(token);
         error = '';
       } catch (cause) {
         error = T(`配对失败：${cause.message}`, `ペアリング失敗：${cause.message}`, `Pairing failed: ${cause.message}`);
         render();
         return;
       }
-    } else { token = value; sessionStorage.setItem(TOKEN_KEY, token); }
+    } else { token = value; saveWriteToken(token); }
     render();
     void load();
   };

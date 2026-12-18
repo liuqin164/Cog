@@ -112,7 +112,11 @@ describe('web channel plugin (F12)', () => {
       expect(script).toContain("document.getElementById('view-chat')");
       expect(script).toContain('__COGMEM_COMPANION__');
       expect(script).toContain("fetch('/observatory/pair'");
-      expect(script).toContain('sessionStorage.setItem(TOKEN_KEY, token)');
+      expect(script).toContain("from '/observatory/token-store.js'");
+      expect(script).toContain('readWriteToken()');
+      const tokenStore = await fetch(`${base}/observatory/token-store.js`);
+      expect(tokenStore.status).toBe(200);
+      expect(await tokenStore.text()).toContain('readWriteToken');
       const style = await fetch(`${base}/channel/web/view.css`);
       expect(style.status).toBe(200);
       expect(style.headers.get('content-type')).toBe('text/css; charset=utf-8');

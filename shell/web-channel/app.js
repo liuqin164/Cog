@@ -1,3 +1,4 @@
+import { readWriteToken, rejectWriteToken, saveWriteToken } from '/observatory/token-store.js';
 const storedLang = localStorage.getItem('cog-observatory-lang');
 let uiLang = ['zh', 'ja', 'en'].includes(storedLang || '') ? storedLang : 'zh';
 if (storedLang !== null && storedLang !== uiLang) localStorage.setItem('cog-observatory-lang', uiLang);
@@ -70,8 +71,7 @@ if (slot && !document.getElementById('messages')) {
 }
 
 const companion = window.__COGMEM_COMPANION__ ?? { name: 'Cog', avatar: 'C' };
-const TOKEN_KEY = 'observatory-write-token';
-let token = sessionStorage.getItem(TOKEN_KEY) || '';
+let token = readWriteToken();
 let pairing = true;
 let active = null;
 let oldestCursor = 0;
@@ -231,7 +231,17 @@ async function post(path, body) {
     body: JSON.stringify(body),
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(localizeDynamic(payload.message || payload.error || payload.text || `HTTP ${response.status}`));
+  if (!response.ok) {
+    if (rejectWriteToken(response)) {
+      token = '';
+      pairing = true;
+      tokenInput.value = '';
+      syncTokenBar();
+      syncTokenMode();
+      throw new Error(T('写入令牌已失效：重新配对或粘贴 observatory-token 的内容。', '書き込みトークンが無効です：再ペアリングするか、observatory-token の内容を貼り付けてください。', 'Write token is invalid: pair again or paste the contents of observatory-token.'));
+    }
+    throw new Error(localizeDynamic(payload.message || payload.error || payload.text || `HTTP ${response.status}`));
+  }
   return payload;
 }
 
@@ -573,8 +583,7 @@ async function saveToken() {
   } else {
     token = value;
   }
-  if (token) sessionStorage.setItem(TOKEN_KEY, token);
-  else sessionStorage.removeItem(TOKEN_KEY);
+  saveWriteToken(token);
   syncTokenBar();
 }
 

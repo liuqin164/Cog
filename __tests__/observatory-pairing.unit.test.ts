@@ -124,13 +124,21 @@ describe('observatory pairing (#543)', () => {
     expect(page).toContain(observatoryTokenPath(scratch));
     const channels = await (await handle(new Request('http://127.0.0.1:7338/observatory/channels.js'), '127.0.0.1'))!.text();
     expect(channels).toContain('/observatory/pair');
-    expect(channels).toContain('sessionStorage.setItem(TOKEN_KEY, token)');
+    expect(channels).toContain("from './token-store.js'");
+    expect(channels).toContain('readWriteToken()');
   });
 
   test('the web chat prompt stores a successful pairing under the paste key', () => {
     const chat = readFileSync(new URL('../shell/web-channel/app.js', import.meta.url), 'utf8');
     expect(chat).toContain("fetch('/observatory/pair'");
-    expect(chat).toContain('sessionStorage.setItem(TOKEN_KEY, token)');
+    expect(chat).toContain("from '/observatory/token-store.js'");
+    expect(chat).toContain('readWriteToken()');
     expect(chat).toContain('companion.tokenPath');
+  });
+
+  test('the browser token store is served beside the page scripts', async () => {
+    const response = await handle(new Request('http://127.0.0.1:7338/observatory/token-store.js'), '127.0.0.1');
+    expect(response?.status).toBe(200);
+    expect(await response!.text()).toContain('export function readWriteToken()');
   });
 });

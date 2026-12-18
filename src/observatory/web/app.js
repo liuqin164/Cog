@@ -1,4 +1,5 @@
 import * as THREE from './three.bundle.js';
+import { readWriteToken, rejectWriteToken, saveWriteToken } from './token-store.js';
 const STAR_ROLES = [
   { id: 'rule', label: '规矩', color: '#e0655f' },
   { id: 'soul', label: '灵魂', color: '#e6c26e' },
@@ -100,8 +101,7 @@ function api(path, params = {}) {
     return body;
   });
 }
-const WRITE_TOKEN_KEY = 'observatory-write-token';
-let writeToken = sessionStorage.getItem(WRITE_TOKEN_KEY) || null;
+let writeToken = readWriteToken() || null;
 const writeTokenHint = () => L(`配对码在安装或启动输出里；也可粘贴 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容。`, `ペアリングコードはインストールまたは起動出力にあります；${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} の内容も貼り付けできます。`, `The pairing code is in the install or startup output; you can also paste the contents of ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'}.`);
 async function postJson(path, body) {
   if (!writeToken) throw new Error(L('没有写入令牌：把数据目录下 observatory-token 的内容粘贴到凭据或 Soul 页的令牌框。', '書き込みトークンがありません：データディレクトリの observatory-token の内容を認証情報またはソウルページのトークン欄に貼り付けてください。', 'No write token: paste the contents of observatory-token from the data directory into the token field on the Credentials or Soul page.'));
@@ -116,8 +116,9 @@ async function postJson(path, body) {
     body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (response.status === 403 && data.error === 'invalid_observatory_token') {
-    throw new Error(L('写入令牌不对：重新粘贴数据目录下 observatory-token 的内容。', '書き込みトークンが違います：データディレクトリの observatory-token の内容を貼り直してください。', 'Write token is invalid: paste the contents of observatory-token from the data directory again.'));
+  if (rejectWriteToken(response)) {
+    writeToken = null;
+    throw new Error(L('写入令牌已失效：重新配对或粘贴数据目录下 observatory-token 的内容。', '書き込みトークンが無効です：再ペアリングするか、データディレクトリの observatory-token の内容を貼り付けてください。', 'Write token is invalid: pair again or paste the contents of observatory-token from the data directory.'));
   }
   if (!response.ok) throw new Error(localizeDynamic(data.message || data.error || `HTTP ${response.status}`));
   return data;
@@ -1582,8 +1583,7 @@ function renderSoul() {
   tokenInput.value = writeToken ?? '';
   tokenInput.addEventListener('input', () => {
     writeToken = tokenInput.value.trim() || null;
-    if (writeToken) sessionStorage.setItem(WRITE_TOKEN_KEY, writeToken);
-    else sessionStorage.removeItem(WRITE_TOKEN_KEY);
+    saveWriteToken(writeToken);
   });
   const updateCount = () => {
     const tokens = soulTokens(textarea.value);
@@ -1671,8 +1671,7 @@ function credentialTokenInput() {
   input.value = writeToken ?? '';
   input.addEventListener('input', () => {
     writeToken = input.value.trim() || null;
-    if (writeToken) sessionStorage.setItem(WRITE_TOKEN_KEY, writeToken);
-    else sessionStorage.removeItem(WRITE_TOKEN_KEY);
+    saveWriteToken(writeToken);
   });
   return input;
 }

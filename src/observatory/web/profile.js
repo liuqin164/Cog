@@ -1,8 +1,9 @@
+import { readWriteToken, rejectWriteToken, saveWriteToken } from './token-store.js';
 const root = document.querySelector('#view-profile');
 const TEXT = {
-  zh: { title: '画像版本', sub: '梦境编译快照历史；手动回滚需写入令牌并确认。', token: '写入令牌（observatory-token）', loading: '加载中…', none: '还没有编译版本。', rollbackAudit: '回滚审计', reason: '废弃原因', entries: '条目', refs: '来源引用', rollback: '回滚到此版', confirm: '确认回滚画像到 v{version}？这会追加一条主人回滚审计记录。', rollbackReason: '星海回滚', failed: '回滚失败：', readFailed: '画像版本读取失败。', unknown: '未知', sep: '；' },
-  en: { title: 'Profile versions', sub: 'Dream compile snapshot history; manual rollback needs a write token and confirmation.', token: 'Write token (observatory-token)', loading: 'Loading…', none: 'No compiled versions yet.', rollbackAudit: 'Rollback audit', reason: 'Deprecated reason', entries: 'entries', refs: 'source refs', rollback: 'Roll back to this version', confirm: 'Roll profile back to v{version}? This appends an owner rollback audit record.', rollbackReason: 'Star Map rollback', failed: 'Rollback failed: ', readFailed: 'Failed to read profile versions.', unknown: 'unknown', sep: '; ' },
-  ja: { title: 'プロフィール版', sub: '夢のコンパイルスナップショット履歴；手動ロールバックは書き込みトークンと確認が必要です。', token: '書き込みトークン（observatory-token）', loading: '読み込み中…', none: 'まだコンパイル版がありません。', rollbackAudit: 'ロールバック監査', reason: '廃止理由', entries: '件', refs: '出典参照', rollback: 'この版にロールバック', confirm: 'プロフィールを v{version} にロールバックしますか？本人のロールバック監査記録が追加されます。', rollbackReason: '星海ロールバック', failed: 'ロールバック失敗：', readFailed: 'プロフィール版を読み込めません。', unknown: '不明', sep: '；' },
+  zh: { title: '画像版本', sub: '梦境编译快照历史；手动回滚需写入令牌并确认。', token: '写入令牌（observatory-token）', loading: '加载中…', none: '还没有编译版本。', rollbackAudit: '回滚审计', reason: '废弃原因', entries: '条目', refs: '来源引用', rollback: '回滚到此版', confirm: '确认回滚画像到 v{version}？这会追加一条主人回滚审计记录。', rollbackReason: '星海回滚', failed: '回滚失败：', invalidToken: '写入令牌已失效：重新配对或粘贴 observatory-token 的内容。', readFailed: '画像版本读取失败。', unknown: '未知', sep: '；' },
+  en: { title: 'Profile versions', sub: 'Dream compile snapshot history; manual rollback needs a write token and confirmation.', token: 'Write token (observatory-token)', loading: 'Loading…', none: 'No compiled versions yet.', rollbackAudit: 'Rollback audit', reason: 'Deprecated reason', entries: 'entries', refs: 'source refs', rollback: 'Roll back to this version', confirm: 'Roll profile back to v{version}? This appends an owner rollback audit record.', rollbackReason: 'Star Map rollback', failed: 'Rollback failed: ', invalidToken: 'Write token is invalid: pair again or paste the contents of observatory-token.', readFailed: 'Failed to read profile versions.', unknown: 'unknown', sep: '; ' },
+  ja: { title: 'プロフィール版', sub: '夢のコンパイルスナップショット履歴；手動ロールバックは書き込みトークンと確認が必要です。', token: '書き込みトークン（observatory-token）', loading: '読み込み中…', none: 'まだコンパイル版がありません。', rollbackAudit: 'ロールバック監査', reason: '廃止理由', entries: '件', refs: '出典参照', rollback: 'この版にロールバック', confirm: 'プロフィールを v{version} にロールバックしますか？本人のロールバック監査記録が追加されます。', rollbackReason: '星海ロールバック', failed: 'ロールバック失敗：', invalidToken: '書き込みトークンが無効です：再ペアリングするか、observatory-token の内容を貼り付けてください。', readFailed: 'プロフィール版を読み込めません。', unknown: '不明', sep: '；' },
 };
 const stored = localStorage.getItem('cog-observatory-lang');
 let lang = ['zh', 'ja', 'en'].includes(stored) ? stored : 'zh';
@@ -10,16 +11,25 @@ if (stored !== null && stored !== lang) localStorage.setItem('cog-observatory-la
 const t = () => TEXT[lang] || TEXT.zh;
 const locale = () => lang === 'zh' ? 'zh-CN' : lang === 'ja' ? 'ja-JP' : 'en-US';
 const esc = (v) => String(v ?? '').replace(/</g, '&lt;');
-let data = null, loadError = null, token = localStorage.getItem('observatory-write-token') || '';
+let data = null, loadError = null, token = readWriteToken();
 function attach() {
   const list = root.querySelector('#profile-versions'), tokenInput = root.querySelector('#profile-token');
   tokenInput.value = token;
-  tokenInput.addEventListener('input', () => { token = tokenInput.value; localStorage.setItem('observatory-write-token', token); });
+  tokenInput.addEventListener('input', () => { token = tokenInput.value; saveWriteToken(token); });
   list.querySelectorAll('.profile-rollback').forEach((btn) => btn.addEventListener('click', async () => {
     const version = Number(btn.getAttribute('data-version')); const L = t();
     if (!confirm(L.confirm.replace('{version}', String(version)))) return;
     const response = await fetch('/observatory/profile/rollback', { method: 'POST', headers: { 'content-type': 'application/json', 'x-observatory-token': token.trim() }, body: JSON.stringify({ version, reason: L.rollbackReason }) });
-    if (!response.ok) { alert(L.failed + await response.text()); return; }
+    if (!response.ok) {
+      if (rejectWriteToken(response)) {
+        token = '';
+        tokenInput.value = '';
+        alert(L.invalidToken);
+        return;
+      }
+      alert(L.failed + await response.text());
+      return;
+    }
     await load();
   }));
 }

@@ -106,6 +106,7 @@ export interface ObservatoryChannelFace {
 }
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/observatory/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  '/observatory/token-store.js': { file: 'token-store.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/channels.js': { file: 'channels.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/life.js': { file: 'life.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/emotion.js': { file: 'emotion.js', type: 'text/javascript; charset=utf-8' },
