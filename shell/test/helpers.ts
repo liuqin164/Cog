@@ -220,6 +220,7 @@ export function startModelServer(usage = { prompt_tokens: 100, completion_tokens
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
+      if (new URL(request.url).pathname.endsWith('/models')) return Response.json({ data: [] });
       calls += 1;
       const body = await request.json() as { messages: Array<{ role: string; content: string }> };
       const userPrompt = JSON.parse(body.messages.find((message) => message.role === 'user')!.content) as {

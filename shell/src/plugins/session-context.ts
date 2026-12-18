@@ -8,6 +8,7 @@ export interface SessionContextPluginConfig {
   sessionId: string;
   previousSessionId?: () => string | undefined;
   targetTokens: () => number;
+  memoryTokens?: () => number | undefined;
   calibrationFactor?: (model?: string) => number;
   clock: () => { now: number; timeZone?: string };
   tailTurns: number;
@@ -21,7 +22,7 @@ export interface SessionContextPluginConfig {
   onAssembly?: (assembly: SessionContextAssembly) => void;
   onAssemblyFailure?: (message: string) => void;
   onAssemblySuccess?: () => void;
-  recallLimit?: number;
+  recallLimit?: number | (() => number);
   excludedRecallEventIds?: (query?: string) => readonly string[];
   dataDir?: string;
 }
@@ -38,7 +39,10 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
         | undefined;
       const assemble = (recall: SessionContextItem[], recent: string[], runId?: string, cachedDigest?: SessionContextAssembly['digest'], query?: string, toolNames?: readonly string[], toolTokens = 0, model?: string): SessionContextAssembly => {
         const factor = config.calibrationFactor?.(model) ?? 1;
-        const laneTarget = Math.max(1, Math.floor(config.targetTokens() / (factor > 0 ? factor : 1)) - toolTokens - TOOL_RESULT_RESERVE);
+        const memoryBase = config.memoryTokens?.();
+        const laneTarget = memoryBase !== undefined
+          ? Math.max(1, Math.floor(memoryBase / (factor > 0 ? factor : 1)))
+          : Math.max(1, Math.floor(config.targetTokens() / (factor > 0 ? factor : 1)) - toolTokens - TOOL_RESULT_RESERVE);
         const previousSessionId = config.previousSessionId?.();
         return backend.assembleSessionContext({
           projectId: config.projectId,
@@ -106,7 +110,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
                 recordBackReferenceAnchor: true,
                 excludeSessionId: config.sessionId,
                 excludeSessionTailTurns: config.tailTurns,
-                limit: config.recallLimit ?? 3, ...config.clock(),
+                limit: typeof config.recallLimit === 'function' ? config.recallLimit() : config.recallLimit ?? 3, ...config.clock(),
                 includeProfileLane: false,
               }).items
                 .filter((item) => !item.sourceAnchor?.eventId || !excludedRecall.has(item.sourceAnchor.eventId))

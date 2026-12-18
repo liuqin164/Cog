@@ -55,6 +55,25 @@ export class ContextProjection {
     }
     return edited;
   }
+  omitOldestHistory(skipIds: ReadonlySet<number> = new Set(), options: { allowToolExchanges?: boolean } = {}): number[] | undefined {
+    const live = this.entries.filter((entry): entry is MessageEntry => entry.type === 'message' && !this.edits.has(entry.id) && !skipIds.has(entry.id));
+    let lastUser = -1;
+    for (let index = live.length - 1; index >= 0; index -= 1) {
+      if (live[index]!.message.role === 'user') { lastUser = index; break; }
+    }
+    for (let index = 0; index < live.length; index += 1) {
+      const entry = live[index]!;
+      if (entry.message.role === 'system' || entry.message.role === 'tool') continue;
+      if (entry.message.role === 'user' && index === lastUser) continue;
+      if (entry.message.role === 'assistant' && (entry.message.toolCalls?.length ?? 0) > 0) {
+        if (options.allowToolExchanges === false) continue;
+        return this.omitFailedAttempt(entry.id);
+      }
+      this.edit(entry.id, null);
+      return [entry.id];
+    }
+    return undefined;
+  }
   omitOldestToolExchange(): number[] | undefined {
     const target = this.entries.find(
       (entry) => entry.type === 'message' && entry.message.role === 'assistant' && (entry.message.toolCalls?.length ?? 0) > 0 && !this.edits.has(entry.id),

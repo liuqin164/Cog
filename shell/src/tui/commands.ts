@@ -1,5 +1,5 @@
 import { cellWidth, compactNumber, formatWakeAt, seg, truncate, type RenderEnv, type Row } from './frame.ts';
-import { CORE_COMMANDS, availableCoreCommand, coreCommandFor, unknownCommandReply } from '../commands.ts';
+import { CORE_COMMANDS, availableCoreCommand, coreCommandFor, contextStatusLines, unknownCommandReply } from '../commands.ts';
 import { contextMetricsLine, laneReportLines } from '../state/session-lanes.ts';
 import { LIFECYCLE_WORD, type Overlay, type TuiView } from './view.ts';
 export interface TuiCommand {
@@ -114,6 +114,7 @@ function statusLines(view: TuiView): string[] {
     `最近做梦：${dreams}`,
     ...(view.snapshotNote ? [`快照：${view.snapshotNote}`] : []),
     `本日预算消耗：${compactNumber(view.status.costTokens)} token`,
+    ...(view.status.contextStatus ? contextStatusLines(view.status.contextStatus) : []),
     `积累的提醒：${presence?.emergence.length ?? 0} 条`,
     `临期承诺：${dueSoon} 条（待办 ${pending} 条）`,
     view.status.memoryModel?.line ?? '记忆模型：等待常驻进程应答',
@@ -135,6 +136,7 @@ function contextLines(view: TuiView): string[] {
         '尚无车道组装记录：发一条消息后再看。',
       ];
   if (lanes && status.contextMetrics) lines.push(contextMetricsLine(status.contextMetrics));
+  if (status.contextStatus) lines.push(...contextStatusLines(status.contextStatus));
   const cache = status.promptCache;
   if (cache) lines.push(`provider 实报 prompt 缓存命中 ${cache.percent}%（命中 ${compactNumber(cache.hit)} / 未命中 ${compactNumber(cache.miss)} token）`);
   lines.push(`模型路线：${status.model}`);

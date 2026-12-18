@@ -141,7 +141,7 @@ function createMarkupDeltaFilter(): { feed(delta: string): string; flush(): stri
     },
   };
 }
-const MAX_CONTEXT_TOOL_OUTPUT = 2000; function summarizeToolOutput(output: string, toolCallId: string): string { if (output.length <= MAX_CONTEXT_TOOL_OUTPUT) return output; return `${output.slice(0, 1200)}\n[tool output folded; ${output.length - 1600} chars summarized; full output kept in run record; tool_call:${toolCallId}]\n${output.slice(-400)}`; }
+const MAX_CONTEXT_TOOL_OUTPUT = 2000; function summarizeToolOutput(output: string, toolCallId: string, limit = MAX_CONTEXT_TOOL_OUTPUT): string { if (output.length <= limit) return output; const head = Math.floor(limit * 0.6); const tail = Math.floor(limit * 0.2); return `${output.slice(0, head)}\n[tool output folded; ${output.length - head - tail} chars summarized; full output kept in run record; tool_call:${toolCallId}]\n${output.slice(-tail)}`; }
 export interface AgentMessage {
   role: 'user' | 'assistant' | 'tool' | 'system';
   content: string;
@@ -340,6 +340,8 @@ export interface AgentRuntimeOptions {
   onQueueChange?: (queues: { steering: readonly string[]; followUps: readonly string[] }) => void;
   onContextAssembled?: (account: ContextAccount, toolOutput?: ToolOutputAccount) => void;
   requestBudget?: () => number;
+  contextLimits?: () => { requestBudgetTokens?: number; perResultTokens?: number; toolOutputTokens?: number; historyTokens?: number } | undefined;
+  contextStatus?: () => unknown;
   contextLanes?: () => unknown;
   contextMetrics?: () => unknown;
   maxIdleTurns?: number;
@@ -425,6 +427,7 @@ export class AgentRuntime {
     let noOutputTurns = 0;
     let turns = 0;
     let tokens = 0;
+    let forceFoldTools = false;
     let stopReason: RunSummary['stopReason'] = 'run_complete';
     let error: string | undefined;
     const turnId = `${input.runId}:0`;
@@ -493,12 +496,17 @@ export class AgentRuntime {
         for (let attempt = 0; ; ) {
           const draft: AgentMessage = { role: 'assistant', content: '' };
           const attemptMessages = await this.projectMessages(handlerMessages ?? context.project(), input.runId);
+          const limits = this.options.contextLimits?.();
           const fitted = fitRequestToBudget({
             messages: attemptMessages,
             systemPrompt: request.systemPrompt,
             tools: request.tools ?? availableTools(),
-            budgetTokens: this.options.requestBudget?.(),
+            budgetTokens: limits?.requestBudgetTokens ?? this.options.requestBudget?.(),
             scale: this.calibrator.factor(request.model),
+            ...(limits?.perResultTokens !== undefined ? { perResultTokens: limits.perResultTokens } : {}),
+            ...(limits?.toolOutputTokens !== undefined ? { toolOutputTokens: limits.toolOutputTokens } : {}),
+            ...(limits?.historyTokens !== undefined ? { historyTokens: limits.historyTokens } : {}),
+            ...(forceFoldTools ? { forceFoldToolResults: true } : {}),
           });
           const estimated = accountRequest({ messages: fitted.messages, systemPrompt: request.systemPrompt, tools: request.tools ?? availableTools() });
           const account = this.calibrator.calibrate(request.model, estimated);
@@ -510,7 +518,9 @@ export class AgentRuntime {
             ...account,
             estimatedTokens: estimated.totalTokens,
             calibrationFactor: this.calibrator.factor(request.model),
+            historyTrimmed: fitted.historyTrimmed,
             toolOutput: fitted.toolOutput,
+            ...(this.options.contextStatus ? { context: this.options.contextStatus() } : {}),
             ...(this.options.contextLanes ? { lanes: this.options.contextLanes() } : {}),
             ...(this.options.contextMetrics ? { metrics: this.options.contextMetrics() } : {}),
           }, this.clock());
@@ -615,9 +625,68 @@ export class AgentRuntime {
           }
           if (plan.action === 'recover_overflow') {
             this.overflowRecoveryUsed = true;
-            const trimmed = context.omitOldestToolExchange();
-            this.options.trace?.append('overflow_recovery', { runId: input.runId, turnIndex, trimmed: trimmed ?? null }, this.clock());
-            if (!trimmed) {
+            const actions: string[] = [];
+            const trimmed: Array<string | number> = [];
+            const limits = this.options.contextLimits?.();
+            const budgetTokens = limits?.requestBudgetTokens ?? this.options.requestBudget?.();
+            const fitFor = (forceFold: boolean) => fitRequestToBudget({
+              messages: context.project(),
+              systemPrompt: request.systemPrompt,
+              tools: request.tools ?? availableTools(),
+              budgetTokens,
+              scale: this.calibrator.factor(request.model),
+              ...(limits?.perResultTokens !== undefined ? { perResultTokens: limits.perResultTokens } : {}),
+              ...(limits?.toolOutputTokens !== undefined ? { toolOutputTokens: limits.toolOutputTokens } : {}),
+              ...(limits?.historyTokens !== undefined ? { historyTokens: limits.historyTokens } : {}),
+              ...(forceFold ? { forceFoldToolResults: true } : {}),
+            });
+            const toolMessages = attemptMessages.filter((message) => message.role === 'tool');
+            let historyRemoved = 0;
+            if (toolMessages.length > 0) {
+              forceFoldTools = true;
+              actions.push('fold_tool_results');
+              for (const message of toolMessages) trimmed.push(message.toolCallId ?? 'tool');
+              const underBudget = () => {
+                if (budgetTokens === undefined) return false;
+                const check = fitFor(true);
+                return check.historyTrimmed === 0 && check.toolOutput.totalTokens <= budgetTokens;
+              };
+              for (let guard = 0; guard < 25 && !underBudget(); guard += 1) {
+                const removed = context.omitOldestHistory(new Set([failedEntry.id]), { allowToolExchanges: false });
+                if (!removed) break;
+                trimmed.push(...removed);
+                historyRemoved += removed.length;
+                if (budgetTokens === undefined) break;
+              }
+              if (budgetTokens !== undefined) {
+                for (let guard = 0; guard < 25 && !underBudget(); guard += 1) {
+                  const removed = context.omitOldestHistory(new Set([failedEntry.id]));
+                  if (!removed) break;
+                  trimmed.push(...removed);
+                  historyRemoved += removed.length;
+                }
+              }
+              if (historyRemoved > 0) actions.push('compress_history');
+            } else {
+              for (let guard = 0; guard < 25; guard += 1) {
+                const removed = context.omitOldestHistory(new Set([failedEntry.id]));
+                if (!removed) break;
+                trimmed.push(...removed);
+                historyRemoved += removed.length;
+                const next = fitFor(false);
+                if (next.historyTrimmed === 0 && (budgetTokens === undefined || next.toolOutput.totalTokens <= budgetTokens)) break;
+              }
+              if (historyRemoved > 0) actions.push('compress_history');
+            }
+            this.options.trace?.append('overflow_recovery', {
+              runId: input.runId,
+              turnIndex,
+              action: actions.join('+') || 'unavailable',
+              trimmed,
+              folded: toolMessages.length,
+              historyRemoved,
+            }, this.clock());
+            if (actions.length === 0) {
               failedReason = `overflow_recovery_unavailable: no exchange left to omit — ${turn.error ?? "context overflow"}`;
               break;
             }
@@ -694,9 +763,13 @@ export class AgentRuntime {
             continue;
           }
           surfacedToolOutputs.set(outputKey, toolResult.toolCallId);
+          const limits = this.options.contextLimits?.();
+          const toolLimit = limits?.perResultTokens !== undefined
+            ? Math.max(MAX_CONTEXT_TOOL_OUTPUT, Math.min(200_000, Math.floor(limits.perResultTokens * 4)))
+            : MAX_CONTEXT_TOOL_OUTPUT;
           context.append({
             role: 'tool',
-            content: summarizeToolOutput(toolResult.output, toolResult.toolCallId),
+            content: summarizeToolOutput(toolResult.output, toolResult.toolCallId, toolLimit),
             toolCallId: toolResult.toolCallId,
             toolName: toolResult.toolName,
             isError: toolResult.isError,

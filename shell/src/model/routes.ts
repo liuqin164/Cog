@@ -7,6 +7,8 @@ export interface ModelRoute {
   apiKey: string;
   model: string;
   targetTokens?: number;
+  contextWindow?: number;
+  maxOutputTokens?: number;
 }
 export const BUILTIN_ROUTE_NAME = 'mg';
 const ROUTES_SCHEMA = 1;
@@ -22,6 +24,8 @@ export interface RouteSummary {
   hasKey: boolean;
   builtin: boolean;
   targetTokens?: number;
+  contextWindow?: number;
+  maxOutputTokens?: number;
 }
 export function summarizeRoute(route: ModelRoute, builtin = false): RouteSummary {
   return {
@@ -31,6 +35,8 @@ export function summarizeRoute(route: ModelRoute, builtin = false): RouteSummary
     hasKey: route.apiKey !== '',
     builtin,
     ...(route.targetTokens === undefined ? {} : { targetTokens: route.targetTokens }),
+    ...(route.contextWindow === undefined ? {} : { contextWindow: route.contextWindow }),
+    ...(route.maxOutputTokens === undefined ? {} : { maxOutputTokens: route.maxOutputTokens }),
   };
 }
 function asRoute(value: unknown): ModelRoute | undefined {
@@ -42,12 +48,16 @@ function asRoute(value: unknown): ModelRoute | undefined {
   const apiKey = typeof record.apiKey === 'string' ? record.apiKey : '';
   if (name === '' || baseUrl === '' || model === '') return undefined;
   const targetTokens = Number(record.targetTokens);
+  const contextWindow = Number(record.contextWindow ?? record.context_window ?? record.contextLength ?? record.context_length);
+  const maxOutputTokens = Number(record.maxOutputTokens ?? record.max_output_tokens ?? record.maxOutput ?? record.max_output);
   return {
     name,
     baseUrl,
     apiKey,
     model,
     ...(Number.isInteger(targetTokens) && targetTokens > 0 ? { targetTokens } : {}),
+    ...(Number.isInteger(contextWindow) && contextWindow > 0 ? { contextWindow } : {}),
+    ...(Number.isInteger(maxOutputTokens) && maxOutputTokens > 0 ? { maxOutputTokens } : {}),
   };
 }
 export function redactSecrets(text: string | undefined, secrets: Array<string | undefined>): string {

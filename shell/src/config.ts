@@ -44,8 +44,9 @@ export interface ShellConfig {
   dbPath: string;
   dataDir: string;
   timeZone: string;
-  model: { baseUrl: string; apiKey: string; model: string; timeoutMs: number };
+  model: { baseUrl: string; apiKey: string; model: string; timeoutMs: number; contextWindow?: number; maxOutputTokens?: number };
   contextSweetSpot: number;
+  contextSweetSpotExplicit: boolean;
   tailTurns: number;
   budgets: RunBudget & { toolWhitelist: string[] | null };
   workBudget: RunBudget;
@@ -74,6 +75,16 @@ function envAllowEmpty(name: string): string | undefined {
   return process.env[name];
 }
 function envInt(name: string, fallback: number, min: number, max: number): number { const raw = env(name); if (raw === undefined) return fallback; const value = Number(raw); if (!/^\d+$/.test(raw) || !Number.isInteger(value) || value < min || value > max) throw new Error(`invalid_env_integer: ${name}=${raw}; expected integer ${min}-${max}`); return value; }
+function envPositiveInt(names: readonly string[]): number | undefined {
+  for (const name of names) {
+    const raw = env(name);
+    if (raw === undefined) continue;
+    const value = Number(raw);
+    if (!/^\d+$/u.test(raw) || !Number.isInteger(value) || value <= 0) throw new Error(`invalid_env_integer: ${name}=${raw}; expected positive integer`);
+    return value;
+  }
+  return undefined;
+}
 function envBool(name: string, fallback: boolean): boolean { const raw = env(name); if (raw === undefined) return fallback; const value = raw.toLowerCase(); if (value === 'on' || value === 'true' || value === '1') return true; if (value === 'off' || value === 'false' || value === '0') return false; throw new Error(`invalid_env_boolean: ${name}=${raw}; expected on|off|true|false|1|0`); }
 function tailTurnsFromEnv(): number {
   const raw = env('COG_TAIL_TURNS');
@@ -243,6 +254,8 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
       apiKey: env('MG_API_KEY') ?? 'magpie',
       model: env('MG_MODEL') ?? 'auto/deepseek-v4.1-flash',
       timeoutMs: 120_000,
+      ...(envPositiveInt(['COG_MODEL_CONTEXT_WINDOW', 'COG_CONTEXT_WINDOW']) !== undefined ? { contextWindow: envPositiveInt(['COG_MODEL_CONTEXT_WINDOW', 'COG_CONTEXT_WINDOW'])! } : {}),
+      ...(envPositiveInt(['COG_MODEL_MAX_OUTPUT_TOKENS', 'COG_MAX_OUTPUT_TOKENS']) !== undefined ? { maxOutputTokens: envPositiveInt(['COG_MODEL_MAX_OUTPUT_TOKENS', 'COG_MAX_OUTPUT_TOKENS'])! } : {}),
     },
     budgets: overrides.budgets ?? {
       ...autonomous,
@@ -255,6 +268,7 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
     maxIdleTurns,
     quiet: overrides.quiet ?? quietFromEnv(),
     contextSweetSpot: overrides.contextSweetSpot ?? 10_800,
+    contextSweetSpotExplicit: overrides.contextSweetSpot !== undefined,
     tailTurns: overrides.tailTurns ?? tailTurnsFromEnv(),
     dream,
     idleWakeIntervalMs: overrides.idleWakeIntervalMs ?? 30 * 60_000,

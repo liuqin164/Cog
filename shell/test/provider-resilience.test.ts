@@ -45,7 +45,9 @@ function startFake(statuses: number[], body: unknown): FakeEndpoint {
     port: 0,
     hostname: '127.0.0.1',
     fetch(request) {
-      requests.push(new URL(request.url).pathname);
+      const pathname = new URL(request.url).pathname;
+      if (pathname.endsWith('/models')) return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      requests.push(pathname);
       const status = statuses[Math.min(requests.length - 1, statuses.length - 1)];
       return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     },

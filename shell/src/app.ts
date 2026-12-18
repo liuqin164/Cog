@@ -17,6 +17,7 @@ import { clockPlugin, ClockService } from './plugins/clock.ts';
 import { providedModelPlugin } from './plugins/mg-provider.ts';
 import { ModelRouter, modelRouterPlugin, routeLine } from './model/router.ts';
 import { BUILTIN_ROUTE_NAME, RouteStore, redactUrl, type ModelRoute } from './model/routes.ts';
+import type { ContextLaneUsage } from './model/capability.ts';
 import { cagePlugin, RunCage, type CageTier } from './plugins/cage.ts';
 import { builtinToolsPlugin, type BuiltinToolsConfig } from './plugins/builtin-tools.ts';
 import { coreCommandFor, availableCoreCommand, unknownCommandReply, type CommandHost, type CommandReply } from './commands.ts';
@@ -118,6 +119,14 @@ class ShellModelRegistry extends ModelRegistry {
       : config;
   }
 }
+function isLoopbackEndpoint(baseUrl: string): boolean {
+  try {
+    const hostname = new URL(baseUrl).hostname.replace(/^\[|\]$/gu, '');
+    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  } catch {
+    return false;
+  }
+}
 export class CompanionShell implements ShellControl, AttachShell {
   readonly config: ShellConfig;
   readonly trace: TraceLog;
@@ -173,6 +182,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   startupPairingCode?: string;
   modelRouter?: ModelRouter;
   contextTokenEstimate = 0;
+  lastContextUsage?: ContextLaneUsage;
   private lastToolOutput?: ToolOutputAccount;
   lastLaneAssembly?: SessionContextAssembly;
   private contextAssemblyFailures = 0;
@@ -544,7 +554,23 @@ export class CompanionShell implements ShellControl, AttachShell {
       cap: this.nightCap,
     });
   }
-  webStatus(): { state: string; runTokens: number; contextTokens: number; contextSweetSpot: number; dayTokens: number; assignment?: { text: string; stoppedStep?: string; nextStep?: string } } { const a = this.machine.runtime.openAssignment; return { state: this.machine.state, runTokens: this.runTokens, contextTokens: this.contextTokenEstimate, contextSweetSpot: this.config.contextSweetSpot, dayTokens: this.machine.runtime.costDayTokens ?? 0, ...(a ? { assignment: { text: a.text, ...(a.stoppedStep ? { stoppedStep: a.stoppedStep } : {}), ...(a.nextStep ? { nextStep: a.nextStep } : {}) } } : {}) }; }
+  webStatus() {
+    const a = this.machine.runtime.openAssignment;
+    const context = this.contextLanes.contextStatus() ?? null;
+    return {
+      state: this.machine.state,
+      runTokens: this.runTokens,
+      contextTokens: this.contextTokenEstimate,
+      contextSweetSpot: this.targetTokens(),
+      dayTokens: this.machine.runtime.costDayTokens ?? 0,
+      model: this.modelLabel,
+      contextWindow: context?.window ?? null,
+      contextSource: context?.source ?? null,
+      context,
+      contextLanes: this.lastLaneAssembly ? laneAssemblyView(this.lastLaneAssembly) : null,
+      ...(a ? { assignment: { text: a.text, ...(a.stoppedStep ? { stoppedStep: a.stoppedStep } : {}), ...(a.nextStep ? { nextStep: a.nextStep } : {}) } } : {}),
+    };
+  }
   async start(): Promise<void> {
     if (this.started) return;
     ensureWorkspaceDirectory(this.config.workspaceRoot);
@@ -748,14 +774,32 @@ export class CompanionShell implements ShellControl, AttachShell {
     if (!provider) {
       this.modelRouter = new ModelRouter({
         store: new RouteStore(join(this.config.dataDir, 'routes.json')).load(),
-        builtin: { name: 'mg', baseUrl: this.config.model.baseUrl, apiKey: this.config.model.apiKey, model: this.config.model.model, targetTokens: this.config.contextSweetSpot },
+        builtin: {
+          name: 'mg',
+          baseUrl: this.config.model.baseUrl,
+          apiKey: this.config.model.apiKey,
+          model: this.config.model.model,
+          ...(this.config.contextSweetSpotExplicit ? { targetTokens: this.config.contextSweetSpot } : {}),
+          ...(this.config.model.contextWindow !== undefined ? { contextWindow: this.config.model.contextWindow } : {}),
+          ...(this.config.model.maxOutputTokens !== undefined ? { maxOutputTokens: this.config.model.maxOutputTokens } : {}),
+        },
         builtinAvailable: process.env.MG_BASE_URL !== undefined,
         timeoutMs: this.config.model.timeoutMs,
         cacheKey: `${this.config.projectId}-${this.config.agentId}-${this.config.sessionId}`
           .replace(/[^A-Za-z0-9_.-]/gu, '-'),
         onRetry: ({ attempt, status, delayMs }) => this.trace.append('provider_retry', { attempt, status, delayMs }),
+        onCapability: ({ route, capability }) => this.trace.append('model_capability', {
+          route,
+          model: capability.model,
+          contextWindow: capability.contextWindow,
+          maxOutputTokens: capability.maxOutputTokens,
+          source: capability.source,
+          maxOutputSource: capability.maxOutputSource,
+          detail: capability.detail,
+        }),
       });
       if (this.modelRouter.storeError) this.trace.append('model_routes_load_failed', { message: this.modelRouter.storeError });
+      if (isLoopbackEndpoint(this.modelRouter.activeRoute.baseUrl)) await this.modelRouter.ensureCapability();
       provider = modelRouterPlugin(this.modelRouter);
     }
     this.host.register(clockPlugin({
@@ -814,6 +858,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       },
       previousSessionId: () => previousSessionLaneId(live.config.sessionId),
       targetTokens: () => this.targetTokens(),
+      memoryTokens: () => this.contextLanes.memoryTokens(),
       calibrationFactor: (model) => this.runtimeInstance?.contextCalibrationFactor(model) ?? 1,
       clock: () => ({ now: this.now(), timeZone: this.kernel.eventStore.getProjectTimeZone() }),
       tailTurns: this.config.tailTurns, dataDir: this.config.dataDir,
@@ -842,7 +887,7 @@ export class CompanionShell implements ShellControl, AttachShell {
         this.contextAssemblyConsecutive = 0;
       },
       excludedRecallEventIds: (query?: string) => this.procedureSourceEventIds(query),
-      recallLimit: 3,
+      recallLimit: () => this.contextLanes.recallLimit(),
     }));
     this.host.register(dreamPlugin({
       agentId: this.config.agentId,
@@ -933,10 +978,15 @@ export class CompanionShell implements ShellControl, AttachShell {
       }),
       onContextAssembled: (account, toolOutput) => {
         this.contextTokenEstimate = account.totalTokens;
+        if (this.modelRouter) this.lastContextUsage = this.contextLanes.usageFromAccount(account);
         this.lastToolOutput = toolOutput;
         this.statusFace.emitStatus();
       },
       requestBudget: () => this.targetTokens(),
+      ...(this.modelRouter ? {
+        contextLimits: () => this.contextLanes.fitLimits(),
+        contextStatus: () => this.contextLanes.contextStatus(),
+      } : {}),
       contextLanes: () => (this.lastLaneAssembly ? laneAssemblyView(this.lastLaneAssembly) : undefined),
       contextMetrics: () => this.lastContextMetrics,
     });
@@ -1381,6 +1431,11 @@ export class CompanionShell implements ShellControl, AttachShell {
   modelRoutes(): string[] {
     return this.modelRouter ? this.modelRouter.labels() : [this.modelLabel];
   }
+  async ensureModelCapability(): Promise<void> {
+    if (!this.modelRouter) return;
+    await this.modelRouter.ensureCapability();
+    this.statusFace.emitStatus();
+  }
   switchModelRoute(name: string): { ok: true; name: string; model: string } | { ok: false; message: string } {
     if (!this.modelRouter) return { ok: false, message: '本进程用的是注入的模型提供者，没有路线表可切。' };
     try {
@@ -1389,6 +1444,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       this.memoryModelFailed = false;
       if (this.machine.runtime.memoryModel) this.noteMemoryModel('reachable', undefined, this.now());
       this.trace.append('model_route_switched', { name: route.name, model: route.model, baseUrl: redactUrl(route.baseUrl, [route.apiKey]) });
+      if (isLoopbackEndpoint(route.baseUrl)) void this.ensureModelCapability();
       void this.host.bus.emit('companion_model_routes', { routes: this.modelRoutes(), active: route.name });
       return { ok: true, name: route.name, model: route.model };
     } catch (error) {
@@ -1678,6 +1734,8 @@ export class CompanionShell implements ShellControl, AttachShell {
     quietWindow: () => (this.config.quiet ? { ...this.config.quiet, active: this.clock!.quietWindowOpen() } : undefined),
     runBudgetEnabled: () => this.config.runBudgetEnabled,
     setRunBudgetEnabled: (enabled: boolean) => this.setRunBudgetEnabled(enabled),
+    refreshModelCapability: () => this.ensureModelCapability(),
+    contextStatus: () => this.contextLanes.contextStatus(),
     approvalMode: () => this.approvalMode(),
     setApprovalMode: (mode: ApprovalMode) => this.setApprovalMode(mode),
     whyReport: () => this.whyReport(),

@@ -672,7 +672,16 @@ async function refreshStatus() {
     if (!status) return;
     document.getElementById('state').textContent = stateLabel(status.state);
     turnTokens.textContent = `${T('本回合','今回','This run')} ${status.runTokens} token · ${T('今日','今日','Today')} ${status.dayTokens}`;
-    contextUse.textContent = `${T('上下文','コンテキスト','Context')} ${status.contextTokens}/${status.contextSweetSpot}`;
+    const ctx = status.context;
+    const source = !ctx ? '' : ctx.source === 'declared' ? T('声明','宣言','declared') : ctx.source === 'probed' ? T('探测','プローブ','probed') : T('默认推测','既定の推定','default');
+    if (ctx && ctx.actual) {
+      const lanes = ctx.actual.percent;
+      contextUse.textContent = `${T('模型','モデル','Model')} ${ctx.model} · ${T('窗口','ウィンドウ','Window')} ${ctx.window} (${source}) · ${T('上下文','コンテキスト','Context')} ${status.contextTokens}/${ctx.inputBudget} · ${T('系统','システム','system')} ${lanes.system}% · ${T('工具声明','ツール宣言','tools')} ${lanes.tools}% · ${T('记忆召回','記憶想起','memory')} ${lanes.memory}% · ${T('历史消息','履歴','history')} ${lanes.history}% · ${T('工具结果','ツール結果','tool results')} ${lanes.toolResults}%`;
+    } else if (ctx) {
+      contextUse.textContent = `${T('模型','モデル','Model')} ${ctx.model} · ${T('窗口','ウィンドウ','Window')} ${ctx.window} (${source}) · ${T('上下文','コンテキスト','Context')} ${status.contextTokens}/${ctx.inputBudget}`;
+    } else {
+      contextUse.textContent = `${T('上下文','コンテキスト','Context')} ${status.contextTokens}/${status.contextSweetSpot}`;
+    }
     assignmentLabel.textContent = status.assignment ? `${T('任务','タスク','Task')}：${String(status.assignment.text).slice(0, 40)}${status.assignment.nextStep ? ` · ${String(status.assignment.nextStep).slice(0, 40)}` : ''}` : '';
   } catch {}
 }

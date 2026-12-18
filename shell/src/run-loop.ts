@@ -187,6 +187,7 @@ export class RunLoop {
     this.shell.hideAssignmentContext = lane === 'chat' || deferredAssignment;
     if (deferredAssignment) { const assignment = this.shell.machine.runtime.openAssignment!; this.shell.trace.append('assignment_resume_deferred', { assignmentId: assignment.id, attempts: assignment.attempts ?? 0, nextResumeAt: assignment.nextResumeAt ?? null, now: this.shell.now() }); }
     const delegateHint = lane === 'work' && isComplexDelegationTask(text) && this.shell.delegateAutoAllowed();
+    await this.shell.ensureModelCapability();
     await this.shell.machine.dispatch(dispatchTrigger, { runId, reason });
     let settlementAttempted = false;
     try {

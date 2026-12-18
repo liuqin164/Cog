@@ -2,6 +2,7 @@ import { type RenderEnv, type Row, cellWidth, seg } from './frame.ts';
 import { renderMarkdown } from './markdown.ts';
 import type { CommandProposal } from '../proposals.ts';
 import type { ContextMetrics, LaneAssemblyView } from '../state/session-lanes.ts';
+import type { ContextStatusView } from '../model/capability.ts';
 export type Lifecycle = 'DORMANT' | 'WAKING' | 'IDLE' | 'RUNNING' | 'DREAMING' | 'SUSPENDED';
 export const LIFECYCLE_WORD: Record<Lifecycle, string> = {
   DORMANT: '待机',
@@ -24,6 +25,7 @@ export interface StatusState {
   showWorkspace: boolean;
   contextTokens: number;
   contextSweetSpot: number;
+  contextStatus?: ContextStatusView | null;
   contextLanes?: LaneAssemblyView | null;
   contextMetrics?: ContextMetrics | null;
   promptCache?: { hit: number; miss: number; percent: number } | null;

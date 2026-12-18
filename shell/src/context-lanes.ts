@@ -6,6 +6,8 @@ import { readCompanionName } from './companion-name.ts';
 import { previousSessionLaneId } from './config.ts';
 import { SecretRedactor } from './kernel-host.ts';
 import { currentPluginDossiers, type PluginDossier } from './plugins/self-install.ts';
+import { capabilitySourceLabel, type ContextBudgetPlan, type ContextLaneUsage, type ContextStatusView } from './model/capability.ts';
+import type { ContextAccount } from './state/context-budget.ts';
 import type { TraceRecord } from './trace.ts';
 import { formatWakeAt } from './tui/frame.ts';
 const MAX_TASK_STUB_QUOTE_CHARS = 240;
@@ -154,6 +156,12 @@ export class ContextLanes {
     const memory = label === '' ? this.shell.statusFace.memoryModelHealth() : undefined;
     const model = label || `${memory!.route}/${memory!.model}`;
     const lines = ['<self-state>', `name: ${name}`, `model: ${model}`];
+    const contextInfo = this.contextStatus();
+    if (contextInfo) {
+      lines.push(`context window: ${contextInfo.window} tokens (source: ${contextInfo.source}, ${capabilitySourceLabel(contextInfo.source)}; ${contextInfo.detail})`);
+      lines.push(`max output: ${contextInfo.maxOutputTokens} tokens (source: ${contextInfo.maxOutputSource}, ${capabilitySourceLabel(contextInfo.maxOutputSource)}); output reserve: ${contextInfo.outputReserve}`);
+      lines.push(`context budget this request: ${contextInfo.inputBudget} tokens (system ${contextInfo.allocation.system} / tools ${contextInfo.allocation.tools} / memory ${contextInfo.allocation.memory} / history ${contextInfo.allocation.history} / tool results ${contextInfo.allocation.toolResults}); recall limit ${contextInfo.recallLimit}; tool result fold threshold ${contextInfo.perToolResultTokens}`);
+    }
     try {
       const first = this.shell.kernel.eventStore.getDatabase().query("SELECT MIN(occurred_at) AS at FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user'").get(this.shell.config.projectId) as { at?: number | null } | undefined;
       lines.push(first?.at ? `first memory: ${new Intl.DateTimeFormat('en-CA', { timeZone: this.shell.config.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(first.at))}` : 'first memory: none yet');
@@ -173,8 +181,72 @@ export class ContextLanes {
     const { pinned, tail } = this.systemPromptSections();
     return [pinned, tail].filter(Boolean).join('\n\n');
   }
+  private budgetPlan(): ContextBudgetPlan | undefined {
+    if (this.shell.config.contextSweetSpotExplicit || !this.shell.modelRouter) return undefined;
+    return this.shell.modelRouter.contextPlan;
+  }
   targetTokens(): number {
+    if (this.shell.config.contextSweetSpotExplicit) return this.shell.config.contextSweetSpot;
     return this.shell.modelRouter?.targetTokens ?? this.shell.config.contextSweetSpot;
+  }
+  memoryTokens(): number | undefined {
+    return this.budgetPlan()?.lanes.memory;
+  }
+  recallLimit(): number {
+    return this.budgetPlan()?.recallLimit ?? 3;
+  }
+  fitLimits(): { requestBudgetTokens: number; perResultTokens: number; toolOutputTokens: number; historyTokens: number } | undefined {
+    const plan = this.budgetPlan();
+    if (!plan) return undefined;
+    return {
+      requestBudgetTokens: this.targetTokens(),
+      perResultTokens: plan.perToolResultTokens,
+      toolOutputTokens: plan.lanes.toolResults,
+      historyTokens: plan.lanes.history,
+    };
+  }
+  contextStatus(): ContextStatusView | undefined {
+    const router = this.shell.modelRouter;
+    if (!router) return undefined;
+    const plan = router.contextPlan;
+    const capability = plan.capability;
+    return {
+      model: this.shell.modelLabel,
+      requestedModel: router.model,
+      window: capability.contextWindow,
+      maxOutputTokens: capability.maxOutputTokens,
+      outputReserve: plan.outputReserve,
+      inputBudget: plan.inputTokens,
+      source: capability.source,
+      maxOutputSource: capability.maxOutputSource,
+      detail: capability.detail,
+      recallLimit: plan.recallLimit,
+      perToolResultTokens: plan.perToolResultTokens,
+      allocation: { ...plan.lanes },
+      actual: this.shell.lastContextUsage ?? null,
+    };
+  }
+  usageFromAccount(account: ContextAccount): ContextLaneUsage {
+    const assembly = this.shell.lastLaneAssembly;
+    const nonStable = assembly ? assembly.lanes.filter((lane) => !lane.stable).reduce((sum, lane) => sum + lane.tokens, 0) : 0;
+    const memory = assembly ? Math.min(account.byRole.system, nonStable) : 0;
+    const lanes = {
+      system: account.systemTokens + Math.max(0, account.byRole.system - memory),
+      tools: account.toolTokens,
+      memory,
+      history: account.byRole.user + account.byRole.assistant,
+      toolResults: account.byRole.tool,
+    };
+    const total = account.totalTokens;
+    const share = (value: number) => total > 0 ? Math.round((value / total) * 1_000) / 10 : 0;
+    const percent = {
+      system: share(lanes.system),
+      tools: share(lanes.tools),
+      memory: share(lanes.memory),
+      history: share(lanes.history),
+      toolResults: share(lanes.toolResults),
+    };
+    return { totalTokens: total, lanes, percent };
   }
   lanePinned(): string[] {
     return this.systemPromptSections().pinned.split('\n\n').filter(Boolean);

@@ -78,6 +78,7 @@ export interface ToolOutputAccount {
 export interface FittedRequest {
   messages: AgentMessage[];
   toolOutput: ToolOutputAccount;
+  historyTrimmed: number;
 }
 export function fitRequestToBudget(input: {
   messages: readonly AgentMessage[];
@@ -87,81 +88,93 @@ export function fitRequestToBudget(input: {
   scale?: number;
   perResultTokens?: number;
   toolOutputTokens?: number;
+  forceFoldToolResults?: boolean;
+  historyTokens?: number;
 }): FittedRequest {
   const perResult = input.perResultTokens ?? TOOL_RESULT_TOKEN_LIMIT;
   const turnLimit = input.toolOutputTokens ?? TOOL_OUTPUT_TOKEN_LIMIT;
   const scale = input.scale && input.scale > 0 ? input.scale : 1;
   const budget = input.budgetTokens === undefined ? undefined : input.budgetTokens / scale;
+  const messages = [...input.messages];
   const indexes = input.messages
     .map((message, index) => message.role === 'tool' ? index : -1)
     .filter((index) => index >= 0);
   let rawTokens = 0;
   for (const index of indexes) rawTokens += estimateTokens(input.messages[index]!);
-  if (indexes.length === 0) {
-    return {
-      messages: [...input.messages],
-      toolOutput: {
-        ...(input.budgetTokens === undefined ? {} : { requestBudgetTokens: input.budgetTokens }),
-        rawTokens: 0,
-        toolOutputTokens: 0,
-        foldedResults: 0,
-        totalTokens: accountRequest(input).totalTokens,
-        overBudgetTokens: 0,
-      },
-    };
-  }
-  const calls = new Map<string, unknown>();
-  for (const message of input.messages) {
-    for (const call of message.toolCalls ?? []) calls.set(call.toolCallId, call.input);
-  }
-  const stubs = new Map<number, { content: string; tokens: number }>();
-  for (const index of indexes) {
-    const message = input.messages[index]!;
-    const content = foldStub(message, calls.get(message.toolCallId ?? ''));
-    stubs.set(index, { content, tokens: sessionTokens(content) });
-  }
-  const nonTool = accountRequest({
-    messages: input.messages.filter((message) => message.role !== 'tool'),
-    systemPrompt: input.systemPrompt,
-    tools: input.tools,
-  });
-  const stubOverhead = [...stubs.values()].reduce((sum, stub) => sum + stub.tokens, 0);
-  const bodyLimit = Math.max(0, turnLimit - stubOverhead);
-  const ceiling = budget === undefined ? bodyLimit : Math.max(0, budget - nonTool.totalTokens - stubOverhead);
-  let headRoom = Math.min(bodyLimit, ceiling);
-  const contents = new Map<number, string>();
   let folded = 0;
-  const newest = indexes.at(-1)!;
-  for (const index of [...indexes].reverse()) {
-    const message = input.messages[index]!;
-    const raw = estimateTokens(message);
-    const allow = index === newest
-      ? Math.min(perResult, raw)
-      : Math.max(0, Math.min(perResult, headRoom));
-    if (raw <= allow) {
-      headRoom -= raw;
-      continue;
+  if (indexes.length > 0) {
+    const calls = new Map<string, unknown>();
+    for (const message of input.messages) {
+      for (const call of message.toolCalls ?? []) calls.set(call.toolCallId, call.input);
     }
-    const stub = stubs.get(index)!;
-    if (stub.tokens >= raw) continue;
-    const bodyBudget = Math.max(0, allow - stub.tokens);
-    const tailBudget = message.content.includes('\n') ? Math.floor(bodyBudget * 0.2) : 0;
-    const head = headToTokens(message.content, Math.max(0, bodyBudget - tailBudget - 2));
-    const tail = tailBudget > 0 ? tailToTokens(message.content, tailBudget) : '';
-    const foldedBody = tail === ''
-      ? head
-      : `${head}\n…\n${tail}`;
-    contents.set(index, foldedBody.length === 0 ? stub.content : `${foldedBody}${stub.content}`);
-    headRoom = Math.max(0, headRoom - Math.min(raw, sessionTokens(foldedBody)));
-    folded += 1;
+    const stubs = new Map<number, { content: string; tokens: number }>();
+    for (const index of indexes) {
+      const message = input.messages[index]!;
+      const content = foldStub(message, calls.get(message.toolCallId ?? ''));
+      stubs.set(index, { content, tokens: sessionTokens(content) });
+    }
+    if (input.forceFoldToolResults) {
+      for (const index of indexes) {
+        const message = messages[index]!;
+        messages[index] = { ...message, content: stubs.get(index)!.content };
+        folded += 1;
+      }
+    } else {
+      const nonTool = accountRequest({
+        messages: input.messages.filter((message) => message.role !== 'tool'),
+        systemPrompt: input.systemPrompt,
+        tools: input.tools,
+      });
+      const stubOverhead = [...stubs.values()].reduce((sum, stub) => sum + stub.tokens, 0);
+      const bodyLimit = Math.max(0, turnLimit - stubOverhead);
+      const ceiling = budget === undefined ? bodyLimit : Math.max(0, budget - nonTool.totalTokens - stubOverhead);
+      let headRoom = Math.min(bodyLimit, ceiling);
+      const newest = indexes.at(-1)!;
+      for (const index of [...indexes].reverse()) {
+        const message = input.messages[index]!;
+        const raw = estimateTokens(message);
+        const allow = index === newest
+          ? Math.min(perResult, raw)
+          : Math.max(0, Math.min(perResult, headRoom));
+        if (raw <= allow) {
+          headRoom -= raw;
+          continue;
+        }
+        const stub = stubs.get(index)!;
+        if (stub.tokens >= raw) continue;
+        const bodyBudget = Math.max(0, allow - stub.tokens);
+        const tailBudget = message.content.includes('\n') ? Math.floor(bodyBudget * 0.2) : 0;
+        const head = headToTokens(message.content, Math.max(0, bodyBudget - tailBudget - 2));
+        const tail = tailBudget > 0 ? tailToTokens(message.content, tailBudget) : '';
+        const foldedBody = tail === '' ? head : `${head}\n…\n${tail}`;
+        const content = foldedBody.length === 0 ? stub.content : `${foldedBody}${stub.content}`;
+        messages[index] = { ...message, content };
+        headRoom = Math.max(0, headRoom - Math.min(raw, sessionTokens(foldedBody)));
+        folded += 1;
+      }
+    }
   }
-  const messages = input.messages.map((message, index) => {
-    const content = contents.get(index);
-    return content === undefined ? message : { ...message, content };
-  });
+  let historyTrimmed = 0;
+  if (input.historyTokens !== undefined) {
+    const measure = () => {
+      const account = accountRequest({ messages, systemPrompt: input.systemPrompt, tools: input.tools });
+      return {
+        total: account.totalTokens,
+        history: account.byRole.user + account.byRole.assistant,
+      };
+    };
+    let state = measure();
+    while ((budget !== undefined && state.total > budget) || state.history > input.historyTokens) {
+      const removed = removeOldestHistory(messages);
+      if (removed === 0) break;
+      historyTrimmed += removed;
+      state = measure();
+    }
+  }
   const final = accountRequest({ messages, systemPrompt: input.systemPrompt, tools: input.tools });
   return {
     messages,
+    historyTrimmed,
     toolOutput: {
       ...(input.budgetTokens === undefined ? {} : { requestBudgetTokens: input.budgetTokens }),
       rawTokens,
@@ -171,6 +184,34 @@ export function fitRequestToBudget(input: {
       overBudgetTokens: budget === undefined ? 0 : Math.max(0, Math.round(final.totalTokens * scale - input.budgetTokens!)),
     },
   };
+}
+function removeOldestHistory(messages: AgentMessage[]): number {
+  let lastUser = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]!.role === 'user') { lastUser = index; break; }
+  }
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index]!;
+    if (message.role === 'system' || message.role === 'tool') continue;
+    if (message.role === 'user' && index === lastUser) continue;
+    if (message.role === 'assistant' && (message.toolCalls?.length ?? 0) > 0) {
+      const callIds = new Set(message.toolCalls!.map((call) => call.toolCallId));
+      const removedTools = new Set<number>();
+      for (let toolIndex = index + 1; toolIndex < messages.length; toolIndex += 1) {
+        const tool = messages[toolIndex]!;
+        if (tool.role === 'tool' && tool.toolCallId && callIds.has(tool.toolCallId)) removedTools.add(toolIndex);
+      }
+      messages.splice(index, 1);
+      if (removedTools.size > 0) {
+        const shift = (position: number) => position > index ? position - 1 : position;
+        for (const position of [...removedTools].sort((a, b) => b - a)) messages.splice(shift(position), 1);
+      }
+      return 1;
+    }
+    messages.splice(index, 1);
+    return 1;
+  }
+  return 0;
 }
 function foldStub(message: AgentMessage, input: unknown): string {
   const text = message.content;

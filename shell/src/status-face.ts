@@ -111,6 +111,7 @@ export class StatusFace {
       showWorkspace: true,
       contextTokens: this.shell.contextTokenEstimate,
       contextSweetSpot: this.shell.targetTokens(),
+      contextStatus: this.shell.contextLanes.contextStatus() ?? null,
       contextLanes: this.shell.lastLaneAssembly ? laneAssemblyView(this.shell.lastLaneAssembly) : null,
       contextMetrics: this.shell.lastContextMetrics ?? null,
       promptCache: this.shell.promptCache ?? null,

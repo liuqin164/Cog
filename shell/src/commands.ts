@@ -2,6 +2,7 @@ import { readCompanionName, writeCompanionName } from './companion-name.ts';
 import type { ApprovalMode } from './approvals.ts';
 import { readSoul } from './install/soul.ts';
 import { contextMetricsLine, laneReportLines, type ContextMetrics, type LaneAssemblyView } from './state/session-lanes.ts';
+import { capabilitySourceLabel, type ContextStatusView } from './model/capability.ts';
 import type { ToolOutputAccount } from './state/context-budget.ts';
 export type CommandSurface = 'palette' | 'resident' | 'tui';
 export interface CommandReply {
@@ -13,6 +14,8 @@ export interface CommandHost {
   config(): { dbPath: string; dataDir: string; agentId: string; contextSweetSpot: number };
   lifecycle(): { state: string; seq: number; costDayTokens: number; sandbox: 'on' | 'off'; failedInbound: number; selfCare: string };
   contextTokens(): number;
+  contextStatus?(): ContextStatusView | undefined;
+  refreshModelCapability?(): Promise<void>;
   contextToolOutput?(): ToolOutputAccount | undefined;
   contextLanes(): LaneAssemblyView | undefined;
   contextMetrics(): ContextMetrics | undefined;
@@ -99,6 +102,22 @@ export interface CoreCommand {
   surfaces: readonly CommandSurface[];
   needsMultipleRoutes?: boolean;
   run(host: CommandHost, args: string): CommandReply | Promise<CommandReply>;
+}
+export function contextStatusLines(info: ContextStatusView): string[] {
+  const source = capabilitySourceLabel(info.source);
+  const outputSource = capabilitySourceLabel(info.maxOutputSource);
+  const lines = [
+    `模型：${info.model} · 上下文窗口 ${info.window} token（来源：${source}${info.detail ? `，${info.detail}` : ''}）· 输出预留 ${info.outputReserve} token（上限 ${info.maxOutputTokens} token，${outputSource}）· 组装预算 ${info.inputBudget} token`,
+    `lane 预算：系统 ${info.allocation.system} · 工具声明 ${info.allocation.tools} · 记忆召回 ${info.allocation.memory} · 历史消息 ${info.allocation.history} · 工具结果 ${info.allocation.toolResults} token（召回上限 ${info.recallLimit} 条，单条工具结果折叠阈值 ${info.perToolResultTokens} token）`,
+  ];
+  if (info.actual) {
+    const p = info.actual.percent;
+    const l = info.actual.lanes;
+    lines.push(`本轮组装 ${info.actual.totalTokens} token · 占比：系统 ${p.system}%（${l.system}）· 工具声明 ${p.tools}%（${l.tools}）· 记忆召回 ${p.memory}%（${l.memory}）· 历史消息 ${p.history}%（${l.history}）· 工具结果 ${p.toolResults}%（${l.toolResults}）`);
+  } else {
+    lines.push('本轮尚无组装记录。');
+  }
+  return lines;
 }
 export const CORE_COMMANDS: readonly CoreCommand[] = [
   {
@@ -257,7 +276,7 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     description: '健康状态页',
     argumentHint: 'budget on|off',
     surfaces: ['palette', 'resident', 'tui'],
-    run(host, args) {
+    async run(host, args) {
       const [verb = '', value] = args.trim().split(/\s+/u).filter(Boolean);
       if (verb === 'budget') {
         const enabled = value === 'on' ? true : value === 'off' ? false : undefined;
@@ -274,7 +293,10 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       if (modulated.length > 0) parts.push(`浮现降频：${modulated.map((type) => `${type.type} L${type.level}${type.stopped ? '（已停）' : ''} 忽略 ${type.ignoredCount}`).join(' · ')}`);
       if (typeof selfCare === 'string' && selfCare !== '自我照料：无') parts.push(selfCare.replace(/。$/u, ''));
       if (failedInbound > 0) parts.push(`未送达 ${failedInbound} 条`);
-      return { text: `${stateWord}，${parts.join('，')}。` };
+      await host.refreshModelCapability?.();
+      const info = host.contextStatus?.();
+      const context = info ? `\n${contextStatusLines(info).join('\n')}` : '';
+      return { text: `${stateWord}，${parts.join('，')}。${context}`, ...(info ? { data: { context: info } } : {}) };
     },
   },
   {
@@ -391,11 +413,13 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     name: 'context',
     description: '上下文车道构成',
     surfaces: ['palette', 'resident', 'tui'],
-    run(host) {
+    async run(host) {
+      await host.refreshModelCapability?.();
+      const info = host.contextStatus?.();
       const lanes = host.contextLanes();
       const lines = lanes
-        ? laneReportLines(lanes, host.contextTokens())
-        : [`目标带宽 ${host.config().contextSweetSpot} token，尚无车道组装记录：发一条消息后再看。`];
+        ? [...laneReportLines(lanes, host.contextTokens()), ...(info ? contextStatusLines(info) : [])]
+        : [`目标带宽 ${host.config().contextSweetSpot} token，尚无车道组装记录：发一条消息后再看。`, ...(info ? contextStatusLines(info) : [])];
       const metrics = host.contextMetrics();
       if (lanes && metrics) lines.push(contextMetricsLine(metrics));
       const toolOutput = host.contextToolOutput?.();
@@ -497,16 +521,19 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     argumentHint: '<名称>',
     surfaces: ['palette', 'resident', 'tui'],
     needsMultipleRoutes: true,
-    run(host, args) {
+    async run(host, args) {
       const router = host.modelRouter();
       if (!router) return { text: `会话模型：${host.sessionModel()}（本进程未接入路线表，切换需重装或重启）。` };
       const requested = args.trim();
       if (requested !== '') {
         const switched = host.switchRoute(requested);
         if (!switched.ok) return { text: `切换失败：${switched.message}` };
+        await host.refreshModelCapability?.();
+        const info = host.contextStatus?.();
+        const line = info ? `\n${contextStatusLines(info)[0]}` : '';
         return {
-          text: `已切到路线「${switched.name}」（${switched.model}）。下一回合生效：进程没重启，会话没断。`,
-          data: { companion_model_routes: { routes: host.modelRoutes(), active: switched.name } },
+          text: `已切到路线「${switched.name}」（${switched.model}）。下一回合生效：进程没重启，会话没断。${line}`,
+          data: { companion_model_routes: { routes: host.modelRoutes(), active: switched.name }, ...(info ? { context: info } : {}) },
         };
       }
       const warning = router.storeError ? [`⚠ 路线表有问题：${router.storeError}（内置 mg 仍可用；修好或删掉这个文件再重试）`] : [];
