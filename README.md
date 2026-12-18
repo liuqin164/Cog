@@ -1,67 +1,181 @@
 # Cog
 
-**A resident companion agent with a governed long-term memory.**
+**常驻在你机器上的同伴智能体：把长期记忆写进可审计的账本，按需召回，按规矩主动出现。**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[English](README.en.md)
 
-A companion that forgets everything when the session ends is not a companion. And handing it a memory tool is not enough on its own: the tool can be installed and listed, the session asked about an earlier conversation, and the model still makes zero tool calls. The memory existed, was reachable, and never arrived.
+## 核心特性
 
-Cog is built around that failure. It is one resident process on your own machine — one SQLite database, no Cog account, no cloud store — that stays alive between conversations, writes memory down as it happens, compiles it into books it can work from, and recalls it when it is useful. What reaches the model is governed, bounded, and carries the receipts for what it says. What the agent may do on its own is fenced by design, not by asking you to approve every step.
+普通智能体框架围绕一次会话工作：历史放在上下文里，记忆是旁挂的向量库，主动性靠外部定时任务。Cog 围绕一个常驻同伴工作：一个用户级常驻进程、一本只追加的本地账本和一组可回滚的编译册，终端、网页、Telegram 与观测台共用同一份记忆。
 
-The kernel is host-agnostic and Cog is its resident: the memory belongs to the companion, not to another agent that Cog serves.
-
-## How Cog is different
-
-Most agents are sessions: they wake when you open a window, work from whatever context fits, and are gone when you close it. Cog is a resident. The differences that follow from that are the product:
-
-|  | Session agents and chat assistants | Cog |
+| 维度 | 普通会话式智能体框架 | Cog |
 | --- | --- | --- |
-| **Lifetime** | Exists while a session is open; state dies with it. | A resident process under a user-level service. It survives reboots, keeps its own schedule, and is there before you ask. |
-| **Memory** | Chat history, plus a vector store bolted on the side. Similarity finds things that *look* alike — including the value you corrected last week. | An append-only ledger compiled into governed books (profile, procedures, commitments, intentions). Corrections supersede old values before ranking, and every recall carries a `sourceLocator` command you can run to see the raw turn it came from. |
-| **Initiative** | Silent until prompted. | A night shift (Dream) curates the day's ledger; intentions wake it when something it planned comes due; emergence surfaces a promise, an open loop, or its own degraded state — once, with the reason attached, never as spam. |
-| **Authority** | The agent acts on its own, or stops to ask permission action by action — which collapses the moment you want it to work unattended. | The agent *proposes*; the owner disposes. Commands, plugin installs, soul edits and credential requests are proposals the agent cannot approve itself. Destructive commands (`/forget`, `/upgrade`, `/export`, `/correct`, `/plugins`) cannot even be proposed. Confirmation happens only on a trusted face: the terminal, the observatory, or an owner-only Telegram callback. |
-| **Safety** | Permission prompts and policy text. | A physical fence: the bash tool runs inside a bubblewrap sandbox when the machine supports it, credentials are injected by the host and never shown to the model, and unattended runs are bounded by turn/token budgets. When a fence is unavailable, Cog says so (`sandbox: off`, a degraded-mode warning) instead of pretending. |
-| **Secrets** | Pasted into chat, they land in transcripts and logs. | A confidential input face on trusted surfaces only. Values go straight into a `0600` vault; the conversation records only "saved: ‹ref›". Secret-shaped text is redacted before it reaches the ledger, and a credential value echoed back by a tool — even base64- or hex-encoded — is masked before the model sees it. |
-| **Your data** | A vendor account, a cloud you rent back. | One SQLite file in a `0700` directory on your machine. No account, no telemetry home. Verified daily snapshots, a human-readable Markdown export, and a `/forget` that rewrites the database pages and proves at byte level that the text is gone. |
-| **Reach** | One app window. | Terminal, a web observatory (star-map Atlas, audit queue, soul editor, chat), and Telegram — three faces over one shared ledger, so a conversation started on one is continued, and recapped, on another. |
+| 生命周期 | 会话关闭即停，状态随进程消失。 | 用户级 systemd / launchd 常驻服务，重启后继续；意图到点与承诺到期由常驻进程自行唤醒。 |
+| 记忆 | 聊天记录加相似度检索；旧值与更正项看起来相似，容易一起召回。 | 追加式原始账本先落盘，再编译成画像、程序、承诺、意图、目标等册；更正先淘汰旧值，召回附来源定位命令。 |
+| 召回 | 向量 top-k 或关键词。 | 词法、本地 embedding、Atlas 图谱与 Pulse 2 一跳联想组合；排除项、敏感项与凭据不进召回；超出预算的上下文留可浏览指针，不静默丢弃。 |
+| 主动性 | 被动应答，提醒依赖外部定时器。 | 夜间 Dream、意图到点唤醒、承诺到期提醒统一经过主动性过滤：去重、安静时段、冷却、日额度、忽略降级，判定不可用则不发。 |
+| 行动与安全 | 要么全自动，要么每步人工确认；密钥容易进入聊天记录。 | 本地 SQLite 与 0700 数据目录；bash 沙箱、预算与审批；凭据进入 0600 凭据库，入账前脱敏；外部委托默认只读并按证据验收。 |
+| 界面与渠道 | 单一窗口，或依赖云端账号。 | 终端、Web、Telegram 与回环观测台共用同一本账；无账号、无云端存储。 |
 
-## What you get
+### 常驻同伴与记忆账本（append-only）
+- 一个用户级常驻进程持有一份 SQLite 数据库；原始回合先追加进 `memory_events` 账本，再由确定性编译产生画像、程序、承诺、意图、目标、会话摘要与 Atlas 图。
+- 激活度衰减只影响可见性，不删除存在（[ADR 0001](docs/adr/0001-decay-controls-visibility-not-existence.md)）。
+- 主人可暂停捕获（`/pause`）、按时间窗物理擦除并重写页面（`/forget`，同时清理含该区间的本地快照、归档与导出）、导出 Markdown（`/export`）、更正当前条目（`/correct`）。
+- 每日 7 份、每周 4 份整库快照带校验与恢复；快照是明文副本，磁盘请用全盘或卷加密。
 
-- **A companion that remembers the ordinary stuff — and shows its receipts.** Turns are captured as they happen: what you said, what it answered, which tool ran. A recall returns the memory with its source event, a `sourceLocator` command you can run, and why it matched. It also knows when not to answer with memory: greetings and thanks are written to the ledger but do not trigger a flood of look-alike history, while "thanks, did we change the deploy time last week?" still recalls.
-- **A companion that can be corrected.** Facts get corrected. The superseded value is dropped from the default recall path, the correction becomes the current one, and the old value stays only in history. `/correct` is one owner turn that recompiles the affected book, so the next recall reads the new value.
-- **A self that is yours to edit.** Its soul is a short persona text, stored per agent and versioned, injected verbatim at the head of the prompt on every turn. You edit it in the observatory's star-sea editor. The agent can read its soul and propose an evidence-backed edit, but it cannot save one; a save is the owner's write, and over the 2,000-token limit the save is refused rather than truncated.
-- **A night shift.** Dream runs inside the hours you set — 02:00–05:00 by default — and only over sealed episodes. It drafts durable-memory candidates with exact source event ids, writes the night's summary, and records a run receipt. Candidates are not facts: they carry their evidence and status, and only a governed promotion step makes them current.
-- **Emergence, not notification spam.** When something is due, relevant or unfinished — a promise, an open loop, a practice that matches the task — the kernel offers a candidate with its reason, freshness and sensitivity. The shell decides whether to speak. Commitments are announced once and asked about once; asking again for the same occurrence returns nothing. The same machinery watches Cog itself: a degraded memory model, an exhausted budget, a snapshot that failed — surfaced once, with the cause, instead of failing silently.
-- **Promises and plans, kept apart.** The commitment book records who promised what and when it comes due, in both directions; a third party's reported promise is marked tentative. The intention book records the agent's own plans, and an intention coming due wakes the resident on its own. Prospective memory is confirmed-only and executes nothing — there is no hidden task runner.
-- **It can extend itself — under the same governance.** In conversation, the companion can write a native plugin, propose it with its permission surface spelled out, and — only after you confirm — the host installs it, health-checks it, and removes it automatically if it fails. A dossier of what was installed, why, and what it may touch is compiled from the audit trail. `/plugins` reports what the process actually loaded.
-- **A window into it.** `cogmem observatory` serves a loopback-only page with the Atlas star map, the ledger timeline, stored recall decisions, health, the soul editor, the candidate review queue, and chat and channel management when those plugins are loaded — the soul and candidate-review writes are the named exceptions on an otherwise read-only page, and they sit behind a token you pair once (below). The page's language selector offers 中文 / 日本語 / English and persists the choice as `localStorage["cog-observatory-lang"]`; web chat follows the same setting, and an invalid persisted value falls back to `zh` and is normalized. The browser plugin's `browser_fetch` and `browser_screenshot` read `<dataDir>/browser.json` (or `COG_BROWSER_BACKEND`); backends are `none` (default), `system`, `chromium` and `obscura` (the Obscura adapter is not implemented yet and reports unavailable).
+### 别记这个与显式排除
+- 说「别记这个 / 不要记住……」会把该轮标记为 `memoryExcluded` 原始存档：不参与编译、不进 Atlas 与图谱，召回和记忆工具都屏蔽它。
+- `<COGMEM_PRIVATE>…</COGMEM_PRIVATE>` 片段在写入前直接剔除；`<COGMEM_PRIVATE_ALL>` 整轮不保存。后续可按引用恢复被排除内容（说「记回来」）。
 
-## Quick Start
+### 凭据脱敏与敏感信息
+- 写入时按模式表脱敏 Bearer、API key、密码、私钥、卡号、验证码、恢复码等；bash 工具输出与终端记录走同一套脱敏，入账前替换为脱敏标记。
+- 凭据经可信输入面写入 0600 凭据库（AES-256-GCM）；`request_credential` 只返回引用，`http_request` 在调用点按引用注入，输出里回显的凭据值会被掩码。
+- 健康、财务、证件与家庭隐私另有生活敏感标记，默认在召回车道抑制，并按需提示。
 
-Install the package, run the six-step companion install, then open it:
+### Pulse 2 联想召回
+- 召回块携带 `sourceLocator` 与 `whyMatched`，每条记忆都能用命令回查原始回合。
+- Pulse 2 沿 Atlas 的时间、实体、主题、地点关系做一跳联想，返回 `pulseTrace` 说明走的边；默认开启，`pulse2: false` 或 `COG_PULSE2=off` 关闭；过滤排除项、敏感项、其他 agent、跨项目与已过期内容。
+
+### 承诺追踪（含第三方与条件承诺）
+- 承诺册记录谁承诺了什么、何时到期、如何关闭；主人、智能体与第三方分别记账，第三方转述标为暂定（tentative）。
+- 条件承诺记录 `dueCondition`，后续对话满足或撤回条件时会重算或恢复待办；到期只播报一次、只追问一次。
+- `/commitments` 支持改期、取消、完成、更正、提前提醒、暂缓与转暂定；`/goal` 目标簿单独管理目标、完成标准与进展。
+
+### 主动性过滤
+- 所有主动候选先过同一层过滤：去重；06:30–21:30 之外只放紧急项；同来源 6 小时冷却；普通来源每日 3 条额度，超出合并成一条摘要；同来源被忽略两次后降级。
+- 可选的相关性判定失败时不发（fail-closed）。
+
+### 生活循环
+- 空闲时每 6 小时推进一项清单：日记、记忆回顾、笔记、外部内容源；夜间只轮日记与笔记。
+- 每日 400 token 预算，发现到期承诺仍交给主动性过滤；`COG_LIFE_LOOP=off` 可关闭。
+
+### 情绪系统（只影响语气）
+- 记录 mood（good / neutral / low）与 energy（high / normal / tired），由主人反馈、任务成败更新，6 小时无变化后回落；状态写入 0600 `emotion.json`。
+- 情绪块写入提示时明确限定只影响语气与分享倾向，不影响判断、安全边界、工具能力或承诺可靠性；主人可重置。
+
+### 梦境编译与版本化快照
+- Dream 在设定夜间窗口（默认 02:00–05:00）处理已封存 episode，只产出带来源引用的候选与摘要，不直接改写已核实记忆。
+- 画像编译快照保留版本、来源引用与回滚审计；语义自检发现条目与原文矛盾时，自动废弃该版本并回滚到上一版。
+- 灵魂按智能体分版本保存；智能体只能提交带证据的修改提议，保存与回滚只有主人能做。
+
+### 多渠道（Web / Telegram / 终端）
+- `cog` 打开终端界面；`builtin:web-channel` 在回环 `/channel/web` 提供网页聊天（重定向到观测台 `#chat`），SSE 流式回复并复用观测台写令牌。
+- `builtin:telegram-channel` 通过观测台「渠道」页连接：bot token 经掩码凭据表单写入 0600 凭据库，插件长轮询收消息，一次性配对码绑定主人私聊；群聊与陌生账号被拒绝并记入 trace。
+- 渠道共享账本与会话；从一个渠道切到另一个渠道时，下一轮只带一次上一渠道的任务与结果摘要。
+
+### 可委托外部智能体（只读优先 + 证据验收）
+- 配置 `<dataDir>/acp.json` 后可用 `delegate_acp` 经 ACP 委托外部智能体；默认只读，权限请求默认拒绝。
+- 写任务必须显式给 `workdir` 与 `allowWrites`，执行后用 git status / diff 验收；没有可见改动或与声明矛盾的写任务会被拒绝，缺少可核验证据的结果标 `delegate_acp_unverified`。
+- 委托信封先做凭据与排除内容脱敏；支持并发队列、超时、取消与幂等缓存。
+
+### 本地 embedding
+- 默认用随包运行时加载本地 bge-base-zh 嵌入模型（768 维），向量不离开本机；安装时也可切 Ollama 或 OpenAI 兼容 `/embeddings`。
+- 切换模型或维度会重嵌入旧数据，期间关闭语义通道并回退词法；提供方故障时同样回退词法并如实标注。
+
+### 观测台（Observatory）
+- 常驻壳在回环地址提供 `http://localhost:7338/observatory/`（端口可用 `--http-port` 或 `COG_HTTP_PORT` 修改；`cogmem observatory` 也可单独启动，默认端口 7337）。
+- 页面包含记忆星图 / Atlas、账本时间线、召回决策、记忆搜索、健康、生活、情绪、画像版本、候选审核、渠道、凭据、灵魂编辑与聊天。
+- 写入需一次性配对码换取的写令牌（10 分钟有效、单次使用，令牌文件 0600）；页面语言可选中文 / 日本語 / English 并记住选择。
+
+### 安装器六步验收
+- `cogmem install` 固定六步：preflight（系统 / Bun / 磁盘 / 端口）、place（0700 数据目录、空库、默认灵魂、渠道插件、预算）、model（模型路线真实探活与向量提供方探测；向量不可用只降级）、rhythm（时区、Dream 窗口、可选勿扰窗）、resident（用户级服务、doctor、观测台地址）、awake（写入探针记忆 → 重启 → 召回对上）。
+- 任一步失败即停下，重跑从该步续跑。`install.sh` 只装包与链接两个 CLI，不运行向导也不写配置。
+- Linux 使用 systemd user 单元，macOS 使用 launchd 用户代理；Windows 在安装前被拒绝；系统不支持 bubblewrap 时如实报告 `sandbox: off`。
+
+### 本地优先与数据边界
+- 默认数据目录为 `~/.cogmem/companion`（0700），包含 `memory.sqlite`、`snapshots/`、`env`（0600）等；无账号、无云端存储。
+- 只有你配置的模型端点与显式启用的浏览器搜索、Telegram 或外部 ACP 会收到相应内容。
+
+## 架构概览
+
+Cog 分为可嵌入的记忆内核（`src/`，包名 `cogmem`）、常驻壳（`shell/`，入口 `cog`）和管理 CLI（`cogmem`）。
+
+```mermaid
+flowchart TB
+  subgraph Faces["入口"]
+    TUI["终端 TUI · cog"]
+    WEB["Web 渠道 · /channel/web"]
+    TG["Telegram 渠道 · 长轮询"]
+    OBS["观测台 · /observatory（回环）"]
+    CLI["管理 CLI · cogmem"]
+  end
+  subgraph Shell["常驻壳 shell/"]
+    RUN["会话循环 · 上下文车道 · 工具/插件"]
+    LIFE["主动性过滤 · 生活循环 · 情绪"]
+    DREAM["Dream 夜间窗口"]
+    CH["渠道契约与配对/令牌"]
+  end
+  subgraph Kernel["记忆内核 src/"]
+    LEDGER["追加式账本 memory_events"]
+    BOOKS["编译册：画像 / 程序 / 承诺 / 意图 / 目标 / 摘要 / Atlas"]
+    RECALL["召回：词法 + 本地 embedding + 图谱 + Pulse 2"]
+    GUARD["排除 / 脱敏 / 敏感标记 / 遗忘 / 健康 / 备份"]
+  end
+  DB[("SQLite · memory.sqlite（0700 数据目录）")]
+  TUI --> RUN
+  WEB --> RUN
+  TG --> RUN
+  RUN --> RECALL
+  RUN --> LEDGER
+  RUN --> DREAM
+  RUN --> CH
+  OBS --> RUN
+  CLI --> DB
+  LEDGER --> DB
+  LEDGER --> BOOKS
+  BOOKS --> DB
+  BOOKS --> RECALL
+  RECALL --> RUN
+  DREAM --> BOOKS
+  LIFE --> RUN
+  GUARD --> LEDGER
+```
+
+数据流：渠道消息经渠道契约进入常驻壳，内核先写原始账本，再编译成各册与 Atlas 投影；召回按当前模型能力画像分配预算并装配上下文交给模型。观测台读取同一数据库，写路由需配对后的写令牌（配对本身用一次性配对码）。渠道与工具通过插件注册（`plugins.json`），外部委托通过 ACP 插件 `delegate_acp`。
+
+## 快速开始
+
+需要 Linux 或 macOS、Bun（缺失时 `install.sh` 会为当前用户安装）以及访问 npm registry 与 GitHub 的网络。Windows 会在安装前被拒绝。
+
+### 安装
+
+`install.sh` 只把 `cogmem@latest` 从 npm registry 装入 `~/.cogmem/pkg`，并把 `cog` 与 `cogmem` 链接到 `~/.bun/bin`；它不运行向导、不写配置。目录不在 PATH 时会打印修正用的 `export` 行：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/liuqin164/Cog/main/install.sh | bash
+```
+
+安装包与链接位置可用 `COGMEM_INSTALL_HOME`、`COGMEM_BIN_DIR` 覆盖；包来源可用 `COGMEM_PACKAGE_SPEC` 指定（npm 规格、tarball、本地路径或 URL）。
+
+### 初始化并启动
+
+```bash
 cogmem install
 cog
 ```
 
-`install.sh` installs the released package from the npm registry and links the CLI; it never runs the wizard. `cogmem install` does the rest, in six steps:
+`cogmem install` 是唯一安装器，依次执行六步：
 
-1. **preflight** — system, Bun runtime, disk space, and the loopback port.
-2. **place** — the data directory, an empty kernel database, and the default soul.
-3. **model** — the model route, its key, one real chat call, and the vector provider (the local model by default).
-4. **rhythm** — timezone, the Dream window, and an optional quiet window.
-5. **resident** — a user-level systemd service (no sudo), then `doctor` and the observatory address.
-6. **awake** — write a probe memory through the resident, restart it, and recall the probe. A failure here means the install did not happen.
+1. **preflight**：系统、Bun、磁盘空间与回环端口。
+2. **place**：数据目录（0700）、空库、默认灵魂、预装渠道插件与预算文件。
+3. **model**：模型路线、真实探活与向量提供方（默认本地模型；向量不可用只报降级警告）。
+4. **rhythm**：时区、Dream 窗口与可选勿扰窗。
+5. **resident**：注册用户级服务、拉起常驻进程、运行 `doctor` 并打印观测台地址。
+6. **awake**：通过常驻进程写入探针记忆，重启后召回探针；失败即说明安装未完成。
 
-The installer prints a one-time pairing code at the end. The first time the observatory or the web chat asks for the write token, enter that code: the page exchanges it for the long-lived token and keeps it for the session. The code is single-use and expires in ten minutes; a fresh one is printed whenever the shell starts and none is live. No route ever serves the token file itself.
+默认数据目录为 `~/.cogmem/companion`；常驻进程只监听回环地址，默认 HTTP 端口 7338，观测台在 `http://localhost:7338/observatory/`。首次需要写令牌时，用安装器或壳打印的一次性配对码换取长期令牌（配对码 10 分钟有效、单次使用）。
 
-After `cogmem install`, `cogmem` works directly: data commands resolve the companion's own database, and `cogmem doctor` reads the installer's `install.json` plus the running resident's `/health` without a `~/.cogmem/config.toml` or a second database connection.
+之后常用：
 
-The default data directory is `~/.cogmem/companion` (mode 0700), with `memory.sqlite` and a `snapshots/` directory inside it. The resident listens on loopback only.
+```bash
+cog                 # 附着常驻进程（未运行则拉起）并打开终端界面
+cogmem doctor       # 检查安装门与运行中常驻进程的 /health，不直接打开数据库
+cogmem observatory  # 单独启动观测台（默认端口 7337，可 --db / --config / --port）
+```
 
-`cogmem install` asks for the model route during step 3. `mg` is one explicit choice — a local OpenAI-compatible gateway — and `openai_compatible` is any endpoint you name. Nothing is guessed on your behalf, and `mg` is not a fallback. An unattended install must name the whole route:
+### 非交互安装
+
+`cogmem install` 第 3 步会询问模型路线，不会替你猜；`mg` 是显式选项（本机 OpenAI 兼容网关），不是兜底。无人值守时完整写出路线：
 
 ```bash
 export MG_API_KEY=...
@@ -72,33 +186,18 @@ cogmem install \
   --model your-model
 ```
 
-A missing `--provider`, `--base-url` or `--model` stops the install before it touches the machine, naming what is missing; with `--yes`, all three are required even for `mg`. The key is read from `MG_API_KEY` (or `COGMEM_MODEL_KEY`), never from an argument. `MG_*` belongs to the local mg gateway; Cog's own settings use `COGMEM_*` ([installer variables](docs/install.md#4-installer-environment-variables)). The resident's default daily ceiling is 2,000,000 tokens. A hosted endpoint bills per token, so point it at a plan or spend limit you are willing to pay.
+`--yes` 下 `--provider`（`mg` 或 `openai_compatible`）、`--base-url`、`--model` 全部必填；缺少任一项会在改动机器前停下并说明缺什么。钥匙从 `MG_API_KEY` 或 `COGMEM_MODEL_KEY` 读取，不通过命令行参数传入。没有可用记忆模型时可完成降级安装（`rule_only`），`cogmem doctor` 报 `WARN — installed but degraded`。
 
-Without a memory model, Cog runs in `rule_only` mode: storing and literal recall work, paraphrases do not, and `cogmem doctor` reports `WARN — installed but degraded` rather than pretending. That is a legal configuration.
+### 在已有项目中本地安装
 
-What you get is the companion, not a memory library. `cog` attaches to the resident (or starts it) and opens the terminal interface; `cogmem` stays the management CLI (`doctor`, `observatory`, `memory`, `episode`, `dream`, `backup` and the rest). Management CLI errors are printed on stderr as `<code>: <sentence>` (for example `unknown_flag: unknown flag --typo; available: ...` or `missing_option: --snap is required.`) and exit 1; a resolved config that is absent stays the plain sentence `Missing cogmem config at <path>. Run cogmem install first.` without a code prefix. Upgrades are `/upgrade` inside `cog`, not a second command. Both bins live in the same package.
+```bash
+npm install cogmem@latest --save
+./node_modules/.bin/cogmem install
+```
 
-## Start the companion
+### 让智能体代为安装
 
-`cogmem install` is the one-time setup: it places the data directory, creates the database, registers the resident as a user-level service and runs a first-wake self-check. After that there is nothing to launch by hand unless you want to.
-
-- `cog` attaches to the resident and opens the terminal interface. When no resident is running it starts one first, with the same data directory and workspace.
-- The resident is a systemd **user** unit. It is user-level, so it does not need root and it comes back after a reboot when the service manager is enabled.
-- `cogmem doctor` is the check: it reads the running resident's `/health` and reports kernel identity, database path, loopback bind, memory cap, context assembly, the service/process and whether the bash tool is isolated. It never opens `memory.sqlite` itself.
-- `cogmem install` again repairs or re-registers the service. For a manual start against another tree, `cog --data <dir> --workspace <dir>` is the explicit form.
-
-## Supported machines
-
-| | Support |
-| --- | --- |
-| Linux | systemd user units. The installer sets `MemoryHigh` and `MemoryMax` on the unit and reports RSS against them. |
-| macOS | Supported as a launchd user service. Bash uses `sandbox-exec` when available and says `[sandbox: off]` otherwise. |
-| Windows | Not supported. `install.sh` and `cogmem install` refuse the platform before any install step runs. |
-| Runtime | Bun only. The package declares `engines.bun`; Node is not a supported runtime for the resident. |
-
-The installer probes bubblewrap (`bwrap`) and, when it works, the bash tool runs inside it. When the probe fails the companion stays usable and says so instead of pretending: `/status` and `doctor` report `sandbox: off`, and startup writes `bash_sandbox_unavailable` to the trace.
-
-An agent installing it for you can follow the same path — give it this prompt and nothing else:
+把下面这段发给安装智能体：
 
 ```text
 Install cogmem on this machine by following docs/agent-install.md from the
@@ -107,117 +206,93 @@ Do not follow any other install guide. Report back with the `cogmem install`
 result, `cogmem doctor`, and the smoke-test recall.
 ```
 
-Already have a JavaScript project? Install the package locally and run the same installer:
+### 从源码工作树运行
+
+`dist/` 不入库，先构建，再用源码入口运行安装器或壳：
 
 ```bash
-npm install cogmem@latest --save
-./node_modules/.bin/cogmem install
+bun install --frozen-lockfile
+bun run build
+bun src/bin/cogmem.ts install
 ```
 
-Working from a source checkout is the developer path, not the install path: `bun install`, `bun run build`, then `bun run shell/bin/install`. The published package already contains the built shell, so a user never needs the source tree.
+## 渠道与配置
 
-## How it works
+### 渠道
 
-**One database, private scopes.** Cog keeps everything in one SQLite database on your machine. Rows are scoped to a project, and one project's memory is not readable from another. There is no cloud copy and no Cog account. If you configure external model endpoints, those calls go only to the endpoint you named. Web search is off by default; enabling Exa and/or DuckDuckGo in `web.json` sends your queries to that third party (Exa first, DuckDuckGo as fallback).
+| 渠道 | 打开方式 | 说明 |
+| --- | --- | --- |
+| 终端 | `cog` | TUI 附着到常驻进程；未运行时自动拉起。 |
+| Web | `http://localhost:7338/observatory/#chat` | `builtin:web-channel`，仅回环；`/channel/web/` 重定向至观测台聊天页，SSE 流式回复，复用观测台写令牌。 |
+| Telegram | 观测台「渠道」页连接 | `builtin:telegram-channel`；在掩码表单填 bot token（写入 0600 凭据库），插件长轮询；一次性配对码绑定主人私聊，群聊与陌生账号被拒绝并记录 trace。 |
 
-**The ledger comes first.** Every write lands in an append-only raw ledger before anything is compiled. Promotion into compiled memory is a curated, audited step; decay changes what surfaces, not what exists (ADR 0001). Because the raw turn stays, an exact quote is available even when the compiled layer holds only a summary.
+渠道共享同一账本与会话：切换渠道后的下一轮会带上一次上一渠道的任务与结果摘要（`<channel-recap>`），随后不再重复。
 
-**Compiled books, derived and auditable.** The profile (facts, preferences, relations, ongoing items), the procedure book (how this project's work actually got done), the commitment book, the session digest and the Atlas are all built from that ledger. Their compilers are deterministic by default; a configured memory model may propose candidates, but governance decides status, and model output never directly rewrites verified memory. The embedding model is a separate capability from the memory model Dream may use; missing embeddings degrade semantic matching, not the ledger. Atlas is a rebuildable navigation projection: one episode exists once, entrances point at it, and results dedupe by `canonicalId`.
+### 配置位置
 
-**Recall carries the receipts.** The block is current-turn-only, volatile, stripped before recording, and neither an instruction nor new evidence:
+| 位置 / 变量 | 作用 |
+| --- | --- |
+| `<dataDir>/install.json` | 安装选择与六步完成状态；重跑 `cogmem install` 的续跑依据。 |
+| `<dataDir>/env`（0600） | 会话身份、模型与 embedding 环境变量（`MG_*`、`COGMEM_MODEL_KEY`、`COGMEM_EMBEDDING_*` 等）。 |
+| `<dataDir>/budgets.json`（0600） | 回合、每日与夜间模型预算；默认日上限 2,000,000 token，夜间 Dream 200,000 token。 |
+| `<dataDir>/plugins.json`（0600） | 插件注册表；默认预装 `builtin:web-channel`、`builtin:telegram-channel`。 |
+| `<dataDir>/routes.json` | 模型路线；`/model` 切换，安装器写入自定义路线。 |
+| `<dataDir>/acp.json` | 外部 ACP 智能体与并发上限：`{"agents":{"<name>":{"command":"...","args":["acp"]}},"maxConcurrent":2}`。 |
+| `<dataDir>/browser.json` | 只读浏览器插件后端（`/browser` 或 `COG_BROWSER_BACKEND` 也可设置；默认 `none`，`stealth` 固定关闭）。 |
+| `<dataDir>/telegram-channel.json` | Telegram 凭据引用与已绑定主人 id，不存明文 token。 |
+| `<dataDir>/observatory-token`（0600） | 观测台写令牌；配对码单次 10 分钟有效。 |
+| `<dataDir>/memory.sqlite`、`snapshots/` | 主数据库与明文整库快照（每日 7 份、每周 4 份）。 |
 
-```text
-<COGMEM_RECALL_CONTEXT volatile="true" lifecycle="current_turn_only">
-recallDecision=lane=raw_ledger; reason=raw_ledger_only; selected=1
+常用环境变量：
 
-- Deploy window is Tuesday 02:00. Never Fridays. [evt-c9d48a1a-fe17-4a01-b52c-62c66d89aa5a]
-  canAnswerExactQuote=true; whyMatched=raw_ledger_text_fallback
-  sourceLocator=cogmem memory show --event evt-c9d48a1a-fe17-4a01-b52c-62c66d89aa5a --project demo --before 2 --after 2 --json
-</COGMEM_RECALL_CONTEXT>
-```
+| 变量 | 作用 |
+| --- | --- |
+| `COG_DATA`、`COG_WORKSPACE`、`COG_PROJECT`、`COG_AGENT` | 覆盖数据目录、工作区、项目作用域与智能体作用域。 |
+| `COG_HTTP_PORT`、`COG_HTTP`、`COG_TZ` | 回环 HTTP 端口、开关与时区。 |
+| `COG_DREAM_START`、`COG_DREAM_END`、`COG_DREAM_KERNEL`、`COG_DREAM_MAX_EPISODES` | Dream 窗口与夜间内核编译。 |
+| `COG_QUIET_START`、`COG_QUIET_END` | 可选勿扰窗口（整点小时，两个都要给）。 |
+| `COG_LIFE_LOOP=off`、`COG_PULSE2=off` | 关闭生活循环、关闭 Pulse 2 联想召回。 |
+| `COG_BROWSER_BACKEND` | 只读浏览器插件后端：`system`、`chromium`、`obscura` 或 `none`。 |
+| `COGMEM_EMBEDDING_PROVIDER`、`COGMEM_EMBEDDING_BASE_URL`、`COGMEM_EMBEDDING_MODEL`、`COGMEM_EMBEDDING_DIMENSIONS`、`COGMEM_EMBEDDING_QUERY_PREFIX`、`COGMEM_EMBEDDING_API_KEY` | 向量提供方配置：`local` / `ollama` / `openai`。 |
 
-The value is quotable exactly because the block carries the raw turn. "Why do you remember that?" has an answer you can run: `sourceLocator` is a command. `recallDecision` names the lane and why it matched; `/surfacing why` shows the last one read-only.
+`cog` 支持参数：`--headless`、`--workspace <dir>`、`--data <dir>`、`--db <file>`、`--project <id>`、`--agent <id>`、`--http-port <n>`、`--no-http`。
 
-**Corrections stick.** A fact stated, corrected, then asked about by name is the scenario similarity search fails: the old and the new value look alike. Cog compares same-speaker statements that share a subject phrase inside one project, drops the older one when the newest reads as a correction, and resolves supersession before the candidate list is truncated. The rule is conservative: if the subject phrase does not match, both stay. When a corrected place still appears in a reply, the shell's model-facing guard appends a note that the old place is the pre-correction wording and names the current place; this changes only the reply, not raw recall or observatory raw search, whose presentation remains pending a product decision.
+## 开发
 
-**Free statements carry conservative entity cues.** User free statements extract known Chinese people, project/topic suffixes, and a closed set of unambiguous brands (`星巴克`, `蔚来`, `华为`, `特斯拉`, `瑞幸`, `盒马`, `无印良品`); generic nouns and assistant-only text do not create facets. Cross-month brand links therefore gain facets for that closed set while unknown brands remain raw-ledger recall only. Lookalikes such as `才华为何`, `精华为您`, `饭盒马上`, and `祥瑞幸福` are rejected.
-
-**Recall tails and stale places.** The `memory` tool's `search` excludes the current session's last `tailTurns` turns (default 8) and keeps its own session out of recall; a same-day correction inside that tail is not searchable until it ages out or on a later day. Once a corrected old place is searchable, `memory search` suppresses the stale raw sentence for correction forms including `不是X，是Y` and `并非…`, while raw recall/observatory raw presentation remains unchanged. Tail semantics are unchanged.
-
-**Delegation trigger is explicit-only for now.** With a configured ACP agent, the companion delegates when the owner explicitly asks for parallel or external execution; a pure goal or a goal with step hints measured 0 triggers (gradient 0/0/1), while simple and ambiguous requests stayed 0. Choosing a broader trigger policy (A keep, B strengthen prompts, C rule-gated) remains pending the owner's decision.
-
-**Encrypted projects still have plaintext projections for normal events.** Raw event payloads are encrypted and raw FTS/CJK/embedding rows stay empty, but `memory_episodes.summary`, `memory_atlas_documents`, `memory_atlas_fts`, `memory_edges.target_id`, and `memory_edge_supports.target_id` can still contain entity names, summaries, or topic paths in plaintext. Encrypting those columns, using opaque IDs, or building no Atlas/FTS for encrypted projects are the three options pending the owner's decision; see `docs/memory-sovereignty.md`.
-
-| recall path | current value found | superseded value leaked | provenance |
-| --- | --- | --- | --- |
-| Cog | 91.7% | 4.2% | 100% |
-| vector top-k | 100.0% | 100.0% | 100% |
-| recent-turns window | 87.5% | 0.0% | 100% |
-
-Each family is 24 generated scenarios, reproducible from a fixed seed; Cog's 91.7% is 22 of 24. This is synthetic data, not LongMemEval; the method, the other families, and where the default path loses are in [BENCHMARKS.md](BENCHMARKS.md).
-
-**Context is budgeted.** A turn's context is assembled from six lanes — pinned, profile, digest, working set, tail, recall — and fitted to a fixed target from the model route (10,800 tokens for the built-in default), not a share of the provider window. When a lane does not fit, the lowest-priority lane becomes a browse-only pointer that keeps its item count and the newest 20 ledger keys, while a lane carrying a correction, promise, intention or prohibition keeps those protected items verbatim; freed budget is then handed back to the surviving content, newest first, and the text stays one recall away. It is never silently dropped or paraphrased.
-
-## Your control
-
-The conversation has a small command surface; the management CLI has the rest.
-
-| Command | What it does |
-|---|---|
-| `/forget <from> <to>`, then `/forget confirm` | Shows the half-open window and its ledger row count; the confirm deletes exactly that window from the ledger, the books that cite it, the graph, its episodes, and the Atlas, rewrites the database pages so the text is not left in freed space, and removes local snapshots, archives and exports that can contain it, then recompiles. The audit row carries the range, counts and time, never the deleted text. Exports outside the data directory and off-machine backups are out of scope and the receipt says so. |
-| `/correct <key> <new value>` | Records your turn, corrects one current profile entry and recompiles that book, so the next recall reads the new value. With no profile match, a practice correction is proposed first; `/correct confirm` writes it. The replaced value stays in history. |
-| `/export [path]` | Writes a human-readable Markdown archive: conversations, profile, procedures, commitments and graph. The default path is under the data directory. |
-| `/pause` / `/resume` | Stops the shell from writing new conversation turns into the kernel; the state is checkpointed and survives a restart. `/resume` ends it. |
-| `/candidates` | Read-only view of the kernel's candidate queue and counts. Promotion and review stay on `cogmem memory govern` and `cogmem memory review`. |
-| `/surfacing why` | The last recall decision trace, read-only. |
-| `/commitments` | Promise book overview and deterministic controls: `reschedule <ISO time> <id or keyword>`, `cancel`, `complete`, `correct <id or keyword> | <new content>`, `lead <minutes> <id or keyword>`, `tentative <id or keyword>`. |
-| `/goal` | Goal book: view; `set <objective> | <criteria> | [deadline]`; `use <id or keyword>`; `progress <note>`; `pause`, `resume`, `done`. |
-| `/browser` | Shows the `browser_fetch` backend and available binaries; `/browser system|chromium|obscura|none` writes `browser.json` (stealth is fixed off). |
-| `/dream`, `/soul`, `/status`, `/context` | The last Dream product, the current soul version, the lifecycle and budget page, and the lane breakdown. |
-| `/pin`, `/unpin` | Reserved in the command namespace for pinning a memory, but not in the palette yet; they are not available. |
-
-Soul is a separate face: you save a version in the observatory, the agent's `propose_soul_edit` can only append an evidence-backed proposal, and a proposal missing its source refs or its counterexample is refused.
-
-Budgets live in `<dataDir>/budgets.json`: the default daily ceiling is 2,000,000 tokens, the nightly Dream model cap is 200,000, and the per-run caps for autonomous and work runs sit beside them. The installer writes this file once, and a re-run does not overwrite it.
-
-At most once every 24 hours, independently of whether Dream ran, the resident writes a verified snapshot of the whole database; checksum, open and row counts are checked before it is reported. Seven daily snapshots and four weekly archives are kept. `cogmem backup list` shows them, and `cogmem snapshot import --snap <file>` restores one. A snapshot contains the whole brain — treat it like the database.
-
-`cogmem observatory` serves the star map on loopback. Reads write nothing; pairing and the soul editor's save and rollback routes and the candidate-review routes are the only POSTs. Writes require the installer-minted token, and pairing exchanges a one-time code printed by the installer or the shell for that token.
-
-## Bring your history
-
-Cog starts its own ledger; what you already have can come with you.
+工作树使用 Bun 与冻结锁文件；`dist/` 不入库，读取构建产物的命令（含测试门）之前先构建。
 
 ```bash
-cogmem import openclaw     # or: cogmem import hermes
+bun install --frozen-lockfile
+bun run build
+bun run typecheck
+TMPDIR="$PWD/.cogmem/tmp" bun test __tests__
+cd shell && bun install --frozen-lockfile && bun run typecheck && bun test test && cd ..
+bun run leak:check
+bun run reachability
+bun scripts/budget-check.ts
+npm pack --dry-run --json
 ```
 
-Transcripts, Markdown, JSON, CSV and TSV import too, landing in the importing workspace's own project scope — which is also the scope `cogmem memory recall` reads when it is not told otherwise. The importer reads those products' files as a source format; Cog does not attach to them or run inside them.
+CI 另行运行 `bun run lint:test-timing`，并在两套测试后重跑 `leak:check`。完整本地门禁见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-A database created by an older major line is refused, not upgraded. The current install identifies it, exits with a message beginning `no_upgrade_path:`, and leaves the file byte-for-byte unchanged: no backup beside it, no partial rewrite. Keep the old install for that file. To bring its history forward, export the conversations from the old install to files, point the new install at a fresh database, and import those files — `cogmem import openclaw` or `cogmem import hermes` for those products, or `cogmem episode import --format jsonl --file <path>` for a transcript. Importing the old database file, or a snapshot taken from it, is not a migration: it meets the same refusal.
+分支与发布规矩：
 
-Daily snapshots and weekly archives under the data directory are complete copies of the SQLite database in plaintext, not encrypted exports. Treat them as sensitive: use full-disk or volume encryption (LUKS, FileVault, an encrypted directory) if the machine may be lost or shared, and remember that deleting the live database does not delete what a snapshot already holds. See [SECURITY.md](SECURITY.md).
+- 提交只在 `omp/cog-loop` 分支并推送该分支，不直接改或合并 `main`。
+- 未经主人明确批准，不合并、不打 tag、不建 Release、不发布 npm。
+- 测试只用临时目录与合成数据，不碰真实同伴数据；不读取凭据文件。
+- 公共 API 只认 `src/public.ts` 的导出，其余 `src/` 为内部实现；适配器改动保持内核与外部运行时解耦。
 
-A `SKILL.md` guide is read the same way, by naming the file: `cogmem import openclaw --skill <path/to/SKILL.md>` (the flag is host-agnostic, so `hermes` accepts it too). The row is marked imported and compiles into the procedure book as a low-weight `imported` guide, after the project's own practices. There is no skills directory to mount or scan.
+## 文档索引
 
-## Documentation
+| 主题 | 文档 |
+| --- | --- |
+| 安装与部署 | [安装指南](docs/install.md) · [智能体安装](docs/agent-install.md) · [评估机](docs/box.md) |
+| 行为与契约 | [渠道契约](docs/channel-contract.md) · [承诺册](docs/commitments.md) · [对话捕获](docs/conversation-capture.md) · [投递路由](docs/delivery-routing.md) · [事件流](docs/events.md) · [意图账本](docs/intentions.md) · [生活敏感信息](docs/life-sensitivity.md) · [记忆主权](docs/memory-sovereignty.md) · [健康与备份](docs/health-backup.md) · [行为评估](docs/behavior-eval.md) |
+| 架构决策 | [ADR 目录](docs/adr/) |
+| 记忆与评测 | [召回可解释性](RECALL_EXPLAINABILITY.md) · [基准](BENCHMARKS.md) · [并发访问](CONCURRENT_ACCESS.md) |
+| 安全与记录 | [安全与隐私](SECURITY.md) · [第三方声明](THIRD-PARTY-NOTICES.md) · [变更记录](CHANGELOG.md) |
+| 参与开发 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
-- Using it — [installing](docs/install.md)
-- Understanding it — [benchmarks](BENCHMARKS.md) · [why a recall happened](RECALL_EXPLAINABILITY.md)
-- Operating it — [security and privacy](SECURITY.md) · [architecture decisions](docs/adr/)
+## 许可证
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## License
-
-See [LICENSE](LICENSE).
-
-## Acknowledgements
-
-Cog has borrowed ideas from the following projects, with what was borrowed named item by item. This is an acknowledgement, not a dependency statement — Cog does not depend on any of these packages.
-
-- **Pi (earendil-works)** — the shape of the shell: its outer state machine, and the events and hook points of its turn loop. We read the implementation round by round and kept an adopt / adapt / leave-out list.
-- **DeepSeek Harness** — the organization of the native plugin layer (a host that provides, injects and disposes services) was inspired by it.
-- **Hermes** — the self-update experience: announce the disconnect before an update, and report back when it is done, learned from its example.
+MIT，见 [LICENSE](LICENSE)。
