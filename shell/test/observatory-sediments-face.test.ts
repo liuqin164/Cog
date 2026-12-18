@@ -60,6 +60,20 @@ describe('observatory sediments face integration', () => {
       expect(scriptResponse.status).toBe(200);
       expect(scriptResponse.headers.get('content-type')).toContain('javascript');
       expect(await scriptResponse.text()).toContain('/observatory/sediments');
+
+      const appResponse = await fetch(`${face.baseUrl}/observatory/app.js`);
+      expect(appResponse.status).toBe(200);
+      const appSource = await appResponse.text();
+      const dictionary = (language: 'zh' | 'ja' | 'en') => {
+        const start = appSource.indexOf(`  ${language}: {`);
+        const end = appSource.indexOf('\n  },', start);
+        expect(start).toBeGreaterThan(-1);
+        expect(end).toBeGreaterThan(start);
+        return appSource.slice(start, end);
+      };
+      expect(/slot_sediments:\s*'([^']+)'/u.exec(dictionary('zh'))?.[1]).toBe('沉淀');
+      expect(/slot_sediments:\s*'([^']+)'/u.exec(dictionary('ja'))?.[1]).toBe('沈殿');
+      expect(/slot_sediments:\s*'([^']+)'/u.exec(dictionary('en'))?.[1]).toBe('Conclusions');
     } finally {
       face.stop();
       kernel.close();
