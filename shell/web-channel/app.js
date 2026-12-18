@@ -40,7 +40,7 @@ function onLang(fn) { langHooks.push(fn); fn(); }
 const slot = document.getElementById('view-chat');
 if (slot && !document.getElementById('messages')) {
   slot.innerHTML = `
-    <div class="chat-status"><span id="state">${T('未连接','未接続','Disconnected')}</span><span id="turn-tokens"></span><span id="context-use"></span><span id="assignment"></span></div>
+    <div class="chat-status"><span id="state">${T('未连接','未接続','Disconnected')}</span><span id="stage"></span><span id="turn-tokens"></span><span id="context-use"></span><span id="assignment"></span></div>
     <main id="messages" aria-live="polite"><div class="daymark" id="daymark"></div></main>
     <div id="token-bar" class="hidden">
       <input id="token" type="password" placeholder="${T('8 位配对码','8桁のペアリングコード','8-digit pairing code')}" autocomplete="off" spellcheck="false">
@@ -81,6 +81,7 @@ let failedInbound = 0;
 
 const messages = document.getElementById('messages');
 const state = document.getElementById('state');
+const stage = document.getElementById('stage');
 const tokenBar = document.getElementById('token-bar');
 const tokenInput = document.getElementById('token');
 const tokenModeButton = document.getElementById('token-mode');
@@ -139,6 +140,9 @@ function scroll() {
 
 function showState(label) {
   state.textContent = failedInbound > 0 ? `${label} · ${T('未送达', '未送達', 'Undelivered')} ${failedInbound}` : label;
+}
+function showStage(label) {
+  if (stage) stage.textContent = label || '';
 }
 
 function clock(at) {
@@ -477,7 +481,12 @@ function connect() {
   stream.addEventListener('state', (event) => {
     const payload = JSON.parse(event.data);
     if (typeof payload.failed === 'number') failedInbound = payload.failed;
+    if (String(payload.state ?? '').toUpperCase() !== 'RUNNING') showStage('');
     showState(stateLabel(payload.state));
+  });
+  stream.addEventListener('stage', (event) => {
+    const payload = JSON.parse(event.data);
+    showStage(typeof payload.label === 'string' ? payload.label : '');
   });
   stream.addEventListener('bye', () => {
     state.textContent = T('渠道已停止','チャネル停止','Channel stopped');

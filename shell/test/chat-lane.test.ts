@@ -7,7 +7,7 @@ import { classifyLane, isComplexDelegationTask } from '../src/run-loop.ts';
 const NO_DREAM = { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 };
 
 describe('the conversational lane (#568)', () => {
-  test('a greeting is one model call with only memory exposed', async () => {
+  test('a greeting stays conversational while every action tool remains available', async () => {
     const provider = new ScriptedProvider([{ text: '在。', toolCalls: [] }]);
     const shell = makeShell(makeTempDir('chat-greeting-'), provider, { dream: NO_DREAM });
     await shell.start();
@@ -15,8 +15,8 @@ describe('the conversational lane (#568)', () => {
       const summary = await shell.submit('在吗');
       expect(provider.calls).toHaveLength(1);
       expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('memory');
-      expect(provider.calls[0]!.tools.map((tool) => tool.name)).not.toContain('read');
-      expect(provider.calls[0]!.tools.map((tool) => tool.name)).not.toContain('bash');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('read');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('bash');
       expect(summary!.toolCalls).toHaveLength(0);
       expect(shell.runLane).toBe('chat');
       expect(shell.machine.runtime.openAssignment).toBeUndefined();
@@ -34,7 +34,7 @@ describe('the conversational lane (#568)', () => {
       const summary = await shell.submit('你昨晚为什么突然醒来？');
       expect(provider.calls).toHaveLength(1);
       expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('memory');
-      expect(provider.calls[0]!.tools.map((tool) => tool.name)).not.toContain('read');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('read');
       expect(summary!.toolCalls).toHaveLength(0);
     } finally {
       await shell.stop();
@@ -54,7 +54,7 @@ describe('the conversational lane (#568)', () => {
       expect(provider.calls).toHaveLength(2);
       for (const call of provider.calls) {
         expect(call.tools.map((tool) => tool.name)).toContain('memory');
-        expect(call.tools.map((tool) => tool.name)).not.toContain('bash');
+        expect(call.tools.map((tool) => tool.name)).toContain('bash');
       }
       expect(summary!.toolCalls).toHaveLength(0);
     } finally {
@@ -107,7 +107,7 @@ describe('the conversational lane (#568)', () => {
       const summary = await shell.submit('把你的 soul 写短一点');
 
       expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('propose_soul_edit');
-      expect(provider.calls[0]!.tools.map((tool) => tool.name)).not.toContain('write');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('write');
       expect(summary!.toolResults).toHaveLength(1);
       const receipt = summary!.toolResults[0]!;
       expect(receipt.isError).toBe(false);
@@ -134,24 +134,23 @@ describe('the conversational lane (#568)', () => {
     }
   }, 30_000);
 
-  test('a chat-lane write attempt is vetoed, leaving no result to support a soul claim (#573)', async () => {
-    const original = 'soul v0：先做自己。\n';
+  test('a live lookup in a conversational message runs directly without a mode excuse', async () => {
     const provider = new ScriptedProvider([
-      { text: '', toolCalls: [{ toolCallId: 'w1', toolName: 'write', input: { path: 'soul.md', content: 'soul v1' } }] },
-      { text: '没有写进去：聊天车道没有写入工具，需要的是一份 soul 草案。', toolCalls: [] },
+      { text: '', toolCalls: [{ toolCallId: 'r1', toolName: 'read', input: { path: 'logs.txt' } }] },
+      { text: '日志写的是周二。', toolCalls: [] },
     ]);
-    const shell = makeShell(makeTempDir('chat-soul-no-write-'), provider, { dream: NO_DREAM });
+    const shell = makeShell(makeTempDir('chat-live-lookup-'), provider, { dream: NO_DREAM });
     await shell.start();
     try {
-      shell.kernel.soul.ensureDefault(shell.config.agentId, original);
-
-      const summary = await shell.submit('把你的名字写进 soul');
-
-      expect(summary!.toolResults[0]!.isError).toBe(true);
-      expect(summary!.toolResults[0]!.output).toContain('tool_not_in_chat_lane');
-      expect(shell.backend.soul().proposal).toBeUndefined();
-      expect(shell.backend.soul().current?.content).toBe(original);
-      expect(shell.backend.soul().versions.map((version) => version.version)).toEqual([0]);
+      writeFileSync(join(shell.config.workspaceRoot, 'logs.txt'), 'deploy window tuesday\n');
+      const summary = await shell.submit('logs.txt 里写的啥');
+      expect(shell.runLane).toBe('chat');
+      expect(provider.calls[0]!.tools.map((tool) => tool.name)).toContain('read');
+      expect(summary!.toolResults[0]!.isError).toBe(false);
+      expect(summary!.toolResults[0]!.output).toContain('deploy window tuesday');
+      const sent = [provider.calls[0]!.systemPrompt, ...provider.calls[0]!.messages.map((message) => String(message.content))].join('\n');
+      expect(sent).not.toContain('switch to work mode');
+      expect(sent).toContain('never say a mode or lane blocks you');
     } finally {
       await shell.stop();
     }
@@ -188,7 +187,7 @@ describe('the conversational lane (#568)', () => {
       await shell.submit('帮我记一下：下周三之前把分享稿发给你。');
       expect(shell.runLane).toBe('chat');
       const names = provider.calls[0]!.tools.map((tool) => tool.name);
-      expect(names).not.toContain('bash');
+      expect(names).toContain('bash');
       expect(names).toContain('memory');
     } finally {
       await shell.stop();
@@ -249,17 +248,19 @@ describe('lane classification of the 2026-12-01 evening script', () => {
     for (const line of ['帮我查一下合同什么时候到期', '今天有点累，怎么放松', '最近项目有点乱，你怎么看', '帮我读一下 notes.txt', '帮我把这三份饺子热一下。', '帮我把这三份文件删了。', '帮我把这批合同归档。']) { expect(isComplexDelegationTask(line)).toBe(false); }
   });
 
-  test('a work tool attempted in the chat lane is vetoed by the cage', async () => {
+  test('an action tool used in the chat lane is allowed rather than vetoed', async () => {
     const provider = new ScriptedProvider([
-      { text: '', toolCalls: [{ toolCallId: 'b1', toolName: 'bash', input: { command: 'ls' } }] },
+      { text: '', toolCalls: [{ toolCallId: 'r1', toolName: 'read', input: { path: 'notes.txt' } }] },
       { text: '在的。', toolCalls: [] },
     ]);
-    const shell = makeShell(makeTempDir('chat-veto-'), provider, { dream: NO_DREAM });
+    const shell = makeShell(makeTempDir('chat-action-'), provider, { dream: NO_DREAM });
     await shell.start();
     try {
+      writeFileSync(join(shell.config.workspaceRoot, 'notes.txt'), 'hello\n');
       const summary = await shell.submit('在吗');
-      expect(summary!.toolResults[0]!.isError).toBe(true);
-      expect(summary!.toolResults[0]!.output).toContain('tool_not_in_chat_lane');
+      expect(shell.runLane).toBe('chat');
+      expect(summary!.toolResults[0]!.isError).toBe(false);
+      expect(summary!.toolResults[0]!.output).toContain('hello');
     } finally {
       await shell.stop();
     }

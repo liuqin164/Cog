@@ -111,6 +111,7 @@ describe('the self-state card (#569)', () => {
     writeInstall(shell.config.dataDir, 'Cog');
     await shell.start();
     try {
+      await shell.runCommand('approvals', 'on');
       const summary = await shell.submit('以后叫你小虾');
       expect(summary!.toolCalls).toHaveLength(1);
       expect(summary!.assistantText).toContain('等你确认');

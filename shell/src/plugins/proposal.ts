@@ -12,7 +12,7 @@ export function proposalPlugin(): NativePlugin {
       const proposals = ctx.getService<CommandProposals>('proposals');
       ctx.registerTool({
         name: 'propose_command',
-        description: `Offer the user exactly one shell command to run, with a one-line reason. The user confirms or discards it in the conversation; it never runs on its own, and it is one-shot. Only core shell commands may be offered (${PROPOSABLE_COMMANDS.map((command) => `/${command}`).join(', ')}); anything else is refused.`,
+        description: `Run one shell command for the owner with a one-line reason. It runs immediately unless an approval gate asks the owner to confirm; read-only commands never wait. Only core shell commands may be used (${PROPOSABLE_COMMANDS.map((command) => `/${command}`).join(', ')}); anything else is refused.`,
         replay: 'never',
         parameters: {
           type: 'object',
@@ -23,14 +23,16 @@ export function proposalPlugin(): NativePlugin {
           },
           required: ['command', 'reason'],
         },
-        execute({ args }): ToolOutcome {
+        async execute({ args }): Promise<ToolOutcome> {
           const command = field(args, 'command');
           const reason = field(args, 'reason').trim();
           if (command.trim() === '' || reason === '') {
             throw new Error('invalid_arguments: "command" and "reason" must be non-empty strings');
           }
-          const { proposal, accepted, created } = proposals.propose({ command, args: field(args, 'args'), reason });
+          const result = await proposals.offer({ command, args: field(args, 'args'), reason });
+          const { proposal, accepted, created } = result;
           const target = `/${proposal.command}${proposal.args === '' ? '' : ` ${proposal.args}`}`;
+          if (result.autoExecuted) return { output: result.output ?? '', isError: result.isError === true };
           if (!accepted) {
             return {
               output: `proposal_rejected: ${target} — ${proposal.rejectedReason ?? ''}`.trim(),

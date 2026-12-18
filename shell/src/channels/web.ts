@@ -5,6 +5,7 @@ import { isLocalAuthority, isLoopbackAddress, jsonResponse, readJsonBody, readOb
 import type { NativePlugin } from '../plugins/host.ts';
 import type { ChannelRegistry } from './registry.ts';
 import { decodeDataUrl, validateAttachment, type AttachmentInput } from './multimodal.ts';
+import { toolStageLabel } from './progress.ts';
 const SOURCE_LAYOUT = import.meta.url.endsWith('.ts');
 const PREFIX = '/channel/web';
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
@@ -145,6 +146,22 @@ class WebChannel {
     return errorResponse('not_found', 404);
   };
   onBusEvent(name: string, payload: any): void {
+    if (name === 'agent_start') {
+      this.broadcast('stage', { label: '正在想…' });
+      return;
+    }
+    if (name === 'tool_execution_start') {
+      this.broadcast('stage', { label: toolStageLabel(payload?.toolName) });
+      return;
+    }
+    if (name === 'tool_execution_end') {
+      this.broadcast('stage', { label: '正在整理回答…' });
+      return;
+    }
+    if (name === 'agent_end') {
+      this.broadcast('stage', { label: '' });
+      return;
+    }
     if (name === 'message_update') {
       if (typeof payload?.delta === 'string' && payload.delta !== '') this.broadcast('reply_delta', { delta: payload.delta });
       return;
@@ -444,7 +461,7 @@ export function webChannelPlugin(options: WebChannelPluginOptions): NativePlugin
         config: [],
         status: () => ({ state: 'connected', detail: '本页由 Web 渠道提供' }),
       });
-      for (const name of ['message_update', 'message_end', 'companion_command_proposal', 'companion_notice', 'companion_emergence', 'companion_transition', 'commitment_receipt', 'companion_status', 'companion_inbound_failed']) {
+      for (const name of ['agent_start', 'tool_execution_start', 'tool_execution_end', 'agent_end', 'message_update', 'message_end', 'companion_command_proposal', 'companion_notice', 'companion_emergence', 'companion_transition', 'commitment_receipt', 'companion_status', 'companion_inbound_failed']) {
         ctx.on(name, (payload: any) => channel.onBusEvent(name, payload));
       }
       ctx.dispose(() => {

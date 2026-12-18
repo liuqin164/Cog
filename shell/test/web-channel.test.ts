@@ -513,6 +513,52 @@ describe('web channel plugin (F12)', () => {
     }
   }, 60_000);
 
+  test('the web channel exposes thinking, tool stages, streaming deltas, and the finalized reply', async () => {
+    const dir = makeTempDir('web-channel-stages-');
+    const dataDir = join(dir, 'data');
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(join(dataDir, 'observatory-token'), `${TOKEN}\n`, { mode: 0o600 });
+    writePluginRegistry(dataDir, ['builtin:web-channel']);
+    let call = 0;
+    const provider: ModelProvider = {
+      name: 'staged',
+      model: 'staged/test',
+      async complete(input) {
+        call += 1;
+        if (call === 1) return { text: '', toolCalls: [{ toolCallId: 'c1', toolName: 'read', input: { path: 'notes.txt' } }] };
+        await input.onDelta?.('答');
+        await input.onDelta?.('案');
+        return { text: '答案。', toolCalls: [] };
+      },
+    };
+    const shell = makeShell(dir, provider, {
+      dataDir,
+      dbPath: join(dataDir, 'memory.sqlite'),
+      plugins: ['builtin:web-channel'],
+      dream: NO_DREAM,
+      http: { enabled: true, port: 0, hostname: '127.0.0.1' },
+    });
+    await shell.start();
+    const base = shell.httpUrl!;
+    const reader = (await fetch(`${base}/channel/web/events`)).body!.getReader();
+    const sse = new Sse(reader);
+    try {
+      expect(await (await fetch(`${base}/channel/web/app.js`)).text()).toContain("addEventListener('stage'");
+      writeFileSync(join(shell.config.workspaceRoot, 'notes.txt'), '答案。\n');
+      expect((await post(base, '/channel/web/send', { text: '读一下 notes.txt' })).status).toBe(202);
+      expect((await sse.wait('stage')).label).toBe('正在想…');
+      expect((await sse.wait('stage')).label).toBe('正在看文件…');
+      expect((await sse.wait('stage')).label).toBe('正在整理回答…');
+      expect((await sse.wait('stage')).label).toBe('');
+      const deltas = `${(await sse.wait('reply_delta')).delta}${(await sse.wait('reply_delta')).delta}`;
+      expect(deltas).toBe('答案');
+      expect((await sse.wait('reply_end')).text).toBe('答案。');
+    } finally {
+      await reader.cancel().catch(() => {});
+      await shell.stop();
+    }
+  }, 60_000);
+
   test('a budget pause reaches the web page as one offer with the cap and resume path', async () => {
     const dir = makeTempDir('web-channel-budget-');
     const dataDir = join(dir, 'data');

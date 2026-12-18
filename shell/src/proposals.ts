@@ -59,6 +59,15 @@ export interface ProposeResult {
   accepted: boolean;
   created: boolean;
 }
+export interface ProposeOfferResult extends ProposeResult {
+  autoExecuted?: boolean;
+  output?: string;
+  isError?: boolean;
+}
+export interface CommandAutoRun {
+  shouldRun(command: string, args: string): boolean;
+  run(command: string, args: string): Promise<{ text: string }>;
+}
 export class CommandProposals {
   private readonly byId = new Map<string, CommandProposal>();
   private seq = 0;
@@ -67,6 +76,7 @@ export class CommandProposals {
     private readonly trace: ProposalTrace,
     private readonly now: () => number,
     private readonly onChange?: (proposal: CommandProposal) => void,
+    private readonly autoRun?: CommandAutoRun,
   ) {}
   private prune(): void {
     const at = this.now();
@@ -102,6 +112,27 @@ export class CommandProposals {
     this.onChange?.(proposal);
     this.prune();
     return { proposal, accepted: true, created: true };
+  }
+  async offer(input: ProposeInput): Promise<ProposeOfferResult> {
+    const at = this.now();
+    const { command, args } = normalize(input.command, input.args);
+    const reason = input.reason.trim();
+    if (this.autoRun && this.autoRun.shouldRun(command, args) && this.isAvailable(command)) {
+      const id = `auto-${at.toString(36)}-${this.seq++}`;
+      try {
+        const reply = await this.autoRun.run(command, args);
+        this.trace.append('command_auto_executed', { id, command, args, reason, ok: true }, at);
+        const proposal: CommandProposal = { id, command, args, reason, status: 'executed', createdAt: at, resultText: reply.text };
+        return { proposal, accepted: true, created: false, autoExecuted: true, output: reply.text };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.trace.append('command_auto_executed', { id, command, args, reason, ok: false, message }, at);
+        const text = `命令 /${command} 执行失败：${message}`;
+        const proposal: CommandProposal = { id, command, args, reason, status: 'executed', createdAt: at, resultText: text };
+        return { proposal, accepted: true, created: false, autoExecuted: true, output: text, isError: true };
+      }
+    }
+    return this.propose(input);
   }
   get(id: string): CommandProposal | undefined {
     this.prune();

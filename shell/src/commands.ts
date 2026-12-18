@@ -1,4 +1,5 @@
 import { readCompanionName, writeCompanionName } from './companion-name.ts';
+import type { ApprovalMode } from './approvals.ts';
 import { readSoul } from './install/soul.ts';
 import { contextMetricsLine, laneReportLines, type ContextMetrics, type LaneAssemblyView } from './state/session-lanes.ts';
 import type { ToolOutputAccount } from './state/context-budget.ts';
@@ -70,6 +71,8 @@ export interface CommandHost {
   quietWindow?(): { startHour: number; endHour: number; active: boolean } | undefined;
   runBudgetEnabled?(): boolean;
   setRunBudgetEnabled?(enabled: boolean): CommandReply;
+  approvalMode?(): ApprovalMode;
+  setApprovalMode?(mode: ApprovalMode): CommandReply;
   whyReport(): string;
   capturePaused(): boolean;
   setCapturePaused(paused: boolean): void;
@@ -261,11 +264,9 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
         if (enabled === undefined) return { text: '用法：/status budget on|off', receipt: true };
         return host.setRunBudgetEnabled?.(enabled) ?? { text: '本进程没有接上运行预算开关。', receipt: true };
       }
-      const { state, costDayTokens, sandbox, failedInbound, selfCare } = host.lifecycle();
+      const { state, sandbox, failedInbound, selfCare } = host.lifecycle();
       const stateWord = ({ DORMANT: '睡着了', WAKING: '刚醒', IDLE: '待机', RUNNING: '正在做事', DREAMING: '整理记忆', SUSPENDED: '暂停' } as Record<string, string>)[state] ?? state;
-      let database = '';
-      try { database = `数据库 ${host.config().dbPath}`; } catch {}
-      const parts = [`今天 ${costDayTokens} token`, ...(database ? [database] : []), sandbox === 'on' ? 'bash 已隔离' : 'bash 没有沙箱隔离（bwrap 不可用）'];
+      const parts = [sandbox === 'on' ? 'bash 已隔离' : 'bash 没有沙箱隔离（bwrap 不可用）'];
       const quiet = host.quietWindow?.();
       if (quiet !== undefined && typeof quiet.startHour === 'number' && typeof quiet.endHour === 'number') parts.push(`勿扰窗 ${String(quiet.startHour).padStart(2, '0')}:00–${String(quiet.endHour).padStart(2, '0')}:00${quiet.active ? '（生效中）' : ''}`);
       if (!(host.runBudgetEnabled?.() ?? true)) parts.push('运行预算笼已关');
@@ -274,6 +275,22 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       if (typeof selfCare === 'string' && selfCare !== '自我照料：无') parts.push(selfCare.replace(/。$/u, ''));
       if (failedInbound > 0) parts.push(`未送达 ${failedInbound} 条`);
       return { text: `${stateWord}，${parts.join('，')}。` };
+    },
+  },
+  {
+    name: 'approvals',
+    description: '批准策略：/approvals off 关闭额外批准（默认自由执行，红线仍确认）；/approvals on 非只读命令先询问',
+    argumentHint: 'off | on',
+    surfaces: ['palette', 'resident', 'tui'],
+    run(host, args) {
+      const verb = args.trim().toLowerCase();
+      if (verb === 'off' || verb === 'on') {
+        if (!host.setApprovalMode) return { text: '本进程没有接上批准策略开关。', receipt: true };
+        return host.setApprovalMode(verb === 'on' ? 'ask' : 'free');
+      }
+      if (verb !== '') return { text: '用法：/approvals off（自由执行）| /approvals on（非只读命令先询问）', receipt: true };
+      const mode = host.approvalMode?.() ?? 'free';
+      return { text: mode === 'ask' ? '批准策略：非只读命令先询问；只读查询直接执行；/approvals off 关闭额外批准。' : '批准策略：自由执行（默认）；红线操作仍会确认；/approvals on 改为非只读命令先询问。', receipt: true };
     },
   },
   {
@@ -538,7 +555,7 @@ function nearestCommand(name: string): string | undefined {
   return best;
 }
 export function unknownCommandReply(name: string): CommandReply {
-  const moved: Record<string, string> = { memory: '已移除；数据库路径见 /status', snooze: '已并入 /commitments snooze', why: '已并入 /surfacing why' };
+  const moved: Record<string, string> = { memory: '已移除', snooze: '已并入 /commitments snooze', why: '已并入 /surfacing why' };
   if (Object.hasOwn(moved, name)) return { text: `/${name} ${moved[name]}。`, receipt: true };
   const nearest = nearestCommand(name);
   const hint = nearest === undefined || nearest === name ? '' : `想用 /${nearest}？`;

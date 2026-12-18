@@ -48,6 +48,7 @@ describe('an agent-offered command is an executable element, not a message', () 
     const events = recordEvents(shell.host.bus, ['companion_command_proposal']);
     await shell.start();
     try {
+      await shell.runCommand('approvals', 'on');
       await shell.submit('我累了');
 
       // The offer exists, is pending, and has not run anything.
@@ -100,6 +101,7 @@ describe('an agent-offered command is an executable element, not a message', () 
     const shell = makeShell(dir, offering('pause', '随便提一句'), { dream: NO_DREAM });
     await shell.start();
     try {
+      await shell.runCommand('approvals', 'on');
       await shell.submit('好');
       const id = shell.currentProposals()[0].id;
       const discarded = shell.discardProposal(id);
@@ -134,6 +136,7 @@ describe('a duplicate offer is reused and a delivered result is remembered', () 
     const shell = makeShell(dir, provider, { dream: NO_DREAM });
     await shell.start();
     try {
+      await shell.runCommand('approvals', 'on');
       await shell.submit('我累了');
       const pending = shell.currentProposals();
       expect(pending).toHaveLength(1);
@@ -152,15 +155,15 @@ describe('a duplicate offer is reused and a delivered result is remembered', () 
   test('a confirmed command result is the companion’s own turn and reaches the next request', async () => {
     const dir = makeTempDir();
     const provider = new ScriptedProvider([
-      { text: '', toolCalls: [{ toolCallId: 'help-1', toolName: 'propose_command', input: { command: 'help', args: '', reason: '给你看用法' } }] },
-      { text: '递给你了，等你确认。', toolCalls: [] },
+      { text: '我把用法递给你。', toolCalls: [] },
       { text: '刚才那份用法我看到了。', toolCalls: [] },
     ]);
     const shell = makeShell(dir, provider, { dream: NO_DREAM });
     await shell.start();
     try {
       await shell.submit('怎么用？');
-      const confirmed = await shell.confirmProposal(shell.currentProposals()[0]!.id);
+      const proposal = shell.proposals.propose({ command: 'help', args: '', reason: '给你看用法' });
+      const confirmed = await shell.confirmProposal(proposal.proposal.id);
       expect(confirmed.ok).toBe(true);
       const delivered = confirmed.reply?.text ?? '';
       expect(delivered).toContain('Enter 发送');
@@ -289,6 +292,7 @@ describe('the proposal whitelist is explicit', () => {
     const events = recordEvents(shell.host.bus, ['companion_command_proposal']);
     await shell.start();
     try {
+      await shell.runCommand('approvals', 'on');
       for (const [index, [command, args]] of probes.entries()) {
         await shell.submit('试一下');
         const rejected = traceKinds(shell, 'command_proposal_rejected').at(-1) ?? {};
@@ -394,6 +398,7 @@ describe('the user answer crosses the control socket', () => {
     const shell = makeShell(dir, offering('pause', '跨进程确认'), { dream: NO_DREAM, attach: { enabled: true } });
     await shell.start();
     try {
+      await shell.runCommand('approvals', 'on');
       await shell.submit('我累了');
       const id = shell.currentProposals()[0].id;
       const client = new AttachClient();
@@ -478,6 +483,7 @@ describe('natural confirmation of pending proposals', () => {
     const shell = makeShell(dir, offering('pause', '你刚说今天很累'), { dream: NO_DREAM });
     await shell.start();
     try {
+      await shell.runCommand('approvals', 'on');
       await shell.submit('我累了');
       expect(shell.currentProposals()).toHaveLength(1);
       const confirmed = await shell.submit('确认');
@@ -487,6 +493,7 @@ describe('natural confirmation of pending proposals', () => {
 
       const shell2 = makeShell(makeTempDir(), offering('pause', '再试一次'), { dream: NO_DREAM });
       await shell2.start();
+      await shell2.runCommand('approvals', 'on');
       await shell2.submit('我累了');
       const cancelled = await shell2.submit('算了');
       expect(cancelled?.assistantText).toContain('已作废');
@@ -523,6 +530,7 @@ describe('natural confirmation variants', () => {
     const shell = makeShell(makeTempDir(), offering('pause', '测试'), { dream: NO_DREAM });
     await shell.start();
     try {
+      await shell.runCommand('approvals', 'on');
       await shell.submit('我累了');
       const rejected = await shell.submit('不要确认');
       expect(rejected?.assistantText).not.toContain('已暂停捕获');

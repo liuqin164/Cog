@@ -5,6 +5,7 @@ import { localDateFor } from 'cogmem';
 import { readPluginRegistry } from './plugins/registry.ts';
 import { DEFAULT_MAX_IDLE_TURNS } from './state/agent-loop.ts';
 import { normalizeCompanionName } from './companion-name.ts';
+import { readApprovalMode, type ApprovalMode } from './approvals.ts';
 import {
   EMBEDDING_DIMENSIONS,
   EMBEDDING_MODEL,
@@ -63,6 +64,7 @@ export interface ShellConfig {
   receipts: boolean;
   embedding: EmbeddingConfig;
   attach: { enabled: boolean; socketPath?: string };
+  approvalMode: ApprovalMode;
 }
 function env(name: string): string | undefined {
   const value = process.env[name];
@@ -271,5 +273,6 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
       enabled: envBool('COG_ATTACH', false),
       socketPath: env('COG_ATTACH_SOCKET'),
     },
+    approvalMode: overrides.approvalMode ?? readApprovalMode(dataDir),
   };
 }

@@ -9,7 +9,6 @@ const MAX_ASSIGNMENT_FINDINGS = 600;
 const RESUME_BACKOFF_BASE_MS = 5 * 60_000;
 const RESUME_BACKOFF_CAP_MS = 6 * 60 * 60_000;
 const MAX_FAILED_INBOUND = 20;
-const CHAT_TOOLS = ['memory', 'propose_command', 'propose_soul_edit', 'ask_user'] as const;
 const CHAT_MEMORY_CAP = 3;
 export type RunLane = 'chat' | 'work';
 type ExitClass = 'normal' | 'budget' | 'idle' | 'error' | 'kill' | 'suspension';
@@ -182,8 +181,8 @@ export class RunLoop {
     onRunStart?.(runId);
     const origin = trigger === 'emergence_due' ? 'emergence' : 'user';
     this.shell.currentChannel = trigger === 'emergence_due' ? '' : channel ?? this.shell.currentChannel; const tier = this.budgetTier(trigger); this.shell.runTier = tier; this.shell.runLane = lane;
-    this.shell.trace.append('run_lane', { runId, lane, tools: lane === 'chat' ? [...CHAT_TOOLS] : null }); this.shell.currentRunUserText = text; this.shell.contextLanes.recordRepeatedStyleDirective(text);
-    this.shell.cage!.beginRun(runId, tier, tier === 'work' ? (grant ?? this.shell.machine.runtime.openAssignment?.grant) : undefined, lane === 'chat' ? { tools: CHAT_TOOLS, maxMemoryReads: CHAT_MEMORY_CAP } : undefined);
+    this.shell.trace.append('run_lane', { runId, lane, tools: null }); this.shell.currentRunUserText = text; this.shell.contextLanes.recordRepeatedStyleDirective(text);
+    this.shell.cage!.beginRun(runId, tier, tier === 'work' ? (grant ?? this.shell.machine.runtime.openAssignment?.grant) : undefined, lane === 'chat' ? { maxMemoryReads: CHAT_MEMORY_CAP } : undefined);
     const deferredAssignment = (this.detachedAssignmentId !== undefined && this.detachedAssignmentId === this.shell.machine.runtime.openAssignment?.id) || (trigger === 'emergence_due' && tier === 'autonomous' && this.shell.machine.runtime.openAssignment !== undefined);
     this.shell.hideAssignmentContext = lane === 'chat' || deferredAssignment;
     if (deferredAssignment) { const assignment = this.shell.machine.runtime.openAssignment!; this.shell.trace.append('assignment_resume_deferred', { assignmentId: assignment.id, attempts: assignment.attempts ?? 0, nextResumeAt: assignment.nextResumeAt ?? null, now: this.shell.now() }); }
@@ -200,7 +199,6 @@ export class RunLoop {
           userText: text,
           origin,
           ...(sourceRefs === undefined ? {} : { sourceRefs }),
-          ...(lane === 'chat' ? { allowedTools: CHAT_TOOLS } : {}),
           ...(delegateHint ? { delegateHint: true } : {}),
         });
       } finally {

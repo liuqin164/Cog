@@ -9,6 +9,7 @@ import type { TraceLog } from '../trace.ts';
 import type { ChannelRegistry } from './registry.ts';
 import type { AttachmentInput } from './multimodal.ts';
 import { transcribeAudio } from './asr.ts';
+import { toolStageLabel } from './progress.ts';
 export interface TelegramShell {
   submit(text: string, channel?: string, onRunStart?: (runId: string) => void): Promise<unknown>; submitWithAttachments?(text: string, attachments: AttachmentInput[], channel?: string, onRunStart?: (runId: string) => void): Promise<unknown>;
   runCommand(name: string, args?: string): Promise<{ text: string }>;
@@ -62,11 +63,30 @@ interface TelegramUpdate {
   message?: TelegramMessage;
   callback_query?: TelegramCallbackQuery;
 }
+interface LiveMessage {
+  runId: string;
+  chatId: string;
+  messageId?: number;
+  ready: Promise<void>;
+  desired: string;
+  stages: string[];
+  sent?: string;
+  lastEditAt: number;
+  force: boolean;
+  pumping: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  wake?: () => void;
+  closed: boolean;
+  chain: Promise<void>;
+}
 const DEFAULT_API_BASE = 'https://api.telegram.org';
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const POLL_FAILURE_LIMIT = 3;
-const DRAFT_THROTTLE_MS = 1_000;
-const MESSAGE_EFFECT_COMPLETE = '5104841245755180586';
+const EDIT_THROTTLE_MS = 1_000;
+const TYPING_INTERVAL_MS = 3_000;
+const MAX_MESSAGE_TEXT = 4_096;
+const THINKING_TEXT = '正在想…';
+const FINALIZING_TEXT = '正在整理回答…';
 function field(value: unknown): string | undefined {
   const result = typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
   return result === '' ? undefined : result;
@@ -113,17 +133,20 @@ class TelegramApi {
   async getUpdates(offset: number, signal: AbortSignal): Promise<TelegramUpdate[]> {
     return await this.call('getUpdates', { offset, timeout: 30, allowed_updates: ['message', 'callback_query'] }, signal) as TelegramUpdate[];
   }
-  async sendMessage(chatId: string, text: string, replyMarkup?: unknown, effectId?: string): Promise<void> {
-    await this.call('sendMessage', { chat_id: chatId, text, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }), ...(effectId === undefined ? {} : { message_effect_id: effectId }) });
+  async sendMessage(chatId: string, text: string, replyMarkup?: unknown, effectId?: string): Promise<unknown> {
+    return await this.call('sendMessage', { chat_id: chatId, text, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }), ...(effectId === undefined ? {} : { message_effect_id: effectId }) });
   }
-  async sendRichMessage(chatId: string, markdown: string, replyMarkup?: unknown, effectId?: string): Promise<void> {
-    await this.call('sendRichMessage', { chat_id: chatId, rich_message: { markdown }, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }), ...(effectId === undefined ? {} : { message_effect_id: effectId }) });
+  async sendRichMessage(chatId: string, markdown: string, replyMarkup?: unknown, effectId?: string): Promise<unknown> {
+    return await this.call('sendRichMessage', { chat_id: chatId, rich_message: { markdown }, ...(replyMarkup === undefined ? {} : { reply_markup: replyMarkup }), ...(effectId === undefined ? {} : { message_effect_id: effectId }) });
   }
-  async sendRichMessageDraft(chatId: string, draftId: number, markdown: string): Promise<void> {
-    await this.call('sendRichMessageDraft', { chat_id: chatId, draft_id: draftId, rich_message: { markdown } });
+  async editMessageText(chatId: string, messageId: number, text: string): Promise<void> {
+    await this.call('editMessageText', { chat_id: chatId, message_id: messageId, text });
   }
-  async sendMessageDraft(chatId: string, draftId: number, text: string): Promise<void> {
-    await this.call('sendMessageDraft', { chat_id: chatId, draft_id: draftId, text });
+  async sendChatAction(chatId: string, action = 'typing'): Promise<void> {
+    await this.call('sendChatAction', { chat_id: chatId, action });
+  }
+  async deleteMessage(chatId: string, messageId: number): Promise<void> {
+    await this.call('deleteMessage', { chat_id: chatId, message_id: messageId });
   }
   async answerCallbackQuery(id: string, text: string): Promise<void> {
     await this.call('answerCallbackQuery', { callback_query_id: id, text });
@@ -142,8 +165,9 @@ export class TelegramChannel {
   private offset = 0;
   private replyRuns = new Set<string>();
   private runChats = new Map<string, string>();
-  private draft?: { runId: string; chatId: string; id: number; text: string; sent?: string; rich: boolean; timer?: ReturnType<typeof setTimeout> };
-  private draftId = 0; private draftSend: Promise<void> = Promise.resolve();
+  private live?: LiveMessage;
+  private typingChat?: string;
+  private typingTimer?: ReturnType<typeof setInterval>;
   private failures = 0;
   private lastError?: string;
   constructor(
@@ -173,7 +197,8 @@ export class TelegramChannel {
   stop(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.discardDraft();
+    this.discardLive();
+    this.stopTyping();
     this.stopPolling();
     this.setOffline();
   }
@@ -199,7 +224,8 @@ export class TelegramChannel {
     this.session = undefined;
     this.replyRuns.clear();
     this.runChats.clear();
-    this.discardDraft();
+    this.discardLive();
+    this.stopTyping();
     this.config = { apiBase: this.config.apiBase, credential };
     this.persist();
     this.state = 'pairing';
@@ -217,7 +243,8 @@ export class TelegramChannel {
     this.session = undefined;
     this.replyRuns.clear();
     this.runChats.clear();
-    this.discardDraft();
+    this.discardLive();
+    this.stopTyping();
     this.pairingCode = undefined;
     this.pairingExpiresAt = 0;
     this.state = 'disconnected';
@@ -232,27 +259,42 @@ export class TelegramChannel {
     if (name === 'agent_start') {
       const runId = ctx?.runId;
       const chatId = typeof runId === 'string' ? this.runChats.get(runId) : undefined;
-      if (typeof runId === 'string' && chatId) this.startDraft(runId, chatId);
+      if (typeof runId === 'string' && chatId) {
+        this.startTyping(chatId);
+        this.openLive(runId, chatId);
+      }
+      return;
+    }
+    if (name === 'tool_execution_start') {
+      const runId = ctx?.runId;
+      if (typeof runId === 'string') this.setLiveStage(runId, toolStageLabel(payload?.toolName));
+      return;
+    }
+    if (name === 'tool_execution_end') {
+      const runId = ctx?.runId;
+      if (typeof runId === 'string') this.setLiveStage(runId, FINALIZING_TEXT);
       return;
     }
     if (name === 'message_update') {
       const runId = ctx?.runId;
       const text = payload?.message?.content;
-      if (typeof runId === 'string' && payload?.message?.role === 'assistant' && typeof text === 'string') this.updateDraft(runId, text);
+      if (typeof runId === 'string' && payload?.message?.role === 'assistant' && typeof text === 'string' && text !== '') this.updateLiveBody(runId, text);
       return;
     }
     if (name === 'agent_end') {
       const runId = ctx?.runId;
-      if (runId !== undefined) this.runChats.delete(runId);
-      this.discardDraft(runId);
-      if (typeof runId !== 'string' || !this.replyRuns.delete(runId)) return;
-      const summary = payload?.summary;
-      const text = summary?.lastAssistantText;
-      if (typeof text === 'string' && text !== '') void this.draftSend.then(() => this.send(text, undefined, summary?.stopReason === 'run_complete' && summary.toolCalls?.length ? MESSAGE_EFFECT_COMPLETE : undefined));
+      if (runId !== undefined) {
+        const chatId = this.runChats.get(runId);
+        this.runChats.delete(runId);
+        if (chatId) this.stopTypingIfIdle(chatId);
+      }
+      if (typeof runId === 'string') this.replyRuns.delete(runId);
+      if (typeof runId === 'string') this.finishLive(runId, payload?.summary);
       return;
     }
     if (name === 'companion_inbound_failed') {
       if (payload?.channel !== this.session?.channelId || typeof payload?.id !== 'string') return;
+      this.stopTypingIfIdle(undefined);
       const reason = typeof payload.error === 'string' && payload.error !== '' ? `原因：${payload.error.slice(0, 200)}` : '';
       void this.send(`模型线路故障，这句我没回答。${reason}`, { inline_keyboard: [[{ text: '重发', callback_data: `resend:${payload.id}` }]] });
       return;
@@ -264,49 +306,175 @@ export class TelegramChannel {
     if (name === 'companion_notice' && typeof payload?.text === 'string' && payload.text !== '') return void this.send(payload.text);
     if (name === 'companion_emergence') void this.onEmergence(payload);
   }
-  private startDraft(runId: string, chatId: string): void {
-    this.discardDraft();
+  private startTyping(chatId: string): void {
     if (this.disposed || this.state !== 'connected') return;
-    const draft = { runId, chatId, id: ++this.draftId, text: '', rich: true } as NonNullable<TelegramChannel['draft']>;
-    this.draft = draft;
-    this.flushDraft(draft);
+    if (this.typingChat !== chatId) {
+      this.stopTyping();
+      this.typingChat = chatId;
+    }
+    if (this.typingTimer) return;
+    this.sendTyping();
+    this.typingTimer = setInterval(() => this.sendTyping(), TYPING_INTERVAL_MS);
+    this.typingTimer.unref?.();
   }
-  private updateDraft(runId: string, text: string): void {
-    const draft = this.draft;
-    if (!draft || draft.runId !== runId) return;
-    draft.text = text.slice(0, 4_096);
-    if (draft.timer || draft.sent === draft.text) return;
-    draft.timer = setTimeout(() => this.flushDraft(draft), DRAFT_THROTTLE_MS);
-    draft.timer.unref?.();
+  private sendTyping(): void {
+    const chatId = this.typingChat;
+    if (!chatId) return;
+    void this.api.sendChatAction(chatId, 'typing').catch((error) => {
+      this.options.trace.append('telegram_typing_failed', { message: error instanceof Error ? error.message : String(error) });
+    });
   }
-  private flushDraft(draft: NonNullable<TelegramChannel['draft']>): void {
-    if (draft.timer) clearTimeout(draft.timer);
-    draft.timer = undefined;
-    if (this.draft !== draft || draft.sent === draft.text) return;
-    const text = draft.text;
-    draft.sent = text;
-    this.draftSend = this.draftSend.then(async () => {
+  private stopTyping(chatId?: string): void {
+    if (chatId && this.typingChat !== chatId) return;
+    if (this.typingTimer) clearInterval(this.typingTimer);
+    this.typingTimer = undefined;
+    this.typingChat = undefined;
+  }
+  private stopTypingIfIdle(chatId: string | undefined): void {
+    if (chatId && [...this.runChats.values()].includes(chatId)) return;
+    if (this.runChats.size > 0) return;
+    this.stopTyping();
+  }
+  private openLive(runId: string, chatId: string): void {
+    this.discardLive();
+    if (this.disposed || this.state !== 'connected') return;
+    const live: LiveMessage = {
+      runId, chatId, desired: THINKING_TEXT, stages: [], lastEditAt: 0, force: true, pumping: false, closed: false, chain: Promise.resolve(),
+      ready: Promise.resolve(),
+    };
+    this.live = live;
+    live.ready = (async () => {
       try {
-        if (draft.rich) {
+        const sent = await this.api.sendMessage(chatId, THINKING_TEXT);
+        const id = sent && typeof sent === 'object' && 'message_id' in sent ? sent.message_id : undefined;
+        live.messageId = typeof id === 'number' ? id : 1;
+        live.sent = THINKING_TEXT;
+        live.lastEditAt = 0;
+      } catch (error) {
+        live.closed = true;
+        this.options.trace.append('telegram_status_failed', { message: error instanceof Error ? error.message : String(error) });
+      }
+    })();
+  }
+  private setLiveStage(runId: string, text: string): void {
+    const live = this.live;
+    if (!live || live.runId !== runId) return;
+    live.stages.push(text);
+    live.desired = text;
+    this.wakeLive(live);
+    this.startLivePump(live);
+  }
+  private updateLiveBody(runId: string, text: string): void {
+    const live = this.live;
+    if (!live || live.runId !== runId) return;
+    live.desired = text.slice(0, MAX_MESSAGE_TEXT);
+    this.startLivePump(live);
+  }
+  private scheduleLiveEdit(live: LiveMessage, text: string, force = false): void {
+    if (live.closed) return;
+    live.desired = text.slice(0, MAX_MESSAGE_TEXT);
+    if (force) {
+      live.force = true;
+      this.wakeLive(live);
+    }
+    this.startLivePump(live);
+  }
+  private wakeLive(live: LiveMessage): void {
+    clearTimeout(live.timer);
+    live.timer = undefined;
+    const wake = live.wake;
+    live.wake = undefined;
+    wake?.();
+  }
+  private startLivePump(live: LiveMessage): void {
+    if (live.closed || live.pumping) return;
+    live.pumping = true;
+    live.chain = live.chain.then(async () => {
+      try {
+        await live.ready;
+        if (live.messageId === undefined) return;
+        while (!live.closed) {
+          if (live.stages.length === 0 && !live.force && live.desired === live.sent) break;
+          const wait = Math.max(0, EDIT_THROTTLE_MS - (Date.now() - live.lastEditAt));
+          if (wait > 0) {
+            await new Promise<void>((resolve) => {
+              live.wake = resolve;
+              live.timer = setTimeout(() => {
+                live.timer = undefined;
+                live.wake = undefined;
+                resolve();
+              }, wait);
+              live.timer.unref?.();
+            });
+            continue;
+          }
+          let next: string;
+          if (live.stages.length > 0) {
+            next = live.stages.shift()!;
+          } else {
+            live.force = false;
+            next = live.desired;
+          }
+          if (next === live.sent) continue;
+          live.sent = next;
+          live.lastEditAt = Date.now();
           try {
-            await this.api.sendRichMessageDraft(draft.chatId, draft.id, text);
-            return;
+            await this.api.editMessageText(live.chatId, live.messageId!, next);
           } catch (error) {
-            draft.rich = false;
-            this.options.trace.append('telegram_rich_draft_fallback', { message: error instanceof Error ? error.message : String(error) });
+            this.options.trace.append('telegram_edit_failed', { message: error instanceof Error ? error.message : String(error) });
           }
         }
-        await this.api.sendMessageDraft(draft.chatId, draft.id, text);
-      } catch (error) {
-        this.options.trace.append('telegram_draft_failed', { message: error instanceof Error ? error.message : String(error) });
+      } finally {
+        live.pumping = false;
       }
     });
   }
-  private discardDraft(runId?: string): void {
-    const draft = this.draft;
-    if (!draft || (runId !== undefined && draft.runId !== runId)) return;
-    if (draft.timer) clearTimeout(draft.timer);
-    this.draft = undefined;
+  private finishLive(runId: string, summary: any): void {
+    const live = this.live;
+    if (!live || live.runId !== runId) return;
+    this.live = undefined;
+    this.wakeLive(live);
+    const failed = summary?.stopReason === 'run_error' || summary?.stopReason === 'run_aborted';
+    const text = typeof summary?.lastAssistantText === 'string' ? summary.lastAssistantText : typeof summary?.assistantText === 'string' ? summary.assistantText : '';
+    if (failed || text.trim() === '') {
+      live.closed = true;
+      void live.ready.then(async () => {
+        if (live.messageId === undefined) return;
+        try {
+          await this.api.deleteMessage(live.chatId, live.messageId);
+        } catch (error) {
+          this.options.trace.append('telegram_status_delete_failed', { message: error instanceof Error ? error.message : String(error) });
+        }
+      });
+      return;
+    }
+    if (text.length > MAX_MESSAGE_TEXT) {
+      live.closed = true;
+      void live.ready.then(async () => {
+        if (live.messageId !== undefined) {
+          try { await this.api.deleteMessage(live.chatId, live.messageId); } catch {}
+        }
+        await this.send(text);
+      });
+      return;
+    }
+    void live.ready.then(() => {
+      if (live.messageId === undefined) {
+        void this.send(text);
+        return;
+      }
+      this.scheduleLiveEdit(live, text, true);
+      void live.chain.then(() => {
+        live.closed = true;
+      });
+    });
+  }
+  private discardLive(): void {
+    const live = this.live;
+    if (!live) return;
+    live.closed = true;
+    this.wakeLive(live);
+    this.live = undefined;
   }
   private token(): string {
     if (!this.config.credential) throw new Error('telegram_credential_missing');
@@ -415,23 +583,33 @@ export class TelegramChannel {
     }
     this.options.contract.presence(this.session, { reachability: 'online', ownerActivity: 'active' });
     const [name = '', ...rest] = ingress.text.startsWith('/') ? ingress.text.slice(1).split(/\s+/u) : [];
-    if (coreCommandFor(name, 'resident')) return void this.send((await this.options.shell.runCommand(name, rest.join(' '))).text);
+    if (coreCommandFor(name, 'resident')) {
+      this.startTyping(chatId);
+      try {
+        await this.send((await this.options.shell.runCommand(name, rest.join(' '))).text);
+      } finally {
+        this.stopTypingIfIdle(chatId);
+      }
+      return;
+    }
     this.submitText(ingress.text, this.session.channelId, chatId);
   }
   private async handleVoice(message: TelegramMessage, accountId: string, chatId: string): Promise<void> { const voice = message.voice; const size = voice?.file_size ?? 0; if (!voice?.file_id || size <= 0) { this.options.trace.append('telegram_voice_empty', { chatId }); await this.send('这段语音是空的或无法读取，我听不了。请重新发一段语音，或者把内容打成文字发给我。'); return; } const mime = voice.mime_type ?? 'audio/ogg'; try { const file = await this.api.getFile(voice.file_id); if (!file.file_path) throw new Error('telegram_getfile_no_path'); const bytes = await this.api.downloadFile(file.file_path); if (bytes.length === 0) throw new Error('empty_voice'); const ref = `attachment:${createHash('sha256').update(bytes).digest('hex').slice(0, 24)}`; const seenDb = (this.options.shell as unknown as { kernel?: { eventStore: { getDatabase(): { query(sql: string): { get(...args: unknown[]): unknown } } } } }).kernel?.eventStore.getDatabase(); const seenProject = (this.options.shell as unknown as { config?: { projectId?: string } }).config?.projectId ?? ''; if (seenProject && seenDb?.query("SELECT 1 AS hit FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user' AND payload_json LIKE ? AND payload_json NOT LIKE '%转写失败%' LIMIT 1").get(seenProject, `%${ref}%`)) { this.options.trace.append('telegram_voice_duplicate', { chatId, ref, bytes: bytes.length }); await this.send('这条语音和之前那条相同，已经记过了，不重复入账。'); return; } let transcript = ''; let failure = ''; try { transcript = await transcribeAudio(bytes, mime, (state) => this.options.trace.append('telegram_voice_pregate', { chatId, state })); if (!transcript.trim()) throw new Error('asr_empty'); } catch (error) { failure = error instanceof Error ? error.message : String(error); } const failed = failure !== ''; const text = failed ? `（收到一条语音消息，但转写失败：${failure}。我没有听清内容，不会编造）` : transcript.trim(); this.options.trace.append(failed ? 'telegram_voice_transcription_failed' : 'telegram_voice_transcribed', { chatId, bytes: bytes.length, ...(failed ? { reason: failure } : { chars: text.length }) }); let ingress: { role?: string; text?: string }; try { ingress = this.options.contract.ingest(this.session!, { accountId, text, at: this.options.clock.now() }); } catch (error) { this.options.trace.append('telegram_ingress_failed', { message: error instanceof Error ? error.message : String(error) }); return; } if (ingress.role !== 'owner' || !ingress.text) return; this.options.contract.presence(this.session!, { reachability: 'online', ownerActivity: 'active' }); this.submitAttachments(ingress.text, [{ kind: 'voice', mime, bytes, ...(failed ? {} : { transcript: text }) }], this.session!.channelId, chatId); if (failed) await this.send('这段语音转写失败了，保留了语音引用，但不知道内容，不会编造。请重发语音或把内容打成文字发给我。'); } catch (error) { this.options.trace.append('telegram_voice_failed', { chatId, message: error instanceof Error ? error.message : String(error) }); await this.send('这段语音我下载不了或读取失败，没有记入，也不会编造内容。请重发语音或把内容打成文字发给我。'); } }
   private async handlePhoto(message: TelegramMessage, accountId: string, chatId: string): Promise<void> { const photos = message.photo ?? []; const pick = photos[photos.length - 1]; if (!pick?.file_id) return; try { const file = await this.api.getFile(pick.file_id); if (!file.file_path) throw new Error('telegram_getfile_no_path'); const bytes = await this.api.downloadFile(file.file_path); const caption = (message.caption ?? '').trim() || '请看我发的这张图片'; let ingress: { role?: string; text?: string }; try { ingress = this.options.contract.ingest(this.session!, { accountId, text: caption, at: this.options.clock.now() }); } catch (error) { this.options.trace.append('telegram_ingress_failed', { message: error instanceof Error ? error.message : String(error) }); return; } if (ingress.role !== 'owner' || !ingress.text) return; this.options.contract.presence(this.session!, { reachability: 'online', ownerActivity: 'active' }); this.submitAttachments(ingress.text, [{ kind: 'image', mime: 'image/jpeg', bytes }], this.session!.channelId, chatId); } catch (error) { this.options.trace.append('telegram_photo_failed', { chatId, message: error instanceof Error ? error.message : String(error) }); await this.send('这张图片无法读取或已损坏，我没有记入。'); } }
-  private submitAttachments(text: string, attachments: AttachmentInput[], channelId: string, chatId: string): void { if (!this.options.shell.submitWithAttachments) { void this.send('当前渠道不支持图片附件。'); return; } let runId: string | undefined; void this.options.shell.submitWithAttachments(text, attachments, channelId, (started) => { runId = started; this.replyRuns.add(started); this.runChats.set(started, chatId); }).catch((error) => { if (runId) { this.replyRuns.delete(runId); this.runChats.delete(runId); } const message = error instanceof Error ? error.message : String(error); this.options.trace.append('telegram_attachment_rejected', { chatId, message }); void this.send('这张图片无法识别、格式不支持或已损坏，我没有记入。请重新选择图片再发。'); }); }
+  private submitAttachments(text: string, attachments: AttachmentInput[], channelId: string, chatId: string): void { if (!this.options.shell.submitWithAttachments) { void this.send('当前渠道不支持图片附件。'); return; } this.startTyping(chatId); let runId: string | undefined; void this.options.shell.submitWithAttachments(text, attachments, channelId, (started) => { runId = started; this.replyRuns.add(started); this.runChats.set(started, chatId); }).then(() => this.stopTypingIfIdle(chatId), (error) => { if (runId) { this.replyRuns.delete(runId); this.runChats.delete(runId); } this.stopTypingIfIdle(chatId); const message = error instanceof Error ? error.message : String(error); this.options.trace.append('telegram_attachment_rejected', { chatId, message }); void this.send('这张图片无法识别、格式不支持或已损坏，我没有记入。请重新选择图片再发。'); }); }
   private submitText(text: string, channelId: string, chatId: string): void {
+    this.startTyping(chatId);
     let runId: string | undefined;
     void this.options.shell.submit(text, channelId, (started) => {
       runId = started;
       this.replyRuns.add(started);
       this.runChats.set(started, chatId);
-    }).catch((error) => {
+    }).then(() => this.stopTypingIfIdle(chatId), (error) => {
       if (runId) {
         this.replyRuns.delete(runId);
         this.runChats.delete(runId);
       }
+      this.stopTypingIfIdle(chatId);
       this.options.trace.append('telegram_submit_failed', { message: error instanceof Error ? error.message : String(error) });
     });
   }
@@ -637,7 +815,7 @@ export function telegramChannelPlugin(options: TelegramChannelPluginOptions): Na
           return { ok: true };
         },
       });
-      for (const name of ['agent_start', 'message_update', 'agent_end', 'companion_inbound_failed', 'companion_command_proposal', 'companion_notice', 'companion_emergence']) {
+      for (const name of ['agent_start', 'tool_execution_start', 'tool_execution_end', 'message_update', 'agent_end', 'companion_inbound_failed', 'companion_command_proposal', 'companion_notice', 'companion_emergence']) {
         ctx.on(name, (payload: any, busCtx?: { runId?: string }) => channel.onBusEvent(name, payload, busCtx));
       }
       channel.start();

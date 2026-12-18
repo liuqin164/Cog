@@ -223,7 +223,9 @@ describe('the sandbox state is visible (#284)', () => {
       '',
     );
     expect(reply.text).toContain(sandbox === 'on' ? 'bash 已隔离' : 'bash 没有沙箱隔离');
-    expect(reply.text).toMatch(/^待机，今天 0 token，bash /u);
+    expect(reply.text).toMatch(/^待机，bash /u);
+    expect(reply.text).not.toContain(' token');
+    expect(reply.text).not.toContain('数据库');
     expect(reply.text).not.toContain('checkpoint');
     expect(reply.text).not.toContain('自我照料：无');
   });
