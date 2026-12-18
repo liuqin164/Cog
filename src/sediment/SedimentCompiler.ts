@@ -49,15 +49,34 @@ export class SedimentCompiler {
       return 'conclusion';
     };
     const isCorrection = (text: string) => /(?:不是|错了|纠正|更正|改成|改为|应该是)/u.test(text);
-    const newAnchors = events.map((e) => ({ eventId: e.eventId, at: e.occurredAt }));
-    const joined = events.map(textOf).filter(Boolean).join(' ');
-    const topics = Array.from(new Set(events.flatMap((e) => {
+    const correctionEvents = events.filter((e) => isCorrection(textOf(e)));
+    const correction = correctionEvents.length > 0;
+    const sourceEvents = correction ? correctionEvents : events;
+    const joined = sourceEvents.map(textOf).filter(Boolean).join(' ');
+    const topics = Array.from(new Set(sourceEvents.flatMap((e) => {
       const t = textOf(e);
       const m = t.match(/[\u4e00-\u9fff]{2,}/g);
       return m ?? [];
     }))).slice(0, 6);
+    if (correction) {
+      const correctionGrams = new Set<string>();
+      for (const run of joined.match(/[\u4e00-\u9fff]{3,}/g) ?? []) {
+        for (let i = 0; i + 2 < run.length; i += 1) correctionGrams.add(run.slice(i, i + 3));
+      }
+      if (correctionGrams.size > 0) {
+        for (const record of this.sedimentStore.listAll({ projectId, layer: 'topic', status: 'active', limit: 1000 })) {
+          if (topics.includes(record.scopeKey)) continue;
+          let shared = false;
+          for (const run of record.scopeKey.match(/[\u4e00-\u9fff]{3,}/g) ?? []) {
+            for (let i = 0; i + 2 < run.length; i += 1) {
+              if (correctionGrams.has(run.slice(i, i + 3))) shared = true;
+            }
+          }
+          if (shared) topics.push(record.scopeKey);
+        }
+      }
+    }
 
-    const correction = events.some((e) => isCorrection(textOf(e)));
     const kinds: Array<'decision'|'residual'|'conclusion'> = ['decision','residual','conclusion'];
     const scopes: Array<{ layer: 'global' | 'node' | 'topic'; scopeKey: string; text: string; cap: number; kind: 'decision'|'residual'|'conclusion' }> = [];
     for (const kind of kinds) {
@@ -67,18 +86,21 @@ export class SedimentCompiler {
     }
 
     for (const sc of scopes) {
-      const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true, kind: sc.kind as any });
-      const kindEvents = events.filter((e) => classify(textOf(e)) === sc.kind);
-      if (kindEvents.length === 0 && existing.length === 0) continue;
-      const newText = kindEvents.map(textOf).join(' ') || (existing.length ? '' : '');
-      if (!newText && existing.length === 0) continue;
+      const kindEvents = sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
+      const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true, kind: sc.kind })
+        .filter((record) => record.status === 'active' || record.status === 'dirty');
+      if (kindEvents.length === 0 && !(correction && existing.length > 0)) continue;
+      const textEvents = kindEvents.length > 0 ? kindEvents : sourceEvents;
+      const newText = textEvents.map(textOf).join(' ');
       const oldText = correction ? '' : existing.map((o) => o.text).filter(Boolean).join(' ');
       const mergedText = (oldText ? oldText + ' ' : '') + (newText || sc.text);
       const finalText = mergedText.trim().slice(0, sc.cap);
       if (!finalText) continue;
       const newId = `${sc.layer}-${sc.scopeKey}-${sc.kind}-${randomUUID()}`;
-      const mergedAnchors = [...new Set([...existing.flatMap((o) => o.anchors.map((a) => a.eventId)), ...newAnchors.map((a) => a.eventId)])]
-        .map((id) => newAnchors.find((a) => a.eventId === id) ?? existing.flatMap((o) => o.anchors).find((a) => a.eventId === id)!);
+      const anchorMap = new Map<string, { eventId: string; at: number }>();
+      for (const old of existing) for (const anchor of old.anchors) anchorMap.set(anchor.eventId, anchor);
+      for (const event of textEvents) anchorMap.set(event.eventId, { eventId: event.eventId, at: event.occurredAt });
+      const mergedAnchors = [...anchorMap.values()];
       for (const old of existing) {
         this.sedimentStore.supersede(old.sedimentId, newId);
         superseded++;
