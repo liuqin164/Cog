@@ -162,6 +162,7 @@ export abstract class KernelServices {
   readonly memoryGovernanceStore: MemoryGovernanceStore;
   readonly memoryGovernanceExecutor: MemoryGovernanceExecutor;
   readonly pipelineMetrics: PipelineMetrics;
+  readonly sedimentStore: SedimentStore;
   readonly eventEmbeddingStore: EventEmbeddingStore;
   readonly episodeStore: EpisodeStore;
   readonly episodeAssembler: EpisodeAssembler;
@@ -187,8 +188,7 @@ export abstract class KernelServices {
   protected readonly piiRedactor?: PiiRedactor;
   protected readonly interactionUnitStore: InteractionUnitStore;
   protected readonly compilerConfidenceStore: CompilerConfidenceStore;
-  protected readonly summaryStore: SummaryStore;
-  protected readonly sedimentStore: SedimentStore;
+  readonly summaryStore: SummaryStore;
   protected readonly deepWriteCandidateStore: DeepWriteCandidateStore;
   protected readonly deepWritePromotionPolicy: DeepWritePromotionPolicy;
   protected readonly candidateReviewStore: CandidateReviewStore;
