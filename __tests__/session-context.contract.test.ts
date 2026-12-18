@@ -74,7 +74,7 @@ afterAll(() => {
 
 describe('the frozen lists carry their defined values', () => {
   test('SESSION_CONTEXT_LANES, its priority and stable lanes are frozen', () => {
-    expect([...SESSION_CONTEXT_LANES]).toEqual(['pinned', 'profile', 'digest', 'working_set', 'tail', 'recall']);
+    expect([...SESSION_CONTEXT_LANES]).toEqual(['pinned', 'profile', 'digest', 'working_set', 'tail', 'recall', 'sediment']);
     expect(SESSION_CONTEXT_LANE_PRIORITY).toEqual({
       pinned: 60,
       profile: 50,
@@ -82,6 +82,7 @@ describe('the frozen lists carry their defined values', () => {
       working_set: 20,
       tail: 40,
       recall: 45,
+      sediment: 42,
     });
     expect([...SESSION_CONTEXT_STABLE_LANES]).toEqual(['pinned', 'profile']);
   });

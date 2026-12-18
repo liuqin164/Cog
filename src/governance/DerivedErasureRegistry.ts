@@ -20,7 +20,7 @@ const RUN = `_erase_dw_run_ids`;
 const UNIT = `_erase_unit_ids`;
 
 function jsonHit(column: string): string {
-  return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${column}) THEN ${column} ELSE '[]' END) WHERE value IN (SELECT id FROM ${EVENT}))`;
+  return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${column}) THEN ${column} ELSE '[]' END) WHERE value IN (SELECT id FROM ${EVENT}) OR (json_type(value)='object' AND CASE WHEN json_type(value)='object' THEN json_extract(value,'$.eventId') END IN (SELECT id FROM ${EVENT})))`;
 }
 
 export const ERASURE_RULES: ReadonlyArray<readonly [string, string]> = [
@@ -145,6 +145,7 @@ export const ERASURE_RULES: ReadonlyArray<readonly [string, string]> = [
   ['memory_event_cjk_terms', `DELETE FROM memory_event_cjk_terms WHERE event_id IN (SELECT id FROM ${EVENT})`],
   ['memory_event_embeddings', `DELETE FROM memory_event_embeddings WHERE event_id IN (SELECT id FROM ${EVENT})`],
   ['memory_structured_extractions', `DELETE FROM memory_structured_extractions WHERE ${jsonHit('evidence_event_ids_json')}`],
+  ['sediments', `DELETE FROM sediments WHERE ${jsonHit('anchors_json')}`],
 ];
 
 const SCOPE_RULES: ReadonlyArray<readonly [string, string]> = [
@@ -163,6 +164,7 @@ const SCOPE_RULES: ReadonlyArray<readonly [string, string]> = [
   ['memory_atlas_activation', `DELETE FROM memory_atlas_activation WHERE COALESCE(project_id,'')=?`],
   ['memory_atlas_projection_state', `DELETE FROM memory_atlas_projection_state WHERE COALESCE(project_id,'')=?`],
   ['memory_structured_extractions', `DELETE FROM memory_structured_extractions WHERE COALESCE(project_id,'')=?`],
+  ['sediments', `DELETE FROM sediments WHERE COALESCE(project_id,'')=?`],
 ];
 
 export const ERASURE_KEEP = new Set([
@@ -196,7 +198,7 @@ export function assertDerivedErasureCovered(tables: readonly string[]): void {
   ]);
   const unknown = tables.filter((table) => {
     if (declared.has(table)) return false;
-    if (/^(?:memory_events_fts|memory_atlas_fts|deep_write_summaries_fts)(?:_|$)/u.test(table)) return false;
+    if (/^(?:memory_events_fts|memory_atlas_fts|deep_write_summaries_fts|sediments_fts)(?:_|$)/u.test(table)) return false;
     const classification = PRIVACY_SCHEMA_CLASSIFICATION[table];
     return classification !== 'operational_non_personal' && classification !== 'immutable_audit';
   });

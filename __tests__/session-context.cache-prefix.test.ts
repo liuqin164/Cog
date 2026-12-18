@@ -42,7 +42,7 @@ function assemble(backend: KernelAgentMemoryBackend): SessionContextAssembly {
 
 describe('the cache prefix is pinned + profile + digest, append-only inside a segment (#475)', () => {
   test('the lane order is pinned → profile → digest → working_set → tail → recall', () => {
-    expect([...SESSION_CONTEXT_LANES]).toEqual(['pinned', 'profile', 'digest', 'working_set', 'tail', 'recall']);
+    expect([...SESSION_CONTEXT_LANES]).toEqual(['pinned', 'profile', 'digest', 'working_set', 'tail', 'recall', 'sediment']);
   });
 
   test('two assemblies one turn apart keep the earlier prefix byte for byte', async () => {

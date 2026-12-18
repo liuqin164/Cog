@@ -7,6 +7,7 @@ import { DERIVATION_CLASSIFICATION, LINEAGE_TABLES, registerDerivation } from '.
 import { ERASURE_KEEP, ERASURE_RULES, assertDerivedErasureCovered } from '../src/governance/DerivedErasureRegistry.js';
 import { FINAL_TABLES } from '../src/migrations/v3_7_4/FinalSchemaDefinition.js';
 import { deterministicFrameFallback } from '../src/semantic/DeterministicFrameFallback.js';
+import { SedimentStore } from '../src/store/SedimentStore.js';
 import { SummaryStore } from '../src/store/SummaryStore.js';
 import { makeTempDir } from './helpers/tmp.js';
 
@@ -122,6 +123,15 @@ test('#470 every wired store write registers its derivation', () => {
       status: 'provisional',
       sourceNeuronIds: [event.eventId],
     });
+    const sediment = new SedimentStore(db).insert({
+      layer: 'node',
+      kind: 'conclusion',
+      scopeKey: projectId,
+      projectId,
+      text: 'lineage',
+      confidence: 0.9,
+      anchors: [{ eventId: event.eventId, at }],
+    });
 
     const rows = db.prepare(`SELECT derived_kind, derived_id, source_event_id, project_id FROM memory_derivations`).all() as Array<{
       derived_kind: string;
@@ -142,6 +152,7 @@ test('#470 every wired store write registers its derivation', () => {
       `memory_timeline_entries:${timeline.entryId}:${event.eventId}`,
       `prospective_memories:${prospective.candidateId}:${event.eventId}`,
       `deep_write_summaries:${summary.summaryId}:${event.eventId}`,
+      `sediments:${sediment.sedimentId}:${event.eventId}`,
     ]) expect(registered.has(entry), entry).toBe(true);
     expect(rows.every((row) => row.project_id === projectId)).toBe(true);
     expect(() => registerDerivation(db, { kind: 'memory_derivations', derivedId: 'x', sourceEventIds: [event.eventId] }))

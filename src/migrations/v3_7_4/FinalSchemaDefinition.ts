@@ -952,6 +952,24 @@ export const FINAL_TABLES: readonly FinalSchemaObject[] = [
     FOREIGN KEY(event_id) REFERENCES memory_events(event_id) ON DELETE CASCADE
   )` },
 
+  { type: "table", name: "sediments", table: "sediments", sql: `CREATE TABLE sediments (
+        sediment_id TEXT PRIMARY KEY,
+        layer TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        scope_key TEXT NOT NULL,
+        project_id TEXT,
+        text TEXT NOT NULL,
+        confidence REAL NOT NULL,
+        status TEXT NOT NULL,
+        anchors_json TEXT NOT NULL,
+        superseded_by TEXT,
+        dirty_reason TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )` },
+
+  { type: "table", name: "sediments_fts", table: "sediments_fts", sql: `CREATE VIRTUAL TABLE sediments_fts USING fts5(text, content='sediments', content_rowid='rowid')` },
+
 ] as const;
 
 
@@ -959,6 +977,10 @@ export const FINAL_AUXILIARY_OBJECTS: readonly FinalSchemaObject[] = [
   { type: "index", name: "idx_memory_derivations_source", table: "memory_derivations", sql: DERIVATION_INDEX_SQLS[0] },
 
   { type: "index", name: "idx_memory_derivations_derived", table: "memory_derivations", sql: DERIVATION_INDEX_SQLS[1] },
+
+  { type: "index", name: "idx_sediments_scope", table: "sediments", sql: `CREATE INDEX idx_sediments_scope ON sediments(layer, scope_key, status)` },
+
+  { type: "index", name: "idx_sediments_project", table: "sediments", sql: `CREATE INDEX idx_sediments_project ON sediments(project_id, layer)` },
 
   { type: "index", name: "idx_facts_subject_predicate", table: "facts", sql: `CREATE INDEX idx_facts_subject_predicate
         ON facts(subject, predicate_family, valid_from DESC)` },
@@ -1885,6 +1907,19 @@ export const FINAL_AUXILIARY_OBJECTS: readonly FinalSchemaObject[] = [
     ON CONFLICT(project_id,projection_name) DO UPDATE SET status='dirty',cursor_value=NULL,last_error=NULL;
 
 
+      END` },
+
+  { type: "trigger", name: "sediments_ai", table: "sediments", sql: `CREATE TRIGGER sediments_ai AFTER INSERT ON sediments BEGIN
+        INSERT INTO sediments_fts(rowid, text) VALUES (new.rowid, new.text);
+      END` },
+
+  { type: "trigger", name: "sediments_ad", table: "sediments", sql: `CREATE TRIGGER sediments_ad AFTER DELETE ON sediments BEGIN
+        INSERT INTO sediments_fts(sediments_fts, rowid, text) VALUES('delete', old.rowid, old.text);
+      END` },
+
+  { type: "trigger", name: "sediments_au", table: "sediments", sql: `CREATE TRIGGER sediments_au AFTER UPDATE ON sediments BEGIN
+        INSERT INTO sediments_fts(sediments_fts, rowid, text) VALUES('delete', old.rowid, old.text);
+        INSERT INTO sediments_fts(rowid, text) VALUES (new.rowid, new.text);
       END` },
 
 ] as const;

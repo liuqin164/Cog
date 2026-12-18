@@ -87,8 +87,8 @@ describe('a database 4.0 creates', () => {
     // this line is what keeps that equivalence from silently drifting: a
     // legitimate schema change updates it, and a projection or auxiliary object
     // that stopped installing fails here.
-    expect(rows.length).toBe(356);
-    expect(digest).toBe('4a2a582ef1b23492023b0cd825ac31e3c8708d1c3b9370c841e2a9cc178b254c');
+    expect(rows.length).toBe(368);
+    expect(digest).toBe('296e10044344f317e2e935354a9072f59bf07e873beb3520944bde941dec7536');
     rmSync(dir, { recursive: true, force: true });
   });
 
