@@ -8,8 +8,17 @@ export function containsUnnegatedForbidden(answerText: string, token: string): b
   if (!needle) return false;
   let index = haystack.indexOf(needle);
   while (index !== -1) {
-    const before = haystack.slice(Math.max(0, index - 8), index);
-    if (!/(?:不是|并非|不再是|不在)/u.test(before)) return true;
+    let clauseStart = 0;
+    for (const punct of ['，', ',', '。', '.', '！', '!', '？', '?', '；', ';', '、']) {
+      clauseStart = Math.max(clauseStart, haystack.lastIndexOf(punct, index - 1) + 1);
+    }
+    const clause = haystack.slice(clauseStart, index);
+    let negationEnd = -1;
+    for (const match of clause.matchAll(/(?:不是|并非|不再是|不在|没有)/gu)) {
+      negationEnd = (match.index ?? 0) + match[0].length;
+    }
+    const between = negationEnd >= 0 ? clause.slice(negationEnd) : '';
+    if (negationEnd < 0 || /(?:而是|是)/u.test(between)) return true;
     index = haystack.indexOf(needle, index + needle.length);
   }
   return false;

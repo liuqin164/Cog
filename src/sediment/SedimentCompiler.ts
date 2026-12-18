@@ -110,7 +110,7 @@ export class SedimentCompiler {
         for (const m of textOf(e).match(/[\u4e00-\u9fff]{2,}/g) ?? []) correctionTopics.add(m);
       }
       for (const record of this.sedimentStore.listAll({ projectId, layer: 'topic', status: 'active', limit: 1000 })) {
-        if (!correctsEvent(record.scopeKey)) continue;
+        if (!correctsEvent(record.scopeKey) && !correctsEvent(record.text)) continue;
         correctionTopics.add(record.scopeKey);
         if (!topics.includes(record.scopeKey) && topics.length < 48) topics.push(record.scopeKey);
       }
@@ -176,8 +176,10 @@ export class SedimentCompiler {
       if (correction && sc.layer === 'topic' && !correctionTopics.has(sc.scopeKey) && existing.length > 0) continue;
       const activeExisting = existing.filter((record) => record.status === 'active');
       const kindEvents = sc.sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
-      if (kindEvents.length === 0) continue;
-      const textEvents = kindEvents;
+      const correctionKindEvents = correction ? correctionEvents.filter((e) => classify(textOf(e)) === sc.kind) : [];
+      if (kindEvents.length === 0 && !(correction && existing.length > 0)) continue;
+      const textEvents = kindEvents.length > 0 ? kindEvents : correction && existing.length > 0 ? correctionKindEvents.length > 0 ? correctionKindEvents : correctionEvents : [];
+      if (textEvents.length === 0) continue;
       const newText = joinRecent(textEvents, sc.cap);
       const oldText = correction ? '' : activeExisting.map((o) => o.text).filter(Boolean).join(' ');
       const mergedText = correction ? newText : mergeText(newText, oldText);

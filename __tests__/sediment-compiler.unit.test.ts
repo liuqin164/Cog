@@ -413,6 +413,34 @@ describe('SedimentCompiler', () => {
     expect(node?.anchors.map((anchor) => anchor.eventId)).toContain(newEvent.eventId);
     db.close();
   });
+  it('replaces stale conclusion when the correction itself is classified as decision', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const oldEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '办公室地址在A' } });
+    await c.run({ projectId: 'p1', eventIds: [oldEvent.eventId] });
+    const oldRecords = ss.listAll({ projectId: 'p1', status: 'active', limit: 100 });
+    expect(oldRecords.length).toBeGreaterThan(0);
+    const newEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，我决定搬到B了，不是A' } });
+    await c.run({ projectId: 'p1', eventIds: [oldEvent.eventId, newEvent.eventId] });
+    for (const old of oldRecords) {
+      const current = ss.getById(old.sedimentId);
+      expect(current?.status).toBe('superseded');
+      const target = current?.supersededBySedimentId ? ss.getById(current.supersededBySedimentId) : null;
+      expect(target?.status).toBe('active');
+      expect(target?.text).toContain('搬到B了');
+      expect(target?.text).not.toContain('办公室地址在A');
+      for (const anchor of current?.anchors ?? []) expect(es.getEvent(anchor.eventId)).not.toBeNull();
+    }
+    const activeConclusions = ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).filter((record) => record.kind === 'conclusion');
+    expect(activeConclusions.length).toBeGreaterThan(0);
+    for (const record of activeConclusions) {
+      expect(record.text).toContain('搬到B了');
+      expect(record.text).not.toContain('办公室地址在A');
+    }
+    db.close();
+  });
   it('filters excluded and credential events', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);

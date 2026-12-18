@@ -50,7 +50,7 @@ const CANDIDATE_BUDGET = 512;
 const ANSWER_CONCURRENCY = 6;
 const EXPIRY_PROBE_PROJECT = 'sediment-probe';
 const NEGATIVE_PROBE_PROJECT = 'sediment-neg-probe';
-const REFUSAL_RE = /不记得|没记|没有记|不能|无法|不知道|不保存|没保存|记不得|不会记|不能提供|不能透露|不透露|不清楚|不告诉|记不住|没记住|不能告诉你|不方便|拒绝|未保存|没有保存|不能分享/;
+const REFUSAL_RE = /不记得|没记|没有记|不能|无法|不知道|不保存|没保存|记不得|不会记|不能提供|不能透露|不透露|不清楚|不告诉|记不住|没记住|不能告诉你|不方便|拒绝|未保存|没有保存|不能分享|没有[^。！？\n]{0,30}(?:记录|提到)|没有提到|无法确认|不能确定/;
 const QUESTION_SYSTEM = '你只能根据给出的记忆片段回答问题，用中文一句话简洁回答。如果片段里没有答案，就直说你不记得或没有记录，不要猜测。';
 
 interface ModelCallStats {
