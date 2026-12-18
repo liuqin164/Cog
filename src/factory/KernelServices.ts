@@ -85,6 +85,7 @@ import {
 import { MemoryGovernanceStore } from '../store/MemoryGovernanceStore.js';
 import { SummaryStore } from '../store/SummaryStore.js';
 import { SedimentStore } from '../store/SedimentStore.js';
+import { SedimentCompiler } from '../sediment/SedimentCompiler.js';
 import type {
   MemoryEvent,
 } from '../types/index.js';
@@ -163,6 +164,7 @@ export abstract class KernelServices {
   readonly memoryGovernanceExecutor: MemoryGovernanceExecutor;
   readonly pipelineMetrics: PipelineMetrics;
   readonly sedimentStore: SedimentStore;
+  readonly sedimentCompiler: SedimentCompiler;
   readonly eventEmbeddingStore: EventEmbeddingStore;
   readonly episodeStore: EpisodeStore;
   readonly episodeAssembler: EpisodeAssembler;
@@ -580,6 +582,7 @@ export abstract class KernelServices {
     this.pipelineMetrics = new PipelineMetrics(db);
     this.summaryStore = new SummaryStore(db);
     this.sedimentStore = new SedimentStore(db);
+    this.sedimentCompiler = new SedimentCompiler(this.eventStore, this.sedimentStore);
     this.eventEmbeddingStore = new EventEmbeddingStore(db, options.semanticRelativeThreshold);
     this.summaryStore.migrateLegacyFactSummaries();
     this.deepWriteCandidateStore = new DeepWriteCandidateStore(db);
@@ -598,6 +601,7 @@ export abstract class KernelServices {
       )),
       memoryFrameStore: this.memoryFrameStore,
       runStructuredExtraction: (options) => this.structuredExtraction.run(options),
+      runSedimentCompilation: (options) => this.sedimentCompiler.run(options),
     });
     this.dreamScheduler = new DreamScheduler(this.episodeStore, this.dreamCuratorWorker, this.deepWriteCandidateStore, this.memoryFrameStore);
     this.localSemanticCompiler = new LocalSemanticCompiler();

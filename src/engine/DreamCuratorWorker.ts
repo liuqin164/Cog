@@ -75,6 +75,7 @@ export interface DreamCuratorWorkerDeps {
   memoryFrameStore?: MemoryFrameStore;
   semanticProcessor?: StructuredSemanticProcessor;
   runStructuredExtraction?: (input: StructuredExtractionRunInput) => Promise<unknown>;
+  runSedimentCompilation?: (input: { projectId: string; now?: number; eventIds?: string[] }) => Promise<unknown>;
 }
 interface DreamEvidence {
   eventId: string;
@@ -290,6 +291,21 @@ export class DreamCuratorWorker {
         });
       } catch (error) {
         this.deps.pipelineMetrics?.recordNonFatal('structured_extraction_failed', {
+          projectId: extractionProjectId,
+          message: error instanceof Error ? error.message : String(error),
+          details: { eventCount: events.length },
+        });
+      }
+    }
+    if (this.deps.runSedimentCompilation && extractionProjectId) {
+      try {
+        await this.deps.runSedimentCompilation({
+          projectId: extractionProjectId,
+          now,
+          eventIds: events.map((event) => event.eventId),
+        });
+      } catch (error) {
+        this.deps.pipelineMetrics?.recordNonFatal('sediment_compilation_failed', {
           projectId: extractionProjectId,
           message: error instanceof Error ? error.message : String(error),
           details: { eventCount: events.length },
