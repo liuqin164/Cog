@@ -122,13 +122,13 @@ function begin(card) {
       render();
       return;
     }
-    form = { id: card.id, requestId: reply.requestId, fields: card.config, values: {} };
+    form = { id: card.id, requestId: reply.requestId, fields: card.config, values: {}, allowedOrigins: reply.allowedOrigins ?? card.allowedOrigins ?? [] };
     render();
   });
 }
 
 function submitForm(card) {
-  void act('credentials/submit', { id: form.requestId, values: form.values }).then((saved) => {
+  void act('credentials/submit', { id: form.requestId, values: form.values, allowedOrigins: form.allowedOrigins ?? [] }).then((saved) => {
     if (!saved?.ok) {
       if (saved?.error) error = localizeServer(saved.error);
       render();
@@ -158,6 +158,8 @@ function credentialForm(card) {
     });
     row.append(el('label', { text: T(`${field.label || field.name}（宿主保密输入面）`, `${field.label || field.name}（ホストの秘匿入力面）`, `${field.label || field.name} (host secret input)`) }), input);
   }
+  const origins = form.allowedOrigins ?? [];
+  if (origins.length > 0) row.append(el('p', { class: 'channel-detail', text: T(`将授权请求主机：${origins.join(', ')}`, `許可するリクエスト先ホスト：${origins.join(', ')}`, `Request hosts to be allowed: ${origins.join(', ')}`) }));
   row.append(el('div', { class: 'channel-actions' }, [
     el('button', { type: 'button', class: 'primary', text: T('保存并连接', '保存して接続', 'Save and connect'), onclick: () => submitForm(card) }),
     el('button', { type: 'button', text: T('取消', 'キャンセル', 'Cancel'), onclick: () => { form = null; render(); } }),

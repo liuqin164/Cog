@@ -13,6 +13,7 @@ export interface ChannelEntry {
   id: string;
   name: string;
   config: ChannelConfigField[];
+  allowedOrigins?: string[];
   status(): ChannelStatus;
   begin?(): { ok: boolean; requestId?: string; error?: string };
   start?(ref: string): { ok: boolean; error?: string };
@@ -22,6 +23,7 @@ export interface ChannelCard extends ChannelStatus {
   id: string;
   name: string;
   config: ChannelConfigField[];
+  allowedOrigins?: string[];
   connectable: boolean;
 }
 export class ChannelRegistry {
@@ -48,6 +50,7 @@ export class ChannelRegistry {
         id: entry.id,
         name: entry.name,
         config: entry.config,
+        ...(entry.allowedOrigins?.length ? { allowedOrigins: [...entry.allowedOrigins] } : {}),
         connectable: Boolean(entry.begin && entry.start),
         ...status,
       };

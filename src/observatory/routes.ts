@@ -96,6 +96,7 @@ export interface ObservatoryChannelCard {
   detail?: string;
   pairingCode?: string;
   config: ObservatoryCredentialField[];
+  allowedOrigins?: string[];
   connectable: boolean;
 }
 export interface ObservatoryChannelFace {

@@ -148,13 +148,13 @@ function post(base: string, path: string, body: unknown, token = OBSERVATORY_TOK
   });
 }
 
-async function channelCards(base: string): Promise<Array<{ id: string; state: string; pairingCode?: string; config: Array<{ name: string; label?: string; secret?: boolean }> }>> {
+async function channelCards(base: string): Promise<Array<{ id: string; state: string; pairingCode?: string; config: Array<{ name: string; label?: string; secret?: boolean }>; allowedOrigins?: string[] }>> {
   const response = await fetch(`${base}/observatory/channels`, { headers: { 'x-observatory-token': OBSERVATORY_TOKEN } });
-  const body = await response.json() as { channels: Array<{ id: string; state: string; pairingCode?: string; config: Array<{ name: string; label?: string; secret?: boolean }> }> };
+  const body = await response.json() as { channels: Array<{ id: string; state: string; pairingCode?: string; config: Array<{ name: string; label?: string; secret?: boolean }>; allowedOrigins?: string[] }> };
   return body.channels;
 }
 
-async function channelState(base: string): Promise<{ state: string; pairingCode?: string; config: Array<{ name: string; label?: string; secret?: boolean }> }> {
+async function channelState(base: string): Promise<{ state: string; pairingCode?: string; config: Array<{ name: string; label?: string; secret?: boolean }>; allowedOrigins?: string[] }> {
   return (await channelCards(base)).find((entry) => entry.id === 'telegram')!;
 }
 
@@ -172,8 +172,10 @@ async function connectTelegram(base: string, fake: ReturnType<typeof startFakeTe
   const begun = await post(base, '/observatory/channels/telegram/begin', {});
   expect(begun.status).toBe(200);
   const { requestId } = await begun.json() as { requestId: string };
-  expect((await channelState(base)).config).toEqual([{ name: 'token', label: 'Bot Token', secret: true }]);
-  const submitted = await post(base, '/observatory/credentials/submit', { id: requestId, values: { token: TOKEN }, allowedOrigins: ['https://api.telegram.org'] });
+  const card = await channelState(base);
+  expect(card.config).toEqual([{ name: 'token', label: 'Bot Token', secret: true }]);
+  expect(card.allowedOrigins).toEqual(['https://api.telegram.org']);
+  const submitted = await post(base, '/observatory/credentials/submit', { id: requestId, values: { token: TOKEN }, allowedOrigins: card.allowedOrigins });
   expect(submitted.status).toBe(200);
   const saved = await submitted.json() as { ok: boolean; ref: string };
   expect(saved.ok).toBe(true);
@@ -188,6 +190,36 @@ async function connectTelegram(base: string, fake: ReturnType<typeof startFakeTe
 }
 
 describe('telegram channel plugin (F12)', () => {
+  test('the Web channel card carries preset origins and the server refuses submissions without origins', async () => {
+    const fake = startFakeTelegram();
+    const dir = makeTempDir('telegram-origins-');
+    const dataDir = join(dir, 'data');
+    writeConfig(dataDir, fake.base);
+    writePluginRegistry(dataDir, ['builtin:telegram-channel']);
+    const shell = makeTelegramShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]), dataDir);
+    await shell.start();
+    const base = shell.httpUrl!;
+    try {
+      const card = await channelState(base);
+      expect(card.allowedOrigins).toEqual(['https://api.telegram.org']);
+      const begun = await post(base, '/observatory/channels/telegram/begin', {});
+      const { requestId } = await begun.json() as { requestId: string };
+      const missing = await post(base, '/observatory/credentials/submit', { id: requestId, values: { token: TOKEN } });
+      expect(missing.status).toBe(400);
+      expect(await missing.json()).toEqual({ ok: false, error: 'credential_origin_required' });
+      const savedResponse = await post(base, '/observatory/credentials/submit', { id: requestId, values: { token: TOKEN }, allowedOrigins: card.allowedOrigins });
+      expect(savedResponse.status).toBe(200);
+      const saved = await savedResponse.json() as { ok: boolean; ref: string };
+      expect(saved.ok).toBe(true);
+      const started = await post(base, '/observatory/channels/telegram/start', { ref: saved.ref });
+      expect(started.status).toBe(200);
+      expect(await started.json()).toEqual({ ok: true });
+    } finally {
+      await shell.stop();
+      fake.stop();
+    }
+  }, 60_000);
+
   test('connect through the Web channel page, pair the owner, talk, disconnect, and reconnect', async () => {
     const fake = startFakeTelegram();
     const dir = makeTempDir('telegram-channel-');

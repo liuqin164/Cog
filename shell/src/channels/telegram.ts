@@ -605,10 +605,12 @@ export function telegramChannelPlugin(options: TelegramChannelPluginOptions): Na
       ctx.provide('telegramChannel', channel);
       ctx.on('commitment_receipt', (receipt: AgentTurnReceipt) => channel.onReceipt(receipt));
       const configFields = [{ name: 'token', label: 'Bot Token', secret: true }];
+      const allowedOrigins = ['https://api.telegram.org'];
       const unregister = ctx.getService<ChannelRegistry>('channelRegistry').register({
         id: 'telegram',
         name: 'Telegram',
         config: configFields,
+        allowedOrigins,
         status: () => channel.card(),
         begin: () => {
           const before = new Set(credentials.pending().map((entry) => entry.id));
@@ -617,7 +619,7 @@ export function telegramChannelPlugin(options: TelegramChannelPluginOptions): Na
             purpose: '连接 Telegram 渠道',
             requestedBy: 'web:channels',
             fields: configFields,
-            allowedOrigins: ['https://api.telegram.org'],
+            allowedOrigins,
           });
           const request = credentials.pending().find((entry) => !before.has(entry.id));
           return request ? { ok: true, requestId: request.id } : { ok: false, error: 'credential_request_failed' };
