@@ -41,7 +41,23 @@ export class SedimentCompiler {
     let created = 0;
     let superseded = 0;
     let dirtyMarked = 0;
-    if (events.length === 0) return { projectId, processedEvents: 0, created, superseded, dirtyMarked };
+    const rejectDanglingDirty = () => {
+      const dirtyRecords = this.sedimentStore.listAll({ projectId, status: 'dirty', limit: 1000 });
+      if (dirtyRecords.length === 0) return;
+      const anchorIds = [...new Set(dirtyRecords.flatMap((record) => record.anchors.map((anchor) => anchor.eventId)))];
+      const known = new Map(this.eventStore.getEventsByIds(anchorIds).map((event) => [event.eventId, event]));
+      for (const record of dirtyRecords) {
+        const dangling = record.anchors.every((anchor) => {
+          const event = known.get(anchor.eventId);
+          return !event || eventMemoryExcluded(event);
+        });
+        if (dangling) this.sedimentStore.reject(record.sedimentId);
+      }
+    };
+    if (events.length === 0) {
+      rejectDanglingDirty();
+      return { projectId, processedEvents: 0, created, superseded, dirtyMarked };
+    }
     const textOf = (e: MemoryEvent) => redactSecretText(eventTextForMemory(e)).text.trim();
     const classify = (text: string): 'decision' | 'residual' | 'conclusion' => {
       if (/(?:决定|采用|确定|拍板|敲定|选定)/u.test(text)) return 'decision';
@@ -49,7 +65,7 @@ export class SedimentCompiler {
       return 'conclusion';
     };
     const isCorrection = (text: string) =>
-      /(?:不对|错了|纠正|更正|改口|应该是|改成|改为)/u.test(text) ||
+      /(?:不对|错了|纠正|更正|改口|改成|改为)/u.test(text) ||
       /不是[^。！？；\n]{0,40}(?:而是|，是|,是)/u.test(text);
     const gramsOf = (text: string) => {
       const grams = new Set<string>();
@@ -69,14 +85,12 @@ export class SedimentCompiler {
     const batchKeptEvents = correction ? events.filter((e) => isCorrection(textOf(e)) || !sharesCorrection(textOf(e))) : events;
     const topicEvents = batchKeptEvents;
     const nodeGlobalEvents = correction ? this.targetEvents(projectId).filter((e) => isCorrection(textOf(e)) || !sharesCorrection(textOf(e))) : events;
-    const nodeGlobalText = nodeGlobalEvents.map(textOf).filter(Boolean).join(' ');
-    const topicText = topicEvents.map(textOf).filter(Boolean).join(' ');
     const topicScanEvents = correction ? [...correctionEvents, ...topicEvents.filter((e) => !isCorrection(textOf(e)))] : topicEvents;
     const topics = Array.from(new Set(topicScanEvents.flatMap((e) => {
       const t = textOf(e);
       const m = t.match(/[\u4e00-\u9fff]{2,}/g);
       return m ?? [];
-    }))).slice(0, 6);
+    }))).slice(0, 24);
     const correctionTopics = new Set<string>();
     if (correction) {
       for (const e of correctionEvents) {
@@ -86,47 +100,76 @@ export class SedimentCompiler {
         for (const record of this.sedimentStore.listAll({ projectId, layer: 'topic', status: 'active', limit: 1000 })) {
           if (!sharesCorrection(record.scopeKey)) continue;
           correctionTopics.add(record.scopeKey);
-          if (!topics.includes(record.scopeKey)) topics.push(record.scopeKey);
+          if (!topics.includes(record.scopeKey) && topics.length < 48) topics.push(record.scopeKey);
         }
       }
     }
-    const mergeText = (oldText: string, newText: string) => {
+    const mergeText = (newText: string, oldText: string) => {
       if (!oldText) return newText;
       if (!newText) return oldText;
-      if (oldText.includes(newText)) return oldText;
       if (newText.includes(oldText)) return newText;
+      if (oldText.includes(newText)) return oldText;
       const seen = new Set<string>();
       const out: string[] = [];
-      for (const part of `${oldText} ${newText}`.split(/\s+/u)) {
+      for (const part of `${newText} ${oldText}`.split(/\s+/u)) {
         if (!part || seen.has(part)) continue;
         seen.add(part);
         out.push(part);
       }
       return out.join(' ');
     };
+    const joinRecent = (sourceEvents: MemoryEvent[], cap: number) => {
+      const sorted = [...sourceEvents].sort((a, b) => b.occurredAt - a.occurredAt);
+      const parts: string[] = [];
+      let length = 0;
+      for (const event of sorted) {
+        const text = textOf(event);
+        if (!text) continue;
+        const separator = parts.length > 0 ? 1 : 0;
+        const room = cap - length - separator;
+        if (room <= 0) break;
+        if (text.length <= room) {
+          parts.push(text);
+          length += separator + text.length;
+        } else {
+          parts.push(text.slice(0, room));
+          break;
+        }
+      }
+      return parts.join(' ');
+    };
 
     const kinds: Array<'decision'|'residual'|'conclusion'> = ['decision','residual','conclusion'];
     const globalEvents = nodeGlobalEvents.filter((e) => /(?:我是|我叫|我的(?:目标|习惯|偏好|原则|底线|规矩|规则)|长期目标|目标|原则|规矩|铁律|习惯|偏好|喜欢|不喜欢|不要|必须|禁止|底线|以后都|永远)/u.test(textOf(e)));
-    const globalText = globalEvents.map(textOf).filter(Boolean).join(' ');
-    const scopes: Array<{ layer: 'global' | 'node' | 'topic'; scopeKey: string; text: string; cap: number; kind: 'decision'|'residual'|'conclusion' }> = [];
+    const topicSources = new Map<string, MemoryEvent[]>();
+    for (const topic of topics) {
+      const literal = topicEvents.filter((e) => textOf(e).includes(topic));
+      topicSources.set(topic, literal.length > 0 ? literal : correctionTopics.has(topic) ? correctionEvents : []);
+    }
+    const scopes: Array<{
+      layer: 'global' | 'node' | 'topic';
+      scopeKey: string;
+      cap: number;
+      kind: 'decision' | 'residual' | 'conclusion';
+      sourceEvents: MemoryEvent[];
+    }> = [];
     for (const kind of kinds) {
-      scopes.push({ layer: 'node', scopeKey: projectId, text: nodeGlobalText, cap: 1200, kind });
-      if (globalEvents.length > 0) scopes.push({ layer: 'global', scopeKey: 'global', text: globalText, cap: 300, kind });
-      for (const topic of topics) scopes.push({ layer: 'topic', scopeKey: topic, text: topicText, cap: 800, kind });
+      scopes.push({ layer: 'node', scopeKey: projectId, cap: 1200, kind, sourceEvents: nodeGlobalEvents });
+      if (globalEvents.length > 0) scopes.push({ layer: 'global', scopeKey: 'global', cap: 300, kind, sourceEvents: globalEvents });
+      for (const topic of topics) scopes.push({ layer: 'topic', scopeKey: topic, cap: 800, kind, sourceEvents: topicSources.get(topic) ?? [] });
     }
 
     for (const sc of scopes) {
-      const scopeEvents = sc.layer === 'global' ? globalEvents : sc.layer === 'node' ? nodeGlobalEvents : topicEvents;
-      const kindEvents = scopeEvents.filter((e) => classify(textOf(e)) === sc.kind);
       const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true, kind: sc.kind, projectId })
         .filter((record) => record.status === 'active' || record.status === 'dirty');
       if (correction && sc.layer === 'topic' && !correctionTopics.has(sc.scopeKey) && existing.length > 0) continue;
       const activeExisting = existing.filter((record) => record.status === 'active');
+      const kindEvents = sc.sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
       if (kindEvents.length === 0 && !(correction && existing.length > 0)) continue;
-      const textEvents = kindEvents.length > 0 ? kindEvents : scopeEvents;
-      const newText = textEvents.map(textOf).filter(Boolean).join(' ');
+      const textEvents = kindEvents.length > 0 ? kindEvents : correction ? correctionEvents : [];
+      const newText = joinRecent(textEvents, sc.cap);
       const oldText = correction ? '' : activeExisting.map((o) => o.text).filter(Boolean).join(' ');
-      const mergedText = mergeText(oldText, newText || sc.text);
+      const mergedText = correction ? newText : mergeText(newText, oldText);
       const finalText = mergedText.trim().slice(0, sc.cap);
       if (!finalText) continue;
       const newId = `${sc.layer}-${sc.scopeKey}-${sc.kind}-${randomUUID()}`;
@@ -154,6 +197,7 @@ export class SedimentCompiler {
       });
       created++;
     }
+    rejectDanglingDirty();
     return { projectId, processedEvents: events.length, created, superseded, dirtyMarked };
   }
 }

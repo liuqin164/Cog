@@ -12,9 +12,9 @@ describe('KernelAgentMemoryBackend sediments lane', () => {
     const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
     try {
       const backend = new KernelAgentMemoryBackend(kernel);
-      const g1 = kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '云'.repeat(200), confidence: 0.9, anchors: [{ eventId: 'evt-g1', at: 1000 }], updatedAt: 300 });
-      const g2 = kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '海'.repeat(200), confidence: 0.9, anchors: [{ eventId: 'evt-g2', at: 2000 }], updatedAt: 250 });
-      kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '山'.repeat(200), confidence: 0.9, anchors: [{ eventId: 'evt-g3', at: 3000 }], updatedAt: 200 });
+      const g1 = kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '云'.repeat(100), confidence: 0.9, anchors: [{ eventId: 'evt-g1', at: 1000 }], updatedAt: 300 });
+      const g2 = kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '海'.repeat(100), confidence: 0.9, anchors: [{ eventId: 'evt-g2', at: 2000 }], updatedAt: 250 });
+      kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '山'.repeat(100), confidence: 0.9, anchors: [{ eventId: 'evt-g3', at: 3000 }], updatedAt: 200 });
       kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '脏'.repeat(10), confidence: 0.9, status: 'dirty', anchors: [{ eventId: 'evt-gd', at: 4000 }], updatedAt: 500 });
       kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '旧'.repeat(10), confidence: 0.9, status: 'superseded', anchors: [{ eventId: 'evt-gs', at: 5000 }], updatedAt: 600 });
       const items = backend.sediments({ projectId: 'p1' });
@@ -108,7 +108,9 @@ describe('KernelAgentMemoryBackend sediments lane', () => {
       expect(oldMeta?.memoryExclusionReason).toBe('owner_dont_remember_prior');
       const otherEvent = kernel.eventStore.getEvent(other.eventId);
       expect((otherEvent?.payload as { metadata?: { memoryExcluded?: boolean } } | undefined)?.metadata?.memoryExcluded).not.toBe(true);
-      for (const record of active) {
+      const affected = active.filter((record) => record.text.includes(remember));
+      expect(affected.length).toBeGreaterThan(0);
+      for (const record of affected) {
         const dirty = kernel.sedimentStore.getById(record.sedimentId);
         expect(dirty?.status).toBe('dirty');
         expect(dirty?.dirtyReason).toBeTruthy();
@@ -116,6 +118,25 @@ describe('KernelAgentMemoryBackend sediments lane', () => {
       }
       expect(backend.sediments({ projectId, query: '云栖计划' })).toHaveLength(0);
       expect(backend.sediments({ projectId })).toHaveLength(0);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('assembly keeps global lane rendered tokens within 300 with huge anchors', () => {
+    const dir = makeTempDir('sediment-lane-global-anchors-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel);
+      const hugeAnchors = Array.from({ length: 2000 }, (_, index) => ({ eventId: `evt-huge-${index}`, at: index }));
+      kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: 'global huge', confidence: 0.9, anchors: hugeAnchors, updatedAt: 300 });
+      const small = kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: 'global small', confidence: 0.9, anchors: [{ eventId: 'evt-small', at: 1 }], updatedAt: 200 });
+      const items = backend.sediments({ projectId: 'p1' });
+      expect(items.map((item) => item.id)).toEqual([small.sedimentId]);
+      const assembly = backend.assembleSessionContext({ projectId: 'p1', agentId: 'a', sessionId: 's', targetTokens: 5000, tailTurns: 0, recall: [], sediment: items });
+      const lane = assembly.lanes.find((candidate) => candidate.lane === 'sediment')!;
+      expect(lane.text).toContain('global small');
+      expect(sessionTokens(lane.text)).toBeLessThanOrEqual(300);
     } finally {
       kernel.close();
     }

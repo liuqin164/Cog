@@ -63,6 +63,10 @@ describe('observatory sediments face integration', () => {
       expect(scriptSource).toContain('/observatory/sediments');
       expect(scriptSource).toContain('window.__cogmemObservatoryI18n');
       expect(scriptSource).toContain("document.addEventListener('observatory-language'");
+      expect(scriptSource).toContain("document.addEventListener('observatory-project'");
+      expect(scriptSource).toContain('currentProject()');
+      expect(scriptSource).toContain("document.getElementById('project-select')?.value");
+      expect(scriptSource).toContain('if (!project) return;');
       expect(scriptSource).toContain("new URLSearchParams(location.search).get('project')");
       expect(scriptSource).toContain("qs.set('projectId', state.project)");
       expect(scriptSource).toContain('state.layer = lsel.value');
@@ -78,6 +82,8 @@ describe('observatory sediments face integration', () => {
       expect(appSource.slice(viewMetaStart, viewMetaEnd)).toMatch(/sediments:\s*\[\s*'view_sediments'\s*,\s*'viewNote_sediments'\s*,\s*'memory'\s*\]/u);
       expect(appSource).toContain('window.__cogmemObservatoryI18n =');
       expect(appSource).toContain("new CustomEvent('observatory-language'");
+      expect(appSource).toContain("new CustomEvent('observatory-project'");
+      expect(appSource).toContain('document.dispatchEvent(new CustomEvent(\'observatory-project\', { detail: state.projectId }))');
       const dictionary = (language: 'zh' | 'ja' | 'en') => {
         const start = appSource.indexOf(`  ${language}: {`);
         const end = appSource.indexOf('\n  },', start);

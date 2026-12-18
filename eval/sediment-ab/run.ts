@@ -5,6 +5,7 @@ import { createMemoryKernel, KernelAgentMemoryBackend, sessionTokens } from '../
 import type { AgentRecallQuery, AgentRecallResult } from '../../src/agent/AgentMemoryTypes.ts';
 import type { SessionContextItem } from '../../src/session/index.ts';
 import { XenovaEmbeddingProvider } from '../../shell/src/embedding/xenova.ts';
+import { planContextBudget, resolveModelCapability } from '../../shell/src/model/capability.ts';
 import {
   AGENT_ID,
   buildTurns,
@@ -41,7 +42,9 @@ const FINAL_TIME = EVAL_START + (EVAL_DAYS - 1) * DAY_MS + 23 * 60 * 60_000;
 const LOCAL_DATE_NOW = '2028-04-03';
 const FINAL_LIMIT = 8;
 const SEDIMENT_LIMIT = 8;
-const LANE_BUDGET_TOKENS = 1224;
+const SEDIMENT_LANE_PLAN = planContextBudget(resolveModelCapability({ model: 'eval-36k', declared: { contextWindow: 36000 } }));
+const SEDIMENT_LANE_BUDGET = SEDIMENT_LANE_PLAN.lanes.memory;
+const SEDIMENT_LANE_BUDGET_SOURCE = "shell/src/model/capability.ts planContextBudget(resolveModelCapability({ model: 'eval-36k', declared: { contextWindow: 36000 } })).lanes.memory";
 const CANDIDATE_BUDGET = 512;
 const ANSWER_CONCURRENCY = 6;
 const EXPIRY_PROBE_PROJECT = 'sediment-probe';
@@ -635,7 +638,8 @@ interface AbReport {
   corpus: { turns: number; days: number; start: string; end: string; evaluatedQueries: number; queries: number };
   sediment: { compile: unknown; ms: number };
   sedimentLaneBudgetTokens: number;
-  sedimentLaneBudgetNote: string;
+  sedimentLaneBudgetSource: string;
+  sedimentLaneBudgetPlan: unknown;
   ab: { off: Summary; on: Summary };
   probes: { expiry: ExpiryProbeResult; negativeProbe: NegativeProbeResult };
   timing: { ingestMs: number; compileMs: number; queryMs: number; probeMs: number; totalMs: number };
@@ -656,7 +660,9 @@ function renderMarkdown(report: AbReport): string {
     `- embedding：${JSON.stringify(report.embedding)}`,
     `- 语料：${report.corpus.turns} 轮 / ${report.corpus.days} 天（${report.corpus.start} → ${report.corpus.end}），评测查询 ${report.corpus.evaluatedQueries}/${report.corpus.queries}`,
     `- 主评测沉淀编译：${JSON.stringify(report.sediment.compile)}，耗时 ${report.sediment.ms}ms`,
-    `- sedimentLaneBudgetTokens: ${report.sedimentLaneBudgetTokens}（${report.sedimentLaneBudgetNote}）`,
+    `- sedimentLaneBudgetTokens: ${report.sedimentLaneBudgetTokens}（source: ${report.sedimentLaneBudgetSource}）`,
+    `- sediment lane budget plan: ${JSON.stringify(report.sedimentLaneBudgetPlan)}`,
+    '- 说明：on 模式沉淀 lane 使用生产 SessionContextAssembler 的 adaptive lane budget 裁剪；total context 还包含 raw recall，因此可高于 lane budget',
     `- 耗时：ingest ${report.timing.ingestMs}ms，compile ${report.timing.compileMs}ms，queries ${report.timing.queryMs}ms，probes ${report.timing.probeMs}ms，总 ${report.timing.totalMs}ms`,
     '',
     '## 指标对比',
@@ -806,7 +812,7 @@ async function main(): Promise<void> {
         projectId: PROJECT_ID,
         agentId: AGENT_ID,
         sessionId: 'sediment-ab',
-        targetTokens: LANE_BUDGET_TOKENS,
+        targetTokens: SEDIMENT_LANE_BUDGET,
         tailTurns: 0,
         recall: [],
         sediment: sedimentItems,
@@ -863,8 +869,9 @@ async function main(): Promise<void> {
         dirtyCount: mainSedimentRecords.filter((record) => record.status === 'dirty').length,
         anchorsCount: mainSedimentRecords.reduce((sum, record) => sum + record.anchors.length, 0),
       },
-      sedimentLaneBudgetTokens: LANE_BUDGET_TOKENS,
-      sedimentLaneBudgetNote: 'production SessionContextAssembler adaptive lane budget (36K window profile 3.4% memory budget)',
+      sedimentLaneBudgetTokens: SEDIMENT_LANE_BUDGET,
+      sedimentLaneBudgetSource: SEDIMENT_LANE_BUDGET_SOURCE,
+      sedimentLaneBudgetPlan: SEDIMENT_LANE_PLAN,
       ab: {
         off: summarize(offResults, offStats),
         on: summarize(onResults, onStats),

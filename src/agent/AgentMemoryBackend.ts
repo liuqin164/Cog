@@ -92,6 +92,34 @@ const SEDIMENT_PREFIX: Record<string, string> = {
   decision: '[沉淀决策（非原文）] ',
   residual: '[沉淀残留（非原文）] ',
 };
+interface SedimentRecordLike {
+  sedimentId: string;
+  text: string;
+  kind: string;
+  anchors?: Array<{ eventId: string; at: number }>;
+}
+function toSedimentItem(s: SedimentRecordLike): SessionContextItem {
+  const anchors = Array.isArray(s.anchors) ? s.anchors : [];
+  const first = anchors[0];
+  return {
+    id: s.sedimentId,
+    text: `${SEDIMENT_PREFIX[String(s.kind)] ?? SEDIMENT_PREFIX.conclusion}${s.text}`,
+    sourceRefs: anchors.map((anchor) => anchor.eventId),
+    ...(first ? {
+      anchorEvent: first.eventId,
+      sourceLocator: `read mem:${first.eventId}`,
+      whyMatched: `anchors=${anchors.map((anchor) => `${anchor.eventId}@${anchor.at}`).join(',')}`,
+    } : {}),
+  };
+}
+function renderedSedimentItem(item: SessionContextItem): string {
+  const keys: string[] = [];
+  if (item.anchorEvent) keys.push(`anchorEvent=${item.anchorEvent}`);
+  if (item.whyMatched) keys.push(item.whyMatched);
+  if (item.sourceLocator) keys.push(`sourceLocator=${item.sourceLocator}`);
+  if (item.sourceRefs?.length) keys.push(`anchors=${item.sourceRefs.join(',')}`);
+  return `- ${item.text}${keys.length ? `\n  ${keys.join('; ')}` : ''}`;
+}
 
 export class KernelAgentMemoryBackend {
   private readonly binding?: ChannelBinding;
@@ -299,29 +327,24 @@ export class KernelAgentMemoryBackend {
     const store = (this.kernel as any).sedimentStore;
     if (!store) return [];
     const limit = input.limit ?? 5;
-    const globalRaw = store.listGlobal(input.projectId) as any[];
-    const global = [];
-    let gTokens = 0;
+    const globalRaw = store.listGlobal(input.projectId) as SedimentRecordLike[];
+    const laneHeader = '[sediment: included conclusions/decisions/residuals are not raw transcript]';
+    let gTokens = sessionTokens(laneHeader);
+    const globalItems: SessionContextItem[] = [];
     for (const g of globalRaw) {
-      const t = String(g.text ?? '');
-      const tokens = sessionTokens(`${SEDIMENT_PREFIX[String(g.kind)] ?? SEDIMENT_PREFIX.conclusion}${t}`);
+      const item = toSedimentItem(g);
+      const tokens = sessionTokens(`\n${renderedSedimentItem(item)}`);
       if (gTokens + tokens > 300) continue;
-      global.push(g); gTokens += tokens;
+      gTokens += tokens;
+      globalItems.push(item);
     }
-    const relevant = input.query ? (store.findRelevant(input.query, input.projectId, limit) as any[]) : [];
+    const relevantItems = input.query ? (store.findRelevant(input.query, input.projectId, limit) as SedimentRecordLike[]).map(toSedimentItem) : [];
     const seen = new Set<string>();
     const out: SessionContextItem[] = [];
-    for (const s of [...global, ...relevant]) {
-      if (seen.has(s.sedimentId)) continue;
-      seen.add(s.sedimentId);
-      const anchors = Array.isArray(s.anchors) ? s.anchors : [];
-      const first = anchors[0];
-      out.push({
-        id: s.sedimentId,
-        text: `${SEDIMENT_PREFIX[String(s.kind)] ?? SEDIMENT_PREFIX.conclusion}${s.text}`,
-        sourceRefs: anchors.map((a: any) => a.eventId),
-        ...(first ? { anchorEvent: first.eventId, sourceLocator: `read mem:${first.eventId}`, whyMatched: `anchors=${anchors.map((a:any)=>`${a.eventId}@${a.at}`).join(',')}` } : {}),
-      });
+    for (const item of [...globalItems, ...relevantItems]) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
     }
     return out.slice(0, 20);
   }

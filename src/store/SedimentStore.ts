@@ -199,6 +199,12 @@ export class SedimentStore {
     }
     return n;
   }
+  reject(sedimentId: string): boolean {
+    const row = this.db.prepare(`SELECT status FROM sediments WHERE sediment_id=?`).get(sedimentId) as { status: string } | null;
+    if (!row || row.status !== 'dirty') return false;
+    this.db.prepare(`UPDATE sediments SET status='rejected', updated_at=? WHERE sediment_id=?`).run(Date.now(), sedimentId);
+    return true;
+  }
   listAll(input?: { projectId?: string; layer?: string; status?: string; scope?: string; limit?: number }): SedimentRecord[] {
     const params: any[] = [];
     let sql = `SELECT * FROM sediments WHERE 1=1`;

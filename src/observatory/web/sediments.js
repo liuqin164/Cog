@@ -19,6 +19,9 @@ function tr(key) {
   const text = i18n ? i18n.t(key) : '';
   return text && text !== key ? text : key;
 }
+function currentProject() {
+  return new URLSearchParams(location.search).get('project') || document.getElementById('project-select')?.value || '';
+}
 function el(tag, text) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; }
 function translateChrome() {
   for (const node of container.querySelectorAll('[data-i18n-key]')) node.textContent = tr(node.dataset.i18nKey);
@@ -103,7 +106,7 @@ function renderItems() {
 }
 async function load() {
   buildToolbar();
-  state.project = new URLSearchParams(location.search).get('project') || '';
+  state.project = state.project || currentProject();
   const qs = new URLSearchParams();
   if (state.layer) qs.set('layer', state.layer);
   if (state.status) qs.set('status', state.status);
@@ -121,7 +124,24 @@ async function load() {
 function start() {
   buildToolbar();
   translateChrome();
-  if (!started) {
+  const project = currentProject();
+  if (!project) return;
+  if (!started || project !== state.project) {
+    state.project = project;
+    started = true;
+    void load();
+  } else if (state.loaded) {
+    renderItems();
+  }
+}
+function onProject(event) {
+  const project = (typeof event?.detail === 'string' && event.detail) || currentProject();
+  if (!project) return;
+  buildToolbar();
+  translateChrome();
+  const changed = project !== state.project;
+  state.project = project;
+  if (!started || changed) {
     started = true;
     void load();
   } else if (state.loaded) {
@@ -129,4 +149,5 @@ function start() {
   }
 }
 document.addEventListener('observatory-language', start);
+document.addEventListener('observatory-project', onProject);
 if (window.__cogmemObservatoryI18n) start();

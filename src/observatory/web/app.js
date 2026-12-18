@@ -2482,7 +2482,7 @@ function applyHashTarget() {
   const node = state.nodeIndex.get(hash.slice('node='.length));
   if (node) selectNode(node, { fromSnapshot: true });
 }
-function syncScopeUrl() { if (state.demo) return; const params = new URLSearchParams(location.search); if (state.projectId) params.set('project', state.projectId); else params.delete('project'); if (state.agent) params.set('agent', state.agent); else params.delete('agent'); const query = params.toString(); history.replaceState(null, '', location.pathname + (query ? '?' + query : '') + location.hash); }
+function syncScopeUrl() { if (!state.demo) { const params = new URLSearchParams(location.search); if (state.projectId) params.set('project', state.projectId); else params.delete('project'); if (state.agent) params.set('agent', state.agent); else params.delete('agent'); const query = params.toString(); history.replaceState(null, '', location.pathname + (query ? '?' + query : '') + location.hash); } document.dispatchEvent(new CustomEvent('observatory-project', { detail: state.projectId })); }
 async function reload() {
   if (state.demo) { state.agent = null; return; }
   renderPanel();
