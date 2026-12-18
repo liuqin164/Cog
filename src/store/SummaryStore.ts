@@ -61,6 +61,8 @@ type SummaryRow = {
 export class SummaryStore {
   private readonly db: Database;
 
+  getDatabase(): Database { return this.db; }
+
   constructor(dbOrPath: Database | string = ':memory:') {
     this.db = typeof dbOrPath === 'string' ? new Database(dbOrPath) : dbOrPath;
     this.initSchema();

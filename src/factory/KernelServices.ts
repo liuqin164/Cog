@@ -84,6 +84,7 @@ import {
 } from '../atlas/index.js';
 import { MemoryGovernanceStore } from '../store/MemoryGovernanceStore.js';
 import { SummaryStore } from '../store/SummaryStore.js';
+import { SedimentStore } from '../store/SedimentStore.js';
 import type {
   MemoryEvent,
 } from '../types/index.js';
@@ -187,6 +188,7 @@ export abstract class KernelServices {
   protected readonly interactionUnitStore: InteractionUnitStore;
   protected readonly compilerConfidenceStore: CompilerConfidenceStore;
   protected readonly summaryStore: SummaryStore;
+  protected readonly sedimentStore: SedimentStore;
   protected readonly deepWriteCandidateStore: DeepWriteCandidateStore;
   protected readonly deepWritePromotionPolicy: DeepWritePromotionPolicy;
   protected readonly candidateReviewStore: CandidateReviewStore;
@@ -577,6 +579,7 @@ export abstract class KernelServices {
     );
     this.pipelineMetrics = new PipelineMetrics(db);
     this.summaryStore = new SummaryStore(db);
+    this.sedimentStore = new SedimentStore(db);
     this.eventEmbeddingStore = new EventEmbeddingStore(db, options.semanticRelativeThreshold);
     this.summaryStore.migrateLegacyFactSummaries();
     this.deepWriteCandidateStore = new DeepWriteCandidateStore(db);
@@ -605,6 +608,7 @@ export abstract class KernelServices {
       entityStore: this.entityStore,
       beliefStore: this.beliefStore,
       summaryStore: this.summaryStore,
+      sedimentStore: this.sedimentStore,
       minPromoteConfidence: 0.86,
     });
     this.candidateReviewStore = new CandidateReviewStore(db);

@@ -1,0 +1,195 @@
+import Database from 'bun:sqlite';
+import { randomUUID } from 'crypto';
+import { registerDerivation } from '../governance/DerivationLedger.js';
+
+export type SedimentLayer = 'global' | 'node' | 'topic';
+export type SedimentKind = 'conclusion' | 'decision' | 'residual';
+export type SedimentStatus = 'active' | 'superseded' | 'dirty' | 'rejected';
+
+export interface SedimentAnchor {
+  eventId: string;
+  at: number;
+}
+
+export interface SedimentRecord {
+  sedimentId: string;
+  layer: SedimentLayer;
+  kind: SedimentKind;
+  scopeKey: string;
+  projectId?: string;
+  text: string;
+  confidence: number;
+  status: SedimentStatus;
+  anchors: SedimentAnchor[];
+  supersededBySedimentId?: string;
+  dirtyReason?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SedimentInput {
+  sedimentId?: string;
+  layer: SedimentLayer;
+  kind: SedimentKind;
+  scopeKey: string;
+  projectId?: string;
+  text: string;
+  confidence: number;
+  status?: SedimentStatus;
+  anchors: SedimentAnchor[];
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+type SedimentRow = {
+  sediment_id: string;
+  layer: SedimentLayer;
+  kind: SedimentKind;
+  scope_key: string;
+  project_id: string | null;
+  text: string;
+  confidence: number;
+  status: SedimentStatus;
+  anchors_json: string;
+  superseded_by: string | null;
+  dirty_reason: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+export class SedimentStore {
+  private readonly db: Database;
+  constructor(dbOrPath: Database | string = ':memory:') {
+    this.db = typeof dbOrPath === 'string' ? new Database(dbOrPath) : dbOrPath;
+    this.initSchema();
+  }
+  getDatabase(): Database { return this.db; }
+  initSchema(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS sediments (
+        sediment_id TEXT PRIMARY KEY,
+        layer TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        scope_key TEXT NOT NULL,
+        project_id TEXT,
+        text TEXT NOT NULL,
+        confidence REAL NOT NULL,
+        status TEXT NOT NULL,
+        anchors_json TEXT NOT NULL,
+        superseded_by TEXT,
+        dirty_reason TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sediments_scope ON sediments(layer, scope_key, status);
+      CREATE INDEX IF NOT EXISTS idx_sediments_project ON sediments(project_id, layer);
+      CREATE VIRTUAL TABLE IF NOT EXISTS sediments_fts USING fts5(text, content='sediments', content_rowid='rowid');
+      CREATE TRIGGER IF NOT EXISTS sediments_ai AFTER INSERT ON sediments BEGIN
+        INSERT INTO sediments_fts(rowid, text) VALUES (new.rowid, new.text);
+      END;
+      CREATE TRIGGER IF NOT EXISTS sediments_ad AFTER DELETE ON sediments BEGIN
+        INSERT INTO sediments_fts(sediments_fts, rowid, text) VALUES('delete', old.rowid, old.text);
+      END;
+      CREATE TRIGGER IF NOT EXISTS sediments_au AFTER UPDATE ON sediments BEGIN
+        INSERT INTO sediments_fts(sediments_fts, rowid, text) VALUES('delete', old.rowid, old.text);
+        INSERT INTO sediments_fts(rowid, text) VALUES (new.rowid, new.text);
+      END;
+    `);
+  }
+  insert(input: SedimentInput): SedimentRecord {
+    const now = Date.now();
+    const rec: SedimentRecord = {
+      sedimentId: input.sedimentId || `sed-${randomUUID()}`,
+      layer: input.layer,
+      kind: input.kind,
+      scopeKey: input.scopeKey,
+      projectId: input.projectId,
+      text: input.text,
+      confidence: input.confidence,
+      status: input.status ?? 'active',
+      anchors: input.anchors,
+      createdAt: input.createdAt ?? now,
+      updatedAt: input.updatedAt ?? now,
+    };
+    this.db.prepare(`
+      INSERT INTO sediments (sediment_id, layer, kind, scope_key, project_id, text, confidence, status, anchors_json, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)
+    `).run(rec.sedimentId, rec.layer, rec.kind, rec.scopeKey, rec.projectId ?? null, rec.text, rec.confidence, rec.status, JSON.stringify(rec.anchors), rec.createdAt, rec.updatedAt);
+    registerDerivation(this.db, { kind: 'sediments', derivedId: rec.sedimentId, sourceEventIds: rec.anchors.map(a=>a.eventId), projectId: rec.projectId, createdAt: rec.createdAt });
+    return rec;
+  }
+  getById(id: string): SedimentRecord | null {
+    const row = this.db.prepare(`SELECT * FROM sediments WHERE sediment_id = ?`).get(id) as SedimentRow | null;
+    return row ? this.mapRow(row) : null;
+  }
+  listByScope(layer: SedimentLayer, scopeKey: string, options?: { kind?: SedimentKind; includeDirty?: boolean }): SedimentRecord[] {
+    const params: any[] = [layer, scopeKey];
+    let sql = `SELECT * FROM sediments WHERE layer=? AND scope_key=?`;
+    if (options?.kind) { sql += ` AND kind=?`; params.push(options.kind); }
+    if (!options?.includeDirty) { sql += ` AND status IN ('active')`; }
+    sql += ` ORDER BY updated_at DESC, sediment_id DESC`;
+    return (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
+  }
+  listGlobal(projectId?: string): SedimentRecord[] {
+    const params: any[] = ['global'];
+    let sql = `SELECT * FROM sediments WHERE layer='global' AND status='active'`;
+    if (projectId) { sql += ` AND (project_id IS NULL OR project_id=?)`; params.push(projectId); }
+    sql += ` ORDER BY updated_at DESC`;
+    return (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
+  }
+  findRelevant(query: string, projectId?: string, limit: number = 5): SedimentRecord[] {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    const ftsQuery = trimmed.split(/\s+/).slice(0, 8).join(' OR ');
+    const params: any[] = [ftsQuery];
+    let sql = `SELECT s.* FROM sediments_fts f JOIN sediments s ON s.rowid=f.rowid WHERE sediments_fts MATCH ? AND s.status='active'`;
+    if (projectId) { sql += ` AND (s.project_id IS NULL OR s.project_id=?)`; params.push(projectId); }
+    sql += ` ORDER BY s.confidence DESC, s.updated_at DESC LIMIT ?`;
+    params.push(limit);
+    try {
+      return (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
+    } catch {
+      const rows = this.db.prepare(`SELECT * FROM sediments WHERE status='active' LIMIT 100`).all() as SedimentRow[];
+      const toks = trimmed.toLowerCase().split(/\s+/);
+      return rows.map(r=>({r,score:toks.filter(t=>r.text.toLowerCase().includes(t)).length})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,limit).map(x=>this.mapRow(x.r));
+    }
+  }
+  supersede(id: string, byId?: string): SedimentRecord | null {
+    this.db.prepare(`UPDATE sediments SET status='superseded', superseded_by=COALESCE(?,superseded_by), updated_at=? WHERE sediment_id=?`).run(byId ?? null, Date.now(), id);
+    return this.getById(id);
+  }
+  markDirty(id: string, reason: string): SedimentRecord | null {
+    this.db.prepare(`UPDATE sediments SET status='dirty', dirty_reason=?, updated_at=? WHERE sediment_id=?`).run(reason, Date.now(), id);
+    return this.getById(id);
+  }
+  markDirtyByAnchor(eventId: string, reason: string): number {
+    const rows = this.db.prepare(`SELECT sediment_id, anchors_json FROM sediments WHERE status='active'`).all() as Array<{sediment_id:string;anchors_json:string}>;
+    let n = 0;
+    for (const r of rows) {
+      try { const a = JSON.parse(r.anchors_json) as SedimentAnchor[]; if (a.some(x=>x.eventId===eventId)) { this.markDirty(r.sediment_id, reason); n++; } } catch {}
+    }
+    return n;
+  }
+  listDirty(): SedimentRecord[] {
+    return (this.db.prepare(`SELECT * FROM sediments WHERE status='dirty'`).all() as SedimentRow[]).map(r=>this.mapRow(r));
+  }
+  private mapRow(row: SedimentRow): SedimentRecord {
+    let anchors: SedimentAnchor[] = [];
+    try { anchors = JSON.parse(row.anchors_json || '[]'); } catch {}
+    return {
+      sedimentId: row.sediment_id,
+      layer: row.layer,
+      kind: row.kind,
+      scopeKey: row.scope_key,
+      projectId: row.project_id ?? undefined,
+      text: row.text,
+      confidence: row.confidence,
+      status: row.status,
+      anchors,
+      supersededBySedimentId: row.superseded_by ?? undefined,
+      dirtyReason: row.dirty_reason ?? undefined,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+}
