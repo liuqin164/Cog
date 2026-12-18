@@ -26,6 +26,15 @@ describe('SedimentStore', () => {
     expect(s.listByScope('global', 'global')).toHaveLength(2);
     db.close();
   });
+  it('findRelevant matches Chinese query grams and stays active and project-scoped', () => {
+    const db = new Database(':memory:');
+    const s = new SedimentStore(db);
+    const active = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: '不对，云栖计划的负责人不是周予安，是苏晚晴', confidence: 0.9, anchors: [{ eventId: 'ev1', at: 1 }] });
+    s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p2', projectId: 'p2', text: '不对，云栖计划的负责人不是周予安，是苏晚晴', confidence: 0.9, anchors: [{ eventId: 'ev2', at: 2 }] });
+    s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1-old', projectId: 'p1', text: '不对，云栖计划的负责人不是周予安，是苏晚晴', confidence: 0.9, status: 'superseded', anchors: [{ eventId: 'ev3', at: 3 }] });
+    expect(s.findRelevant('云栖计划谁负责', 'p1', 5).map((record) => record.sedimentId)).toEqual([active.sedimentId]);
+    db.close();
+  });
   it('global list and relevant search', () => {
     const db = new Database(':memory:');
     const s = new SedimentStore(db);

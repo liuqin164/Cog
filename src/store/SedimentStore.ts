@@ -147,16 +147,29 @@ export class SedimentStore {
     if (projectId) { sql += ` AND (s.project_id IS NULL OR s.project_id=?)`; params.push(projectId); }
     sql += ` ORDER BY s.confidence DESC, s.updated_at DESC LIMIT ?`;
     params.push(limit);
-    try {
-      return (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
-    } catch {
+    const fallback = (): SedimentRecord[] => {
       const params: string[] = [];
       let sql = `SELECT * FROM sediments WHERE status='active'`;
       if (projectId) { sql += ` AND (project_id IS NULL OR project_id=?)`; params.push(projectId); }
       sql += ` LIMIT 100`;
       const rows = this.db.prepare(sql).all(...params) as SedimentRow[];
       const toks = trimmed.toLowerCase().split(/\s+/);
-      return rows.map(r=>({r,score:toks.filter(t=>r.text.toLowerCase().includes(t)).length})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,limit).map(x=>this.mapRow(x.r));
+      const grams = new Set<string>();
+      for (const run of trimmed.match(/[\u4e00-\u9fff]{2,}/g) ?? []) {
+        for (let i = 0; i + 1 < run.length; i += 1) grams.add(run.slice(i, i + 2));
+      }
+      return rows.map((r) => {
+        const lower = r.text.toLowerCase();
+        const direct = toks.filter((t) => lower.includes(t)).length;
+        const overlap = [...grams].filter((g) => lower.includes(g)).length;
+        return { r, score: direct * 10 + overlap };
+      }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map((x) => this.mapRow(x.r));
+    };
+    try {
+      const rows = (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
+      return rows.length > 0 ? rows : fallback();
+    } catch {
+      return fallback();
     }
   }
   supersede(id: string, byId?: string): SedimentRecord | null {
