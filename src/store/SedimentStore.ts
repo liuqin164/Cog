@@ -170,6 +170,17 @@ export class SedimentStore {
     }
     return n;
   }
+  listAll(input?: { projectId?: string; layer?: string; status?: string; scope?: string; limit?: number }): SedimentRecord[] {
+    const params: any[] = [];
+    let sql = `SELECT * FROM sediments WHERE 1=1`;
+    if (input?.projectId) { sql += ` AND (project_id IS NULL OR project_id=?)`; params.push(input.projectId); }
+    if (input?.layer) { sql += ` AND layer=?`; params.push(input.layer); }
+    if (input?.status) { sql += ` AND status=?`; params.push(input.status); }
+    if (input?.scope) { sql += ` AND scope_key=?`; params.push(input.scope); }
+    sql += ` ORDER BY updated_at DESC LIMIT ?`;
+    params.push(input?.limit ?? 100);
+    return (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
+  }
   listDirty(): SedimentRecord[] {
     return (this.db.prepare(`SELECT * FROM sediments WHERE status='dirty'`).all() as SedimentRow[]).map(r=>this.mapRow(r));
   }

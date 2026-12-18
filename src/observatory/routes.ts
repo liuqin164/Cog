@@ -31,6 +31,7 @@ export interface ObservatoryRouteOptions {
   life?: () => unknown;
   emotion?: () => unknown;
   profile?: ObservatoryProfileFace; search?: (input: { query: string; limit?: number; offset?: number; projectId?: string; agent?: string }) => unknown;
+  sediments?: { list(input: { projectId?: string; layer?: string; status?: string; scope?: string; limit?: number }): unknown[]; };
 }
 export interface ObservatoryProfileFace { versions(): unknown[]; entries(): unknown[]; rollbacks?(): unknown[]; rollback(input: { version: number; reason?: string }): unknown; }
 export type ObservatoryUiGroup = 'chat' | 'memory' | 'settings';
@@ -331,6 +332,17 @@ export function createObservatoryRoutes(
     }
     const soulRead = url.pathname === '/observatory/soul';
     const soulRollback = url.pathname === '/observatory/soul/rollback';
+    if (url.pathname === '/observatory/sediments' && request.method === 'GET') {
+      if (!options.sediments) return jsonResponse({ error: 'sediments_unavailable' }, 404, acceptEncoding);
+      const list = options.sediments.list({
+        projectId: url.searchParams.get('projectId') ?? undefined,
+        layer: url.searchParams.get('layer') ?? undefined,
+        status: url.searchParams.get('status') ?? undefined,
+        scope: url.searchParams.get('scope') ?? undefined,
+        limit: url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : 100,
+      });
+      return jsonResponse({ items: list }, 200, acceptEncoding);
+    }
     if (soulRollback && request.method !== 'POST') {
       return new Response('method_not_allowed', { status: 405, headers: { allow: 'POST' } });
     }

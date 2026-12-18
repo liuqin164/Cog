@@ -110,6 +110,7 @@ async function openObservatory(
       goal,
       life: ui?.life,
       emotion: ui?.emotion, profile: ui?.profile, search: ui?.search,
+      sediments: { list: (input) => (kernel as any).sedimentStore ? (kernel as any).sedimentStore.listAll ? (kernel as any).sedimentStore.listAll(input) : [] : [] },
       candidates: createObservatoryCandidateFace(kernel as MemoryKernel),
       uiSlots: ui?.slots,
       companionName: ui?.name,
@@ -133,13 +134,13 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
       const web = options.webChannel?.()?.uiContribution?.();
       if (web) slots.push(web);
       if (options.channels) slots.push({ id: 'channels', label: '渠道', script: '/observatory/channels.js', style: '/observatory/channels.css', group: 'settings' as const });
-      if (options.life) slots.push({ id: 'life', label: '生活', script: '/observatory/life.js', group: 'memory' as const }); if (options.emotion) slots.push({ id: 'emotion', label: '情绪', script: '/observatory/emotion.js', group: 'memory' as const }); if (options.profile) slots.push({ id: 'profile', label: '画像版本', script: '/observatory/profile.js', group: 'memory' as const }); if (options.search) slots.push({ id: 'search', label: '搜索', script: '/observatory/search.js', group: 'memory' as const });
+      if (options.life) slots.push({ id: 'life', label: '生活', script: '/observatory/life.js', group: 'memory' as const }); if (options.emotion) slots.push({ id: 'emotion', label: '情绪', script: '/observatory/emotion.js', group: 'memory' as const }); if (options.profile) slots.push({ id: 'profile', label: '画像版本', script: '/observatory/profile.js', group: 'memory' as const }); if (options.search) slots.push({ id: 'search', label: '搜索', script: '/observatory/search.js', group: 'memory' as const }); slots.push({ id: 'sediments', label: '沉淀', script: '/observatory/sediments.js', group: 'memory' as const });
       return slots;
     },
     name: () => options.companionName?.() ?? 'Cog',
     avatar: () => options.companionAvatar?.() ?? 'C',
     life: options.life,
-    emotion: options.emotion, profile: options.profile, search: options.search,
+    emotion: options.emotion, profile: options.profile, search: options.search, sediments: { list: (input: any) => (kernel as any).sedimentStore ? (kernel as any).sedimentStore.listAll ? (kernel as any).sedimentStore.listAll(input) : [] : [] },
   });
   let httpServer: Bun.Server<undefined>; try { httpServer = Bun.serve({
     port: options.port,
