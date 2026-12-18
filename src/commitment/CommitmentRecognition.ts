@@ -20,8 +20,8 @@ export interface CommitmentSignal { owner: CommitmentOwner;
 }
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
-const FUTURE = /(明天|明早|明晚|后天|大后天|今晚|今天|每天|每日|每月|每个月|每年|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|打算|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|分钟|分|周|星期|个月)(后|之后|之内|以内)|明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:上午|下午|晚上|今晚|今夜)\s*[\d一二三四五六七八九十两]+\s*点|(?:月|火|水|木|金|土|日)曜日|までに|まで|つもり|予定|します|する|後で|あとで|すぐ|tomorrow|tonight|today|need\s+to|have\s+to|must\b|going\s+to|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
-const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|结清|跟进|催|提醒|通知|告诉|更新|还(?!是|有|好|在|行|没)|收(?!到|款|货|费|据|入|藏)|贴|补|整理|搬|放|接(?:孩子|人|机|回来)|看(?:牙医|医生|病)|去(?:医院|诊所|公司|学校|机场|车站|役所|银行|超市|健身房)|取(?:货|快递|件|护照|票|钱|东西|文件)|拿(?:药|快递|件|东西)|见(?:供货商|客户|律师|医生|朋友|人|面|领导|老板|设计师)|复查|体检|陪|开(?:周会|会|工|庭)|请(?!问|假|教|示|求)|送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
+const FUTURE = /(明天|明早|明晚|后天|大后天|今晚|今天|每天|每日|每月|每个月|每年|这周|本周|下周|下个?月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|稍后|晚点|回头|尽快|等会|一会儿|马上|会(?!话|议|计|儿|员|场|展|费|所)|要|将|[\d一二三四五六七八九十两]+\s*(天|日|小时|钟头|分钟|分|周|星期|个月)(后|之后|之内|以内)|明日|あした|明後日|今日|きょう|今晩|今夜|来週|来月|今週|週末|(?:上午|下午|晚上|今晚|今夜)\s*[\d一二三四五六七八九十两]+\s*点|(?:月|火|水|木|金|土|日)曜日|までに|まで|つもり|予定|します|する|後で|あとで|すぐ|tomorrow|tonight|today|need\s+to|have\s+to|must\b|going\s+to|next\s+week|next\s+month|soon|later|by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))/i;
+const ACTION = /(发|回|回复|答复|交|提交|送|寄|转|给|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑(?!步)|打|完成|结清|跟进|催|提醒|通知|告诉|更新|还(?!是|有|好|在|行|没)|收(?!到|款|货|费|据|入|藏)|贴|补|整理|搬|放|接(?:孩子|人|机|回来)|看(?:牙医|医生|病)|去(?:医院|诊所|公司|学校|机场|车站|役所|银行|超市|健身房)|取(?:货|快递|件|护照|票|钱|东西|文件)|拿(?:药|快递|件|东西)|见(?:供货商|客户|律师|医生|朋友|人|面|领导|老板|设计师)|复查|体检|陪|开(?:周会|会|工|庭)|请(?!问|假|教|示|求)|送る|送ります|提出|準備|連絡|返信|返事|確認|作成|作る|書く|書きます|読む|終わ|予約|キャンセル|手配|共有|報告|send|reply|finish|complete|follow\s+up|update|prepare|book|cancel|check)/i;
 const FIRST_PERSON = /(?:我(?!们)|私|僕|俺|わたし|ぼく|おれ)/;
 const FIRST_PERSON_PLURAL = /我们/;
 const FIRST_PERSON_ENGLISH = /\bI(?:'ll| will| am going to|'m going to| need to| have to| must)\b/i;
@@ -34,7 +34,7 @@ const WISH = /(希望|但愿|要是能|想(?:要|去|把)?|wish|hope)/i;
 const CORRECTION = /(不对|说错|记错|弄错|搞错|我改过来|更正(?:一下|刚才)|纠正(?:一下|刚才))/u;
 const REQUEST = /(需要你|要你|请你|麻烦你|求你|^给我(?!们))/u;
 const RECALL_DISCLAIMER = /(搜了?记忆|查了?记忆|翻了?记忆|记忆里(?:没有|没找到)|没有关于.{0,20}的(?:记录|信息)|只有你之前让我记下的)/u;
-const META_EXPLANATION = /(\*\*|^\s*[-•]\s|如实说明|说明一点|说明一下|补充说明|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|我记着这件事|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|我这边只跟着|只跟着|时间和你确认|我把时间|我这边只看到|我就知道|下一条递|改字命令|两条都改完|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接|只要|承诺清单|我会再核对|你让我别记|具体内容没有保留|不能复述|不要保存)/u;
+const META_EXPLANATION = /(\*\*|^\s*[-•]\s|如实说明|说明一点|说明一下|补充说明|记忆账本|承诺簿|模型|工具|预算|限制|醒来|提议|回执|待确认|确认之后|提醒|改期|改到|准备好|记录|例行|出声|人设|待办|要我|查不到|取不到|记在.{0,8}安排|我记下了|记下了[:：]|我记着这件事|不过我?要?跟你确认一下|我这边记着|我没有动|那三件|这几件|我这边只跟着|只跟着|时间和你确认|我把时间|我这边只看到|我就知道|下一条递|改字命令|两条都改完|没有需要跟进|当回事|请告诉我|读不到|拿不准时|我可以直接|只要|承诺清单|我会再核对|你让我别记|具体内容没有保留|不能复述|不要保存|我得跟你确认|跟你确认一下|我这边还记着|提出来|主动推送|不把它当成到点)/u;
 const AMBIGUITY_ASIDE = /(?:日期|时间|哪一天).{0,8}先跟你确认/u;
 const OFFER_CUE = /(要的话|需要的话|想要的话|(?:要|想|需要)(?:问|看|说|聊|查|找|改|用)[^，。；;！？!?]{0,4}的话|有(?:什么|啥|问题|需要|事)[^，。；;！？!?]{0,4}的话|要不(?:我|还是我|我来)|不如(?:我|让我))/u;
 const AGENT_LISTEN_OFFER = /(?:回头|以后|之后|随时|再|也可以|可以|有空|需要时)[^。！？!?]{0,12}(?:跟我说|跟我讲|告诉我|问我|找我|联系我|聊聊|说说)/u;
@@ -92,11 +92,12 @@ function explicitOtherSubject(prose: string): boolean { const lead = prose.repla
     if (!SURNAMES.test(subject) && !ROLE_SUBJECT.test(subject) && !/^[小老阿][\p{Script=Han}]$/u.test(subject)) continue;
     const after = rest.slice(length).replace(TIME_HEAD, '').trim();
     if (ACTION_AT_START.test(after)) return true;
-    const promised = after.replace(/^(?:答应|承诺|说好|讲好|表示|称|会|将)/u, '').replace(TIME_HEAD, '').replace(/^(?:前|之前|以前|后|之后|以后)\s*/u, '').trim();
+    const promised = after.replace(/^(?:答应|承诺|说好|讲好|表示|称|会|将)(?:我|你|我们|咱们)?/u, '').replace(TIME_HEAD, '').replace(/^(?:前|之前|以前|后|之后|以后)\s*/u, '').trim();
     if (promised !== after && (ACTION_AT_START.test(promised) || /^(?:把|借|还|退|付|赔|补|给|送|寄|转|交|帮|带|请|陪|修|做|开)/u.test(promised))) return true;
-  }
-  return false;
+  } const verb = /(?:答应|承诺|说好|讲好|表示|称|会|将)/u.exec(rest);
+  if (verb) { const before = rest.slice(0, verb.index).replace(/[，,\s]+$/u, ''); const subject = before.split(/[的，,\s]/u).filter(Boolean).at(-1) ?? ''; if (subject.length >= 2 && subject.length <= 4 && !/^(?:我|我们|咱们|你|您)/u.test(subject) && (SURNAMES.test(subject) || ROLE_SUBJECT.test(subject) || /^[小老阿][\p{Script=Han}]$/u.test(subject))) { const after = rest.slice(verb.index + verb[0].length).replace(/^(?:我|你|我们|咱们)?/u, '').replace(TIME_HEAD, '').replace(/^(?:前|之前|以前|后|之后|以后)\s*/u, '').trim(); if (ACTION_AT_START.test(after) || /^(?:把|借|还|退|付|赔|补|给|送|寄|转|交|帮|带|请|陪|修|做|开)/u.test(after)) return true; } } return false;
 }
+function hypotheticalCondition(prose: string): string | undefined { const text = prose.trim(); if (!/^(?:如果|要是|假如|万一|倘若|一旦|若能)/u.test(text)) return undefined; const body = text.replace(/^(?:如果|要是|假如|万一|倘若|一旦|若能)\s*/u, ''); const split = /^(.*?)(?:[，,]?\s*(?:那么|那|我|你|他|她)?\s*(?:就|便)|的话\s*[，,]?\s*(?:就|便)?)/u.exec(body); if (!split) return undefined; const raw = split[1].replace(/[，,。；;]+$/u, '').trim(); const cond = raw.replace(/^(?:(?:大后天|后天|明天|今天|今晚|明早|明晚|下周[一二三四五六日天]?|这周[一二三四五六日天]?|周末|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|中午|晚上|早上|凌晨|待会|稍后|明年|月底)\s*)+/u, '').trim(); if (cond.length < 2 || cond.length > 24 || /来不及/u.test(cond) || !/(?:没|未|不)?(?:有空|方便|来得及|下雨|不下雨|确认|完成|结束|收到|收货|到货|发货|通过|签约|有时间|忙完|回来|到家|成功|批准|批下来)/u.test(cond)) return undefined; return `${cond}的话`; } function habitualStatement(prose: string): boolean { return (/(?:每(?:天|日|周|星期|礼拜|月|年)).{0,10}(?:都|总是|经常|通常|平时|一般|向来|一向|每逢)|^(?:每逢|平时|通常|一般|向来|一向|经常)/u.test(prose) && !/(?:要|得|会|必须|需要|答应|提醒我|记着|记下|记住)/u.test(prose)) || (/(?:^|[，,])\s*(?:晚上|早上|中午|下午|平时|通常|一般|向来|一向|经常|总是|常常)[^。！？]{0,20}(?:都|总|总是|经常|常常|通常|一般|向来|一向)(?:会|要|得)/u.test(prose) && !/(?:明天|后天|大后天|下周|这周|本周|月底|下个月|今晚|明早|明晚|周[一二三四五六日天]|星期[一二三四五六日天]|待会|稍后|马上)/u.test(prose)); }
 function proseOf(clause: string): string { return clause
     .replace(/`[^`]*`/gu, '')
     .replace(/「[^」]*」/gu, '')
@@ -110,7 +111,6 @@ function isRefused(clause: string): boolean { return isQuestion(clause)
     || RECALL_DISCLAIMER.test(clause)
     || CONFIRMATION_REQUEST.test(clause)
     || OFFER_CUE.test(clause)
-    || HYPOTHETICAL.test(clause)
     || HEDGE.test(clause)
     || HABIT.test(clause)
     || WISH.test(clause)
@@ -377,8 +377,8 @@ export function recognizeCommitments(input: { text: string;
     const content = merged ? `${contentOf(previous)}，${contentOf(clause)}` : contentOf(clause);
     const ownDate = /(大后天|后天|明天|明早|明晚|今天|今晚|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|下个?月|月底|每天|每日|每周|每月|每年)/u.exec(prose)?.[1];
     const ownDay = /(大后天|后天|明天|明早|明晚|今天|今晚)/u.exec(prose)?.[1];
-    if (ownDay) inheritedDay = ownDay;
-    const dueText = inheritedDay && !ownDate ? `${inheritedDay}${prose}` : prose;
+    if (ownDay && roleOwner !== 'agent') inheritedDay = ownDay;
+    const dueText = roleOwner === 'agent' ? prose : inheritedDay && !ownDate ? `${inheritedDay}${prose}` : prose;
     if (CORRECTION.test(prose)) continue;
     if (completedStatement(prose)) continue;
     const recordRequest = roleOwner === 'user' && /^\s*(?:(?:请|麻烦)?\s*(?:帮我|帮忙|请你|麻烦你)\s*)?(?:记得|记一下|记下|记着|记住|记录一下)\s*[：:，,]?/u.test(prose);
@@ -389,13 +389,12 @@ export function recognizeCommitments(input: { text: string;
     const conditionRemainder = clauseCondition === undefined ? 'x' : prose.replace(CONDITION, '').replace(TIME_HEAD, '').replace(/[我你您咱\s，,、等到]|明天|今天|后天|大后天|今晚|明早|明晚|上午|下午|晚上|早上|本周|这周|下周|月底|下个月/gu, '');
     const conditionOnly = clauseCondition !== undefined && /(?:后|以后|之后|的话)\s*$/u.test(prose) && conditionRemainder === '';
     if (conditionOnly && !HYPOTHETICAL.test(prose) && index < clauses.length - 1) { inheritedCondition = clauseCondition; continue; }
-    if (isRefused(screened)) continue;
-    const effectiveCondition = priorCondition && !CONDITION.test(dueText) ? priorCondition : undefined;
+    if (isRefused(screened) || (HYPOTHETICAL.test(screened) && !(roleOwner === 'user' && hypotheticalCondition(prose)))) continue;
+    const effectiveCondition = (roleOwner === 'user' ? hypotheticalCondition(prose) : undefined) ?? (priorCondition && !CONDITION.test(dueText) ? priorCondition : undefined);
     const explicitFuture = /(?:明天|后天|下周|这周|本月|月底|下个月|今晚|明早|稍后|马上|待会|(?:这|本|下)(?:周|星期|礼拜)|\d{1,2}[:：]\d{2}|[一二三四五六七八九十两\d]{1,3}\s*点|上午|下午|早上|晚上)/u.test(prose); const pastMatch = /(?:整理|列|盘|订|收|核|清|做|写|交|发|寄|送|买|查|打|回|处理|改|修|看|读)(?:了|过)(?:一|下|完|好)?/u.exec(prose); const futureBefore = /(?:明天|后天|大后天|下周|下个月|月底|明早|明晚|稍后|马上|待会)/u.exec(prose); const priorModal = pastMatch !== null && /(?:(?:要|会|得)\s*(?:把|被|尽快|马上|先|再|赶紧|及时|发|回|交|提交|送|寄|转|做|弄|处理|安排|确认|联系|上传|准备|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|还|补|整理|放|接|看|取|拿|见|复查|体检|陪|带|办|去|来|给)|打算|准备|计划|答应|承诺|记得|提醒我|记着)/u.test(prose.slice(0, pastMatch.index)); const modalAfter = /(?:(?:要|会|得)\s*(?:把|被|尽快|马上|先|再|赶紧|及时|发|回|交|提交|送|寄|转|做|弄|处理|安排|确认|联系|上传|准备|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|还|补|整理|放|接|看|取|拿|见|复查|体检|陪|带|办|去|来|给)|打算|准备|计划|答应|承诺|记得|提醒我|记着)/u.test(prose); const futureObjectModal = /(?:明天|后天|大后天|下周|下个月|月底|明早|明晚|稍后|马上|待会)[^。；;]{0,8}(?:(?:要|会|得)\s*(?:把|被|尽快|马上|先|再|赶紧|及时|发|回|交|提交|送|寄|转|做|弄|处理|安排|确认|联系|上传|准备|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|还|补|整理|放|接|看|取|拿|见|复查|体检|陪|带|办|去|来|给)|打算|准备|计划)/u.test(prose); const pastActionStatement = pastMatch !== null && !(futureBefore && futureBefore.index <= pastMatch.index) && !priorModal && (!modalAfter || futureObjectModal); const pastInvitationNarration = /(?:请|邀)了[^。；;，,]{1,24}?(?:来|去)?(?:做|分享|示范|讲|教|帮忙)/u.test(prose) && !/(?:明天|后天|大后天|下周|下个月|月底|明早|明晚|稍后|马上|待会|今天|今晚|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天])/u.test(prose);
     const explicitPast = /(?:上周|上星期|上礼拜|先週|先々週|昨天|前天|一昨日|去年|昨年|刚才|刚刚|那天|那次|当时|小时候)/u.test(prose) && !/(?:明天|后天|下周|这周|本月|月底|下个月|今晚|明早|稍后|马上|待会|(?:这|本|下)(?:周|星期|礼拜))/u.test(prose) && !/(?:打算|准备|计划|决定|安排|需要|必须|应该|将会|将要|提醒我|记得|答应|约(?:好)?|负责|要去|要交|要做|要发|要写|要寄|要整理|要见|要开|得去|得交|得做|得发|得写|得寄|得整理|会去|会交|会做|会发|会写|会寄|会整理|会开)/u.test(prose);
-    const habitStatement = /(?:每(?:天|日|周|星期|礼拜|月|年)).{0,10}(?:都|总是|经常|通常|平时|一般|向来|一向|每逢)|^(?:每逢|平时|通常|一般|向来|一向|经常)/u.test(prose) && !/(?:要|得|会|必须|需要|答应|提醒我|记着|记下|记住)/u.test(prose);
     const ambiguousWeekday = !explicitFuture && /(?:(?:我|咱).{0,6}(?:周|星期)[一二三四五六日天].{0,10}在|(?:周|星期)[一二三四五六日天].{0,12}我在)/u.test(prose) && !/(?:(?:这|本|下)(?:周|星期|礼拜)|下周|月底|下个月|明天|后天|今晚|明早|打算|准备|计划|决定|安排|需要|必须|应该|提醒我|记得|答应|约|负责|要去|要在|要交|要做|要发|要写|要寄|要整理|要见|要开|得去|得在|得交|得做|得发|得写|得寄|得整理|会去|会在|会交|会做|会发|会写|会寄|会整理|会开|将在|去)/u.test(prose);
-    if (roleOwner === 'user' && !recordRequest && (explicitPast || habitStatement || ambiguousWeekday || pastActionStatement || pastInvitationNarration || /(?:还是|仍然|照样|继续)(?:要|得|需要)?(?:做|进行|保留|执行)(?:的)?[。.!！]?$|(?:不是|并不是|并非).{0,8}(?:不用了|取消|不做了|算了)|(?:改到|改成|调到|改为|换到)[^。；;]{0,16}了[。.!！]?$/u.test(prose))) continue;
+    if (roleOwner === 'user' && !recordRequest && (explicitPast || habitualStatement(prose) || ambiguousWeekday || pastActionStatement || pastInvitationNarration || (/(?:后来|最终|最后|结果|已经|刚才|刚刚)[^。！？]{0,30}(?:了|过)(?:[。！？]|$)/u.test(prose) && !/(?:明天|后天|大后天|下周|下个月|月底|明早|明晚|稍后|马上|待会)/u.test(prose)) || /(?:还是|仍然|照样|继续)(?:要|得|需要)?(?:做|进行|保留|执行)(?:的)?[。.!！]?$|(?:不是|并不是|并非).{0,8}(?:不用了|取消|不做了|算了)|(?:改到|改成|调到|改为|换到)[^。；;]{0,16}了[。.!！]?$/u.test(prose))) continue;
     const lead = /提前\s*(半|[\d一二三四五六七八九十两]+)\s*个?\s*(小时|分钟|分)(?:提醒|叫我|通知)/u.exec(prose);
     const emit = (signal: CommitmentSignal): void => { out.push(signal); lastSignalIndex = out.length - 1; lastSignalClause = index; }; if (roleOwner === 'user' && /^(?:剩下的|剩余的|余下的|其余)/u.test(prose) && (ACTION.test(prose) || /付|报/u.test(prose)) && remainderUserOwned(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, ...(due.dueAt !== undefined ? { dueAt: due.dueAt } : {}), ...(due.dueCondition ? { dueCondition: due.dueCondition } : {}), confidence: due.dueCondition ? 'tentative' : 'explicit' }); continue; } if (roleOwner === 'user' && /^(?:剩下的|剩余的|余下的|其余)/u.test(prose)) continue; if (recordRequest && roleOwner === 'user') { const rr = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); if (rr.dueAt !== undefined && rr.dueAt > input.occurredAt) { emit({ owner: 'user', content, dueAt: rr.dueAt, confidence: 'explicit' }); continue; } }
     if (!(/(?:去年|昨年|一昨年|前年|行った|見た|観た|食べた|飲んだ|過ごした|手伝った|帰った|終わった|楽しかった)/u.test(prose) && !FUTURE.test(prose)) && roleOwner === 'user' && /大晦日|元旦|春节|(?<![\d一二三四五六七八九十百千万亿两几多数半])年内|年明け|仕事納め|来年早々/u.test(prose) && (ACTION.test(prose) || /大晦日|元旦|春节|仕事納め|年明け/u.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, dueAt: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) ? undefined : due.dueAt, dueCondition: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) ? 'holiday-relative' : due.dueCondition, confidence: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) || due.dueAt === undefined ? 'tentative' : 'explicit' }); continue; }
@@ -421,7 +420,7 @@ export function recognizeCommitments(input: { text: string;
       continue;
     }
     if (roleOwner === 'agent' && /(?:了|过)(?:一遍|一下|完了)?[：:。！？!?]?\s*$/u.test(prose) && !/(?:会|将|打算|准备|明天|下周|回头|稍后|今晚|今夜|明早|明晚|本周|这周|月底|下个月|周[一二三四五六日天]|星期[一二三四五六日天]|待会|一会儿|马上|(?:^|[，,\s])我要)/u.test(prose)) continue;
-    if (roleOwner === 'agent' && (META_EXPLANATION.test(prose) || AMBIGUITY_ASIDE.test(prose) || AGENT_LISTEN_OFFER.test(prose) || /(?:到点了|下回说话|通知渠道|只会在[^。]{0,16}出现|^(?:比如|例如)|(?:你)?告诉我[^。]{0,12}就行|可(?:以)?告诉我|(?:还|都|一直)?记着(?:[（(]|$)|记得(?:这件事|这事)(?:[。！？!?]|$)|已(?:经)?记下(?:了)?(?:这件事|这个|该承诺)|记下了(?:这件事|这个)?|我记着)/u.test(prose))) continue;
+    if (roleOwner === 'agent' && (!/(?:大后天|后天|明天|今天|今晚|明早|明晚|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|月底|下个月|上午|下午|中午|晚上|早上|凌晨|\d{1,2}[:：]\d{2}|[一二三四五六七八九十两\d]{1,3}\s*点|到时候)/u.test(prose) || META_EXPLANATION.test(prose) || AMBIGUITY_ASIDE.test(prose) || AGENT_LISTEN_OFFER.test(prose) || /(?:到点了|下回说话|通知渠道|只会在[^。]{0,16}出现|^(?:比如|例如)|(?:你)?告诉我[^。]{0,12}就行|可(?:以)?告诉我|(?:还|都|一直)?记着(?:[（(]|$)|记得(?:这件事|这事)(?:[。！？!?]|$)|已(?:经)?记下(?:了)?(?:这件事|这个|该承诺)|记下了(?:这件事|这个)?|我记着)/u.test(prose))) continue;
     if (roleOwner === 'user' && THIRD_PARTY.test(prose) && THIRD_PARTY_RECIPIENT.test(prose) && (FUTURE.test(prose) || CONDITION.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone);
       emit({ owner: 'third-party', content, dueAt: due.dueAt, dueCondition: due.dueCondition, confidence: 'tentative', });
       continue;

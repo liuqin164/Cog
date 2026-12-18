@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { createMemoryKernel } from '../src/factory.js';
+import { KernelAgentMemoryBackend } from '../src/agent/AgentMemoryBackend.js';
 import { AesGcmEncryptionProvider } from '../src/encryption/index.js';
 import { deterministicFrameFallback } from '../src/semantic/DeterministicFrameFallback.js';
 import { extractEntityCues } from '../src/utils/EntityCueExtractor.js';
@@ -258,6 +259,22 @@ describe('batch 0814 residuals', () => {
     expect(recognizeCommitments({ text: '我下周三之前把上线报告发你。', role: 'assistant', occurredAt: now, timeZone: 'Asia/Shanghai' })).toHaveLength(1);
     for (const text of ['我明天把结论记下来发你。', '我明天会记得把报告发你。']) {
       expect(recognizeCommitments({ text, role: 'assistant', occurredAt: now, timeZone: 'Asia/Shanghai' })).toHaveLength(1);
+    }
+  });
+
+  test('a district correction hides the stale place in recall and surfaces the correction', () => {
+    const kernel = createMemoryKernel({ dbPath: join(makeTempDir('district-place-'), 'm.sqlite'), vectorBackend: 'sqlite-vec' });
+    const projectId = 'district-place';
+    const base = Date.parse('2028-05-01T01:00:00Z');
+    try {
+      appendEvent(kernel, projectId, '书店现在在湖里区，店面不大，堆满了旧书。', base);
+      appendEvent(kernel, projectId, '我之前说错了，不是湖里区店，是思明区店。', base + 11 * 86_400_000);
+      const recall = new KernelAgentMemoryBackend(kernel).recall({ agentId: 'a', sessionId: 'fresh', projectId, query: '我现在在哪个区的店打理书店？', limit: 5 });
+      const text = recall.items.map((item) => item.text).join('\n');
+      expect(text).toContain('思明区');
+      expect(text).not.toContain('书店现在在湖里区');
+    } finally {
+      kernel.close();
     }
   });
 });

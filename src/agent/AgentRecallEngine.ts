@@ -10,6 +10,7 @@ import {
 import { filterSuperseded, type SupersessionView } from '../recall/SupersessionFilter.js';
 import { isOperationalNoiseText } from '../recall/RecallGovernance.js';
 import { correctionAffects, profileCorrectionSignals, type ProfileCorrectionSignal } from '../profile/CorrectionSignal.js';
+import { placeMentions } from '../atlas/GraphCurator.js';
 import type { ProfileRecallEntry } from '../profile/index.js';
 import type { MemoryEvent } from '../types/index.js';
 import type { ChannelBinding, Occasion, OccasionWithholdReason } from '../occasion/index.js';
@@ -542,6 +543,41 @@ export class AgentRecallEngine {
       suppressed: [{ reason: 'profile_superseded', count: dropped.length, ids: dropped }],
     };
   }
+  private withoutStalePlaces(query: AgentRecallQuery, core: { result: RecallCoreResult; suppressed: RecallTraceSuppression[] }): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
+    if (!query.projectId || query.intent === 'forensic_quote' || query.intent === 'previous_session_summary') return core;
+    const traces = this.kernel.placeSuppressionTrace(query.projectId);
+    if (traces.length === 0) return core;
+    const corrections: Array<{ event: MemoryEvent; removed: string[]; from: number; to: number }> = [];
+    for (const trace of traces) {
+      const event = this.kernel.eventStore.getEvent(trace.sourceEventId);
+      if (!event) continue;
+      const payload = event.payload as { text?: unknown; content?: unknown };
+      const text = typeof payload.text === 'string' ? payload.text : typeof payload.content === 'string' ? payload.content : '';
+      const { removed } = placeMentions(text);
+      if (removed.length > 0) corrections.push({ event, removed, from: trace.windowFrom, to: trace.windowTo });
+    }
+    if (corrections.length === 0) return core;
+    const dropped: string[] = [];
+    const kept = (core.result.items ?? []).filter((item) => {
+      const anchor = item.sourceAnchor?.eventId;
+      if (!anchor || corrections.some((entry) => entry.event.eventId === anchor)) return true;
+      const occurredAt = item.sourceContext?.event?.occurredAt ?? this.kernel.eventStore.getEvent(anchor)?.occurredAt;
+      if (occurredAt === undefined) return true;
+      const stale = corrections.some((entry) => occurredAt >= entry.from && occurredAt <= entry.to && entry.removed.some((place) => item.text.includes(place)));
+      if (stale) dropped.push(item.id);
+      return !stale;
+    });
+    if (dropped.length === 0) return core;
+    const items = [...kept];
+    for (const correction of corrections) {
+      if (items.some((item) => item.sourceAnchor?.eventId === correction.event.eventId)) continue;
+      items.unshift(this.toAgentRawRecallItem(correction.event, { sourceType: 'raw_ledger', whyMatched: 'place_correction', canAnswerExactQuote: true }));
+    }
+    return {
+      result: { ...core.result, items },
+      suppressed: [...core.suppressed, { reason: 'place_superseded', count: dropped.length, ids: dropped }],
+    };
+  }
   private itemSurvivesProfileCorrections(item: AgentRecallItem, signals: readonly ProfileCorrectionSignal[]): boolean {
     const evidence = new Set(item.evidenceEventIds ?? []);
     const anchor = item.sourceAnchor?.eventId;
@@ -979,10 +1015,13 @@ export class AgentRecallEngine {
     }
     const limit = query.limit ?? 5;
     const correctionSignals = query.projectId ? profileCorrectionSignals(this.kernel.eventStore, query.projectId) : [];
-    const core = this.withoutSupersededByProfile(
+    const core = this.withoutStalePlaces(
       query,
-      this.recallCore(query, correctionSignals.length > 0 ? limit * 2 : limit),
-      correctionSignals,
+      this.withoutSupersededByProfile(
+        query,
+        this.recallCore(query, correctionSignals.length > 0 ? limit * 2 : limit),
+        correctionSignals,
+      ),
     );
     const capped = core.result.items.length > limit ? { ...core.result, items: core.result.items.slice(0, limit) } : core.result;
     const result = this.withProfileItems(query, capped);

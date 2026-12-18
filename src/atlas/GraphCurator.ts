@@ -72,7 +72,7 @@ const FACET_EDGE_RELATIONS = new Set([
   'LOCATED_AT',
 ]);
 const PLACE_PATTERNS = [
-  /在\s*([^\s，。；、,.;!?！？]{1,12}?(?:办公室|会议室|门店|总部|现场|车站|地铁站|火车站|机场|酒店|饭店|餐厅|咖啡馆|咖啡店|公园|商场|医院|学校|公司|大楼|广场|体育馆|健身房|图书馆|超市|工作室|宿舍|实验室))/gu,
+  /在\s*([^\s，。；、,.;!?！？]{1,12}?(?:区|县|市|镇|办公室|会议室|门店|总部|现场|车站|地铁站|火车站|机场|酒店|饭店|餐厅|咖啡馆|咖啡店|公园|商场|医院|学校|公司|大楼|广场|体育馆|健身房|图书馆|超市|工作室|宿舍|实验室))/gu,
   /(?:在\s*|\b(?:at|in)\s+)(?:the\s+)?([A-Z][\w'-]*(?:\s+(?!(?:and|or|but|while|when|because|so|that|to|for|with|we|i|they|it|he|she|would|could|should|might|may|must|will|can|be|is|are|was|were|do|does|did|have|has|had|seems|looks|sounds|yesterday|today|tomorrow|tonight|last|next|this|week|month|morning|afternoon|evening|here|there)\b)[A-Za-z][\w'-]*){0,2})/gu,
 ];
 const PLACE_NEGATION_PREFIX = /(?:没|未|不|别|莫|勿|没有|并未|从未|未曾|不在|没在|没去|不去|不会|不可能|不用|不要|差点|本来|原本)[^，。；、,.;!?！？]{0,8}$/u;
@@ -160,7 +160,7 @@ export function placeMentions(text: string): { added: string[]; removed: string[
     }
   }
   if (/(?:不是|并非|并不是|不在)/u.test(scan)) {
-    const correctionPattern = /(?:并不是|并非(?:是)?|不是|不在|而是|，是|,是|改在|改到|改为|改成|换到|搬到|移到|转到|回到|是在|\s是)\s*(?:在|去|到)?\s*([^\s，。；、,.;!?！？而]{0,12}?(?:办公室|会议室|门店|总部|现场|车站|地铁站|火车站|机场|酒店|饭店|餐厅|咖啡馆|咖啡店|公园|商场|医院|学校|公司|大楼|广场|体育馆|健身房|图书馆|超市|工作室|宿舍|实验室))/gu;
+    const correctionPattern = /(?:并不是|并非(?:是)?|不是|不在|而是|，是|,是|改在|改到|改为|改成|换到|搬到|移到|转到|回到|是在|\s是)\s*(?:在|去|到)?\s*([^\s，。；、,.;!?！？而]{0,12}?(?:区|县|市|镇|办公室|会议室|门店|总部|现场|车站|地铁站|火车站|机场|酒店|饭店|餐厅|咖啡馆|咖啡店|公园|商场|医院|学校|公司|大楼|广场|体育馆|健身房|图书馆|超市|工作室|宿舍|实验室))/gu;
     for (const match of scan.matchAll(correctionPattern)) {
       const start = match.index ?? 0;
       const end = start + (match[0]?.length ?? 0);
@@ -653,10 +653,7 @@ export class GraphCurator {
       for (const [key, ranges] of cached.suppressions) suppressions.set(key, ranges.map((range) => ({ ...range })));
       return suppressions;
     }
-    for (const row of rows) {
-      const event = this.eventStore.getEvent(row.event_id);
-      if (event) apply(event);
-    }
+    for (const event of this.eventStore.getEventsByIds(rows.map((row) => row.event_id))) apply(event);
     this.placeSuppressionCache.set(projectId, { candidatePayloads, suppressions });
     return suppressions;
   }

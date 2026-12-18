@@ -1502,8 +1502,46 @@ describe('owner commitment paths', () => {
     const thirdParty = recognizeCommitments({ text: '周姐答应周三前把样品价目表发给我。', role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' });
     expect(thirdParty[0]?.owner).toBe('third-party');
     expect(thirdParty[0]?.dueAt).toBe(Date.parse('2027-03-03T10:00:00Z'));
+    const thirdPartyWithRecipient = recognizeCommitments({ text: '陈老师答应我周四前把珍本清单发给我。', role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' });
+    expect(thirdPartyWithRecipient[0]?.owner).toBe('third-party');
+    expect(thirdPartyWithRecipient[0]?.dueAt).toBe(Date.parse('2027-03-04T10:00:00Z'));
     expect(recognizeCommitments({ text: '我把店里的会员日改到每周三了。', role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' })).toEqual([]);
     expect(detectMemoryExclusionDirective('还有我让你别记的事是什么？')).toBeNull();
     expect(detectMemoryExclusionDirective('别记这个：密码123。')).toBe('exclude');
+  });
+
+  test('prefixed third-party subjects, if-then conditions, and noisy statements are classified by meaning', () => {
+    const n = Date.parse('2028-05-13T02:36:00Z');
+    const prefixed = recognizeCommitments({ text: '隔壁咖啡店的阿宁答应明天下午把手冲豆子送过来。', role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' });
+    expect(prefixed[0]?.owner).toBe('third-party');
+    expect(prefixed[0]?.dueAt).toBe(Date.parse('2028-05-14T10:00:00Z'));
+    const conditionalText = '如果明天下午下雨，我就把门口的特价书摊收进来。';
+    const conditional = recognizeCommitments({ text: conditionalText, role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' });
+    expect(conditional[0]?.owner).toBe('user');
+    expect(conditional[0]?.dueCondition).toBe('下雨的话');
+    expect(conditional[0]?.dueAt).toBeUndefined();
+    const k = kernel();
+    record(k, conditionalText, n);
+    k.commitments.compile({ projectId: PROJECT, now: n });
+    const satisfiedAt = n + 24 * 60 * 60 * 1000;
+    record(k, '今天下午果然下雨了，特价书摊我已经收进来了。', satisfiedAt);
+    k.commitments.compile({ projectId: PROJECT, now: satisfiedAt });
+    const due = k.commitments.list({ projectId: PROJECT, now: satisfiedAt, limit: 10 })[0]!;
+    expect(due.status).toBe('due_soon');
+    expect(due.dueAt).toBe(satisfiedAt);
+    expect(due.dueCondition).toBeUndefined();
+    record(k, '我之前说错了，不是湖里区店，是思明区店。', satisfiedAt + 1_000);
+    k.commitments.compile({ projectId: PROJECT, now: satisfiedAt + 2_000 });
+    const afterCorrection = k.commitments.list({ projectId: PROJECT, now: satisfiedAt + 2_000, limit: 10 })[0]!;
+    expect(afterCorrection.status).toBe('overdue');
+    expect(afterCorrection.dueAt).toBe(satisfiedAt);
+    expect(afterCorrection.dueCondition).toBeUndefined();
+    k.close();
+    for (const text of ['今天早上提醒响的时候我还没起，不过后来还是记得带借书证了', '最近总担心店里安全，晚上都会多检查一遍门锁', '我打算重新写一遍']) {
+      expect(recognizeCommitments({ text, role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' })).toEqual([]);
+    }
+    for (const text of ['到点时我会把这件事提出来；不过现在没有能主动推送的渠道', '我陪你先把最紧要的一两条定下来', '我这边旧书交换会还记成在筹备', '不过我得跟你确认一下：我这边还记着今晚六点你讲《边城》，现在才两点多', '我陪你坐一会儿', '我陪一会儿', '所以我先不把它当成到点要催的事', '我就先当句打算', '我就帮你把布置要用的东西和提前要问江屿的事一起排个先后']) {
+      expect(recognizeCommitments({ text, role: 'assistant', occurredAt: n, timeZone: 'Asia/Shanghai' })).toEqual([]);
+    }
   });
 });
