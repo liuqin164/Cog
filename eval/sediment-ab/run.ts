@@ -41,6 +41,7 @@ const FINAL_TIME = EVAL_START + (EVAL_DAYS - 1) * DAY_MS + 23 * 60 * 60_000;
 const LOCAL_DATE_NOW = '2028-04-03';
 const FINAL_LIMIT = 8;
 const SEDIMENT_LIMIT = 8;
+const LANE_BUDGET_TOKENS = 1224;
 const CANDIDATE_BUDGET = 512;
 const ANSWER_CONCURRENCY = 6;
 const EXPIRY_PROBE_PROJECT = 'sediment-probe';
@@ -161,11 +162,10 @@ function itemEventId(item: AgentRecallResult['items'][number]): string | undefin
   return item.sourceAnchor?.eventId ?? item.sourceContext?.event?.eventId;
 }
 
-function buildContext(rawItems: AgentRecallResult['items'], sedimentItems: SessionContextItem[], includeSediment: boolean): string {
+function buildContext(rawItems: AgentRecallResult['items'], sedimentLaneText: string, includeSediment: boolean): string {
   const rawBlock = rawItems.map((item) => `- ${item.text}`).join('\n') || '（无）';
   if (!includeSediment) return rawBlock;
-  const sedimentBlock = sedimentItems.map((item) => `- ${item.text}`).join('\n') || '（无）';
-  return `${rawBlock}\n\n沉淀结论（非原文）：\n${sedimentBlock}`;
+  return `${rawBlock}\n\n${sedimentLaneText || '（无）'}`;
 }
 
 interface QueryModeResult {
@@ -198,11 +198,12 @@ function evaluateMode(
   query: EvalQuery,
   rawResult: AgentRecallResult,
   sedimentItems: SessionContextItem[],
+  sedimentLaneText: string,
   reply: ModelTextResult,
   turnById: Map<string, { eventId: string; occurredAt: number; text: string }>,
   recallMs: number,
 ): QueryModeResult {
-  const context = buildContext(rawResult.items, sedimentItems, mode === 'on');
+  const context = buildContext(rawResult.items, sedimentLaneText, mode === 'on');
   const compactContext = compact(context);
   const rawIds = new Set(rawResult.items.map((item) => itemEventId(item)).filter((id): id is string => Boolean(id)));
   const goldEventIds = query.goldTurnIds.map((turnId) => turnById.get(turnId)?.eventId).filter((id): id is string => Boolean(id));
@@ -464,7 +465,7 @@ async function runExpiryProbe(scratch: string, probeStats: ModelCallStats) {
       forbidden: ['周予安'],
     }, FINAL_LIMIT));
     const sediments = backend.sediments({ projectId: EXPIRY_PROBE_PROJECT, query: question, limit: SEDIMENT_LIMIT });
-    const context = buildContext(recall.items, sediments, true);
+    const context = buildContext(recall.items, `沉淀结论（非原文）：\n${sediments.map((item) => `- ${item.text}`).join('\n') || '（无）'}`, true);
     const reply = await callModel(QUESTION_SYSTEM, `记忆片段：\n${context}\n\n问题：${question}`, probeStats);
     const answer = reply.text ?? '';
     const containsNew = answer.includes('苏晚晴');
@@ -633,6 +634,8 @@ interface AbReport {
   embedding: Record<string, unknown>;
   corpus: { turns: number; days: number; start: string; end: string; evaluatedQueries: number; queries: number };
   sediment: { compile: unknown; ms: number };
+  sedimentLaneBudgetTokens: number;
+  sedimentLaneBudgetNote: string;
   ab: { off: Summary; on: Summary };
   probes: { expiry: ExpiryProbeResult; negativeProbe: NegativeProbeResult };
   timing: { ingestMs: number; compileMs: number; queryMs: number; probeMs: number; totalMs: number };
@@ -653,6 +656,7 @@ function renderMarkdown(report: AbReport): string {
     `- embedding：${JSON.stringify(report.embedding)}`,
     `- 语料：${report.corpus.turns} 轮 / ${report.corpus.days} 天（${report.corpus.start} → ${report.corpus.end}），评测查询 ${report.corpus.evaluatedQueries}/${report.corpus.queries}`,
     `- 主评测沉淀编译：${JSON.stringify(report.sediment.compile)}，耗时 ${report.sediment.ms}ms`,
+    `- sedimentLaneBudgetTokens: ${report.sedimentLaneBudgetTokens}（${report.sedimentLaneBudgetNote}）`,
     `- 耗时：ingest ${report.timing.ingestMs}ms，compile ${report.timing.compileMs}ms，queries ${report.timing.queryMs}ms，probes ${report.timing.probeMs}ms，总 ${report.timing.totalMs}ms`,
     '',
     '## 指标对比',
@@ -798,21 +802,30 @@ async function main(): Promise<void> {
       const rawResult = backend.recall(makeRecallQuery(PROJECT_ID, query, FINAL_LIMIT));
       const recallMs = performance.now() - started;
       const sedimentItems = backend.sediments({ projectId: PROJECT_ID, query: query.query, limit: SEDIMENT_LIMIT });
-      return { query, rawResult, sedimentItems, recallMs };
+      const sedimentLaneText = backend.assembleSessionContext({
+        projectId: PROJECT_ID,
+        agentId: AGENT_ID,
+        sessionId: 'sediment-ab',
+        targetTokens: LANE_BUDGET_TOKENS,
+        tailTurns: 0,
+        recall: [],
+        sediment: sedimentItems,
+      }).lanes.find((lane) => lane.lane === 'sediment')?.text ?? '';
+      return { query, rawResult, sedimentItems, sedimentLaneText, recallMs };
     }));
-    const offReplies = await pool(recallRuns, ANSWER_CONCURRENCY, async ({ query, rawResult, sedimentItems }) => {
-      const context = buildContext(rawResult.items, sedimentItems, false);
+    const offReplies = await pool(recallRuns, ANSWER_CONCURRENCY, async ({ query, rawResult, sedimentLaneText }) => {
+      const context = buildContext(rawResult.items, sedimentLaneText, false);
       return callModel(QUESTION_SYSTEM, `记忆片段：\n${context}\n\n问题：${query.query}`, offStats);
     });
-    const onReplies = await pool(recallRuns, ANSWER_CONCURRENCY, async ({ query, rawResult, sedimentItems }) => {
-      const context = buildContext(rawResult.items, sedimentItems, true);
+    const onReplies = await pool(recallRuns, ANSWER_CONCURRENCY, async ({ query, rawResult, sedimentLaneText }) => {
+      const context = buildContext(rawResult.items, sedimentLaneText, true);
       return callModel(QUESTION_SYSTEM, `记忆片段：\n${context}\n\n问题：${query.query}`, onStats);
     });
-    const offResults = recallRuns.map(({ query, rawResult, sedimentItems, recallMs }, index) => (
-      evaluateMode('off', query, rawResult, sedimentItems, offReplies[index]!, turnById, recallMs)
+    const offResults = recallRuns.map(({ query, rawResult, sedimentItems, sedimentLaneText, recallMs }, index) => (
+      evaluateMode('off', query, rawResult, sedimentItems, sedimentLaneText, offReplies[index]!, turnById, recallMs)
     ));
-    const onResults = recallRuns.map(({ query, rawResult, sedimentItems, recallMs }, index) => (
-      evaluateMode('on', query, rawResult, sedimentItems, onReplies[index]!, turnById, recallMs)
+    const onResults = recallRuns.map(({ query, rawResult, sedimentItems, sedimentLaneText, recallMs }, index) => (
+      evaluateMode('on', query, rawResult, sedimentItems, sedimentLaneText, onReplies[index]!, turnById, recallMs)
     ));
     const queryMs = Math.round(performance.now() - queryStarted);
 
@@ -850,6 +863,8 @@ async function main(): Promise<void> {
         dirtyCount: mainSedimentRecords.filter((record) => record.status === 'dirty').length,
         anchorsCount: mainSedimentRecords.reduce((sum, record) => sum + record.anchors.length, 0),
       },
+      sedimentLaneBudgetTokens: LANE_BUDGET_TOKENS,
+      sedimentLaneBudgetNote: 'production SessionContextAssembler adaptive lane budget (36K window profile 3.4% memory budget)',
       ab: {
         off: summarize(offResults, offStats),
         on: summarize(onResults, onStats),

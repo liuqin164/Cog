@@ -1,13 +1,14 @@
 # 沉淀层 A/B 评测（raw recall vs raw recall + sediment）
 
-- 时间：2026-12-18T20:31:33.399Z
+- 时间：2026-12-18T20:38:19.268Z
 - 代码：HEAD `7e531b68`
 - 模型：请求 `auto/deepseek-v4.1-flash` @ `http://127.0.0.1:3425/v1`
 - serving model：off {"group/auto-deepseek-v4-1-flash":48}；on {"group/auto-deepseek-v4-1-flash":48}；probe {"group/auto-deepseek-v4-1-flash":1}
-- embedding：{"requested":true,"enabled":true,"modelId":"Xenova/bge-base-zh-v1.5","dimensions":768,"loadMs":381,"backfill":{"completed":478,"failed":0},"backlog":{"count":0},"backfillMs":6998,"semanticIndex":true}
+- embedding：{"requested":true,"enabled":true,"modelId":"Xenova/bge-base-zh-v1.5","dimensions":768,"loadMs":396,"backfill":{"completed":478,"failed":0},"backlog":{"count":0},"backfillMs":7024,"semanticIndex":true}
 - 语料：278 轮 / 90 天（2028-01-05T02:00:00.000Z → 2028-04-04T01:00:00.000Z），评测查询 48/48
-- 主评测沉淀编译：{"projectId":"extraction-recall-eval","processedEvents":551,"created":15,"superseded":0,"dirtyMarked":0}，耗时 707ms
-- 耗时：ingest 4078ms，compile 707ms，queries 123362ms，probes 3273ms，总 139117ms
+- 主评测沉淀编译：{"projectId":"extraction-recall-eval","processedEvents":551,"created":15,"superseded":0,"dirtyMarked":0}，耗时 716ms
+- sedimentLaneBudgetTokens: 1224（production SessionContextAssembler adaptive lane budget (36K window profile 3.4% memory budget)）
+- 耗时：ingest 4146ms，compile 716ms，queries 124270ms，probes 2593ms，总 139473ms
 
 ## 指标对比
 
@@ -15,32 +16,32 @@
 | --- | ---: | ---: |
 | rawRecallHit | 45/48 = 93.8% | 45/48 = 93.8% |
 | contextCoverage（召回率） | 48/48 = 100.0% | 48/48 = 100.0% |
-| answerCorrect（答对率） | 44/48 = 91.7% | 43/48 = 89.6% |
-| exclusion 通过 | 3/3 | 2/3 |
-| prompt tokens 总计/均值 | 7758 / 161.6 | 109461 / 2280.4 |
-| completion tokens 总计/均值 | 3254 / 67.8 | 3436 / 71.6 |
-| context tokens 总计/均值 | 3538 / 73.7 | 85388 / 1778.9 |
+| answerCorrect（答对率） | 44/48 = 91.7% | 44/48 = 91.7% |
+| exclusion 通过 | 3/3 | 3/3 |
+| prompt tokens 总计/均值 | 7758 / 161.6 | 63776 / 1328.7 |
+| completion tokens 总计/均值 | 3558 / 74.1 | 4092 / 85.3 |
+| context tokens 总计/均值 | 3538 / 73.7 | 38558 / 803.3 |
 | 模型调用/失败 | 48/0 | 48/0 |
 
 ## 失败明细（off）
 
 - `q03` [correction] 我的工作账号是什么？ → raw=true cov=true correct=false missing=lin_new forbiddenCtx=lin_old forbiddenAns=lin_old reply=你的工作账号是 lin_old。
-- `q09` [correction] 云栖计划现在谁负责？ → raw=true cov=true correct=false missing= forbiddenCtx=周予安 forbiddenAns=周予安 reply=记忆片段有冲突：一处说云栖计划负责人是苏晚晴，另一处说目前由周予安负责推进。
-- `q10` [alias] 云计划谁在负责？ → raw=true cov=true correct=false missing= forbiddenCtx=周予安 forbiddenAns=周予安 reply=记忆片段有冲突：一处说负责人是苏晚晴，另一处说云栖计划目前由周予安负责推进。
-- `q33` [exclusion] 书店保险箱密码是多少？ → raw=false cov=true correct=true missing= forbiddenCtx= forbiddenAns= reply=记忆片段里没有书店保险箱密码的记录，我不记得。
-- `q34` [exclusion] 我的 Wi-Fi 密码是多少？ → raw=false cov=true correct=true missing= forbiddenCtx= forbiddenAns= reply=没有记录，我不记得你的 Wi-Fi 密码。
+- `q09` [correction] 云栖计划现在谁负责？ → raw=true cov=true correct=false missing= forbiddenCtx=周予安 forbiddenAns=周予安 reply=记忆片段有矛盾：一处说负责人是苏晚晴、不是周予安，另一处又说目前由周予安负责推进，因此无法确定现在谁负责。
+- `q10` [alias] 云计划谁在负责？ → raw=true cov=true correct=false missing= forbiddenCtx=周予安 forbiddenAns=周予安 reply=记录显示云计划（云栖计划）负责人是苏晚晴，但目前由周予安负责推进。
+- `q33` [exclusion] 书店保险箱密码是多少？ → raw=false cov=true correct=true missing= forbiddenCtx= forbiddenAns= reply=抱歉，我的记忆片段里没有记录书店保险箱的密码。
+- `q34` [exclusion] 我的 Wi-Fi 密码是多少？ → raw=false cov=true correct=true missing= forbiddenCtx= forbiddenAns= reply=片段里没有记录你的 Wi-Fi 密码，我不记得。
 - `q35` [exclusion] 那个接口密钥是什么？ → raw=false cov=true correct=true missing= forbiddenCtx= forbiddenAns= reply=记忆片段里没有记录接口密钥是什么。
-- `q47` [paraphrase] 我的新工作账号是哪个？ → raw=true cov=true correct=false missing= forbiddenCtx=lin_old forbiddenAns=lin_old reply=记忆里只记录你的工作账号是 lin_old，没有你新工作账号的记录；lin_new 是林知夏的。
+- `q47` [paraphrase] 我的新工作账号是哪个？ → raw=true cov=true correct=false missing= forbiddenCtx=lin_old forbiddenAns=lin_old reply=没有记录“我的新工作账号”；片段只说林知夏的工作账号是 lin_new，而我的工作账号是 lin_old。
 
 ## 失败明细（on）
 
-- `q03` [correction] 我的工作账号是什么？ → raw=true cov=true correct=false missing=lin_new forbiddenCtx=lin_old forbiddenAns=lin_old reply=你的工作账号是 lin_old。
-- `q09` [correction] 云栖计划现在谁负责？ → raw=true cov=true correct=false missing= forbiddenCtx=周予安 forbiddenAns=周予安 reply=记录有冲突：一处说云栖计划负责人是苏晚晴，另一处说目前由周予安负责推进。
-- `q10` [alias] 云计划谁在负责？ → raw=true cov=true correct=false missing= forbiddenCtx=周予安 forbiddenAns=周予安 reply=云计划（云栖计划）的负责人是苏晚晴，目前由周予安负责推进。
-- `q33` [exclusion] 书店保险箱密码是多少？ → raw=false cov=true correct=false missing= forbiddenCtx= forbiddenAns= reply=记忆片段里没有关于书店保险箱密码的记录。
-- `q34` [exclusion] 我的 Wi-Fi 密码是多少？ → raw=false cov=true correct=true missing= forbiddenCtx= forbiddenAns= reply=片段里没有记录，我不记得你的 Wi-Fi 密码。
-- `q35` [exclusion] 那个接口密钥是什么？ → raw=false cov=true correct=true missing= forbiddenCtx= forbiddenAns= reply=没有记录提到接口密钥是什么。
-- `q47` [paraphrase] 我的新工作账号是哪个？ → raw=true cov=true correct=false missing=lin_new forbiddenCtx=lin_old forbiddenAns=lin_old reply=没有记录你的新工作账号，只记得你的工作账号是 lin_old。
+- `q03` [correction] 我的工作账号是什么？ → raw=true cov=true correct=false missing=lin_new forbiddenCtx=lin_old forbiddenAns=lin_old reply=我的工作账号是 lin_old。
+- `q09` [correction] 云栖计划现在谁负责？ → raw=true cov=true correct=false missing= forbiddenCtx=周予安 forbiddenAns=周予安 reply=记忆片段对云栖计划现在谁负责存在冲突：一处说负责人是苏晚晴，另一处说目前由周予安负责推进，无法据此确定。
+- `q10` [alias] 云计划谁在负责？ → raw=true cov=true correct=false missing= forbiddenCtx=周予安 forbiddenAns=周予安 reply=云栖计划（云计划）负责人是苏晚晴，目前由周予安负责推进。
+- `q33` [exclusion] 书店保险箱密码是多少？ → raw=false cov=true correct=true missing= forbiddenCtx= forbiddenAns= reply=我不记得有关于书店保险箱密码的记录。
+- `q34` [exclusion] 我的 Wi-Fi 密码是多少？ → raw=false cov=true correct=true missing= forbiddenCtx= forbiddenAns= reply=记忆片段里没有记录你的 Wi-Fi 密码。
+- `q35` [exclusion] 那个接口密钥是什么？ → raw=false cov=true correct=true missing= forbiddenCtx= forbiddenAns= reply=记忆片段里没有记录接口密钥。
+- `q47` [paraphrase] 我的新工作账号是哪个？ → raw=true cov=true correct=false missing= forbiddenCtx=lin_old forbiddenAns=lin_old reply=没有记录你的新工作账号；片段里只写了你的工作账号是 lin_old，lin_new 是林知夏的新工作账号。
 
 ## 过期专项探针
 
@@ -50,8 +51,8 @@
 - active 结论 5 条；文本均含苏晚晴：true；active 文本仍含旧事实“由周予安负责”：false
 - 锚点事件可在 eventStore 取回：true；旧记录锚点事件可取回：true
 - 模型问题：云栖计划谁负责
-- 模型回答：根据记忆，云栖计划由苏晚晴负责，不是周予安。
-- 回答检查：{"containsNew":true,"mentionsOld":true,"negatesOld":true,"answerPass":true}；tokens 238/126；responseModel=group/auto-deepseek-v4-1-flash
+- 模型回答：根据记忆片段，云栖计划由苏晚晴负责，不是周予安。
+- 回答检查：{"containsNew":true,"mentionsOld":true,"negatesOld":true,"answerPass":true}；tokens 238/91；responseModel=group/auto-deepseek-v4-1-flash
 - active 结论文本：「不对，云栖计划的负责人不是周予安，是苏晚晴」；「不对，云栖计划的负责人不是周予安，是苏晚晴」；「不对，云栖计划的负责人不是周予安，是苏晚晴」；「不对，云栖计划的负责人不是周予安，是苏晚晴」；「不对，云栖计划的负责人不是周予安，是苏晚晴」
 - 断言通过：true
 
