@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import Database from 'bun:sqlite';
 import { EventStore } from '../src/store/EventStore.js';
 import { SedimentStore } from '../src/store/SedimentStore.js';
-import { SedimentCompiler } from '../src/sediment/SedimentCompiler.js';
+import { isCorrection, SedimentCompiler } from '../src/sediment/SedimentCompiler.js';
 
 describe('SedimentCompiler', () => {
   it('incremental compile creates node and topic sediments without global for ordinary chat', async () => {
@@ -362,6 +362,55 @@ describe('SedimentCompiler', () => {
     expect(recentGlobal?.text.startsWith('我的原则是新原则')).toBe(true);
     expect(recentGlobal?.text).not.toContain('旧原则');
     expect(recentGlobal!.text.length).toBeLessThanOrEqual(300);
+    db.close();
+  });
+  it('keeps unrelated decision scope and topic intact while correcting stale conclusion', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const decision = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划采用旧方案' } });
+    const conclusion = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '云栖计划由周予安负责' } });
+    await c.run({ projectId: 'p1', eventIds: [decision.eventId, conclusion.eventId] });
+    const decisionTopicBefore = ss.listByScope('topic', '云栖计划采用旧方案', { projectId: 'p1' }).find((record) => record.kind === 'decision');
+    expect(decisionTopicBefore).toBeDefined();
+    const correction = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 3, payload: { text: '不对，云栖计划负责人不是周予安，是苏晚晴' } });
+    const allEvents = es.listRawEventsAfterGlobalSeq({ projectId: 'p1', afterGlobalSeq: -1, limit: 10 });
+    await c.run({ projectId: 'p1', eventIds: allEvents.map((event) => event.eventId) });
+    const node = ss.listByScope('node', 'p1');
+    const decisionActive = node.find((record) => record.kind === 'decision' && record.status === 'active');
+    expect(decisionActive?.text).toBe('云栖计划采用旧方案');
+    expect(decisionActive?.text).not.toContain('苏晚晴');
+    const conclusionActive = node.find((record) => record.kind === 'conclusion' && record.status === 'active');
+    expect(conclusionActive?.text).toContain('苏晚晴');
+    expect(conclusionActive?.text).not.toContain('云栖计划由周予安负责');
+    const decisionTopicAfter = ss.listByScope('topic', '云栖计划采用旧方案', { projectId: 'p1' }).find((record) => record.kind === 'decision');
+    expect(decisionTopicAfter?.status).toBe('active');
+    expect(decisionTopicAfter?.sedimentId).toBe(decisionTopicBefore?.sedimentId);
+    expect(decisionTopicAfter?.text).toBe('云栖计划采用旧方案');
+    const staleTopic = ss.listByScope('topic', '云栖计划由周予安负责', { projectId: 'p1' }).find((record) => record.kind === 'conclusion');
+    expect(staleTopic?.status).toBe('active');
+    expect(staleTopic?.text).toContain('苏晚晴');
+    expect(staleTopic?.text).not.toContain('云栖计划由周予安负责');
+    expect(correction.eventId).toBeTruthy();
+    db.close();
+  });
+  it('handles move corrections with old-value tokens and detects update expressions', async () => {
+    expect(isCorrection('明天应该是晴天')).toBe(false);
+    expect(isCorrection('搬到B了，不是A')).toBe(true);
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const oldEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '办公室地址在A' } });
+    await c.run({ projectId: 'p1', eventIds: [oldEvent.eventId] });
+    const newEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '搬到B了，不是A' } });
+    await c.run({ projectId: 'p1', eventIds: [oldEvent.eventId, newEvent.eventId] });
+    const node = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion');
+    expect(node?.text).toBe('搬到B了，不是A');
+    expect(node?.text).not.toContain('办公室地址在A');
+    expect(node?.text.split('搬到B了，不是A').length - 1).toBe(1);
+    expect(node?.anchors.map((anchor) => anchor.eventId)).toContain(newEvent.eventId);
     db.close();
   });
   it('filters excluded and credential events', async () => {

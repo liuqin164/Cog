@@ -1,5 +1,6 @@
 import type { MemoryKernel } from '../factory.js';
 import { sessionTokens } from '../session/SessionContextAssembler.js';
+import { serializeUntrustedLaneText, serializeUntrustedMemory } from './UntrustedMemorySerializer.js';
 import type { MemoryEvent } from '../types/index.js';
 import type { ConversationTurnInput, ConversationTurnQuery, ConversationTurnRecord } from '../conversation/index.js';
 import type {
@@ -114,11 +115,11 @@ function toSedimentItem(s: SedimentRecordLike): SessionContextItem {
 }
 function renderedSedimentItem(item: SessionContextItem): string {
   const keys: string[] = [];
-  if (item.anchorEvent) keys.push(`anchorEvent=${item.anchorEvent}`);
-  if (item.whyMatched) keys.push(item.whyMatched);
-  if (item.sourceLocator) keys.push(`sourceLocator=${item.sourceLocator}`);
-  if (item.sourceRefs?.length) keys.push(`anchors=${item.sourceRefs.join(',')}`);
-  return `- ${item.text}${keys.length ? `\n  ${keys.join('; ')}` : ''}`;
+  if (item.anchorEvent) keys.push('anchorEvent=' + serializeUntrustedMemory(item.anchorEvent, 160));
+  if (item.whyMatched) keys.push(serializeUntrustedMemory(item.whyMatched, 400));
+  if (item.sourceLocator) keys.push('sourceLocator=' + serializeUntrustedMemory(item.sourceLocator, 200));
+  if (item.sourceRefs?.length) keys.push('anchors=' + serializeUntrustedMemory(item.sourceRefs.join(','), 400));
+  return `- ${serializeUntrustedLaneText(item.text)}${keys.length ? `\n  ${keys.join('; ')}` : ''}`;
 }
 
 export class KernelAgentMemoryBackend {

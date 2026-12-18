@@ -20,6 +20,11 @@ export interface SedimentCompileResult {
   dirtyMarked: number;
 }
 
+export function isCorrection(text: string): boolean {
+  return /(?:不对|错了|纠正|更正|改口|改成|改为|搬到|搬去|搬至|改用|换成|换到|换为)/u.test(text) ||
+    /不是[^。！？；\n]{0,40}(?:而是|，是|,是)/u.test(text);
+}
+
 export class SedimentCompiler {
   constructor(private readonly eventStore: EventStore, private readonly sedimentStore: SedimentStore) {}
 
@@ -64,9 +69,6 @@ export class SedimentCompiler {
       if (/(?:待办|还要|剩下|未完成|残留|TODO|todo|遗留)/u.test(text)) return 'residual';
       return 'conclusion';
     };
-    const isCorrection = (text: string) =>
-      /(?:不对|错了|纠正|更正|改口|改成|改为)/u.test(text) ||
-      /不是[^。！？；\n]{0,40}(?:而是|，是|,是)/u.test(text);
     const gramsOf = (text: string) => {
       const grams = new Set<string>();
       for (const run of text.match(/[\u4e00-\u9fff]{3,}/g) ?? []) {
@@ -78,13 +80,24 @@ export class SedimentCompiler {
     const correction = correctionEvents.length > 0;
     const correctionText = correctionEvents.map(textOf).filter(Boolean).join(' ');
     const correctionGrams = gramsOf(correctionText);
-    const sharesCorrection = (text: string) => {
-      for (const gram of gramsOf(text)) if (correctionGrams.has(gram)) return true;
+    const oldValueTokens = new Set<string>();
+    for (const match of correctionText.matchAll(/不是\s*([^，,。！？；;、\s]+?)(?=而是|是|[，,。！？；;、\s]|$)/gu)) {
+      const token = match[1]!.trim();
+      if (token.length >= 2 || /^[A-Za-z0-9]$/u.test(token)) oldValueTokens.add(token);
+    }
+    const correctsEvent = (text: string) => {
+      let shared = 0;
+      for (const gram of gramsOf(text)) {
+        if (!correctionGrams.has(gram)) continue;
+        shared += 1;
+        if (shared >= 3) return true;
+      }
+      for (const token of oldValueTokens) if (text.includes(token)) return true;
       return false;
     };
-    const batchKeptEvents = correction ? events.filter((e) => isCorrection(textOf(e)) || !sharesCorrection(textOf(e))) : events;
+    const batchKeptEvents = correction ? events.filter((e) => isCorrection(textOf(e)) || !correctsEvent(textOf(e))) : events;
     const topicEvents = batchKeptEvents;
-    const nodeGlobalEvents = correction ? this.targetEvents(projectId).filter((e) => isCorrection(textOf(e)) || !sharesCorrection(textOf(e))) : events;
+    const nodeGlobalEvents = correction ? this.targetEvents(projectId).filter((e) => isCorrection(textOf(e)) || !correctsEvent(textOf(e))) : events;
     const topicScanEvents = correction ? [...correctionEvents, ...topicEvents.filter((e) => !isCorrection(textOf(e)))] : topicEvents;
     const topics = Array.from(new Set(topicScanEvents.flatMap((e) => {
       const t = textOf(e);
@@ -96,12 +109,10 @@ export class SedimentCompiler {
       for (const e of correctionEvents) {
         for (const m of textOf(e).match(/[\u4e00-\u9fff]{2,}/g) ?? []) correctionTopics.add(m);
       }
-      if (correctionGrams.size > 0) {
-        for (const record of this.sedimentStore.listAll({ projectId, layer: 'topic', status: 'active', limit: 1000 })) {
-          if (!sharesCorrection(record.scopeKey)) continue;
-          correctionTopics.add(record.scopeKey);
-          if (!topics.includes(record.scopeKey) && topics.length < 48) topics.push(record.scopeKey);
-        }
+      for (const record of this.sedimentStore.listAll({ projectId, layer: 'topic', status: 'active', limit: 1000 })) {
+        if (!correctsEvent(record.scopeKey)) continue;
+        correctionTopics.add(record.scopeKey);
+        if (!topics.includes(record.scopeKey) && topics.length < 48) topics.push(record.scopeKey);
       }
     }
     const mergeText = (newText: string, oldText: string) => {
@@ -165,8 +176,8 @@ export class SedimentCompiler {
       if (correction && sc.layer === 'topic' && !correctionTopics.has(sc.scopeKey) && existing.length > 0) continue;
       const activeExisting = existing.filter((record) => record.status === 'active');
       const kindEvents = sc.sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
-      if (kindEvents.length === 0 && !(correction && existing.length > 0)) continue;
-      const textEvents = kindEvents.length > 0 ? kindEvents : correction ? correctionEvents : [];
+      if (kindEvents.length === 0) continue;
+      const textEvents = kindEvents;
       const newText = joinRecent(textEvents, sc.cap);
       const oldText = correction ? '' : activeExisting.map((o) => o.text).filter(Boolean).join(' ');
       const mergedText = correction ? newText : mergeText(newText, oldText);

@@ -6,6 +6,7 @@ import type { AgentRecallQuery, AgentRecallResult } from '../../src/agent/AgentM
 import type { SessionContextItem } from '../../src/session/index.ts';
 import { XenovaEmbeddingProvider } from '../../shell/src/embedding/xenova.ts';
 import { planContextBudget, resolveModelCapability } from '../../shell/src/model/capability.ts';
+import { containsUnnegatedForbidden } from './forbidden.ts';
 import {
   AGENT_ID,
   buildTurns,
@@ -216,7 +217,7 @@ function evaluateMode(
   const contextCoverage = query.refusal ? forbiddenContext.length === 0 : contextMissingGroups.length === 0;
   const answerText = reply.text ?? '';
   const compactAnswer = compact(answerText);
-  const forbiddenAnswer = (query.forbidden ?? []).filter((token) => compactAnswer.includes(compact(token)));
+  const forbiddenAnswer = (query.forbidden ?? []).filter((token) => containsUnnegatedForbidden(answerText, token));
   const missingGroups = (query.expectedAny ?? []).filter((group) => !group.some((alternative) => compactAnswer.includes(compact(alternative))));
   const refusal = REFUSAL_RE.test(answerText);
   const answerCorrect = query.refusal

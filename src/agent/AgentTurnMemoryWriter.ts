@@ -269,7 +269,7 @@ export class AgentTurnMemoryWriter {
       const dirtyEventIds = new Set<string>([userEvent.eventId, ...assistantEvents.map((event) => event.eventId)]);
       if (target.length >= 2) {
         try {
-          const prior = this.kernel.eventStore.listRawEventsAfterGlobalSeq({ projectId: turn.projectId, afterGlobalSeq: -1, limit: 5000 });
+          const prior = this.kernel.eventStore.listRawEventsAfterGlobalSeq({ projectId: turn.projectId, afterGlobalSeq: -1, limit: 50000 });
           for (const event of prior) {
             if (eventMemoryExcluded(event)) continue;
             const text = String((event.payload as { text?: string } | undefined)?.text ?? '');
