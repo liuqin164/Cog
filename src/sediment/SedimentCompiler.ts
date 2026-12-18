@@ -78,19 +78,22 @@ export class SedimentCompiler {
     }
 
     const kinds: Array<'decision'|'residual'|'conclusion'> = ['decision','residual','conclusion'];
+    const globalEvents = sourceEvents.filter((e) => /(?:我是|我叫|我的(?:目标|习惯|偏好|原则|底线|规矩|规则)|长期目标|目标|原则|规矩|铁律|习惯|偏好|喜欢|不喜欢|不要|必须|禁止|底线|以后都|永远)/u.test(textOf(e)));
+    const globalText = globalEvents.map(textOf).filter(Boolean).join(' ');
     const scopes: Array<{ layer: 'global' | 'node' | 'topic'; scopeKey: string; text: string; cap: number; kind: 'decision'|'residual'|'conclusion' }> = [];
     for (const kind of kinds) {
       scopes.push({ layer: 'node', scopeKey: projectId, text: joined, cap: 1200, kind });
-      scopes.push({ layer: 'global', scopeKey: 'global', text: joined, cap: 300, kind });
+      if (globalEvents.length > 0) scopes.push({ layer: 'global', scopeKey: 'global', text: globalText, cap: 300, kind });
       for (const topic of topics) scopes.push({ layer: 'topic', scopeKey: topic, text: joined, cap: 800, kind });
     }
 
     for (const sc of scopes) {
-      const kindEvents = sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
-      const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true, kind: sc.kind })
+      const scopeEvents = sc.layer === 'global' ? globalEvents : sourceEvents;
+      const kindEvents = scopeEvents.filter((e) => classify(textOf(e)) === sc.kind);
+      const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true, kind: sc.kind, projectId })
         .filter((record) => record.status === 'active' || record.status === 'dirty');
       if (kindEvents.length === 0 && !(correction && existing.length > 0)) continue;
-      const textEvents = kindEvents.length > 0 ? kindEvents : sourceEvents;
+      const textEvents = kindEvents.length > 0 ? kindEvents : scopeEvents;
       const newText = textEvents.map(textOf).join(' ');
       const oldText = correction ? '' : existing.map((o) => o.text).filter(Boolean).join(' ');
       const mergedText = (oldText ? oldText + ' ' : '') + (newText || sc.text);

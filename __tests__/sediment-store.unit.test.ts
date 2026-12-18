@@ -17,6 +17,15 @@ describe('SedimentStore', () => {
     expect(s.listDirty()).toHaveLength(1);
     db.close();
   });
+  it('listByScope filters by projectId when provided', () => {
+    const db = new Database(':memory:');
+    const s = new SedimentStore(db);
+    const p1 = s.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: 'p1 global', confidence: 0.9, anchors: [{ eventId: 'e1', at: 1 }] });
+    s.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p2', text: 'p2 global', confidence: 0.9, anchors: [{ eventId: 'e2', at: 2 }] });
+    expect(s.listByScope('global', 'global', { projectId: 'p1' }).map((record) => record.sedimentId)).toEqual([p1.sedimentId]);
+    expect(s.listByScope('global', 'global')).toHaveLength(2);
+    db.close();
+  });
   it('global list and relevant search', () => {
     const db = new Database(':memory:');
     const s = new SedimentStore(db);

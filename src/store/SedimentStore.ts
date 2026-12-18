@@ -122,9 +122,10 @@ export class SedimentStore {
     const row = this.db.prepare(`SELECT * FROM sediments WHERE sediment_id = ?`).get(id) as SedimentRow | null;
     return row ? this.mapRow(row) : null;
   }
-  listByScope(layer: SedimentLayer, scopeKey: string, options?: { kind?: SedimentKind; includeDirty?: boolean }): SedimentRecord[] {
+  listByScope(layer: SedimentLayer, scopeKey: string, options?: { kind?: SedimentKind; includeDirty?: boolean; projectId?: string }): SedimentRecord[] {
     const params: any[] = [layer, scopeKey];
     let sql = `SELECT * FROM sediments WHERE layer=? AND scope_key=?`;
+    if (options?.projectId) { sql += ` AND project_id=?`; params.push(options.projectId); }
     if (options?.kind) { sql += ` AND kind=?`; params.push(options.kind); }
     if (!options?.includeDirty) { sql += ` AND status IN ('active')`; }
     sql += ` ORDER BY updated_at DESC, sediment_id DESC`;

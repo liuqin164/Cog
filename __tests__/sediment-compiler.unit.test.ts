@@ -5,7 +5,7 @@ import { SedimentStore } from '../src/store/SedimentStore.js';
 import { SedimentCompiler } from '../src/sediment/SedimentCompiler.js';
 
 describe('SedimentCompiler', () => {
-  it('incremental compile creates node/global/topic sediments with anchors', async () => {
+  it('incremental compile creates node and topic sediments without global for ordinary chat', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);
     const ss = new SedimentStore(db);
@@ -17,7 +17,70 @@ describe('SedimentCompiler', () => {
     const node = ss.listByScope('node', 'p1');
     expect(node.length).toBe(1);
     expect(node[0].anchors.length).toBeGreaterThan(0);
-    expect(ss.listGlobal().length).toBe(1);
+    expect(ss.listGlobal().length).toBe(0);
+    expect(ss.listByScope('topic', '认证').length).toBe(1);
+    db.close();
+  });
+  it('only compiles global records from profile, principle, and goal cues with a 300-char cap', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const cue = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '我的长期目标是成为可靠工程师，必须坚持原则' } });
+    const ordinary = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '今天午饭吃面' } });
+    await c.run({ projectId: 'p1', eventIds: [cue.eventId, ordinary.eventId] });
+    const globals = ss.listGlobal('p1');
+    expect(globals).toHaveLength(1);
+    expect(globals[0].text).toContain('长期目标');
+    expect(globals[0].text).not.toContain('午饭');
+    expect(globals[0].anchors.map((anchor) => anchor.eventId)).toEqual([cue.eventId]);
+    const longCue = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p2', role: 'user', occurredAt: 3, payload: { text: `我的原则是${'甲'.repeat(400)}` } });
+    await c.run({ projectId: 'p2', eventIds: [longCue.eventId] });
+    const capped = ss.listGlobal('p2');
+    expect(capped).toHaveLength(1);
+    expect(capped[0].text.length).toBe(300);
+    expect(capped[0].text.startsWith('我的原则是')).toBe(true);
+    db.close();
+  });
+  it('isolates global and same-name topic scopes across projects', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const p1Event = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '青禾 我的原则是甲负责' } });
+    await c.run({ projectId: 'p1', eventIds: [p1Event.eventId] });
+    const p1Records = ss.listAll({ projectId: 'p1', limit: 100 });
+    const p1Ids = p1Records.map((record) => record.sedimentId);
+    const p1Global = ss.listGlobal('p1')[0];
+    expect(p1Global?.text).toContain('甲');
+    const p2Event = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p2', role: 'user', occurredAt: 2, payload: { text: '青禾 我的原则是乙负责' } });
+    await c.run({ projectId: 'p2', eventIds: [p2Event.eventId] });
+    for (const id of p1Ids) expect(ss.getById(id)?.status).toBe('active');
+    const p1Globals = ss.listGlobal('p1');
+    const p2Globals = ss.listGlobal('p2');
+    expect(p1Globals).toHaveLength(1);
+    expect(p2Globals).toHaveLength(1);
+    expect(p1Globals[0].sedimentId).toBe(p1Global!.sedimentId);
+    expect(p1Globals[0].text).toContain('甲');
+    expect(p1Globals[0].text).not.toContain('乙');
+    expect(p2Globals[0].text).toContain('乙');
+    expect(p2Globals[0].text).not.toContain('甲');
+    for (const record of ss.listAll({ projectId: 'p1', status: 'active', limit: 100 })) expect(record.text).not.toContain('乙');
+    for (const record of ss.listAll({ projectId: 'p2', status: 'active', limit: 100 })) expect(record.text).not.toContain('甲');
+    const p1Topics = ss.listByScope('topic', '青禾', { projectId: 'p1' });
+    const p2Topics = ss.listByScope('topic', '青禾', { projectId: 'p2' });
+    expect(p1Topics).toHaveLength(1);
+    expect(p2Topics).toHaveLength(1);
+    expect(p1Topics[0].status).toBe('active');
+    expect(p2Topics[0].status).toBe('active');
+    expect(p1Topics[0].text).toContain('甲');
+    expect(p1Topics[0].text).not.toContain('乙');
+    expect(p2Topics[0].text).toContain('乙');
+    expect(p2Topics[0].text).not.toContain('甲');
+    expect(p1Topics[0].anchors.map((anchor) => anchor.eventId)).toEqual([p1Event.eventId]);
+    expect(p2Topics[0].anchors.map((anchor) => anchor.eventId)).toEqual([p2Event.eventId]);
+    expect(ss.listAll({ projectId: 'p1', status: 'superseded', limit: 100 })).toHaveLength(0);
+    expect(ss.listAll({ projectId: 'p2', status: 'superseded', limit: 100 })).toHaveLength(0);
     db.close();
   });
   it('supersedes old conclusion on recompile', async () => {
@@ -53,6 +116,7 @@ describe('SedimentCompiler', () => {
     const allEvents = es.listRawEventsAfterGlobalSeq({ projectId: 'p1', afterGlobalSeq: -1, limit: 10 });
     await c.run({ projectId: 'p1', eventIds: allEvents.map((e) => e.eventId) });
     const all = ss.listAll({ projectId: 'p1', limit: 100 });
+    expect(ss.listAll({ projectId: 'p1', layer: 'global', limit: 100 })).toHaveLength(0);
     const activeConclusions = all.filter((record) => record.status === 'active' && record.kind === 'conclusion');
     expect(activeConclusions.length).toBeGreaterThan(0);
     for (const record of activeConclusions) {
@@ -76,6 +140,26 @@ describe('SedimentCompiler', () => {
       for (const anchor of old?.anchors ?? []) expect(es.getEvent(anchor.eventId)).not.toBeNull();
       for (const anchor of target?.anchors ?? []) expect(es.getEvent(anchor.eventId)).not.toBeNull();
     }
+    db.close();
+  });
+  it('correction batch keeps global correction-only when the correction carries a global cue', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const oldEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '我的原则是周予安负责' } });
+    await c.run({ projectId: 'p1', eventIds: [oldEvent.eventId] });
+    const oldGlobal = ss.listGlobal('p1')[0];
+    expect(oldGlobal).toBeDefined();
+    const correctionEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，我的原则不是周予安，是苏晚晴负责' } });
+    await c.run({ projectId: 'p1', eventIds: [oldEvent.eventId, correctionEvent.eventId] });
+    const globals = ss.listGlobal('p1');
+    expect(globals).toHaveLength(1);
+    expect(globals[0].text).toContain('苏晚晴');
+    expect(globals[0].text).not.toContain('由周予安负责');
+    expect(globals[0].text).not.toContain('我的原则是周予安负责');
+    expect(ss.getById(oldGlobal!.sedimentId)?.status).toBe('superseded');
+    expect(ss.getById(oldGlobal!.sedimentId)?.supersededBySedimentId).toBe(globals[0].sedimentId);
     db.close();
   });
   it('correction batch leaves unrelated topic scopes untouched', async () => {
