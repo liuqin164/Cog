@@ -17,14 +17,13 @@ test('a clean tarball install has an importable local embedding runtime (#601)',
   mkdirSync(home, { recursive: true });
 
   const pack = Bun.spawnSync({
-    cmd: ['npm', 'pack', '--ignore-scripts', '--json', '--pack-destination', packDir, '--cache', join(scratch, 'npm-cache')],
+    cmd: [process.execPath, 'pm', 'pack', '--ignore-scripts', '--destination', packDir, '--quiet'],
     cwd: coreRoot,
     stdout: 'pipe',
     stderr: 'pipe',
   });
   expect(pack.exitCode).toBe(0);
-  const packed = JSON.parse(pack.stdout.toString()) as { filename: string }[];
-  const tarball = join(packDir, packed[0]!.filename);
+  const tarball = pack.stdout.toString().trim().split(/\r?\n/u).filter(Boolean).pop()!;
 
   const installHome = join(scratch, 'pkg');
   const proc = Bun.spawnSync({
