@@ -13,6 +13,7 @@ export function saveWriteToken(token) {
   if (token) localStorage.setItem(WRITE_TOKEN_KEY, token);
   else localStorage.removeItem(WRITE_TOKEN_KEY);
   sessionStorage.removeItem(WRITE_TOKEN_KEY);
+  if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('observatory-token', { detail: token }));
 }
 export function clearWriteToken() {
   saveWriteToken('');

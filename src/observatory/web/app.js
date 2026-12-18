@@ -102,6 +102,7 @@ function api(path, params = {}) {
   });
 }
 let writeToken = readWriteToken() || null;
+document.addEventListener('observatory-token', () => { writeToken = readWriteToken() || null; });
 const writeTokenHint = () => L(`配对码在安装或启动输出里；也可粘贴 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容。`, `ペアリングコードはインストールまたは起動出力にあります；${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} の内容も貼り付けできます。`, `The pairing code is in the install or startup output; you can also paste the contents of ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'}.`);
 async function postJson(path, body) {
   if (!writeToken) throw new Error(L('没有写入令牌：把数据目录下 observatory-token 的内容粘贴到凭据或 Soul 页的令牌框。', '書き込みトークンがありません：データディレクトリの observatory-token の内容を認証情報またはソウルページのトークン欄に貼り付けてください。', 'No write token: paste the contents of observatory-token from the data directory into the token field on the Credentials or Soul page.'));
@@ -2401,6 +2402,7 @@ function renderLegend() {
 }
 function showView(view) {
   state.view = view;
+  writeToken = readWriteToken() || null;
   $('legend').classList.toggle('hidden', view !== 'starmap');
   if (view !== 'chat') $('inspector').classList.remove('open');
   for (const tab of document.querySelectorAll('.nav-item[id^="tab-"]')) {
@@ -2414,6 +2416,7 @@ function showView(view) {
     button.setAttribute('aria-selected', String(button.dataset.view ? button.dataset.view === view : button.dataset.group === group));
   }
   for (const panel of document.querySelectorAll('.tabbar-sub[data-group-panel]')) panel.hidden = panel.dataset.groupPanel !== group;
+  document.dispatchEvent(new CustomEvent('observatory-view', { detail: view }));
   renderViewMeta(view);
   if (view === 'recalls') renderRecalls();
   if (view === 'timeline') renderTimeline();

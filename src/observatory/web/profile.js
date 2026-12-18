@@ -57,5 +57,16 @@ async function load() {
 if (root) {
   render();
   document.addEventListener('observatory-language', (event) => { lang = ['zh', 'ja', 'en'].includes(event.detail) ? event.detail : 'zh'; loadError = loadError ? t().readFailed : null; render(); });
+  document.addEventListener('observatory-token', () => {
+    token = readWriteToken();
+    const input = root.querySelector('#profile-token');
+    if (input && input.value !== token) input.value = token;
+  });
+  document.addEventListener('observatory-view', (event) => {
+    if (event.detail !== 'profile') return;
+    token = readWriteToken();
+    render();
+    void load();
+  });
   void load();
 }

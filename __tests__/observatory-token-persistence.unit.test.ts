@@ -72,6 +72,28 @@ describe('observatory write token persistence', () => {
     expect(session.data.has('observatory-write-token')).toBe(false);
   });
 
+  test('saving the token notifies same-document views', () => {
+    installStorage();
+    const events: Array<{ type: string; detail: string }> = [];
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', {
+      value: { dispatchEvent(event: { type: string; detail: string }) { events.push({ type: event.type, detail: event.detail }); return true; } },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      saveWriteToken('paired-token');
+      clearWriteToken();
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'document', previous);
+      else Reflect.deleteProperty(globalThis, 'document');
+    }
+    expect(events).toEqual([
+      { type: 'observatory-token', detail: 'paired-token' },
+      { type: 'observatory-token', detail: '' },
+    ]);
+  });
+
   test('401 and 403 clear a rejected token while other statuses keep it', () => {
     for (const status of [401, 403]) {
       const { local, session } = installStorage(

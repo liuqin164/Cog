@@ -53,6 +53,7 @@ async function api(path, body) {
 }
 
 async function load() {
+  syncToken();
   if (!token) return;
   try {
     cards = (await api('channels')).channels;
@@ -61,6 +62,14 @@ async function load() {
     error = cause.message;
   }
   render();
+}
+
+function syncToken() {
+  const stored = readWriteToken();
+  if (stored === token) return false;
+  token = stored;
+  if (!token) cards = [];
+  return true;
 }
 
 async function act(path, body = {}) {
@@ -197,6 +206,7 @@ function channelCard(card) {
 
 function render() {
   if (!slot) return;
+  syncToken();
   slot.innerHTML = '';
   slot.append(el('header', { class: 'channel-header' }, [
     el('h2', { text: T('渠道', 'チャネル', 'Channels') }),
@@ -210,9 +220,23 @@ function render() {
 }
 
 document.addEventListener('observatory-language', (event) => { uiLang = ['zh', 'ja', 'en'].includes(event.detail) ? event.detail : 'zh'; render(); });
+document.addEventListener('observatory-token', () => {
+  if (!syncToken() || document.hidden) return;
+  if (slot?.classList.contains('on')) {
+    render();
+    if (token) void load();
+  }
+});
+document.addEventListener('observatory-view', (event) => {
+  if (event.detail !== 'channels') return;
+  syncToken();
+  render();
+  if (token) void load();
+});
 render();
 void load();
 setInterval(() => {
   if (document.hidden || form) return;
-  void load();
+  if (syncToken()) render();
+  if (token) void load();
 }, 2_000);

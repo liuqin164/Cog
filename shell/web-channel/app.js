@@ -602,6 +602,17 @@ text.addEventListener('keydown', (event) => {
   }
 });
 
+function syncTokenFromStore() {
+  const stored = readWriteToken();
+  if (stored === token) return;
+  token = stored;
+  if (tokenInput.value !== token) tokenInput.value = token;
+  syncTokenBar();
+}
+document.addEventListener('observatory-token', syncTokenFromStore);
+document.addEventListener('observatory-view', (event) => {
+  if (event.detail === 'chat') syncTokenFromStore();
+});
 syncTokenBar();
 syncTokenMode();
 tokenInput.value = token;
