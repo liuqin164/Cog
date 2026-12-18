@@ -1073,6 +1073,7 @@ export class EventStore {
       limit?: number;
       agentId?: string;
       orderBy?: RawEventOrder;
+      preferCjkPosting?: boolean;
     } = {},
   ): MemoryEvent[] {
     const limit = Math.max(1, Math.min(options.limit ?? 20, 200));
@@ -1096,6 +1097,10 @@ export class EventStore {
         LIMIT ?
       `).all(cjkTerm, ...scope.params, limit) as any[];
       if (rows.length > 0 || this.cjkIndexComplete()) return visibleRows(rows);
+    }
+    if (options.preferCjkPosting) {
+      const indexed = this.cjkPostingSearch(query, options, limit);
+      if (indexed && indexed.length > 0) return visibleRows(indexed);
     }
 
     const exactOrder = options.orderBy === 'relevance'

@@ -63,6 +63,7 @@ export interface RawEventSearchOptions {
   limit?: number;
   agentId?: string;
   orderBy?: RawEventOrder;
+  preferCjkPosting?: boolean;
 }
 
 export type DreamCandidateStatus = DeepWriteCandidateStatus;

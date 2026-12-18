@@ -1621,15 +1621,19 @@ export class AgentRecallEngine {
     const out: MemoryEvent[] = [];
     const searchTexts = this.expandRawSearchTexts(queryPlan);
     for (const searchText of searchTexts) {
-      const events = this.kernel.searchRawEvents(searchText, {
+      const searchOptions = {
         projectId: query.projectId,
         workspaceId: query.workspaceId,
         threadId: query.threadId,
         startTime: query.startTime,
         endTime: query.endTime,
         limit,
-        orderBy: 'relevance',
-      });
+        orderBy: 'relevance' as const,
+      };
+      let events = this.kernel.searchRawEvents(searchText, searchOptions);
+      if (query.excludeSessionId && events.length > 0 && events.every((event) => event.sessionId === query.excludeSessionId)) {
+        events = this.kernel.searchRawEvents(searchText, { ...searchOptions, preferCjkPosting: true });
+      }
       for (const event of events) {
         if (seen.has(event.eventId)) continue;
         seen.add(event.eventId);

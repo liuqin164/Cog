@@ -415,6 +415,7 @@ export class AgentRuntime {
     const allToolResults: ToolResult[] = [];
     const seenToolOutputs = new Map<string, string>();
     const seenToolResults = new Map<string, { result: ToolResult; terminate: boolean }>();
+    const surfacedToolOutputs = new Map<string, string>();
     let forceAnswer = false;
     let delegateNudged = false;
     let delegateAttempted = false;
@@ -679,6 +680,20 @@ export class AgentRuntime {
         for (const [key, entry] of pendingSeen) seenToolResults.set(key, entry);
         if (batchTerminates.length > 0 && batchTerminates.every(Boolean)) terminateRequested = true;
         for (const toolResult of toolResults) {
+          const outputKey = `${toolResult.toolName}\u0000${toolResult.output}`;
+          const priorCallId = surfacedToolOutputs.get(outputKey);
+          if (priorCallId && priorCallId !== toolResult.toolCallId) {
+            context.append({
+              role: 'tool',
+              content: `[tool output folded: same output as tool_call:${priorCallId}; ${toolResult.output.length} chars kept in run record]`,
+              toolCallId: toolResult.toolCallId,
+              toolName: toolResult.toolName,
+              isError: toolResult.isError,
+            });
+            this.options.trace?.append('tool_result_deduplicated', { runId: input.runId, turnIndex, toolName: toolResult.toolName, priorCallId }, this.clock());
+            continue;
+          }
+          surfacedToolOutputs.set(outputKey, toolResult.toolCallId);
           context.append({
             role: 'tool',
             content: summarizeToolOutput(toolResult.output, toolResult.toolCallId),

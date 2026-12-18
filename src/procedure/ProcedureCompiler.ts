@@ -51,6 +51,7 @@ export type ProcedureErrorCode = (typeof PROCEDURE_ERROR_CODES)[number];
 export const PROCEDURE_ESTABLISHED_SUCCESSES = 2;
 export const PROCEDURE_RECALL_LIMIT = 3;
 export const PROCEDURE_RECALL_MAX = 10;
+export const PROCEDURE_SEMANTIC_FLOOR = 0.55;
 const PROCEDURE_SEMANTIC_POOL = 100;
 export const PROCEDURE_DECAY_HALF_LIFE_MS = 90 * 24 * 60 * 60 * 1000;
 export const PROCEDURE_ORIGIN_WEIGHT: Readonly<Record<ProcedureOrigin, number>> = {
@@ -334,6 +335,7 @@ export class ProcedureCompiler {
     const cueMatched = cues.length === 0
       ? current
       : current.filter((entry) => cues.some((cue) => this.searchText(entry).includes(cue)));
+    const cueIds = new Set(cueMatched.map((entry) => entry.entryId));
     const semanticPool = [...current]
       .sort((a, b) => b.recordedAt - a.recordedAt)
       .slice(0, PROCEDURE_SEMANTIC_POOL);
@@ -348,6 +350,7 @@ export class ProcedureCompiler {
           : procedureScore(entry, now),
         mandatory: entry.delivery === 'checklist' && domainHit(task, entry.domain, cues),
       }))
+      .filter((entry) => !semantic || entry.mandatory || cueIds.has(entry.entryId) || entry.score >= PROCEDURE_SEMANTIC_FLOOR)
       .sort(compareRecall);
     const bounded = Math.min(limit, PROCEDURE_RECALL_MAX);
     const picked = scored.slice(0, bounded);
