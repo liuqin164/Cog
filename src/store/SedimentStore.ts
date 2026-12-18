@@ -131,7 +131,7 @@ export class SedimentStore {
     return (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
   }
   listGlobal(projectId?: string): SedimentRecord[] {
-    const params: any[] = ['global'];
+    const params: string[] = [];
     let sql = `SELECT * FROM sediments WHERE layer='global' AND status='active'`;
     if (projectId) { sql += ` AND (project_id IS NULL OR project_id=?)`; params.push(projectId); }
     sql += ` ORDER BY updated_at DESC`;
