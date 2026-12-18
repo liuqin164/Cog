@@ -58,6 +58,7 @@ export async function startObservatoryServer(options: ObservatoryServerOptions):
       ? join(dataDir!, 'shell-events.jsonl')
       : undefined),
   }), kernel.events, kernel.soul, {
+    sediments: { list: (input: any) => kernel.sedimentStore ? kernel.sedimentStore.listAll(input) : [] },
     token: kernel.databasePath && kernel.databasePath !== ':memory:' && !kernel.databasePath.startsWith('file:')
       ? readObservatoryToken(dataDir!)
       : undefined,
