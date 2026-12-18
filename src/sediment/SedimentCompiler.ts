@@ -42,25 +42,24 @@ export class SedimentCompiler {
     let superseded = 0;
     let dirtyMarked = 0;
     if (events.length === 0) return { projectId, processedEvents: 0, created, superseded, dirtyMarked };
-    for (const e of events) {
-      dirtyMarked += this.sedimentStore.markDirtyByAnchor(e.eventId, 'source corrected or excluded');
-    }
     const newAnchors = events.map((e) => ({ eventId: e.eventId, at: e.occurredAt }));
     const textOf = (e: MemoryEvent) => redactSecretText(eventTextForMemory(e)).text.trim();
-    const joined = events.map(textOf).filter(Boolean).join(' ').slice(0, 600);
+    const joined = events.map(textOf).filter(Boolean).join(' ');
     const topics = Array.from(new Set(events.flatMap((e) => {
       const t = textOf(e);
       const m = t.match(/[\u4e00-\u9fff]{2,}/g);
       return m ?? [];
     }))).slice(0, 6);
 
-    const scopes: Array<{ layer: 'global' | 'node' | 'topic'; scopeKey: string; text: string }> = [];
-    scopes.push({ layer: 'node', scopeKey: projectId, text: joined });
-    scopes.push({ layer: 'global', scopeKey: 'global', text: joined.slice(0, 300) });
-    for (const topic of topics) scopes.push({ layer: 'topic', scopeKey: topic, text: joined.slice(0, 400) });
+    const scopes: Array<{ layer: 'global' | 'node' | 'topic'; scopeKey: string; text: string; cap: number }> = [];
+    scopes.push({ layer: 'node', scopeKey: projectId, text: joined, cap: 1200 });
+    scopes.push({ layer: 'global', scopeKey: 'global', text: joined, cap: 300 });
+    for (const topic of topics) scopes.push({ layer: 'topic', scopeKey: topic, text: joined, cap: 800 });
 
     for (const sc of scopes) {
-      const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey);
+      const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true });
+      const oldText = existing.map((o) => o.text).filter(Boolean).join(' ');
+      const mergedText = (oldText + ' ' + sc.text).trim().slice(0, sc.cap);
       const newId = `${sc.layer}-${sc.scopeKey}-${randomUUID()}`;
       const mergedAnchors = [...new Set([...existing.flatMap((o) => o.anchors.map((a) => a.eventId)), ...newAnchors.map((a) => a.eventId)])]
         .map((id) => newAnchors.find((a) => a.eventId === id) ?? existing.flatMap((o) => o.anchors).find((a) => a.eventId === id)!);
@@ -74,7 +73,7 @@ export class SedimentCompiler {
         kind: 'conclusion',
         scopeKey: sc.scopeKey,
         projectId,
-        text: sc.text,
+        text: mergedText,
         confidence: 0.8,
         anchors: mergedAnchors,
         status: 'active',
