@@ -85,7 +85,7 @@ async function openObservatory(
   credentials?: HttpCredentialFace,
   channels?: HttpChannelFace,
   goal?: HttpGoalFace,
-  ui?: { life?: () => unknown; emotion?: () => unknown; profile?: { versions(): unknown[]; entries(): unknown[]; rollback(input: { version: number; reason?: string }): unknown }; search?: (input: { query: string; limit?: number; offset?: number; projectId?: string; agent?: string }) => unknown; slots: () => Array<{ id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' }>; name: () => string; avatar: () => string },
+  ui?: { life?: () => unknown; emotion?: () => unknown; profile?: { versions(): unknown[]; entries(): unknown[]; rollback(input: { version: number; reason?: string }): unknown }; search?: (input: { query: string; limit?: number; offset?: number; projectId?: string; agent?: string }) => unknown; sediments?: { list(input: { projectId?: string; layer?: string; status?: string; scope?: string; limit?: number }): unknown[] }; slots: () => Array<{ id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' }>; name: () => string; avatar: () => string },
 ): Promise<{ db: Database; handle: (request: Request, remoteAddress?: string) => Promise<Response | null> } | undefined> {
   if (!dbPath || dbPath === ':memory:' || dbPath.startsWith('file:')) return undefined;
   const db = new Database(dbPath, { readonly: true });

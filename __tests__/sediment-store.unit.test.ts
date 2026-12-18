@@ -25,4 +25,19 @@ describe('SedimentStore', () => {
     expect(s.findRelevant('concise', 'p1', 3)).toHaveLength(1);
     db.close();
   });
+  it('relevant search fallback stays project-scoped and active-only when FTS fails', () => {
+    const db = new Database(':memory:');
+    const s = new SedimentStore(db);
+    const own = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'alpha target own', confidence: 0.9, anchors: [{ eventId: 'ev1', at: 1 }] });
+    s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p2', projectId: 'p2', text: 'alpha target other project', confidence: 0.9, anchors: [{ eventId: 'ev2', at: 2 }] });
+    s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1-dirty', projectId: 'p1', text: 'alpha target dirty', confidence: 0.9, status: 'dirty', anchors: [{ eventId: 'ev3', at: 3 }] });
+    s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1-superseded', projectId: 'p1', text: 'alpha target superseded', confidence: 0.9, status: 'superseded', anchors: [{ eventId: 'ev4', at: 4 }] });
+    db.exec('DROP TRIGGER sediments_ai; DROP TRIGGER sediments_ad; DROP TRIGGER sediments_au; DROP TABLE sediments_fts;');
+    const found = s.findRelevant('alpha', 'p1', 10);
+    expect(found.map((record) => record.sedimentId)).toEqual([own.sedimentId]);
+    const allProjects = s.findRelevant('alpha', undefined, 10);
+    expect(allProjects).toHaveLength(2);
+    expect(allProjects.every((record) => record.status === 'active')).toBe(true);
+    db.close();
+  });
 });

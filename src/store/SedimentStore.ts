@@ -149,7 +149,11 @@ export class SedimentStore {
     try {
       return (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
     } catch {
-      const rows = this.db.prepare(`SELECT * FROM sediments WHERE status='active' LIMIT 100`).all() as SedimentRow[];
+      const params: string[] = [];
+      let sql = `SELECT * FROM sediments WHERE status='active'`;
+      if (projectId) { sql += ` AND (project_id IS NULL OR project_id=?)`; params.push(projectId); }
+      sql += ` LIMIT 100`;
+      const rows = this.db.prepare(sql).all(...params) as SedimentRow[];
       const toks = trimmed.toLowerCase().split(/\s+/);
       return rows.map(r=>({r,score:toks.filter(t=>r.text.toLowerCase().includes(t)).length})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,limit).map(x=>this.mapRow(x.r));
     }

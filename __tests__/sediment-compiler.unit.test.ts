@@ -99,6 +99,45 @@ describe('SedimentCompiler', () => {
     }
     db.close();
   });
+  it('recompiling an unrelated fact keeps superseded history out of active text and preserves the chain', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const oldEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划由周予安负责' } });
+    await c.run({ projectId: 'p1', eventIds: [oldEvent.eventId] });
+    const oldIds = ss.listAll({ projectId: 'p1', limit: 100 }).map((record) => record.sedimentId);
+    const correctionEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，云栖计划的负责人不是周予安，是苏晚晴' } });
+    await c.run({ projectId: 'p1', eventIds: [oldEvent.eventId, correctionEvent.eventId] });
+    const activeAfterCorrection = ss.listAll({ projectId: 'p1', status: 'active', limit: 100 });
+    const successors = new Map<string, string>();
+    for (const oldId of oldIds) {
+      const old = ss.getById(oldId);
+      expect(old?.status).toBe('superseded');
+      const successor = old?.supersededBySedimentId ?? '';
+      expect(activeAfterCorrection.some((record) => record.sedimentId === successor)).toBe(true);
+      successors.set(oldId, successor);
+    }
+    const rejected = ss.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: '云栖计划由周予安负责 rejected stale', confidence: 0.5, status: 'rejected', anchors: [{ eventId: oldEvent.eventId, at: 1 }] });
+    const unrelatedEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 3, payload: { text: '青禾项目周五演示收银流程' } });
+    await c.run({ projectId: 'p1', eventIds: [unrelatedEvent.eventId] });
+    const activeConclusions = ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).filter((record) => record.kind === 'conclusion');
+    expect(activeConclusions.length).toBeGreaterThan(0);
+    for (const record of activeConclusions) {
+      expect(record.text).not.toContain('由周予安负责');
+      expect(record.text).not.toContain('rejected stale');
+    }
+    for (const [oldId, successor] of successors) {
+      const old = ss.getById(oldId);
+      expect(old?.status).toBe('superseded');
+      expect(old?.supersededBySedimentId).toBe(successor);
+      const mid = ss.getById(successor);
+      expect(mid).not.toBeNull();
+      if (mid?.status === 'superseded') expect(mid.supersededBySedimentId).toBeTruthy();
+    }
+    expect(ss.getById(rejected.sedimentId)?.status).toBe('rejected');
+    db.close();
+  });
   it('non-correction incremental compile keeps unrelated kinds untouched', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);
