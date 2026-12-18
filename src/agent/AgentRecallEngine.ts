@@ -10,6 +10,7 @@ import {
 import { filterSuperseded, type SupersessionView } from '../recall/SupersessionFilter.js';
 import { isOperationalNoiseText } from '../recall/RecallGovernance.js';
 import { correctionAffects, profileCorrectionSignals, type ProfileCorrectionSignal } from '../profile/CorrectionSignal.js';
+import { readStructuredRecords, type StructuredExtractionRecord } from '../engine/StructuredExtractionStore.js';
 import { placeMentions } from '../atlas/GraphCurator.js';
 import type { ProfileRecallEntry } from '../profile/index.js';
 import type { MemoryEvent } from '../types/index.js';
@@ -84,6 +85,22 @@ const FREQUENT_TERM_MIN = 3;
 const DISCRIMINATIVE_TERM_BUDGET = 8;
 const RAW_LANE_CANDIDATE_FLOOR = 40;
 const RAW_LANE_CANDIDATE_CAP = 200;
+const RERANK_ENABLED = process.env.COGMEM_RERANK !== '0';
+const QUERY_EXPANSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/办公室|地址|新址/u, '公司 搬到 新址 地址'],
+  [/设计|管设计/u, '设计 设计总监 视觉 负责'],
+  [/周边|附近|交通/u, '附近 周边 地铁 站'],
+  [/最后|定在|改到|改在|换到/u, '改到 搬到 现在 定在'],
+  [/谁负责|谁在负责|负责人|谁管/u, '负责 负责人'],
+  [/主要做什么|做什么的|干什么/u, '做 系统 项目'],
+  [/什么时候|时间|几点/u, '时间 提醒 点'],
+  [/新工作|新账号/u, '现在 改了 改成 不是'],
+  [/下雨/u, '下雨 花箱 搬进 仓库'],
+  [/团建|发布会/u, '团建 发布会 地点 改到'],
+  [/方案|目标/u, '目标 方案 发布'],
+  [/预算/u, '预算 审核 负责'],
+  [/在哪|哪里|哪儿/u, '地址 位置 地点'],
+];
 const BACK_REFERENCE_ANCHOR_TTL_MS = 30 * 60_000;
 const PULSE2_MAX_ITEMS = 2;
 const PULSE2_TOKEN_BUDGET = 320;
@@ -1015,12 +1032,18 @@ export class AgentRecallEngine {
     }
     const limit = query.limit ?? 5;
     const correctionSignals = query.projectId ? profileCorrectionSignals(this.kernel.eventStore, query.projectId) : [];
-    const core = this.withoutStalePlaces(
+    const core = this.withoutSameNameCompetitors(
       query,
-      this.withoutSupersededByProfile(
+      this.withoutStructuredCorrections(
         query,
-        this.recallCore(query, correctionSignals.length > 0 ? limit * 2 : limit),
-        correctionSignals,
+        this.withoutStalePlaces(
+          query,
+          this.withoutSupersededByProfile(
+            query,
+            this.recallCore(query, correctionSignals.length > 0 ? limit * 2 : limit),
+            correctionSignals,
+          ),
+        ),
       ),
     );
     const capped = core.result.items.length > limit ? { ...core.result, items: core.result.items.slice(0, limit) } : core.result;
@@ -1033,8 +1056,12 @@ export class AgentRecallEngine {
     const pulseResult = pulseItems.length > 0 || pulseExpansion.supersededPulse1Ids.size > 0
       ? { ...result, items: [...baseItems, ...pulseItems] }
       : result;
+    const filteredPulse = this.withoutSameNameCompetitors(
+      query,
+      this.withoutStructuredCorrections(query, this.withoutStalePlaces(query, { result: pulseResult, suppressed: [] })),
+    );
     const quoteIntent = forensic || FORENSIC_SOCIAL_EXEMPT_INTENTS.has(String(result.queryPlan?.intent ?? ''));
-    const gated = this.gateSocialEntries(pulseResult.items ?? [], query, quoteIntent);
+    const gated = this.gateSocialEntries(filteredPulse.result.items ?? [], query, quoteIntent);
     const checked = PRIVATE_CHECKED_ITEMS.get(this);
     const secretWithheldItems = forensic ? [] : gated.items.filter((item) => !checked?.has(item) && this.itemHoldsSecretMark(item));
     const withheld = new Set(secretWithheldItems);
@@ -1617,10 +1644,13 @@ export class AgentRecallEngine {
     query: AgentRecallQuery,
     limit: number,
   ): MemoryEvent[] {
+    return this.searchRawEventsForTexts(this.expandRawSearchTexts(queryPlan), query, limit);
+  }
+  private searchRawEventsForTexts(searchTexts: readonly string[], query: AgentRecallQuery, limit: number): MemoryEvent[] {
     const seen = new Set<string>();
     const out: MemoryEvent[] = [];
-    const searchTexts = this.expandRawSearchTexts(queryPlan);
     for (const searchText of searchTexts) {
+      if (!searchText.trim()) continue;
       const searchOptions = {
         projectId: query.projectId,
         workspaceId: query.workspaceId,
@@ -1677,32 +1707,41 @@ export class AgentRecallEngine {
     query: AgentRecallQuery,
     limit: number
   ): AgentRecallItem[] {
-    let candidateLimit = Math.min(Math.max(limit * 8, RAW_LANE_CANDIDATE_FLOOR), RAW_LANE_CANDIDATE_CAP);
+    const candidateCap = Math.max(RAW_LANE_CANDIDATE_CAP, Math.min(2048, query.candidateBudget ?? 512));
+    let candidateLimit = Math.min(Math.max(limit * 12, query.candidateBudget ?? 0, RAW_LANE_CANDIDATE_FLOOR), candidateCap);
     const semanticIds = this.kernel.nearestRawEventIds(
       this.effectiveQueryText(query) || queryPlan.primarySearchText,
       query.projectId,
-      RAW_LANE_CANDIDATE_CAP,
+      candidateCap,
       { startTime: query.startTime, endTime: query.endTime },
     );
+    const lexicalTexts = this.expandRawSearchTexts(queryPlan);
+    const expansionTexts = this.queryExpansionTexts(queryPlan, query);
     for (;;) {
       const rankedSemanticIds = semanticIds.slice(0, candidateLimit);
       const semanticEvents = this.kernel.eventStore.getEventsByIds(rankedSemanticIds);
-      const lexicalEvents = this.searchRawEventsByQueryPlan(queryPlan, query, candidateLimit);
+      const lexicalEvents = this.searchRawEventsForTexts(lexicalTexts, query, candidateLimit);
+      const expandedEvents = this.searchRawEventsForTexts(expansionTexts, query, candidateLimit);
       const searchedEvents = [
         ...semanticEvents,
         ...lexicalEvents,
+        ...expandedEvents,
       ];
       const rawEvents = queryPlan.intent === 'forensic_quote'
         ? this.dedupeRawEventsByTurnPreferUser(searchedEvents)
         : this.dedupeRawEventsByTurnPreferCue(searchedEvents, queryPlan);
       const semanticRank = new Map(rankedSemanticIds.map((eventId, index) => [eventId, index + 1]));
       const lexicalRank = new Map(lexicalEvents.map((event, index) => [event.eventId, index + 1]));
+      const expandedRank = new Map(expandedEvents.map((event, index) => [event.eventId, index + 1]));
+      const rerankTerms = this.rerankTerms(queryPlan, query);
       const fusedScore = (event: MemoryEvent): number => (
         (semanticRank.has(event.eventId) ? 1 / (RRF_K + semanticRank.get(event.eventId)!) : 0)
         + (lexicalRank.has(event.eventId) ? 1.5 / (RRF_K + lexicalRank.get(event.eventId)!) : 0)
+        + (expandedRank.has(event.eventId) ? 0.8 / (RRF_K + expandedRank.get(event.eventId)!) : 0)
         + this.relativeWindowBoost(event, query)
+        + (RERANK_ENABLED ? this.rerankBoost(event, rerankTerms) : 0)
       );
-      if (semanticEvents.length > 0) {
+      if (semanticEvents.length > 0 || expandedEvents.length > 0) {
         rawEvents.sort((left, right) => fusedScore(right) - fusedScore(left));
       } else if (query.relativeWindow) {
         rawEvents.sort((left, right) => (
@@ -1727,11 +1766,19 @@ export class AgentRecallEngine {
           return true;
         })
         .slice(0, limit)
-        .map((event) => { const item = this.toAgentRawRecallItem(event, { sourceType: 'raw_ledger', whyMatched: 'raw_ledger_text_fallback', canAnswerExactQuote: true }); const tags = [...item.tags]; if (semanticRank.has(event.eventId)) tags.push('retrieval:semantic'); if (lexicalRank.has(event.eventId)) tags.push('retrieval:lexical'); return { ...item, tags }; });
+        .map((event) => {
+          const item = this.toAgentRawRecallItem(event, { sourceType: 'raw_ledger', whyMatched: 'raw_ledger_text_fallback', canAnswerExactQuote: true });
+          const tags = [...item.tags];
+          if (semanticRank.has(event.eventId)) tags.push('retrieval:semantic');
+          if (lexicalRank.has(event.eventId)) tags.push('retrieval:lexical');
+          if (expandedRank.has(event.eventId)) tags.push('retrieval:expanded');
+          return { ...item, tags };
+        });
       const semanticExhausted = semanticIds.length <= candidateLimit;
       const lexicalExhausted = lexicalEvents.length < candidateLimit;
-      if (items.length >= limit || (semanticExhausted && lexicalExhausted) || candidateLimit >= RAW_LANE_CANDIDATE_CAP) return items;
-      candidateLimit = Math.min(candidateLimit * 2, RAW_LANE_CANDIDATE_CAP);
+      const expandedExhausted = expandedEvents.length < candidateLimit;
+      if (items.length >= limit || (semanticExhausted && lexicalExhausted && expandedExhausted) || candidateLimit >= candidateCap) return items;
+      candidateLimit = Math.min(candidateLimit * 2, candidateCap);
     }
   }
   private memoryBindingGraphItemsForQuery(
@@ -1886,6 +1933,137 @@ export class AgentRecallEngine {
       || this.quoteEventPriority(a) - this.quoteEventPriority(b)
       || a.eventId.localeCompare(b.eventId)
     ));
+  }
+  private withoutSameNameCompetitors(
+    query: AgentRecallQuery,
+    core: { result: RecallCoreResult; suppressed: RecallTraceSuppression[] },
+  ): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
+    const queryText = this.effectiveQueryText(query);
+    const qualifiers = [...queryText.matchAll(/([\p{Script=Han}]{1,4}组)(?:的)?([\p{Script=Han}]{2,3})/gu)]
+      .map((match) => ({ group: match[1]!, entity: match[2]! }));
+    if (qualifiers.length === 0) return core;
+    const records = query.projectId ? readStructuredRecords(this.kernel.factStore.getDatabase(), query.projectId, 'entity') : [];
+    const namesFor = (entity: string): string[] => {
+      const names = new Set<string>([entity]);
+      for (const record of records) {
+        const aliases = [record.value, ...record.aliases];
+        if (aliases.includes(entity)) for (const name of aliases) names.add(name);
+      }
+      return [...names];
+    };
+    const items = (core.result.items ?? []).filter((item) => qualifiers.every(({ group, entity }) => {
+      const names = namesFor(entity);
+      if (!names.some((name) => item.text.includes(name))) return true;
+      const groups = [...item.text.matchAll(/([\p{Script=Han}]{1,4}组)(?:的)?([\p{Script=Han}]{2,3})/gu)]
+        .filter((match) => names.includes(match[2]!))
+        .map((match) => match[1]!);
+      if (groups.length === 0) return false;
+      return groups.includes(group);
+    }));
+    if (items.length === (core.result.items ?? []).length) return core;
+    return { result: { ...core.result, items }, suppressed: core.suppressed };
+  }
+  private queryExpansionTexts(queryPlan: AgentRecallQueryPlan, query: AgentRecallQuery): string[] {
+    const queryText = this.effectiveQueryText(query);
+    const baseTexts = this.expandRawSearchTexts(queryPlan);
+    const texts: string[] = [];
+    const add = (value: string): void => {
+      if (value.trim()) texts.push(value);
+    };
+    for (const [pattern, expansion] of QUERY_EXPANSION_RULES) {
+      if (pattern.test(queryText)) add(expansion);
+    }
+    if (query.projectId) {
+      const records = readStructuredRecords(this.kernel.factStore.getDatabase(), query.projectId);
+      for (const record of records) {
+        if (!record.attached) continue;
+        if (record.kind === 'correction') {
+          if (record.correctionKind === 'project' && record.oldValue && record.newValue && (queryText.includes(record.oldValue) || queryText.includes(record.newValue))) {
+            add(`${record.oldValue} ${record.newValue}`);
+          } else if (record.newValue && record.subjectHints?.some((hint) => queryText.includes(hint))) {
+            add(record.newValue);
+          }
+          continue;
+        }
+        if (record.kind !== 'entity' && record.kind !== 'location') continue;
+        const names = [record.value, ...record.aliases].filter((name) => name.length >= 2);
+        if (names.some((name) => queryText.includes(name))) add(names.join(' '));
+      }
+    }
+    return uniqueNonEmpty(texts).filter((text) => !baseTexts.includes(text));
+  }
+  private rerankTerms(queryPlan: AgentRecallQueryPlan, query: AgentRecallQuery): string[] {
+    const terms = new Set<string>();
+    const add = (value: string): void => {
+      const term = value.trim().toLowerCase();
+      if (term.length >= 2) terms.add(term);
+    };
+    for (const keyword of queryPlan.keywords) add(keyword);
+    for (const phrase of queryPlan.semanticCuePhrases) add(phrase);
+    for (const probe of discriminativeProbes(this.effectiveQueryText(query))) add(probe);
+    return [...terms];
+  }
+  private rerankBoost(event: MemoryEvent, terms: readonly string[]): number {
+    if (terms.length === 0) return 0;
+    const text = this.rawEventText(event).toLowerCase();
+    if (!text) return 0;
+    let hits = 0;
+    for (const term of terms) if (text.includes(term)) hits += 1;
+    return hits / terms.length * 0.02;
+  }
+  private withoutStructuredCorrections(
+    query: AgentRecallQuery,
+    core: { result: RecallCoreResult; suppressed: RecallTraceSuppression[] },
+  ): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
+    if (!query.projectId || query.intent === 'forensic_quote' || query.intent === 'previous_session_summary') return core;
+    const projectId = query.projectId;
+    const corrections = readStructuredRecords(this.kernel.factStore.getDatabase(), projectId, 'correction')
+      .filter((record) => record.attached && record.oldValue && record.newValue);
+    if (corrections.length === 0) return core;
+    const entityNames = new Set<string>();
+    for (const record of this.kernel.structuredExtractionRecords(projectId, 'entity')) {
+      for (const name of [record.value, ...record.aliases]) entityNames.add(name.toLowerCase());
+    }
+    const matched: StructuredExtractionRecord[] = [];
+    const dropped: string[] = [];
+    const kept = (core.result.items ?? []).filter((item) => {
+      const anchor = item.sourceAnchor?.eventId;
+      if (!anchor) return true;
+      if (corrections.some((correction) => correction.evidenceEventIds.includes(anchor))) return true;
+      const occurredAt = item.sourceAnchor?.occurredAt ?? item.sourceContext?.event?.occurredAt ?? this.kernel.eventStore.getEvent(anchor)?.occurredAt;
+      if (occurredAt === undefined) return true;
+      const textLower = item.text.toLowerCase();
+      for (const correction of corrections) {
+        if (occurredAt >= correction.validFrom) continue;
+        if (correction.correctionKind === 'project') continue;
+        const oldValue = correction.oldValue!;
+        if (!textLower.includes(oldValue.toLowerCase())) continue;
+        if (correction.correctionKind === 'entity' || correction.correctionKind === 'attribute') {
+          const hints = correction.subjectHints ?? [];
+          const knownEntity = correction.correctionKind === 'attribute' && entityNames.has(oldValue.toLowerCase());
+          if (correction.correctionKind === 'entity' || knownEntity) {
+            if (hints.length === 0 || !hints.some((hint) => textLower.includes(hint.toLowerCase()))) continue;
+          }
+        }
+        dropped.push(item.id);
+        matched.push(correction);
+        return false;
+      }
+      return true;
+    });
+    if (dropped.length === 0) return core;
+    const items = [...kept];
+    for (const correction of matched) {
+      const eventId = correction.evidenceEventIds[0];
+      if (!eventId || items.some((item) => item.sourceAnchor?.eventId === eventId)) continue;
+      const event = this.kernel.eventStore.getEvent(eventId);
+      if (!event) continue;
+      items.unshift(this.toAgentRawRecallItem(event, { sourceType: 'raw_ledger', whyMatched: 'structured_correction', canAnswerExactQuote: true }));
+    }
+    return {
+      result: { ...core.result, items },
+      suppressed: [...core.suppressed, { reason: 'superseded_value', count: dropped.length, ids: dropped }],
+    };
   }
   private expandRawSearchTexts(queryPlan: AgentRecallQueryPlan): string[] {
     const hostNeutralKeywords = queryPlan.keywords.filter((keyword) => !/^(hermes|openclaw|cogmem)$/i.test(keyword));

@@ -106,10 +106,22 @@ export interface CoreCommand {
 export function contextStatusLines(info: ContextStatusView): string[] {
   const source = capabilitySourceLabel(info.source);
   const outputSource = capabilitySourceLabel(info.maxOutputSource);
-  const lines = [
-    `模型：${info.model} · 上下文窗口 ${info.window} token（来源：${source}${info.detail ? `，${info.detail}` : ''}）· 输出预留 ${info.outputReserve} token（上限 ${info.maxOutputTokens} token，${outputSource}）· 组装预算 ${info.inputBudget} token`,
-    `lane 预算：系统 ${info.allocation.system} · 工具声明 ${info.allocation.tools} · 记忆召回 ${info.allocation.memory} · 历史消息 ${info.allocation.history} · 工具结果 ${info.allocation.toolResults} token（召回上限 ${info.recallLimit} 条，单条工具结果折叠阈值 ${info.perToolResultTokens} token）`,
-  ];
+  const lines = info.mode === 'explicit'
+    ? [
+      `模型：${info.model} · 上下文窗口 ${info.window} token（来源：${source}${info.detail ? `，${info.detail}` : ''}）· 输出预留 ${info.outputReserve} token（上限 ${info.maxOutputTokens} token，${outputSource}）· 显式目标带宽 ${info.explicitTarget ?? info.inputBudget} token（已绕过模型自适应计划）`,
+      `显式路径：记忆召回上限 ${info.recallLimit} 条；车道不按模型窗口分配`,
+    ]
+    : [
+      `模型：${info.model} · 上下文窗口 ${info.window} token（来源：${source}${info.detail ? `，${info.detail}` : ''}）· 输出预留 ${info.outputReserve} token（上限 ${info.maxOutputTokens} token，${outputSource}）· 组装预算 ${info.inputBudget} token`,
+      `lane 预算：系统 ${info.allocation.system} · 工具声明 ${info.allocation.tools} · 记忆召回 ${info.allocation.memory} · 历史消息 ${info.allocation.history} · 工具结果 ${info.allocation.toolResults} token（召回上限 ${info.recallLimit} 条，单条工具结果折叠阈值 ${info.perToolResultTokens} token）`,
+    ];
+  if (info.probe) {
+    const probe = info.probe;
+    if (probe.state === 'failed') lines.push(`能力探测：失败（第 ${probe.attempts} 次，${probe.error ?? 'models_probe_failed'}）${probe.nextRetryAt ? `，${new Date(probe.nextRetryAt).toISOString()} 自动重试` : ''}`);
+    else if (probe.state === 'pending') lines.push('能力探测：进行中');
+    else if (probe.state === 'ok') lines.push('能力探测：成功（provider /models）');
+    else lines.push('能力探测：跳过（路线已声明窗口与输出上限）');
+  }
   if (info.actual) {
     const p = info.actual.percent;
     const l = info.actual.lanes;

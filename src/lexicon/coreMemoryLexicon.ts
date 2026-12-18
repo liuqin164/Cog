@@ -166,17 +166,27 @@ function cleanDeviceSurfaceCandidate(candidate: string, fullText?: string): stri
 }
 
 function cleanProjectSurfaceCandidate(candidate: string): string | undefined {
-  const stripped = stripRepeatedPrefixes(candidate, [
+  let pre = collapseSurfaceWhitespace(candidate);
+  const embedded = /^(.*?)([\u4e00-\u9fa5A-Za-z0-9._-]{1,12}?(?:项目|工程|计划))(?:是|叫|名为|属于)/u.exec(pre);
+  if (embedded?.[2] && !/[的我们你们他们把叫做]/u.test(embedded[2])) pre = embedded[2];
+  else if (pre.includes('的')) {
+    const head = pre.split('的')[0] ?? '';
+    pre = /(?:项目|工程|计划)$/u.test(head) ? head : pre.replace(/^.*(?:我把|我们把|把|将|和|跟|与|给|对)/u, '');
+    if (pre.includes('的')) pre = pre.split('的')[0] ?? pre;
+  }
+  const stripped = stripRepeatedPrefixes(pre, [
     /^(?:are\s+building(?:\s+(?:a|an|the))?)\s+/i,
     /^(?:the|an?|this|that)\s+/i,
     /^(?:for|in|during|on)\s+/i,
     /^(?:we\s+are\s+building|we're\s+building|worked on|working on|doing|building|developing|maintaining|shipping)\s+/i,
     /^(?:而且)?(?:还)?(?:做过|参与过|负责过|在做|在开发|开发|维护|跟进)\s*/i,
     /^(?:the\s+previous|previous|the\s+new|new|old)\s+/i,
-    /^(?:前一个|上一个|新的|旧的|这个|那个)\s*/i
+    /^(?:前一个|上一个|新的|旧的|这个|那个)\s*/i,
+    /^(?:我们|你们|他们|咱们|大家|我|你|他|她)(?:做|接手|完成|新增|负责)?/u,
+    /^(?:我把|我们把|把|将|和|跟|与|给|对|从|到)\s*/u
   ]);
   if (!stripped) return undefined;
-  if (/^(?:项目|project|sdk|library|platform|api|repository|repo)$/i.test(stripped)) return undefined;
+  if (/^(?:项目|工程|计划|project|sdk|library|platform|api|repository|repo)$/i.test(stripped)) return undefined;
   return stripped;
 }
 

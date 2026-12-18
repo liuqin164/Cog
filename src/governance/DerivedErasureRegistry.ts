@@ -144,6 +144,7 @@ export const ERASURE_RULES: ReadonlyArray<readonly [string, string]> = [
   ['memory_events_fts', `DELETE FROM memory_events_fts WHERE event_id IN (SELECT id FROM ${EVENT})`],
   ['memory_event_cjk_terms', `DELETE FROM memory_event_cjk_terms WHERE event_id IN (SELECT id FROM ${EVENT})`],
   ['memory_event_embeddings', `DELETE FROM memory_event_embeddings WHERE event_id IN (SELECT id FROM ${EVENT})`],
+  ['memory_structured_extractions', `DELETE FROM memory_structured_extractions WHERE ${jsonHit('evidence_event_ids_json')}`],
 ];
 
 const SCOPE_RULES: ReadonlyArray<readonly [string, string]> = [
@@ -161,6 +162,7 @@ const SCOPE_RULES: ReadonlyArray<readonly [string, string]> = [
   ['memory_atlas_access', `DELETE FROM memory_atlas_access WHERE COALESCE(project_id,'')=?`],
   ['memory_atlas_activation', `DELETE FROM memory_atlas_activation WHERE COALESCE(project_id,'')=?`],
   ['memory_atlas_projection_state', `DELETE FROM memory_atlas_projection_state WHERE COALESCE(project_id,'')=?`],
+  ['memory_structured_extractions', `DELETE FROM memory_structured_extractions WHERE COALESCE(project_id,'')=?`],
 ];
 
 export const ERASURE_KEEP = new Set([

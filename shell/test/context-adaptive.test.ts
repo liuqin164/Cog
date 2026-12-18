@@ -84,6 +84,50 @@ describe('model capability profiles', () => {
     expect(failed).toBeUndefined();
   });
 
+  test('a failed /models probe backs off exponentially, retries, and reports its state', async () => {
+    const dir = makeTempDir('cap-retry-');
+    const store = new RouteStore(join(dir, 'routes.json')).load();
+    const builtin = { name: 'mg', baseUrl: 'http://127.0.0.1:1/v1', apiKey: '', model: 'model-a' };
+    let clock = 1_000_000;
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      if (calls < 4) return new Response('unavailable', { status: 503 });
+      return Response.json({ data: [{ id: 'model-a', context_window: 200_000, max_output_tokens: 8_192 }] });
+    }) as unknown as typeof fetch;
+    const router = new ModelRouter({
+      store,
+      builtin,
+      timeoutMs: 500,
+      probeTimeoutMs: 50,
+      probeBackoffBaseMs: 1_000,
+      probeCacheTtlMs: 10_000,
+      now: () => clock,
+      fetchImpl,
+    });
+    const first = await router.ensureCapability();
+    expect(first).toMatchObject({ source: 'default', probe: { state: 'failed', attempts: 1, at: 1_000_000, nextRetryAt: 1_001_000, error: 'models_probe_failed' } });
+    clock = 1_000_999;
+    const cached = await router.ensureCapability();
+    expect(calls).toBe(1);
+    expect(cached.probe?.nextRetryAt).toBe(1_001_000);
+    clock = 1_001_000;
+    const second = await router.ensureCapability();
+    expect(calls).toBe(2);
+    expect(second.probe).toMatchObject({ state: 'failed', attempts: 2, nextRetryAt: 1_003_000 });
+    clock = 1_002_999;
+    await router.ensureCapability();
+    expect(calls).toBe(2);
+    clock = 1_003_000;
+    const third = await router.ensureCapability();
+    expect(calls).toBe(3);
+    expect(third.probe).toMatchObject({ state: 'failed', attempts: 3, nextRetryAt: 1_007_000 });
+    clock = 1_007_000;
+    const recovered = await router.ensureCapability();
+    expect(calls).toBe(4);
+    expect(recovered).toMatchObject({ contextWindow: 200_000, maxOutputTokens: 8_192, source: 'probed', probe: { state: 'ok', attempts: 0 } });
+  });
+
   test('a declared route profile and an unavailable probe both resolve in the router', async () => {
     const dir = makeTempDir('cap-router-');
     const store = new RouteStore(join(dir, 'routes.json')).load();
@@ -96,6 +140,32 @@ describe('model capability profiles', () => {
     router.switchTo('mg');
     const fallback = await router.ensureCapability();
     expect(fallback).toMatchObject({ contextWindow: DEFAULT_CONTEXT_WINDOW, maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS, source: 'default' });
+    expect(fallback.probe).toMatchObject({ state: 'failed', attempts: 1 });
+  });
+
+  test('explicit contextSweetSpot status matches the explicit budget instead of an unused model plan', async () => {
+    const dir = makeTempDir('cap-explicit-');
+    const shell = makeShell(dir, undefined, {
+      dream: NO_DREAM,
+      contextSweetSpot: 12_345,
+      model: { baseUrl: 'http://127.0.0.1:1/v1', apiKey: '', model: 'model-a', timeoutMs: 500 },
+    });
+    await shell.start();
+    try {
+      const reply = await shell.runCommand('status');
+      const context = shell.contextLanes.contextStatus();
+      expect(context?.mode).toBe('explicit');
+      expect(context?.explicitTarget).toBe(12_345);
+      expect(context?.inputBudget).toBe(12_345);
+      expect(Object.values(context?.allocation ?? {}).every((value) => value === 0)).toBe(true);
+      expect(context?.probe?.state).toBe('failed');
+      expect(shell.contextLanes.candidateBudget()).toBe(256);
+      expect(reply.text).toContain('显式目标带宽 12345 token（已绕过模型自适应计划）');
+      expect(reply.text).toContain('能力探测：失败');
+      expect(reply.text).not.toContain('lane 预算：');
+    } finally {
+      await shell.stop();
+    }
   });
 });
 
@@ -316,7 +386,7 @@ describe('three synthetic model windows, one conversation and tool scenario', ()
       { name: '200K', window: 200_000, maxOutput: 8_192 },
       { name: '1M', window: 1_000_000, maxOutput: 16_384 },
     ];
-    const results: Array<{ profile: string; window: number; total: number; toolResultTokens: number; recallLimit: number; folded: number; laneText: string }> = [];
+    const results: Array<{ profile: string; window: number; total: number; toolResultTokens: number; recallLimit: number; candidateBudget: number; folded: number; laneText: string }> = [];
     for (const profile of profiles) {
       const dir = makeTempDir(`adaptive-${profile.name}-`);
       mkdirSync(join(dir, 'ws'), { recursive: true });
@@ -381,6 +451,7 @@ describe('three synthetic model windows, one conversation and tool scenario', ()
           total: status.actual!.totalTokens,
           toolResultTokens,
           recallLimit: status.recallLimit,
+          candidateBudget: shell.contextLanes.candidateBudget(),
           folded,
           laneText,
         });
@@ -393,6 +464,8 @@ describe('three synthetic model windows, one conversation and tool scenario', ()
     expect(byName['36K']!.toolResultTokens).toBeLessThan(byName['1M']!.toolResultTokens);
     expect(byName['36K']!.recallLimit).toBeLessThan(byName['200K']!.recallLimit);
     expect(byName['200K']!.recallLimit).toBeLessThan(byName['1M']!.recallLimit);
+    expect(byName['36K']!.candidateBudget).toBeLessThan(byName['200K']!.candidateBudget);
+    expect(byName['200K']!.candidateBudget).toBeLessThan(byName['1M']!.candidateBudget);
     console.log(JSON.stringify(results));
   }, 60_000);
 });

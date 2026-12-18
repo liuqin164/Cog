@@ -1,0 +1,132 @@
+{
+  "at": "2026-12-18T15:46:46.666Z",
+  "corpus": {
+    "turns": 278,
+    "queries": 45,
+    "start": "2028-01-05T02:00:00.000Z"
+  },
+  "queryPrefix": "为这个句子生成表示以用于检索相关文章：",
+  "cacheDir": "/home/liuqin164/Cog/.cogmem/extraction-recall/models",
+  "results": [
+    {
+      "id": "Xenova/bge-base-zh-v1.5",
+      "label": "current",
+      "dimensions": 768,
+      "diskMb": 98.5,
+      "loadMs": 2414,
+      "embedMs": 5452,
+      "n": 45,
+      "recall1": 0.7777777777777778,
+      "recall8": 1,
+      "at1": 35,
+      "at8": 45,
+      "byCategory": {
+        "direct": {
+          "n": 9,
+          "at1": 7,
+          "at8": 9
+        },
+        "alias": {
+          "n": 9,
+          "at1": 8,
+          "at8": 9
+        },
+        "correction": {
+          "n": 8,
+          "at1": 5,
+          "at8": 8
+        },
+        "paraphrase": {
+          "n": 5,
+          "at1": 2,
+          "at8": 5
+        },
+        "third-party": {
+          "n": 3,
+          "at1": 3,
+          "at8": 3
+        },
+        "schedule": {
+          "n": 6,
+          "at1": 6,
+          "at8": 6
+        },
+        "conditional": {
+          "n": 2,
+          "at1": 2,
+          "at8": 2
+        },
+        "aggregate": {
+          "n": 1,
+          "at1": 1,
+          "at8": 1
+        },
+        "same-name": {
+          "n": 2,
+          "at1": 1,
+          "at8": 2
+        }
+      }
+    },
+    {
+      "id": "Xenova/bge-small-zh-v1.5",
+      "label": "candidate-small",
+      "dimensions": 512,
+      "diskMb": 23.3,
+      "loadMs": 780,
+      "embedMs": 1240,
+      "n": 45,
+      "recall1": 0.7333333333333333,
+      "recall8": 0.9555555555555556,
+      "at1": 33,
+      "at8": 43,
+      "byCategory": {
+        "direct": {
+          "n": 9,
+          "at1": 6,
+          "at8": 8
+        },
+        "alias": {
+          "n": 9,
+          "at1": 8,
+          "at8": 9
+        },
+        "correction": {
+          "n": 8,
+          "at1": 3,
+          "at8": 8
+        },
+        "paraphrase": {
+          "n": 5,
+          "at1": 2,
+          "at8": 4
+        },
+        "third-party": {
+          "n": 3,
+          "at1": 3,
+          "at8": 3
+        },
+        "schedule": {
+          "n": 6,
+          "at1": 6,
+          "at8": 6
+        },
+        "conditional": {
+          "n": 2,
+          "at1": 2,
+          "at8": 2
+        },
+        "aggregate": {
+          "n": 1,
+          "at1": 1,
+          "at8": 1
+        },
+        "same-name": {
+          "n": 2,
+          "at1": 2,
+          "at8": 2
+        }
+      }
+    }
+  ]
+}

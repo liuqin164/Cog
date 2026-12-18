@@ -1,5 +1,12 @@
 export type CapabilitySource = 'declared' | 'probed' | 'default';
 export type BudgetLaneName = 'system' | 'tools' | 'memory' | 'history' | 'toolResults';
+export interface ModelProbeStatus {
+  state: 'not_needed' | 'ok' | 'failed' | 'pending';
+  attempts: number;
+  at?: number;
+  nextRetryAt?: number;
+  error?: string;
+}
 export interface ModelCapability {
   model: string;
   contextWindow: number;
@@ -7,6 +14,7 @@ export interface ModelCapability {
   source: CapabilitySource;
   maxOutputSource: CapabilitySource;
   detail: string;
+  probe?: ModelProbeStatus;
 }
 export interface ContextBudgetPlan {
   capability: ModelCapability;
@@ -22,6 +30,9 @@ export interface ContextLaneUsage {
   percent: Record<BudgetLaneName, number>;
 }
 export interface ContextStatusView {
+  mode?: 'adaptive' | 'explicit';
+  explicitTarget?: number;
+  probe?: ModelProbeStatus | null;
   model: string;
   requestedModel: string;
   window: number;

@@ -8,6 +8,7 @@ import { extractEntityCues, freeCorrectionRemovedLabels, inferActionKinds, norma
 import { DEFAULT_TAXONOMY, type MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
 import { localDateFor } from '../utils/LocalDateContext.js';
 import { eventHoldsSecretMark } from '../security/SecretMarks.js';
+import { readStructuredRecords, type StructuredExtractionRecord } from '../engine/StructuredExtractionStore.js';
 import {
   invalidateMemoryEdgeSupportIds,
   mergeMemoryEdge,
@@ -184,6 +185,7 @@ export class GraphCurator {
   private placeSuppressionCache = new Map<string, PlaceSuppressionCacheEntry>();
   private placeSuppressedEpisodes = new Map<string, Map<string, PlaceSuppressedEntry[]>>(); private freeRemoved = new Map<string, Set<string>>();
   private placeSuppressedThisRun = new Map<string, PlaceSuppressedEntry[]>();
+  private structuredRecords: StructuredExtractionRecord[] = [];
   constructor(
     private readonly db: Database,
     private readonly eventStore: EventStore,
@@ -194,6 +196,7 @@ export class GraphCurator {
   }
   rebuild(projectId: string, now = Date.now()): GraphCuratorResult {
     this.placeSuppressedAt = this.placeSuppressions(projectId, true); this.freeRemoved.set(projectId, this.freeRemovedFor(projectId));
+    this.structuredRecords = readStructuredRecords(this.db, projectId).filter((record) => record.attached && (record.kind === 'entity' || record.kind === 'location'));
     this.placeSuppressedThisRun = new Map();
     const staleEdgeIds = this.deleteFacetEdges(projectId, now);
     const rows = this.db.prepare(`
@@ -293,6 +296,7 @@ export class GraphCurator {
     return { episodeCount: rows.length, facetNodeCount, facetEdgeCount, reviewNeeded };
   }
   rebuildEpisodes(projectId: string, episodeIds: string[], now = Date.now()): GraphCuratorResult {
+    this.structuredRecords = readStructuredRecords(this.db, projectId).filter((record) => record.attached && (record.kind === 'entity' || record.kind === 'location'));
     this.placeSuppressedAt = this.placeSuppressions(projectId); this.freeRemoved.set(projectId, this.freeRemovedFor(projectId));
     const boundedSet = new Set(Array.from(new Set(episodeIds.filter(Boolean))));
     const freeRemoved = this.freeRemoved.get(projectId);
@@ -465,19 +469,38 @@ export class GraphCurator {
     if (projection.row.topic_path) {
       targets.push({ type: 'topic', id: projection.row.topic_path, nodeId: `topic:${projection.row.project_id}:${projection.row.topic_path}`, label: projection.row.topic_path, relation: 'ABOUT_TOPIC', confidence: 0.72 });
     }
-    for (const place of this.placeHintsFor(projection)) {
-      const placeId = placeKey(place);
-      if (!placeId) continue;
-      const scopedId = `${projection.row.project_id}:${placeId}`;
-      targets.push({ type: 'location', id: scopedId, nodeId: `location:${scopedId}`, label: place.trim(), relation: 'LOCATED_AT', confidence: 0.6 });
+    if (this.structuredRecords.length > 0) {
+      const evidence = new Set(projection.eventIds);
+      for (const record of this.structuredRecords) {
+        if (!record.evidenceEventIds.some((eventId) => evidence.has(eventId))) continue;
+        if (record.kind === 'location') {
+          const id = placeKey(record.value);
+          if (!id) continue;
+          const scopedId = `${projection.row.project_id}:${id}`;
+          targets.push({ type: 'location', id: scopedId, nodeId: `location:${scopedId}`, label: record.value.trim(), relation: 'LOCATED_AT', confidence: record.confidence });
+        } else {
+          const entityId = normalizeEntityCueId(record.value);
+          if (!entityId) continue;
+          targets.push({ type: 'entity', id: `facet:${entityId}`, nodeId: `entity:${projection.row.project_id}:facet:${entityId}`, label: record.value.trim(), relation: 'INVOLVES_ENTITY', confidence: record.confidence });
+        }
+      }
+    } else {
+      for (const place of this.placeHintsFor(projection)) {
+        const placeId = placeKey(place);
+        if (!placeId) continue;
+        const scopedId = `${projection.row.project_id}:${placeId}`;
+        targets.push({ type: 'location', id: scopedId, nodeId: `location:${scopedId}`, label: place.trim(), relation: 'LOCATED_AT', confidence: 0.6 });
+      }
     }
     for (const issueHint of normalizedHints(projection.issueHints)) {
       targets.push({ type: 'issue', id: issueHint, nodeId: `issue:${projection.row.project_id}:${issueHint}`, label: issueLabel(issueHint), relation: 'PART_OF_ISSUE', confidence: 0.9 });
     }
-    for (const entity of this.entityHintsFor(projection)) {
-      const entityId = normalizeEntityCueId(entity);
-      if (!entityId) continue;
-      targets.push({ type: 'entity', id: `facet:${entityId}`, nodeId: `entity:${projection.row.project_id}:facet:${entityId}`, label: entity, relation: 'INVOLVES_ENTITY', confidence: 0.78 });
+    if (this.structuredRecords.length === 0) {
+      for (const entity of this.entityHintsFor(projection)) {
+        const entityId = normalizeEntityCueId(entity);
+        if (!entityId) continue;
+        targets.push({ type: 'entity', id: `facet:${entityId}`, nodeId: `entity:${projection.row.project_id}:facet:${entityId}`, label: entity, relation: 'INVOLVES_ENTITY', confidence: 0.78 });
+      }
     }
     if (projection.row.session_id) {
       targets.push({ type: 'session', id: projection.row.session_id, nodeId: `session:${projection.row.project_id}:${projection.row.session_id}`, label: `Session ${projection.row.session_id}`, relation: 'IN_SESSION', confidence: 1 });

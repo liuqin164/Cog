@@ -86,6 +86,7 @@ export interface AgentRecallQuery {
   localDateNow?: string;
   timeZone?: string;
   limit?: number;
+  candidateBudget?: number;
   startTime?: number;
   endTime?: number;
   relativeWindow?: { from: number; to: number };
@@ -293,6 +294,7 @@ export type RecallSuppressionReason =
   | 'secret_bearing_withheld'
   | 'life_sensitivity_withheld'
   | 'profile_superseded'
+  | 'superseded_value'
   | 'phase_dormant'
   | 'phase_gist';
 export interface AgentRecallEntityCard {

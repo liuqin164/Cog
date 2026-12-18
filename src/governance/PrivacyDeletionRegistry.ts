@@ -55,7 +55,7 @@ const MIGRATION_TABLES = [
   'governance_audit_log','import_source_anchors','memory_action_frame_evidence','memory_action_frames','memory_atlas_access','memory_atlas_activation','memory_atlas_alias_ambiguities',
   'memory_atlas_alias_supports','memory_atlas_aliases','memory_atlas_documents','memory_atlas_projection_state','memory_atlas_supports','memory_bindings','memory_clusters','memory_edge_supports','memory_edges','memory_entities','memory_entity_scope_identity',
   'memory_event_embeddings','memory_episode_events','memory_episodes','memory_frame_nodes','memory_frame_relations','memory_frame_reviews','memory_frames','memory_governance_audit','memory_governance_operations',
-  'memory_governance_plans','memory_timeline_entries','memory_topics','migration_repair_receipts','pipeline_nonfatal_events','pipeline_runs','pipeline_step_timings',
+  'memory_governance_plans','memory_structured_extractions','memory_timeline_entries','memory_topics','migration_repair_receipts','pipeline_nonfatal_events','pipeline_runs','pipeline_step_timings',
   'prospective_memories','prospective_memory_transitions','re_embedding_progress','scheduled_job_runs','scheduled_jobs','notification_records','notification_rules','workspace_settings','workspaces','meta_observations',
   'topic_aliases','topic_nodes','topic_operations','topic_relations',
   
@@ -73,7 +73,7 @@ const MIGRATION_PROJECT_OWNED = [
   'memory_atlas_alias_ambiguities','memory_atlas_alias_supports','memory_atlas_aliases','memory_atlas_documents',
   'memory_atlas_projection_state','memory_atlas_supports','memory_bindings','memory_clusters','memory_edge_supports','memory_edges','memory_entities','memory_entity_scope_identity',
   'memory_derivations','memory_event_embeddings','memory_episodes','memory_frame_reviews','memory_frames','memory_governance_audit','memory_governance_operations',
-  'memory_governance_plans','memory_timeline_entries','memory_topics',
+  'memory_governance_plans','memory_structured_extractions','memory_timeline_entries','memory_topics',
   'pipeline_nonfatal_events','prospective_memories','re_embedding_progress','topic_aliases','topic_nodes','topic_operations','topic_relations',
   
   

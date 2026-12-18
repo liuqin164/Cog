@@ -888,6 +888,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       },
       excludedRecallEventIds: (query?: string) => this.procedureSourceEventIds(query),
       recallLimit: () => this.contextLanes.recallLimit(),
+      candidateBudget: () => this.contextLanes.candidateBudget(),
     }));
     this.host.register(dreamPlugin({
       agentId: this.config.agentId,

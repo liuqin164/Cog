@@ -8,6 +8,7 @@ import type { ModelRegistry } from '../models/ModelRegistry.js';
 import type { TextGenerateFn } from '../models/ModelRole.js';
 import type { PipelineMetrics } from './PipelineMetrics.js';
 import type { MemoryEvent } from '../types/index.js';
+import type { StructuredExtractionRunInput } from './StructuredExtraction.js';
 import type { EpisodeSemanticSummary, EpisodeType } from '../episode/EpisodeTypes.js';
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
 import type { CorrectionResolver } from '../episode/CorrectionResolver.js';
@@ -73,6 +74,7 @@ export interface DreamCuratorWorkerDeps {
   correctionResolver?: CorrectionResolver;
   memoryFrameStore?: MemoryFrameStore;
   semanticProcessor?: StructuredSemanticProcessor;
+  runStructuredExtraction?: (input: StructuredExtractionRunInput) => Promise<unknown>;
 }
 interface DreamEvidence {
   eventId: string;
@@ -276,6 +278,24 @@ export class DreamCuratorWorker {
     const status = explicitEpisodeRun
       ? before
       : this.deps.dreamLedgerStore.markDreamed(options.projectId, maxGlobalSeq, now);
+    const extractionProjectId = options.projectId ?? events[0]?.projectId;
+    if (this.deps.runStructuredExtraction && extractionProjectId) {
+      const generator = options.generateText ? undefined : this.resolveGenerateText(options);
+      try {
+        await this.deps.runStructuredExtraction({
+          projectId: extractionProjectId,
+          now,
+          eventIds: events.map((event) => event.eventId),
+          ...(generator ? { generateText: generator } : {}),
+        });
+      } catch (error) {
+        this.deps.pipelineMetrics?.recordNonFatal('structured_extraction_failed', {
+          projectId: extractionProjectId,
+          message: error instanceof Error ? error.message : String(error),
+          details: { eventCount: events.length },
+        });
+      }
+    }
     return {
       runId: run.runId,
       projectId: options.projectId,

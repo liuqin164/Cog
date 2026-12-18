@@ -160,7 +160,12 @@ export class ContextLanes {
     if (contextInfo) {
       lines.push(`context window: ${contextInfo.window} tokens (source: ${contextInfo.source}, ${capabilitySourceLabel(contextInfo.source)}; ${contextInfo.detail})`);
       lines.push(`max output: ${contextInfo.maxOutputTokens} tokens (source: ${contextInfo.maxOutputSource}, ${capabilitySourceLabel(contextInfo.maxOutputSource)}); output reserve: ${contextInfo.outputReserve}`);
-      lines.push(`context budget this request: ${contextInfo.inputBudget} tokens (system ${contextInfo.allocation.system} / tools ${contextInfo.allocation.tools} / memory ${contextInfo.allocation.memory} / history ${contextInfo.allocation.history} / tool results ${contextInfo.allocation.toolResults}); recall limit ${contextInfo.recallLimit}; tool result fold threshold ${contextInfo.perToolResultTokens}`);
+      if (contextInfo.mode === 'explicit') {
+        lines.push(`context budget this request: ${contextInfo.inputBudget} tokens (explicit contextSweetSpot override; model allocation plan not applied); recall limit ${contextInfo.recallLimit}`);
+      } else {
+        lines.push(`context budget this request: ${contextInfo.inputBudget} tokens (system ${contextInfo.allocation.system} / tools ${contextInfo.allocation.tools} / memory ${contextInfo.allocation.memory} / history ${contextInfo.allocation.history} / tool results ${contextInfo.allocation.toolResults}); recall limit ${contextInfo.recallLimit}; tool result fold threshold ${contextInfo.perToolResultTokens}`);
+      }
+      if (contextInfo.probe) lines.push(`capability probe: ${contextInfo.probe.state}${contextInfo.probe.nextRetryAt ? ` (next retry at ${new Date(contextInfo.probe.nextRetryAt).toISOString()})` : ''}`);
     }
     try {
       const first = this.shell.kernel.eventStore.getDatabase().query("SELECT MIN(occurred_at) AS at FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user'").get(this.shell.config.projectId) as { at?: number | null } | undefined;
@@ -195,6 +200,12 @@ export class ContextLanes {
   recallLimit(): number {
     return this.budgetPlan()?.recallLimit ?? 3;
   }
+  candidateBudget(): number {
+    if (this.shell.config.contextSweetSpotExplicit) return 256;
+    const plan = this.budgetPlan();
+    if (!plan) return 256;
+    return Math.max(256, Math.min(2048, Math.floor(plan.inputTokens / 512)));
+  }
   fitLimits(): { requestBudgetTokens: number; perResultTokens: number; toolOutputTokens: number; historyTokens: number } | undefined {
     const plan = this.budgetPlan();
     if (!plan) return undefined;
@@ -210,7 +221,30 @@ export class ContextLanes {
     if (!router) return undefined;
     const plan = router.contextPlan;
     const capability = plan.capability;
+    const probe = capability.probe ?? null;
+    if (this.shell.config.contextSweetSpotExplicit) {
+      return {
+        mode: 'explicit',
+        explicitTarget: this.shell.config.contextSweetSpot,
+        probe,
+        model: this.shell.modelLabel,
+        requestedModel: router.model,
+        window: capability.contextWindow,
+        maxOutputTokens: capability.maxOutputTokens,
+        outputReserve: plan.outputReserve,
+        inputBudget: this.shell.config.contextSweetSpot,
+        source: capability.source,
+        maxOutputSource: capability.maxOutputSource,
+        detail: capability.detail,
+        recallLimit: this.recallLimit(),
+        perToolResultTokens: 0,
+        allocation: { system: 0, tools: 0, memory: 0, history: 0, toolResults: 0 },
+        actual: this.shell.lastContextUsage ?? null,
+      };
+    }
     return {
+      mode: 'adaptive',
+      probe,
       model: this.shell.modelLabel,
       requestedModel: router.model,
       window: capability.contextWindow,

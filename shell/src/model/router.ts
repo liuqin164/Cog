@@ -2,7 +2,10 @@ import type { ModelCompletionInput, ModelProvider, ModelTurn } from '../state/ag
 import type { NativePlugin } from '../plugins/host.ts';
 import { MgModelProvider, type MgProviderConfig } from '../plugins/mg-provider.ts';
 import { BUILTIN_ROUTE_NAME, RouteStore, redactUrl, summarizeRoute, type ModelRoute, type RouteSummary } from './routes.ts';
-import { planContextBudget, probeModelMetadata, resolveModelCapability, type ContextBudgetPlan, type ModelCapability } from './capability.ts';
+import { planContextBudget, probeModelMetadata, resolveModelCapability, type ContextBudgetPlan, type ModelCapability, type ModelProbeStatus } from './capability.ts';
+const DEFAULT_PROBE_BACKOFF_BASE_MS = 30_000;
+const DEFAULT_PROBE_BACKOFF_MAX_MS = 15 * 60_000;
+const DEFAULT_PROBE_CACHE_TTL_MS = 24 * 60 * 60_000;
 export interface ModelRouterOptions {
   store: RouteStore;
   builtin: ModelRoute;
@@ -12,17 +15,25 @@ export interface ModelRouterOptions {
   onRetry?: (event: { attempt: number; status: number; delayMs: number }) => void;
   onCapability?: (event: { route: string; capability: ModelCapability }) => void;
   probeTimeoutMs?: number;
+  probeBackoffBaseMs?: number;
+  probeBackoffMaxMs?: number;
+  probeCacheTtlMs?: number;
+  now?: () => number;
   fetchImpl?: typeof fetch;
 }
 type ProbedMetadata = { contextWindow?: number; maxOutputTokens?: number };
+interface ProbeRecord {
+  probe: ModelProbeStatus;
+  metadata?: ProbedMetadata;
+}
 export class ModelRouter implements ModelProvider {
   private provider: ModelProvider;
   private activeName: string;
   private current: ModelRoute;
   private readonly timeoutMs: number;
-  private readonly probed = new Map<string, ProbedMetadata>();
+  private readonly probeStates = new Map<string, ProbeRecord>();
   private readonly probes = new Map<string, Promise<ModelCapability>>();
-  private readonly traced = new Set<string>();
+  private readonly traced = new Map<string, string>();
   constructor(private readonly options: ModelRouterOptions) {
     this.timeoutMs = options.timeoutMs;
     const stored = options.store.active;
@@ -82,14 +93,20 @@ export class ModelRouter implements ModelProvider {
   async ensureCapability(): Promise<ModelCapability> {
     const route = this.current;
     const key = this.key(route);
-    const existing = this.probes.get(key);
-    if (existing) return existing;
     const declared = this.declared(route);
     if (declared.contextWindow !== undefined && declared.maxOutputTokens !== undefined) {
+      this.probeStates.set(key, { probe: { state: 'not_needed', attempts: 0 } });
       const capability = this.resolve(route);
       this.traceCapability(route, capability);
       return capability;
     }
+    const existing = this.probes.get(key);
+    if (existing) return existing;
+    const now = this.options.now ? this.options.now() : Date.now();
+    const current = this.probeStates.get(key);
+    const ttl = this.options.probeCacheTtlMs ?? DEFAULT_PROBE_CACHE_TTL_MS;
+    if (current?.probe.state === 'ok' && current.probe.at !== undefined && now - current.probe.at < ttl) return this.resolve(route);
+    if (current?.probe.state === 'failed' && current.probe.nextRetryAt !== undefined && now < current.probe.nextRetryAt) return this.resolve(route);
     const probe = (async () => {
       const probed = await probeModelMetadata({
         baseUrl: route.baseUrl,
@@ -98,11 +115,25 @@ export class ModelRouter implements ModelProvider {
         timeoutMs: this.options.probeTimeoutMs ?? 2_000,
         ...(this.options.fetchImpl ? { fetchImpl: this.options.fetchImpl } : {}),
       });
-      if (probed !== undefined) this.probed.set(key, probed);
+      const at = this.options.now ? this.options.now() : Date.now();
+      if (probed !== undefined) {
+        this.probeStates.set(key, { probe: { state: 'ok', attempts: 0, at }, metadata: probed });
+      } else {
+        const attempts = (this.probeStates.get(key)?.probe.attempts ?? 0) + 1;
+        const base = this.options.probeBackoffBaseMs ?? DEFAULT_PROBE_BACKOFF_BASE_MS;
+        const max = this.options.probeBackoffMaxMs ?? DEFAULT_PROBE_BACKOFF_MAX_MS;
+        const delay = Math.min(base * 2 ** Math.max(0, attempts - 1), max);
+        this.probeStates.set(key, {
+          probe: { state: 'failed', attempts, at, nextRetryAt: at + delay, error: 'models_probe_failed' },
+          ...(this.probeStates.get(key)?.metadata ? { metadata: this.probeStates.get(key)!.metadata! } : {}),
+        });
+      }
       const capability = this.resolve(route);
       this.traceCapability(route, capability);
       return capability;
-    })();
+    })().finally(() => {
+      this.probes.delete(key);
+    });
     this.probes.set(key, probe);
     return probe;
   }
@@ -119,16 +150,21 @@ export class ModelRouter implements ModelProvider {
     return `${route.name}\u0000${route.baseUrl}\u0000${route.model}`;
   }
   private resolve(route: ModelRoute): ModelCapability {
-    return resolveModelCapability({
+    const key = this.key(route);
+    const record = this.probeStates.get(key);
+    const capability = resolveModelCapability({
       model: route.model,
       declared: this.declared(route),
-      ...(this.probed.has(this.key(route)) ? { probed: this.probed.get(this.key(route)) } : {}),
+      ...(record?.metadata ? { probed: record.metadata } : {}),
     });
+    return record ? { ...capability, probe: { ...record.probe } } : capability;
   }
   private traceCapability(route: ModelRoute, capability: ModelCapability): void {
     const key = this.key(route);
-    if (this.traced.has(key)) return;
-    this.traced.add(key);
+    const probe = capability.probe;
+    const signature = `${capability.source}:${capability.maxOutputSource}:${probe?.state ?? ''}:${probe?.attempts ?? 0}:${probe?.at ?? 0}`;
+    if (this.traced.get(key) === signature) return;
+    this.traced.set(key, signature);
     this.options.onCapability?.({ route: route.name, capability });
   }
   private build(route: ModelRoute): ModelProvider {

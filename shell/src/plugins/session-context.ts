@@ -23,6 +23,7 @@ export interface SessionContextPluginConfig {
   onAssemblyFailure?: (message: string) => void;
   onAssemblySuccess?: () => void;
   recallLimit?: number | (() => number);
+  candidateBudget?: () => number;
   excludedRecallEventIds?: (query?: string) => readonly string[];
   dataDir?: string;
 }
@@ -110,7 +111,9 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
                 recordBackReferenceAnchor: true,
                 excludeSessionId: config.sessionId,
                 excludeSessionTailTurns: config.tailTurns,
-                limit: typeof config.recallLimit === 'function' ? config.recallLimit() : config.recallLimit ?? 3, ...config.clock(),
+                limit: typeof config.recallLimit === 'function' ? config.recallLimit() : config.recallLimit ?? 3,
+                ...(typeof config.candidateBudget === 'function' ? { candidateBudget: config.candidateBudget() } : {}),
+                ...config.clock(),
                 includeProfileLane: false,
               }).items
                 .filter((item) => !item.sourceAnchor?.eventId || !excludedRecall.has(item.sourceAnchor.eventId))

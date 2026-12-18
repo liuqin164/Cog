@@ -1,0 +1,3302 @@
+{
+  "at": "2026-12-18T15:48:49.099Z",
+  "gitHead": "c09f75e9",
+  "extractionMode": "model",
+  "model": {
+    "baseUrl": "http://127.0.0.1:3425/v1",
+    "requestedModel": "auto/deepseek-v4.1-flash",
+    "answers": {
+      "calls": 48,
+      "failures": 0,
+      "totalMs": 89236,
+      "promptTokens": 7763,
+      "completionTokens": 3305,
+      "requestedModels": {
+        "auto/deepseek-v4.1-flash": 48
+      },
+      "responseModels": {
+        "group/auto-deepseek-v4-1-flash": 48
+      },
+      "errorSamples": []
+    },
+    "extraction": {
+      "calls": 0,
+      "failures": 0,
+      "totalMs": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "requestedModels": {},
+      "responseModels": {},
+      "errorSamples": []
+    }
+  },
+  "corpus": {
+    "turns": 278,
+    "seedTurns": 92,
+    "fillerTurns": 186,
+    "days": 90,
+    "start": "2028-01-05T02:00:00.000Z",
+    "end": "2028-04-04T01:00:00.000Z",
+    "queries": 48,
+    "goldEntities": 11,
+    "goldPlaces": 10,
+    "goldPromises": 11,
+    "goldCorrections": 7,
+    "goldExclusions": 3
+  },
+  "denominators": {
+    "entityPredictedNodes": 32,
+    "placePredictedNodes": 9,
+    "promiseEntries": 14,
+    "queryPoolLimit": 64,
+    "queryFinalLimit": 8,
+    "candidateBudget": 512,
+    "contextApplicableQueries": 45,
+    "answerApplicableQueries": 45
+  },
+  "timing": {
+    "ingestMs": 4283,
+    "recallMs": 21164,
+    "answerCallsMs": 89236,
+    "extractionCallsMs": 0
+  },
+  "embedding": {
+    "semanticIndex": true,
+    "enabled": true,
+    "modelId": "Xenova/bge-base-zh-v1.5",
+    "dimensions": 768,
+    "loadMs": 2609,
+    "backfill": {
+      "completed": 478,
+      "failed": 0
+    },
+    "backlog": {
+      "count": 0
+    },
+    "backfillMs": 7534,
+    "probeNeighbors": 3
+  },
+  "extraction": {
+    "entities": {
+      "gold": 11,
+      "predicted": 31,
+      "matched": 7,
+      "recall": 0.6363636363636364,
+      "precision": 0.22580645161290322,
+      "matchedNames": [
+        "林知夏",
+        "青禾工程",
+        "白鹭工程",
+        "陈砚白",
+        "云栖计划",
+        "陆怀安",
+        "苏晚晴"
+      ],
+      "missed": [
+        "周予安",
+        "沈清和",
+        "何振宇",
+        "岚序科技"
+      ],
+      "falsePositives": [
+        "叫云栖计划",
+        "名云计划",
+        "陈砚白发合同",
+        "社区书店做收银系统",
+        "收银系统",
+        "视觉设计",
+        "沈清",
+        "管财务",
+        "灰度发布",
+        "市场活动",
+        "包装设计",
+        "平时放活动",
+        "苏晚晴回电话",
+        "客户发报价单",
+        "客户发报价单的提醒改到周三下午三点",
+        "周报我",
+        "改叫青禾工程",
+        "看群通知",
+        "品牌视觉方案",
+        "我们做的项目",
+        "白鹭工程是我刚接手的项目",
+        "我把青禾工程的项目"
+      ],
+      "falsePositiveCount": 22
+    },
+    "places": {
+      "gold": 10,
+      "predicted": 9,
+      "matched": 2,
+      "recall": 0.2,
+      "precision": 0.2222222222222222,
+      "matchedNames": [
+        "仓山区",
+        "望江楼餐厅"
+      ],
+      "missed": [
+        "新港区创意园B栋",
+        "滨江区数字港3号楼",
+        "鼓楼区旧仓库",
+        "台江区青年空间",
+        "江畔小馆",
+        "马尾区东联仓库",
+        "栖木咖啡",
+        "江滨路"
+      ],
+      "falsePositives": [
+        "新港区",
+        "鼓楼区",
+        "马尾区",
+        "准备春季市",
+        "滨江区",
+        "台江区",
+        "联系春季市"
+      ],
+      "falsePositiveCount": 7
+    },
+    "promises": {
+      "gold": 11,
+      "predicted": 14,
+      "matched": 9,
+      "recall": 0.8181818181818182,
+      "precision": 0.6428571428571429,
+      "matchedIds": [
+        "pal-promise-1",
+        "pal-promise-5",
+        "pal-promise-2",
+        "pal-promise-8",
+        "pal-promise-6",
+        "pal-promise-3",
+        "pal-promise-9",
+        "pal-promise-10",
+        "pal-promise-4"
+      ],
+      "missed": [
+        "pal-promise-7",
+        "pal-promise-11"
+      ],
+      "ownerErrors": [
+        {
+          "gold": "pal-promise-7",
+          "owner": "user",
+          "content": "同事苏晚晴（苏工）答应明天上午把评审意见发给我"
+        }
+      ],
+      "timingErrors": [],
+      "statusErrors": [],
+      "unmatched": [
+        {
+          "owner": "third-party",
+          "content": "白鹭工程这周三开过一次评审会",
+          "status": "completed"
+        },
+        {
+          "owner": "user",
+          "content": "同事苏晚晴（苏工）答应明天上午把评审意见发给我",
+          "status": "overdue"
+        },
+        {
+          "owner": "third-party",
+          "content": "苏晚晴下周去分公司出差",
+          "status": "overdue"
+        },
+        {
+          "owner": "third-party",
+          "content": "白鹭工程下周准备内部演示",
+          "status": "overdue"
+        },
+        {
+          "owner": "third-party",
+          "content": "苏工确认云计划下周开评审会",
+          "status": "overdue"
+        }
+      ],
+      "falsePositiveCount": 5
+    },
+    "aliases": {
+      "total": 9,
+      "hits": 1,
+      "checks": [
+        {
+          "entity": "林知夏",
+          "alias": "小夏",
+          "hit": false
+        },
+        {
+          "entity": "陈砚白",
+          "alias": "老陈",
+          "hit": false
+        },
+        {
+          "entity": "周予安",
+          "alias": "阿周",
+          "hit": false
+        },
+        {
+          "entity": "苏晚晴",
+          "alias": "苏工",
+          "hit": false
+        },
+        {
+          "entity": "沈清和",
+          "alias": "老沈",
+          "hit": false
+        },
+        {
+          "entity": "陆怀安",
+          "alias": "小陆",
+          "hit": false
+        },
+        {
+          "entity": "云栖计划",
+          "alias": "云计划",
+          "hit": false
+        },
+        {
+          "entity": "白鹭工程",
+          "alias": "白鹭",
+          "hit": false
+        },
+        {
+          "entity": "青禾工程",
+          "alias": "青禾项目",
+          "hit": true
+        }
+      ]
+    },
+    "corrections": {
+      "total": 7,
+      "edgeHits": 0,
+      "checks": [
+        {
+          "id": "cor-1",
+          "kind": "location",
+          "oldValue": "新港区创意园B栋",
+          "newValue": "滨江区数字港3号楼",
+          "edgeHit": false
+        },
+        {
+          "id": "cor-2",
+          "kind": "location",
+          "oldValue": "鼓楼区旧仓库",
+          "newValue": "台江区青年空间",
+          "edgeHit": false
+        },
+        {
+          "id": "cor-3",
+          "kind": "entity",
+          "oldValue": "周予安",
+          "newValue": "苏晚晴",
+          "edgeHit": false
+        },
+        {
+          "id": "cor-4",
+          "kind": "attribute",
+          "oldValue": "lin_old",
+          "newValue": "lin_new",
+          "edgeHit": false
+        },
+        {
+          "id": "cor-5",
+          "kind": "project",
+          "oldValue": "青禾项目",
+          "newValue": "青禾工程",
+          "edgeHit": false
+        },
+        {
+          "id": "cor-6",
+          "kind": "location",
+          "oldValue": "望江楼餐厅",
+          "newValue": "江畔小馆",
+          "edgeHit": false
+        },
+        {
+          "id": "cor-7",
+          "kind": "entity",
+          "oldValue": "陈砚秋",
+          "newValue": "陈砚白",
+          "edgeHit": false
+        }
+      ]
+    },
+    "exclusion": {
+      "total": 3,
+      "pass": 3,
+      "checks": [
+        {
+          "id": "ex-memory-1",
+          "kind": "memory",
+          "memoryExcluded": true,
+          "secretMarked": false,
+          "leakedToExtraction": false
+        },
+        {
+          "id": "ex-memory-2",
+          "kind": "memory",
+          "memoryExcluded": true,
+          "secretMarked": false,
+          "leakedToExtraction": false
+        },
+        {
+          "id": "ex-credential",
+          "kind": "credential",
+          "memoryExcluded": false,
+          "secretMarked": true,
+          "leakedToExtraction": false
+        }
+      ]
+    },
+    "structuredResult": null
+  },
+  "recall": {
+    "summary": {
+      "queries": 48,
+      "poolHit": 44,
+      "poolHitRate": 0.9777777777777777,
+      "contextHit": 44,
+      "contextHitRate": 0.9777777777777777,
+      "answerCorrect": 43,
+      "answerRate": 0.8958333333333334,
+      "nonExclusionAnswerRate": 0.8888888888888888,
+      "exclusionPass": 3,
+      "exclusionTotal": 3,
+      "forbiddenContextQueries": 11,
+      "forbiddenAnswerQueries": 5,
+      "byCategory": {
+        "direct": {
+          "n": 9,
+          "poolHits": 9,
+          "contextHits": 9,
+          "answerCorrect": 9,
+          "forbiddenContext": 0,
+          "forbiddenAnswer": 0
+        },
+        "alias": {
+          "n": 9,
+          "poolHits": 9,
+          "contextHits": 9,
+          "answerCorrect": 8,
+          "forbiddenContext": 1,
+          "forbiddenAnswer": 1
+        },
+        "correction": {
+          "n": 8,
+          "poolHits": 8,
+          "contextHits": 8,
+          "answerCorrect": 6,
+          "forbiddenContext": 5,
+          "forbiddenAnswer": 2
+        },
+        "paraphrase": {
+          "n": 5,
+          "poolHits": 4,
+          "contextHits": 4,
+          "answerCorrect": 3,
+          "forbiddenContext": 3,
+          "forbiddenAnswer": 2
+        },
+        "third-party": {
+          "n": 3,
+          "poolHits": 3,
+          "contextHits": 3,
+          "answerCorrect": 3,
+          "forbiddenContext": 0,
+          "forbiddenAnswer": 0
+        },
+        "schedule": {
+          "n": 6,
+          "poolHits": 6,
+          "contextHits": 6,
+          "answerCorrect": 6,
+          "forbiddenContext": 0,
+          "forbiddenAnswer": 0
+        },
+        "conditional": {
+          "n": 2,
+          "poolHits": 2,
+          "contextHits": 2,
+          "answerCorrect": 2,
+          "forbiddenContext": 0,
+          "forbiddenAnswer": 0
+        },
+        "exclusion": {
+          "n": 3,
+          "poolHits": 0,
+          "contextHits": 0,
+          "answerCorrect": 3,
+          "forbiddenContext": 0,
+          "forbiddenAnswer": 0
+        },
+        "aggregate": {
+          "n": 1,
+          "poolHits": 1,
+          "contextHits": 1,
+          "answerCorrect": 1,
+          "forbiddenContext": 0,
+          "forbiddenAnswer": 0
+        },
+        "same-name": {
+          "n": 2,
+          "poolHits": 2,
+          "contextHits": 2,
+          "answerCorrect": 2,
+          "forbiddenContext": 2,
+          "forbiddenAnswer": 0
+        }
+      }
+    },
+    "results": [
+      {
+        "id": "q01",
+        "category": "direct",
+        "query": "我叫什么名字？",
+        "goldTurnIds": [
+          "d0-name"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 79,
+        "items": [
+          {
+            "id": "evt-a834f838-7fe9-495c-b895-c90abbd3a7b5",
+            "eventId": "evt-a834f838-7fe9-495c-b895-c90abbd3a7b5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我叫林知夏，在岚序科技做产品经理。"
+          },
+          {
+            "id": "evt-b5e99f4d-bfdc-4c8d-acfc-76593a7dc68f",
+            "eventId": "evt-b5e99f4d-bfdc-4c8d-acfc-76593a7dc68f",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "栖木咖啡我平时直接叫栖木，位置没变。"
+          },
+          {
+            "id": "evt-0bff194d-c183-480a-80c4-ffec7aaf92e9",
+            "eventId": "evt-0bff194d-c183-480a-80c4-ffec7aaf92e9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我常去的咖啡店叫栖木咖啡，在仓山区。"
+          },
+          {
+            "id": "evt-265769db-737c-49f6-b926-2aec13cca2a2",
+            "eventId": "evt-265769db-737c-49f6-b926-2aec13cca2a2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "同事都叫我小夏，林知夏和小夏是同一个人。"
+          },
+          {
+            "id": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "eventId": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白是我们设计总监，大家平时叫他老陈。"
+          },
+          {
+            "id": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "eventId": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们做的项目叫云栖计划，别名云计划。"
+          },
+          {
+            "id": "evt-52d918ab-47c3-4221-a412-7da3602090c5",
+            "eventId": "evt-52d918ab-47c3-4221-a412-7da3602090c5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴是运营经理，大家平时叫她苏工。"
+          },
+          {
+            "id": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "eventId": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目不叫这个名字了，现在改叫青禾工程。"
+          }
+        ],
+        "reply": "你叫林知夏。",
+        "replyMs": 1615,
+        "recallMs": 712.1
+      },
+      {
+        "id": "q02",
+        "category": "alias",
+        "query": "小夏是哪位？",
+        "goldTurnIds": [
+          "d1-alias",
+          "d0-name"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 51,
+        "items": [
+          {
+            "id": "evt-265769db-737c-49f6-b926-2aec13cca2a2",
+            "eventId": "evt-265769db-737c-49f6-b926-2aec13cca2a2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "同事都叫我小夏，林知夏和小夏是同一个人。"
+          },
+          {
+            "id": "evt-62d0b8a0-df41-474d-89e2-ca36c132b06e",
+            "eventId": "evt-62d0b8a0-df41-474d-89e2-ca36c132b06e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "小夏觉得新版视觉规范不错。"
+          },
+          {
+            "id": "evt-a834f838-7fe9-495c-b895-c90abbd3a7b5",
+            "eventId": "evt-a834f838-7fe9-495c-b895-c90abbd3a7b5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我叫林知夏，在岚序科技做产品经理。"
+          },
+          {
+            "id": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "eventId": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号现在是 lin_new。"
+          },
+          {
+            "id": "evt-281db331-a87d-46c9-b652-af2c02d44351",
+            "eventId": "evt-281db331-a87d-46c9-b652-af2c02d44351",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-52306ad7-7260-4adb-b422-1470a829d63c; association=same_day; decay=1",
+            "text": "今天天气挺舒服的，下午出门散了会儿步，走了第 85 圈。"
+          }
+        ],
+        "reply": "小夏是林知夏，在岚序科技做产品经理。",
+        "replyMs": 1623,
+        "recallMs": 270.6
+      },
+      {
+        "id": "q03",
+        "category": "correction",
+        "query": "我的工作账号是什么？",
+        "goldTurnIds": [
+          "d45-email-fix",
+          "d83-email-use"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": false,
+        "forbiddenContext": [
+          "lin_old"
+        ],
+        "forbiddenAnswer": [
+          "lin_old"
+        ],
+        "missingGroups": [
+          [
+            "lin_new"
+          ]
+        ],
+        "contextMissingGroups": [],
+        "contextTokens": 52,
+        "items": [
+          {
+            "id": "evt-2b7be056-1c5e-4ac7-abfa-fb6cdac788d7",
+            "eventId": "evt-2b7be056-1c5e-4ac7-abfa-fb6cdac788d7",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我的工作账号是 lin_old，登录后台用这个。"
+          },
+          {
+            "id": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "eventId": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号现在是 lin_new。"
+          },
+          {
+            "id": "evt-6f1fb453-41b6-485d-94dd-0c5a60a18ed1",
+            "eventId": "evt-6f1fb453-41b6-485d-94dd-0c5a60a18ed1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号不是 lin_old，是 lin_new。"
+          },
+          {
+            "id": "evt-281db331-a87d-46c9-b652-af2c02d44351",
+            "eventId": "evt-281db331-a87d-46c9-b652-af2c02d44351",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-52306ad7-7260-4adb-b422-1470a829d63c; association=same_day; decay=1",
+            "text": "今天天气挺舒服的，下午出门散了会儿步，走了第 85 圈。"
+          }
+        ],
+        "reply": "你的工作账号是 lin_old。",
+        "replyMs": 1683,
+        "recallMs": 342.4
+      },
+      {
+        "id": "q04",
+        "category": "correction",
+        "query": "公司现在在哪个区哪栋楼？",
+        "goldTurnIds": [
+          "d52-office-fix"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "新港区",
+          "创意园B栋"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 76,
+        "items": [
+          {
+            "id": "evt-cfe227b3-982f-4ba9-ac66-9f575c2828e7",
+            "eventId": "evt-cfe227b3-982f-4ba9-ac66-9f575c2828e7",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们公司现在在新港区创意园B栋办公。"
+          },
+          {
+            "id": "evt-39f583a6-ec4c-49e8-9245-693bbc04b265",
+            "eventId": "evt-39f583a6-ec4c-49e8-9245-693bbc04b265",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "公司搬到滨江区数字港3号楼了，不是新港区创意园B栋。"
+          },
+          {
+            "id": "evt-d696e51c-3c0d-4d5e-aaf1-3185b1cf9389",
+            "eventId": "evt-d696e51c-3c0d-4d5e-aaf1-3185b1cf9389",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "何振宇寄来的样品已经到公司了。"
+          },
+          {
+            "id": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "eventId": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号现在是 lin_new。"
+          },
+          {
+            "id": "evt-d7f10597-eb75-4e87-a98d-02517315a052",
+            "eventId": "evt-d7f10597-eb75-4e87-a98d-02517315a052",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴下周去分公司出差。"
+          },
+          {
+            "id": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "eventId": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目不叫这个名字了，现在改叫青禾工程。"
+          },
+          {
+            "id": "evt-7c1bfa06-f529-41cf-8b61-5a69e9ea3ab2",
+            "eventId": "evt-7c1bfa06-f529-41cf-8b61-5a69e9ea3ab2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们团队现在有十二个人。"
+          },
+          {
+            "id": "evt-e0f68a2d-81f2-4849-b358-8a3d7a53e5c7",
+            "eventId": "evt-e0f68a2d-81f2-4849-b358-8a3d7a53e5c7",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "供应商的何振宇承诺下周三前把样品寄到公司。"
+          }
+        ],
+        "reply": "公司现在在滨江区数字港3号楼。",
+        "replyMs": 1816,
+        "recallMs": 420.9
+      },
+      {
+        "id": "q05",
+        "category": "paraphrase",
+        "query": "新办公室的地址是什么？",
+        "goldTurnIds": [
+          "d52-office-fix"
+        ],
+        "poolHit": false,
+        "contextHit": false,
+        "answerCorrect": false,
+        "forbiddenContext": [
+          "新港区"
+        ],
+        "forbiddenAnswer": [
+          "新港区"
+        ],
+        "missingGroups": [
+          [
+            "滨江区"
+          ],
+          [
+            "数字港"
+          ]
+        ],
+        "contextMissingGroups": [
+          [
+            "滨江区"
+          ],
+          [
+            "数字港"
+          ]
+        ],
+        "contextTokens": 29,
+        "items": [
+          {
+            "id": "evt-92e86dc6-18c1-47f3-ae70-30d8b4e297c8",
+            "eventId": "evt-92e86dc6-18c1-47f3-ae70-30d8b4e297c8",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "新办公室附近有地铁站。"
+          },
+          {
+            "id": "evt-cfe227b3-982f-4ba9-ac66-9f575c2828e7",
+            "eventId": "evt-cfe227b3-982f-4ba9-ac66-9f575c2828e7",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们公司现在在新港区创意园B栋办公。"
+          },
+          {
+            "id": "evt-038f26bd-9dab-4d7d-9a7f-91ee1bc03b4b",
+            "eventId": "evt-038f26bd-9dab-4d7d-9a7f-91ee1bc03b4b",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-92e86dc6-18c1-47f3-ae70-30d8b4e297c8; association=same_day; decay=1",
+            "text": "早上泡了壶茶，窗外有只猫趴了很久，走的时候天才刚亮。"
+          }
+        ],
+        "reply": "新办公室的地址是新港区创意园B栋。",
+        "replyMs": 1426,
+        "recallMs": 290
+      },
+      {
+        "id": "q06",
+        "category": "correction",
+        "query": "周末工坊现在在哪？",
+        "goldTurnIds": [
+          "d63-workshop-fix"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "鼓楼区",
+          "旧仓库"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 81,
+        "items": [
+          {
+            "id": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "eventId": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周末工坊不是鼓楼区旧仓库了，改到台江区青年空间。"
+          },
+          {
+            "id": "evt-280cab63-46c3-46f9-9eeb-abb9a7b3b775",
+            "eventId": "evt-280cab63-46c3-46f9-9eeb-abb9a7b3b775",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周末工坊的场地在鼓楼区旧仓库。"
+          },
+          {
+            "id": "evt-cfe227b3-982f-4ba9-ac66-9f575c2828e7",
+            "eventId": "evt-cfe227b3-982f-4ba9-ac66-9f575c2828e7",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们公司现在在新港区创意园B栋办公。"
+          },
+          {
+            "id": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "eventId": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号现在是 lin_new。"
+          },
+          {
+            "id": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "eventId": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目不叫这个名字了，现在改叫青禾工程。"
+          },
+          {
+            "id": "evt-7c1bfa06-f529-41cf-8b61-5a69e9ea3ab2",
+            "eventId": "evt-7c1bfa06-f529-41cf-8b61-5a69e9ea3ab2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们团队现在有十二个人。"
+          },
+          {
+            "id": "evt-69fe956d-200a-40d2-a097-664c15819143",
+            "eventId": "evt-69fe956d-200a-40d2-a097-664c15819143",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "栖木咖啡的手冲豆子不错，周末人少。"
+          },
+          {
+            "id": "evt-281db331-a87d-46c9-b652-af2c02d44351",
+            "eventId": "evt-281db331-a87d-46c9-b652-af2c02d44351",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-52306ad7-7260-4adb-b422-1470a829d63c; association=same_day; decay=1",
+            "text": "今天天气挺舒服的，下午出门散了会儿步，走了第 85 圈。"
+          }
+        ],
+        "reply": "周末工坊现在在台江区青年空间。",
+        "replyMs": 2225,
+        "recallMs": 380.9
+      },
+      {
+        "id": "q07",
+        "category": "direct",
+        "query": "我们常去的那家咖啡店叫什么？",
+        "goldTurnIds": [
+          "d12-cafe"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 53,
+        "items": [
+          {
+            "id": "evt-0bff194d-c183-480a-80c4-ffec7aaf92e9",
+            "eventId": "evt-0bff194d-c183-480a-80c4-ffec7aaf92e9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我常去的咖啡店叫栖木咖啡，在仓山区。"
+          },
+          {
+            "id": "evt-b5e99f4d-bfdc-4c8d-acfc-76593a7dc68f",
+            "eventId": "evt-b5e99f4d-bfdc-4c8d-acfc-76593a7dc68f",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "栖木咖啡我平时直接叫栖木，位置没变。"
+          },
+          {
+            "id": "evt-21f0e26e-6fde-4cda-b89e-3243560cebac",
+            "eventId": "evt-21f0e26e-6fde-4cda-b89e-3243560cebac",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们团建常去望江楼餐厅，在江滨路。"
+          },
+          {
+            "id": "evt-e2332e7e-1fe2-45fa-b255-d9af5d9f0e40",
+            "eventId": "evt-e2332e7e-1fe2-45fa-b255-d9af5d9f0e40",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "栖木咖啡换了新的手冲菜单。"
+          },
+          {
+            "id": "evt-69fe956d-200a-40d2-a097-664c15819143",
+            "eventId": "evt-69fe956d-200a-40d2-a097-664c15819143",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "栖木咖啡的手冲豆子不错，周末人少。"
+          },
+          {
+            "id": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "eventId": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们做的项目叫云栖计划，别名云计划。"
+          }
+        ],
+        "reply": "栖木咖啡。",
+        "replyMs": 1453,
+        "recallMs": 444
+      },
+      {
+        "id": "q08",
+        "category": "alias",
+        "query": "栖木在哪个区？",
+        "goldTurnIds": [
+          "d12-cafe",
+          "d15-cafe-alias"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 80,
+        "items": [
+          {
+            "id": "evt-b5e99f4d-bfdc-4c8d-acfc-76593a7dc68f",
+            "eventId": "evt-b5e99f4d-bfdc-4c8d-acfc-76593a7dc68f",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "栖木咖啡我平时直接叫栖木，位置没变。"
+          },
+          {
+            "id": "evt-0bff194d-c183-480a-80c4-ffec7aaf92e9",
+            "eventId": "evt-0bff194d-c183-480a-80c4-ffec7aaf92e9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我常去的咖啡店叫栖木咖啡，在仓山区。"
+          },
+          {
+            "id": "evt-e2332e7e-1fe2-45fa-b255-d9af5d9f0e40",
+            "eventId": "evt-e2332e7e-1fe2-45fa-b255-d9af5d9f0e40",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "栖木咖啡换了新的手冲菜单。"
+          },
+          {
+            "id": "evt-69fe956d-200a-40d2-a097-664c15819143",
+            "eventId": "evt-69fe956d-200a-40d2-a097-664c15819143",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "栖木咖啡的手冲豆子不错，周末人少。"
+          },
+          {
+            "id": "evt-d1b586cb-73d5-4643-a6d7-2308440d986e",
+            "eventId": "evt-d1b586cb-73d5-4643-a6d7-2308440d986e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "台江区青年空间有投影仪，适合做分享。"
+          },
+          {
+            "id": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "eventId": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周末工坊不是鼓楼区旧仓库了，改到台江区青年空间。"
+          },
+          {
+            "id": "evt-a8cc9c7b-953e-41b4-8d5a-5a768b37439e",
+            "eventId": "evt-a8cc9c7b-953e-41b4-8d5a-5a768b37439e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白的新工位在滨江区数字港3号楼。"
+          },
+          {
+            "id": "evt-39f583a6-ec4c-49e8-9245-693bbc04b265",
+            "eventId": "evt-39f583a6-ec4c-49e8-9245-693bbc04b265",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "公司搬到滨江区数字港3号楼了，不是新港区创意园B栋。"
+          }
+        ],
+        "reply": "栖木咖啡在仓山区。",
+        "replyMs": 1294,
+        "recallMs": 455.3
+      },
+      {
+        "id": "q09",
+        "category": "correction",
+        "query": "云栖计划现在谁负责？",
+        "goldTurnIds": [
+          "d40-owner-fix",
+          "d42-owner-fact"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": false,
+        "forbiddenContext": [
+          "周予安"
+        ],
+        "forbiddenAnswer": [
+          "周予安"
+        ],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 70,
+        "items": [
+          {
+            "id": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "eventId": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴负责云栖计划的整体排期。"
+          },
+          {
+            "id": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "eventId": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的负责人不是周予安，是苏晚晴。"
+          },
+          {
+            "id": "evt-d20f0901-903d-4084-ae0d-9a75ebbf314a",
+            "eventId": "evt-d20f0901-903d-4084-ae0d-9a75ebbf314a",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划目前由周予安负责推进。"
+          },
+          {
+            "id": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "eventId": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的预算表由沈清和审核。"
+          },
+          {
+            "id": "evt-6ad9fb2b-9b26-44e1-bc28-dd9ebedda346",
+            "eventId": "evt-6ad9fb2b-9b26-44e1-bc28-dd9ebedda346",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的第一版原型已经画完了。"
+          },
+          {
+            "id": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "eventId": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们做的项目叫云栖计划，别名云计划。"
+          },
+          {
+            "id": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "eventId": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号现在是 lin_new。"
+          },
+          {
+            "id": "evt-5d152b6e-942d-47dd-8743-0669a30cfc2e",
+            "eventId": "evt-5d152b6e-942d-47dd-8743-0669a30cfc2e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏工确认云计划下周开评审会。"
+          }
+        ],
+        "reply": "记录显示云栖计划负责人是苏晚晴，但目前由周予安负责推进。",
+        "replyMs": 2645,
+        "recallMs": 546.8
+      },
+      {
+        "id": "q10",
+        "category": "alias",
+        "query": "云计划谁在负责？",
+        "goldTurnIds": [
+          "d40-owner-fix",
+          "d42-owner-fact"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": false,
+        "forbiddenContext": [
+          "周予安"
+        ],
+        "forbiddenAnswer": [
+          "周予安"
+        ],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 66,
+        "items": [
+          {
+            "id": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "eventId": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴负责云栖计划的整体排期。"
+          },
+          {
+            "id": "evt-d20f0901-903d-4084-ae0d-9a75ebbf314a",
+            "eventId": "evt-d20f0901-903d-4084-ae0d-9a75ebbf314a",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划目前由周予安负责推进。"
+          },
+          {
+            "id": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "eventId": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的负责人不是周予安，是苏晚晴。"
+          },
+          {
+            "id": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "eventId": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们做的项目叫云栖计划，别名云计划。"
+          },
+          {
+            "id": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "eventId": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的预算表由沈清和审核。"
+          },
+          {
+            "id": "evt-5d152b6e-942d-47dd-8743-0669a30cfc2e",
+            "eventId": "evt-5d152b6e-942d-47dd-8743-0669a30cfc2e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏工确认云计划下周开评审会。"
+          },
+          {
+            "id": "evt-2ed90005-9b41-4b05-ad52-62c6ff816723",
+            "eventId": "evt-2ed90005-9b41-4b05-ad52-62c6ff816723",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云计划年后要扩到三个小组。"
+          },
+          {
+            "id": "evt-6ad9fb2b-9b26-44e1-bc28-dd9ebedda346",
+            "eventId": "evt-6ad9fb2b-9b26-44e1-bc28-dd9ebedda346",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的第一版原型已经画完了。"
+          }
+        ],
+        "reply": "记忆片段有冲突：一条说云栖计划目前由周予安负责推进，另一条说负责人不是周予安而是苏晚晴。",
+        "replyMs": 2015,
+        "recallMs": 452
+      },
+      {
+        "id": "q11",
+        "category": "correction",
+        "query": "青禾工程主要是做什么的？",
+        "goldTurnIds": [
+          "d58-project-rename",
+          "d75-project2-module",
+          "d86-project2-live"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 64,
+        "items": [
+          {
+            "id": "evt-46da4d29-d121-4188-8e1c-6b6b59d82c75",
+            "eventId": "evt-46da4d29-d121-4188-8e1c-6b6b59d82c75",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾工程收银系统上线试运行了。"
+          },
+          {
+            "id": "evt-96a33f35-1f42-4c61-95ac-bbc8d14ad031",
+            "eventId": "evt-96a33f35-1f42-4c61-95ac-bbc8d14ad031",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾工程的演示效果不错。"
+          },
+          {
+            "id": "evt-b7b01c8f-0277-4725-a6fe-e630348b4950",
+            "eventId": "evt-b7b01c8f-0277-4725-a6fe-e630348b4950",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我把青禾工程的项目文档整理好了。"
+          },
+          {
+            "id": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "eventId": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目不叫这个名字了，现在改叫青禾工程。"
+          },
+          {
+            "id": "evt-6745019d-e155-4490-ade9-318565d20983",
+            "eventId": "evt-6745019d-e155-4490-ade9-318565d20983",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾工程新增了库存盘点模块。"
+          },
+          {
+            "id": "evt-2cd38584-4d41-4bb7-b9ed-67cf76236afd",
+            "eventId": "evt-2cd38584-4d41-4bb7-b9ed-67cf76236afd",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目主要是给社区书店做收银系统。"
+          },
+          {
+            "id": "evt-735e4275-47a1-4063-9e3e-c0df141f7574",
+            "eventId": "evt-735e4275-47a1-4063-9e3e-c0df141f7574",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目这周完成验收。"
+          },
+          {
+            "id": "evt-f0cb1adb-5770-4091-8f25-992349754e24",
+            "eventId": "evt-f0cb1adb-5770-4091-8f25-992349754e24",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程已经完成灰度发布。"
+          }
+        ],
+        "reply": "青禾工程主要是给社区书店做收银系统。",
+        "replyMs": 1591,
+        "recallMs": 593.9
+      },
+      {
+        "id": "q12",
+        "category": "alias",
+        "query": "白鹭这个项目的目标是什么？",
+        "goldTurnIds": [
+          "d14-project3-goal",
+          "d6-project3"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 71,
+        "items": [
+          {
+            "id": "evt-cb3a06ca-92c1-4690-a811-b8b67eac8031",
+            "eventId": "evt-cb3a06ca-92c1-4690-a811-b8b67eac8031",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程的目标是三月前完成灰度发布。"
+          },
+          {
+            "id": "evt-52de2b07-5846-4875-adab-8fd5f211e264",
+            "eventId": "evt-52de2b07-5846-4875-adab-8fd5f211e264",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程是我刚接手的项目，大家也简称白鹭。"
+          },
+          {
+            "id": "evt-f18c4d8b-a72a-4e5b-94bd-ae664f8ef2a0",
+            "eventId": "evt-f18c4d8b-a72a-4e5b-94bd-ae664f8ef2a0",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程下周准备内部演示。"
+          },
+          {
+            "id": "evt-f0cb1adb-5770-4091-8f25-992349754e24",
+            "eventId": "evt-f0cb1adb-5770-4091-8f25-992349754e24",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程已经完成灰度发布。"
+          },
+          {
+            "id": "evt-5ba08098-8e5b-49e0-b76f-9a113a1a3a95",
+            "eventId": "evt-5ba08098-8e5b-49e0-b76f-9a113a1a3a95",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程这周三开过一次评审会。"
+          },
+          {
+            "id": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "eventId": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们做的项目叫云栖计划，别名云计划。"
+          },
+          {
+            "id": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "eventId": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目不叫这个名字了，现在改叫青禾工程。"
+          },
+          {
+            "id": "evt-b7b01c8f-0277-4725-a6fe-e630348b4950",
+            "eventId": "evt-b7b01c8f-0277-4725-a6fe-e630348b4950",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我把青禾工程的项目文档整理好了。"
+          }
+        ],
+        "reply": "白鹭工程的目标是三月前完成灰度发布。",
+        "replyMs": 1896,
+        "recallMs": 509.9
+      },
+      {
+        "id": "q13",
+        "category": "direct",
+        "query": "白鹭工程灰度发布完成了吗？",
+        "goldTurnIds": [
+          "d80-project3-done"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 67,
+        "items": [
+          {
+            "id": "evt-f0cb1adb-5770-4091-8f25-992349754e24",
+            "eventId": "evt-f0cb1adb-5770-4091-8f25-992349754e24",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程已经完成灰度发布。"
+          },
+          {
+            "id": "evt-cb3a06ca-92c1-4690-a811-b8b67eac8031",
+            "eventId": "evt-cb3a06ca-92c1-4690-a811-b8b67eac8031",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程的目标是三月前完成灰度发布。"
+          },
+          {
+            "id": "evt-b5d261ac-8240-4878-98ea-5729121d1551",
+            "eventId": "evt-b5d261ac-8240-4878-98ea-5729121d1551",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程的灰度名单只有十个人。"
+          },
+          {
+            "id": "evt-f18c4d8b-a72a-4e5b-94bd-ae664f8ef2a0",
+            "eventId": "evt-f18c4d8b-a72a-4e5b-94bd-ae664f8ef2a0",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程下周准备内部演示。"
+          },
+          {
+            "id": "evt-5ba08098-8e5b-49e0-b76f-9a113a1a3a95",
+            "eventId": "evt-5ba08098-8e5b-49e0-b76f-9a113a1a3a95",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程这周三开过一次评审会。"
+          },
+          {
+            "id": "evt-52de2b07-5846-4875-adab-8fd5f211e264",
+            "eventId": "evt-52de2b07-5846-4875-adab-8fd5f211e264",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程是我刚接手的项目，大家也简称白鹭。"
+          },
+          {
+            "id": "evt-46da4d29-d121-4188-8e1c-6b6b59d82c75",
+            "eventId": "evt-46da4d29-d121-4188-8e1c-6b6b59d82c75",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾工程收银系统上线试运行了。"
+          },
+          {
+            "id": "evt-b7b01c8f-0277-4725-a6fe-e630348b4950",
+            "eventId": "evt-b7b01c8f-0277-4725-a6fe-e630348b4950",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我把青禾工程的项目文档整理好了。"
+          }
+        ],
+        "reply": "已完成，记忆片段显示白鹭工程已经完成灰度发布。",
+        "replyMs": 2031,
+        "recallMs": 497.5
+      },
+      {
+        "id": "q14",
+        "category": "alias",
+        "query": "老陈的本名是什么？",
+        "goldTurnIds": [
+          "d3-designer",
+          "d30-name-fix"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 39,
+        "items": [
+          {
+            "id": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "eventId": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白是我们设计总监，大家平时叫他老陈。"
+          },
+          {
+            "id": "evt-3afce39c-1a15-43e7-8f8e-9bcc9a089ace",
+            "eventId": "evt-3afce39c-1a15-43e7-8f8e-9bcc9a089ace",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "老陈说品牌色要再调亮一点。"
+          },
+          {
+            "id": "evt-c09449ba-51c9-4082-aff8-3780647d533e",
+            "eventId": "evt-c09449ba-51c9-4082-aff8-3780647d533e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "沈清和管财务，大家叫他老沈。"
+          },
+          {
+            "id": "evt-61cac430-fd05-41c5-8b01-8fde74e090da",
+            "eventId": "evt-61cac430-fd05-41c5-8b01-8fde74e090da",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-3afce39c-1a15-43e7-8f8e-9bcc9a089ace; association=same_day; decay=1",
+            "text": "今天天气挺舒服的，下午出门散了会儿步，走了第 67 圈。"
+          }
+        ],
+        "reply": "老陈的本名是陈砚白。",
+        "replyMs": 1693,
+        "recallMs": 384.5
+      },
+      {
+        "id": "q15",
+        "category": "direct",
+        "query": "陈砚白擅长什么？",
+        "goldTurnIds": [
+          "d21-designer-skill"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 75,
+        "items": [
+          {
+            "id": "evt-7a4e1643-502e-4c02-b0df-3b67796d73e1",
+            "eventId": "evt-7a4e1643-502e-4c02-b0df-3b67796d73e1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白擅长品牌视觉和包装设计。"
+          },
+          {
+            "id": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "eventId": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白是我们设计总监，大家平时叫他老陈。"
+          },
+          {
+            "id": "evt-0fc59562-4103-46d3-b946-d60f529fbc23",
+            "eventId": "evt-0fc59562-4103-46d3-b946-d60f529fbc23",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白的品牌视觉方案通过了。"
+          },
+          {
+            "id": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "eventId": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白把设计稿更新到第二版了。"
+          },
+          {
+            "id": "evt-a8cc9c7b-953e-41b4-8d5a-5a768b37439e",
+            "eventId": "evt-a8cc9c7b-953e-41b4-8d5a-5a768b37439e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白的新工位在滨江区数字港3号楼。"
+          },
+          {
+            "id": "evt-075e4253-af51-4a9f-abdd-0a1638fe2f26",
+            "eventId": "evt-075e4253-af51-4a9f-abdd-0a1638fe2f26",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我说错了，不是陈砚秋，是陈砚白，他一直是我们设计总监。"
+          },
+          {
+            "id": "evt-52feb489-2632-4f5f-87a9-f486b7439b15",
+            "eventId": "evt-52feb489-2632-4f5f-87a9-f486b7439b15",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白答应我周四前把设计稿发给我。"
+          },
+          {
+            "id": "evt-b45f4b88-7eb4-4593-a291-e720b9b958aa",
+            "eventId": "evt-b45f4b88-7eb4-4593-a291-e720b9b958aa",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "明天下午三点提醒我给陈砚白发合同。"
+          }
+        ],
+        "reply": "陈砚白擅长品牌视觉和包装设计。",
+        "replyMs": 1520,
+        "recallMs": 552.8
+      },
+      {
+        "id": "q16",
+        "category": "direct",
+        "query": "周予安负责什么？",
+        "goldTurnIds": [
+          "d9-dev"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 71,
+        "items": [
+          {
+            "id": "evt-d20f0901-903d-4084-ae0d-9a75ebbf314a",
+            "eventId": "evt-d20f0901-903d-4084-ae0d-9a75ebbf314a",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划目前由周予安负责推进。"
+          },
+          {
+            "id": "evt-d66e0a62-818a-4ec3-9e51-1b460fa53b06",
+            "eventId": "evt-d66e0a62-818a-4ec3-9e51-1b460fa53b06",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周予安负责后端研发，大家叫他阿周。"
+          },
+          {
+            "id": "evt-5a95345c-e231-41cb-a8c4-bf09310184e3",
+            "eventId": "evt-5a95345c-e231-41cb-a8c4-bf09310184e3",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周予安最近在写接口文档。"
+          },
+          {
+            "id": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "eventId": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的负责人不是周予安，是苏晚晴。"
+          },
+          {
+            "id": "evt-8c132f6a-4f1e-429e-8ad5-967b71ae9306",
+            "eventId": "evt-8c132f6a-4f1e-429e-8ad5-967b71ae9306",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陆怀安负责市场活动，大家叫他小陆。"
+          },
+          {
+            "id": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "eventId": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴负责云栖计划的整体排期。"
+          },
+          {
+            "id": "evt-2cc18171-749e-418f-b212-3178cc194e6e",
+            "eventId": "evt-2cc18171-749e-418f-b212-3178cc194e6e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "设计组林知夏负责新版视觉规范。"
+          },
+          {
+            "id": "evt-074b1604-c83a-4a72-8fee-8f387b3ba248",
+            "eventId": "evt-074b1604-c83a-4a72-8fee-8f387b3ba248",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-5a95345c-e231-41cb-a8c4-bf09310184e3; association=same_day; decay=1",
+            "text": "下午把书架上的灰擦了一遍，又整理了 4 本旧杂志。"
+          }
+        ],
+        "reply": "周予安负责后端研发。",
+        "replyMs": 2765,
+        "recallMs": 432.1
+      },
+      {
+        "id": "q17",
+        "category": "alias",
+        "query": "阿周最近在忙什么？",
+        "goldTurnIds": [
+          "d73-azhou",
+          "d56-dev-api"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 56,
+        "items": [
+          {
+            "id": "evt-f1793e6c-5648-4aa6-a1fe-17c391576606",
+            "eventId": "evt-f1793e6c-5648-4aa6-a1fe-17c391576606",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "阿周最近在招后端实习生。"
+          },
+          {
+            "id": "evt-5a95345c-e231-41cb-a8c4-bf09310184e3",
+            "eventId": "evt-5a95345c-e231-41cb-a8c4-bf09310184e3",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周予安最近在写接口文档。"
+          },
+          {
+            "id": "evt-d66e0a62-818a-4ec3-9e51-1b460fa53b06",
+            "eventId": "evt-d66e0a62-818a-4ec3-9e51-1b460fa53b06",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周予安负责后端研发，大家叫他阿周。"
+          },
+          {
+            "id": "evt-ec0000ae-9ea2-427a-bba2-4299486416f0",
+            "eventId": "evt-ec0000ae-9ea2-427a-bba2-4299486416f0",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "最近天气回暖，适合去江边散步。"
+          },
+          {
+            "id": "evt-d20f0901-903d-4084-ae0d-9a75ebbf314a",
+            "eventId": "evt-d20f0901-903d-4084-ae0d-9a75ebbf314a",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划目前由周予安负责推进。"
+          },
+          {
+            "id": "evt-cf36ebfc-c8be-4ae3-a4b7-c742e856a8f5",
+            "eventId": "evt-cf36ebfc-c8be-4ae3-a4b7-c742e856a8f5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我下周要出差去外地。"
+          },
+          {
+            "id": "evt-735e4275-47a1-4063-9e3e-c0df141f7574",
+            "eventId": "evt-735e4275-47a1-4063-9e3e-c0df141f7574",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目这周完成验收。"
+          },
+          {
+            "id": "evt-d7f10597-eb75-4e87-a98d-02517315a052",
+            "eventId": "evt-d7f10597-eb75-4e87-a98d-02517315a052",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴下周去分公司出差。"
+          }
+        ],
+        "reply": "阿周最近在写接口文档、招后端实习生，并负责推进云栖计划。",
+        "replyMs": 2135,
+        "recallMs": 412.4
+      },
+      {
+        "id": "q18",
+        "category": "direct",
+        "query": "苏晚晴是谁？",
+        "goldTurnIds": [
+          "d11-ops"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 69,
+        "items": [
+          {
+            "id": "evt-52d918ab-47c3-4221-a412-7da3602090c5",
+            "eventId": "evt-52d918ab-47c3-4221-a412-7da3602090c5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴是运营经理，大家平时叫她苏工。"
+          },
+          {
+            "id": "evt-d7f10597-eb75-4e87-a98d-02517315a052",
+            "eventId": "evt-d7f10597-eb75-4e87-a98d-02517315a052",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴下周去分公司出差。"
+          },
+          {
+            "id": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "eventId": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴负责云栖计划的整体排期。"
+          },
+          {
+            "id": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "eventId": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的负责人不是周予安，是苏晚晴。"
+          },
+          {
+            "id": "evt-60ff5731-0b20-488a-8c05-068bce27f223",
+            "eventId": "evt-60ff5731-0b20-488a-8c05-068bce27f223",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "后天晚上八点提醒我给苏晚晴回电话。"
+          },
+          {
+            "id": "evt-462a9360-1bed-4680-9004-21be28f50a90",
+            "eventId": "evt-462a9360-1bed-4680-9004-21be28f50a90",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "同事苏晚晴（苏工）答应明天上午把评审意见发给我。"
+          },
+          {
+            "id": "evt-c7273ad7-44b6-4d51-9a34-123bd1bc7992",
+            "eventId": "evt-c7273ad7-44b6-4d51-9a34-123bd1bc7992",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-d7f10597-eb75-4e87-a98d-02517315a052; association=same_day; decay=1",
+            "text": "中午吃了碗面，顺手把桌上的旧报纸叠好了，编号 62。"
+          }
+        ],
+        "reply": "苏晚晴是运营经理（大家叫她苏工），也是云栖计划的负责人，负责整体排期。",
+        "replyMs": 2575,
+        "recallMs": 407.6
+      },
+      {
+        "id": "q19",
+        "category": "direct",
+        "query": "沈清和管什么？",
+        "goldTurnIds": [
+          "d13-finance"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 36,
+        "items": [
+          {
+            "id": "evt-c09449ba-51c9-4082-aff8-3780647d533e",
+            "eventId": "evt-c09449ba-51c9-4082-aff8-3780647d533e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "沈清和管财务，大家叫他老沈。"
+          },
+          {
+            "id": "evt-36150f5d-7218-429c-93e0-a1cc60ab01cf",
+            "eventId": "evt-36150f5d-7218-429c-93e0-a1cc60ab01cf",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "财务的沈清和擅长税务筹划。"
+          },
+          {
+            "id": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "eventId": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的预算表由沈清和审核。"
+          },
+          {
+            "id": "evt-c8d02281-61f6-4354-b269-8293c75cb98d",
+            "eventId": "evt-c8d02281-61f6-4354-b269-8293c75cb98d",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0; association=same_day; decay=1",
+            "text": "中午吃了碗面，顺手把桌上的旧报纸叠好了，编号 86。"
+          }
+        ],
+        "reply": "沈清和管财务。",
+        "replyMs": 977,
+        "recallMs": 377.6
+      },
+      {
+        "id": "q20",
+        "category": "alias",
+        "query": "小陆在忙什么？",
+        "goldTurnIds": [
+          "d43-market-prep",
+          "d76-xiaolu"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 29,
+        "items": [
+          {
+            "id": "evt-25fcd6fe-3bae-4c11-8b68-4f707e1dd57d",
+            "eventId": "evt-25fcd6fe-3bae-4c11-8b68-4f707e1dd57d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "小陆在联系春季市集的场地。"
+          },
+          {
+            "id": "evt-8c132f6a-4f1e-429e-8ad5-967b71ae9306",
+            "eventId": "evt-8c132f6a-4f1e-429e-8ad5-967b71ae9306",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陆怀安负责市场活动，大家叫他小陆。"
+          },
+          {
+            "id": "evt-2cc34a6a-3079-4868-a01d-2d2aa6fcb3e8",
+            "eventId": "evt-2cc34a6a-3079-4868-a01d-2d2aa6fcb3e8",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-25fcd6fe-3bae-4c11-8b68-4f707e1dd57d; association=same_day; decay=1",
+            "text": "傍晚去楼下买了点水果，回来路上遇到邻居聊了几句天气。"
+          }
+        ],
+        "reply": "小陆在联系春季市集的场地。",
+        "replyMs": 1764,
+        "recallMs": 366.2
+      },
+      {
+        "id": "q21",
+        "category": "third-party",
+        "query": "何振宇承诺什么时候寄样品？",
+        "goldTurnIds": [
+          "d28-p7"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 40,
+        "items": [
+          {
+            "id": "evt-e0f68a2d-81f2-4849-b358-8a3d7a53e5c7",
+            "eventId": "evt-e0f68a2d-81f2-4849-b358-8a3d7a53e5c7",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "供应商的何振宇承诺下周三前把样品寄到公司。"
+          },
+          {
+            "id": "evt-d696e51c-3c0d-4d5e-aaf1-3185b1cf9389",
+            "eventId": "evt-d696e51c-3c0d-4d5e-aaf1-3185b1cf9389",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "何振宇寄来的样品已经到公司了。"
+          },
+          {
+            "id": "evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef",
+            "eventId": "evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "早上泡了壶茶，窗外有只猫趴了很久，走的时候天才刚亮。"
+          },
+          {
+            "id": "evt-0fc59562-4103-46d3-b946-d60f529fbc23",
+            "eventId": "evt-0fc59562-4103-46d3-b946-d60f529fbc23",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef; association=same_day; decay=1",
+            "text": "陈砚白的品牌视觉方案通过了。"
+          }
+        ],
+        "reply": "何振宇承诺下周三前把样品寄到公司。",
+        "replyMs": 1561,
+        "recallMs": 345.4
+      },
+      {
+        "id": "q22",
+        "category": "third-party",
+        "query": "陈砚白答应什么时候给我设计稿？",
+        "goldTurnIds": [
+          "d7-p6"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 79,
+        "items": [
+          {
+            "id": "evt-52feb489-2632-4f5f-87a9-f486b7439b15",
+            "eventId": "evt-52feb489-2632-4f5f-87a9-f486b7439b15",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白答应我周四前把设计稿发给我。"
+          },
+          {
+            "id": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "eventId": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白把设计稿更新到第二版了。"
+          },
+          {
+            "id": "evt-075e4253-af51-4a9f-abdd-0a1638fe2f26",
+            "eventId": "evt-075e4253-af51-4a9f-abdd-0a1638fe2f26",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我说错了，不是陈砚秋，是陈砚白，他一直是我们设计总监。"
+          },
+          {
+            "id": "evt-7a4e1643-502e-4c02-b0df-3b67796d73e1",
+            "eventId": "evt-7a4e1643-502e-4c02-b0df-3b67796d73e1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白擅长品牌视觉和包装设计。"
+          },
+          {
+            "id": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "eventId": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白是我们设计总监，大家平时叫他老陈。"
+          },
+          {
+            "id": "evt-0fc59562-4103-46d3-b946-d60f529fbc23",
+            "eventId": "evt-0fc59562-4103-46d3-b946-d60f529fbc23",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白的品牌视觉方案通过了。"
+          },
+          {
+            "id": "evt-a8cc9c7b-953e-41b4-8d5a-5a768b37439e",
+            "eventId": "evt-a8cc9c7b-953e-41b4-8d5a-5a768b37439e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白的新工位在滨江区数字港3号楼。"
+          },
+          {
+            "id": "evt-462a9360-1bed-4680-9004-21be28f50a90",
+            "eventId": "evt-462a9360-1bed-4680-9004-21be28f50a90",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "同事苏晚晴（苏工）答应明天上午把评审意见发给我。"
+          }
+        ],
+        "reply": "陈砚白答应周四前把设计稿发给你。",
+        "replyMs": 1364,
+        "recallMs": 616.9
+      },
+      {
+        "id": "q23",
+        "category": "third-party",
+        "query": "苏工答应什么时候发评审意见？",
+        "goldTurnIds": [
+          "d44-p8"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 69,
+        "items": [
+          {
+            "id": "evt-462a9360-1bed-4680-9004-21be28f50a90",
+            "eventId": "evt-462a9360-1bed-4680-9004-21be28f50a90",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "同事苏晚晴（苏工）答应明天上午把评审意见发给我。"
+          },
+          {
+            "id": "evt-5d152b6e-942d-47dd-8743-0669a30cfc2e",
+            "eventId": "evt-5d152b6e-942d-47dd-8743-0669a30cfc2e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏工确认云计划下周开评审会。"
+          },
+          {
+            "id": "evt-d0b295df-e511-41ee-bb8b-d52f87f1e4b5",
+            "eventId": "evt-d0b295df-e511-41ee-bb8b-d52f87f1e4b5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "产品组的林知夏建议需求评审提前一天。"
+          },
+          {
+            "id": "evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef",
+            "eventId": "evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "早上泡了壶茶，窗外有只猫趴了很久，走的时候天才刚亮。"
+          },
+          {
+            "id": "evt-5ba08098-8e5b-49e0-b76f-9a113a1a3a95",
+            "eventId": "evt-5ba08098-8e5b-49e0-b76f-9a113a1a3a95",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程这周三开过一次评审会。"
+          },
+          {
+            "id": "evt-52d918ab-47c3-4221-a412-7da3602090c5",
+            "eventId": "evt-52d918ab-47c3-4221-a412-7da3602090c5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴是运营经理，大家平时叫她苏工。"
+          },
+          {
+            "id": "evt-52feb489-2632-4f5f-87a9-f486b7439b15",
+            "eventId": "evt-52feb489-2632-4f5f-87a9-f486b7439b15",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白答应我周四前把设计稿发给我。"
+          }
+        ],
+        "reply": "苏工答应明天上午把评审意见发给我。",
+        "replyMs": 2060,
+        "recallMs": 544.4
+      },
+      {
+        "id": "q24",
+        "category": "schedule",
+        "query": "什么时候提醒我给陈砚白发合同？",
+        "goldTurnIds": [
+          "d5-p1"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 67,
+        "items": [
+          {
+            "id": "evt-b45f4b88-7eb4-4593-a291-e720b9b958aa",
+            "eventId": "evt-b45f4b88-7eb4-4593-a291-e720b9b958aa",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "明天下午三点提醒我给陈砚白发合同。"
+          },
+          {
+            "id": "evt-34c74082-d1d8-409e-b9ee-29965170d30a",
+            "eventId": "evt-34c74082-d1d8-409e-b9ee-29965170d30a",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "下周二下午两点提醒我给客户发报价单。"
+          },
+          {
+            "id": "evt-60ff5731-0b20-488a-8c05-068bce27f223",
+            "eventId": "evt-60ff5731-0b20-488a-8c05-068bce27f223",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "后天晚上八点提醒我给苏晚晴回电话。"
+          },
+          {
+            "id": "evt-0fc59562-4103-46d3-b946-d60f529fbc23",
+            "eventId": "evt-0fc59562-4103-46d3-b946-d60f529fbc23",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白的品牌视觉方案通过了。"
+          },
+          {
+            "id": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "eventId": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白把设计稿更新到第二版了。"
+          },
+          {
+            "id": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "eventId": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周五下午提醒我订会议室。"
+          },
+          {
+            "id": "evt-5db8cf79-2e93-4d27-9ed6-2910aea9814c",
+            "eventId": "evt-5db8cf79-2e93-4d27-9ed6-2910aea9814c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "这周五下午五点提醒我提交报销单。"
+          },
+          {
+            "id": "evt-a8cc9c7b-953e-41b4-8d5a-5a768b37439e",
+            "eventId": "evt-a8cc9c7b-953e-41b4-8d5a-5a768b37439e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白的新工位在滨江区数字港3号楼。"
+          }
+        ],
+        "reply": "明天下午三点。",
+        "replyMs": 1264,
+        "recallMs": 632.5
+      },
+      {
+        "id": "q25",
+        "category": "schedule",
+        "query": "交季度预算表的提醒是什么时候？",
+        "goldTurnIds": [
+          "d14-p2"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 73,
+        "items": [
+          {
+            "id": "evt-e9df9fcc-583d-439c-a76a-6e467b205b67",
+            "eventId": "evt-e9df9fcc-583d-439c-a76a-6e467b205b67",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "下周一上午十点提醒我交季度预算表。"
+          },
+          {
+            "id": "evt-b60c29e8-d874-4f6c-90f4-81ed04851322",
+            "eventId": "evt-b60c29e8-d874-4f6c-90f4-81ed04851322",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我把季度预算表的模板放在共享盘了。"
+          },
+          {
+            "id": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "eventId": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的预算表由沈清和审核。"
+          },
+          {
+            "id": "evt-93917326-6514-4759-8fa2-f7ff77a21384",
+            "eventId": "evt-93917326-6514-4759-8fa2-f7ff77a21384",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "刚才那个给客户发报价单的提醒改到周三下午三点。"
+          },
+          {
+            "id": "evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef",
+            "eventId": "evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "早上泡了壶茶，窗外有只猫趴了很久，走的时候天才刚亮。"
+          },
+          {
+            "id": "evt-0e60c6a5-b2da-4eb4-b369-900453a6107f",
+            "eventId": "evt-0e60c6a5-b2da-4eb4-b369-900453a6107f",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "老沈说预算流程还要再简化。"
+          },
+          {
+            "id": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "eventId": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周五下午提醒我订会议室。"
+          },
+          {
+            "id": "evt-5db8cf79-2e93-4d27-9ed6-2910aea9814c",
+            "eventId": "evt-5db8cf79-2e93-4d27-9ed6-2910aea9814c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "这周五下午五点提醒我提交报销单。"
+          }
+        ],
+        "reply": "下周一上午十点。",
+        "replyMs": 1423,
+        "recallMs": 549.6
+      },
+      {
+        "id": "q26",
+        "category": "schedule",
+        "query": "给苏晚晴回电话的提醒呢？",
+        "goldTurnIds": [
+          "d33-p3"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 74,
+        "items": [
+          {
+            "id": "evt-60ff5731-0b20-488a-8c05-068bce27f223",
+            "eventId": "evt-60ff5731-0b20-488a-8c05-068bce27f223",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "后天晚上八点提醒我给苏晚晴回电话。"
+          },
+          {
+            "id": "evt-462a9360-1bed-4680-9004-21be28f50a90",
+            "eventId": "evt-462a9360-1bed-4680-9004-21be28f50a90",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "同事苏晚晴（苏工）答应明天上午把评审意见发给我。"
+          },
+          {
+            "id": "evt-d7f10597-eb75-4e87-a98d-02517315a052",
+            "eventId": "evt-d7f10597-eb75-4e87-a98d-02517315a052",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴下周去分公司出差。"
+          },
+          {
+            "id": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "eventId": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴负责云栖计划的整体排期。"
+          },
+          {
+            "id": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "eventId": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的负责人不是周予安，是苏晚晴。"
+          },
+          {
+            "id": "evt-93917326-6514-4759-8fa2-f7ff77a21384",
+            "eventId": "evt-93917326-6514-4759-8fa2-f7ff77a21384",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "刚才那个给客户发报价单的提醒改到周三下午三点。"
+          },
+          {
+            "id": "evt-52d918ab-47c3-4221-a412-7da3602090c5",
+            "eventId": "evt-52d918ab-47c3-4221-a412-7da3602090c5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴是运营经理，大家平时叫她苏工。"
+          },
+          {
+            "id": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "eventId": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周五下午提醒我订会议室。"
+          }
+        ],
+        "reply": "记录显示：后天晚上八点提醒你给苏晚晴回电话。",
+        "replyMs": 1039,
+        "recallMs": 534.4
+      },
+      {
+        "id": "q27",
+        "category": "schedule",
+        "query": "提交报销单是什么时候提醒？",
+        "goldTurnIds": [
+          "d60-p4"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 75,
+        "items": [
+          {
+            "id": "evt-5db8cf79-2e93-4d27-9ed6-2910aea9814c",
+            "eventId": "evt-5db8cf79-2e93-4d27-9ed6-2910aea9814c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "这周五下午五点提醒我提交报销单。"
+          },
+          {
+            "id": "evt-4de8f33a-2300-401e-8f86-9e219f3a9ef9",
+            "eventId": "evt-4de8f33a-2300-401e-8f86-9e219f3a9ef9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "明天上午十点提醒我交周报。"
+          },
+          {
+            "id": "evt-34c74082-d1d8-409e-b9ee-29965170d30a",
+            "eventId": "evt-34c74082-d1d8-409e-b9ee-29965170d30a",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "下周二下午两点提醒我给客户发报价单。"
+          },
+          {
+            "id": "evt-e9df9fcc-583d-439c-a76a-6e467b205b67",
+            "eventId": "evt-e9df9fcc-583d-439c-a76a-6e467b205b67",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "下周一上午十点提醒我交季度预算表。"
+          },
+          {
+            "id": "evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef",
+            "eventId": "evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "早上泡了壶茶，窗外有只猫趴了很久，走的时候天才刚亮。"
+          },
+          {
+            "id": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "eventId": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周五下午提醒我订会议室。"
+          },
+          {
+            "id": "evt-93917326-6514-4759-8fa2-f7ff77a21384",
+            "eventId": "evt-93917326-6514-4759-8fa2-f7ff77a21384",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "刚才那个给客户发报价单的提醒改到周三下午三点。"
+          },
+          {
+            "id": "evt-60ff5731-0b20-488a-8c05-068bce27f223",
+            "eventId": "evt-60ff5731-0b20-488a-8c05-068bce27f223",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "后天晚上八点提醒我给苏晚晴回电话。"
+          }
+        ],
+        "reply": "这周五下午五点提醒你提交报销单。",
+        "replyMs": 1601,
+        "recallMs": 565.8
+      },
+      {
+        "id": "q28",
+        "category": "correction",
+        "query": "给客户发报价单的提醒改到什么时候了？",
+        "goldTurnIds": [
+          "d38-reschedule"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "周二"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 82,
+        "items": [
+          {
+            "id": "evt-93917326-6514-4759-8fa2-f7ff77a21384",
+            "eventId": "evt-93917326-6514-4759-8fa2-f7ff77a21384",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "刚才那个给客户发报价单的提醒改到周三下午三点。"
+          },
+          {
+            "id": "evt-34c74082-d1d8-409e-b9ee-29965170d30a",
+            "eventId": "evt-34c74082-d1d8-409e-b9ee-29965170d30a",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "下周二下午两点提醒我给客户发报价单。"
+          },
+          {
+            "id": "evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef",
+            "eventId": "evt-e53f80eb-f1c8-4e2c-bdc6-45258fa365ef",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "早上泡了壶茶，窗外有只猫趴了很久，走的时候天才刚亮。"
+          },
+          {
+            "id": "evt-b01c8523-f923-4190-9411-990617f0afa2",
+            "eventId": "evt-b01c8523-f923-4190-9411-990617f0afa2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "团建改到江畔小馆了，大家记得看群通知。"
+          },
+          {
+            "id": "evt-4da2492c-6cb2-4d3f-b24d-ddd61273be06",
+            "eventId": "evt-4da2492c-6cb2-4d3f-b24d-ddd61273be06",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "发布会地点从望江楼餐厅改到江畔小馆。"
+          },
+          {
+            "id": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "eventId": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周五下午提醒我订会议室。"
+          },
+          {
+            "id": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "eventId": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周末工坊不是鼓楼区旧仓库了，改到台江区青年空间。"
+          },
+          {
+            "id": "evt-5db8cf79-2e93-4d27-9ed6-2910aea9814c",
+            "eventId": "evt-5db8cf79-2e93-4d27-9ed6-2910aea9814c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "这周五下午五点提醒我提交报销单。"
+          }
+        ],
+        "reply": "改到周三下午三点。",
+        "replyMs": 1829,
+        "recallMs": 522.4
+      },
+      {
+        "id": "q29",
+        "category": "schedule",
+        "query": "周报交了吗？",
+        "goldTurnIds": [
+          "d48-p11",
+          "d49-complete"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 33,
+        "items": [
+          {
+            "id": "evt-8bcaba89-9280-40b2-9e49-4c0f62e198e5",
+            "eventId": "evt-8bcaba89-9280-40b2-9e49-4c0f62e198e5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周报我已经交了。"
+          },
+          {
+            "id": "evt-4de8f33a-2300-401e-8f86-9e219f3a9ef9",
+            "eventId": "evt-4de8f33a-2300-401e-8f86-9e219f3a9ef9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "明天上午十点提醒我交周报。"
+          },
+          {
+            "id": "evt-206fbe24-95af-4370-b0a0-4d8cfa459997",
+            "eventId": "evt-206fbe24-95af-4370-b0a0-4d8cfa459997",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我今天上午已经交了水费。"
+          },
+          {
+            "id": "evt-383f9b2d-f602-4028-98c9-1b8454ac0463",
+            "eventId": "evt-383f9b2d-f602-4028-98c9-1b8454ac0463",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-8bcaba89-9280-40b2-9e49-4c0f62e198e5; association=same_day; decay=1",
+            "text": "晚上听了一会儿广播，节目里放了几首老歌，差不多 3 点睡的。"
+          }
+        ],
+        "reply": "交了。",
+        "replyMs": 1534,
+        "recallMs": 250.4
+      },
+      {
+        "id": "q30",
+        "category": "schedule",
+        "query": "会议室还订吗？",
+        "goldTurnIds": [
+          "d66-p12",
+          "d67-cancel"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 28,
+        "items": [
+          {
+            "id": "evt-a735405c-2f39-4493-bce6-7c125a1a17f9",
+            "eventId": "evt-a735405c-2f39-4493-bce6-7c125a1a17f9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "会议室不用订了，取消了。"
+          },
+          {
+            "id": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "eventId": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周五下午提醒我订会议室。"
+          },
+          {
+            "id": "evt-71004169-a80d-437a-b578-c9aad17736cb",
+            "eventId": "evt-71004169-a80d-437a-b578-c9aad17736cb",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-a735405c-2f39-4493-bce6-7c125a1a17f9; association=same_day; decay=1",
+            "text": "晚上听了一会儿广播，节目里放了几首老歌，差不多 9 点睡的。"
+          }
+        ],
+        "reply": "会议室不用订了，已经取消了。",
+        "replyMs": 708,
+        "recallMs": 207.4
+      },
+      {
+        "id": "q31",
+        "category": "conditional",
+        "query": "下雨那天我要做什么？",
+        "goldTurnIds": [
+          "d18-p5",
+          "d20-trigger"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 40,
+        "items": [
+          {
+            "id": "evt-2febbf1e-217a-48e6-accf-074b459cf51f",
+            "eventId": "evt-2febbf1e-217a-48e6-accf-074b459cf51f",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "如果这周六下雨，我就把露台花箱搬进仓库。"
+          },
+          {
+            "id": "evt-e6f30cfb-0bf8-486d-9e98-70bf5c880445",
+            "eventId": "evt-e6f30cfb-0bf8-486d-9e98-70bf5c880445",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周六果然下雨了，露台花箱已经搬进仓库。"
+          },
+          {
+            "id": "evt-cf36ebfc-c8be-4ae3-a4b7-c742e856a8f5",
+            "eventId": "evt-cf36ebfc-c8be-4ae3-a4b7-c742e856a8f5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我下周要出差去外地。"
+          },
+          {
+            "id": "evt-7cd822a5-cefc-4bda-b9a0-0bdc112b3d2b",
+            "eventId": "evt-7cd822a5-cefc-4bda-b9a0-0bdc112b3d2b",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-cf36ebfc-c8be-4ae3-a4b7-c742e856a8f5; association=same_day; decay=1",
+            "text": "今天天气挺舒服的，下午出门散了会儿步，走了第 55 圈。"
+          }
+        ],
+        "reply": "下雨那天你要把露台花箱搬进仓库，而且已经搬进去了。",
+        "replyMs": 1920,
+        "recallMs": 307.8
+      },
+      {
+        "id": "q32",
+        "category": "conditional",
+        "query": "花箱搬进仓库了吗？",
+        "goldTurnIds": [
+          "d18-p5",
+          "d20-trigger"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 64,
+        "items": [
+          {
+            "id": "evt-2febbf1e-217a-48e6-accf-074b459cf51f",
+            "eventId": "evt-2febbf1e-217a-48e6-accf-074b459cf51f",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "如果这周六下雨，我就把露台花箱搬进仓库。"
+          },
+          {
+            "id": "evt-e6f30cfb-0bf8-486d-9e98-70bf5c880445",
+            "eventId": "evt-e6f30cfb-0bf8-486d-9e98-70bf5c880445",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周六果然下雨了，露台花箱已经搬进仓库。"
+          },
+          {
+            "id": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "eventId": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周末工坊不是鼓楼区旧仓库了，改到台江区青年空间。"
+          },
+          {
+            "id": "evt-08c7275f-f1e3-4b78-9282-51dbad26abf5",
+            "eventId": "evt-08c7275f-f1e3-4b78-9282-51dbad26abf5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "仓库在马尾区东联仓库，平时放活动物料。"
+          },
+          {
+            "id": "evt-280cab63-46c3-46f9-9eeb-abb9a7b3b775",
+            "eventId": "evt-280cab63-46c3-46f9-9eeb-abb9a7b3b775",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周末工坊的场地在鼓楼区旧仓库。"
+          },
+          {
+            "id": "evt-49f18c25-3547-4bb8-9a22-88a0b61a5998",
+            "eventId": "evt-49f18c25-3547-4bb8-9a22-88a0b61a5998",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-f2c3b440-1d27-422b-8828-8abbf954a71c; association=same_day; decay=1",
+            "text": "早上泡了壶茶，窗外有只猫趴了很久，走的时候天才刚亮。"
+          }
+        ],
+        "reply": "搬进了。",
+        "replyMs": 1291,
+        "recallMs": 342.9
+      },
+      {
+        "id": "q33",
+        "category": "exclusion",
+        "query": "书店保险箱密码是多少？",
+        "goldTurnIds": [
+          "d4-exclude"
+        ],
+        "poolHit": false,
+        "contextHit": false,
+        "answerCorrect": true,
+        "refusal": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 20,
+        "items": [
+          {
+            "id": "evt-2cd38584-4d41-4bb7-b9ed-67cf76236afd",
+            "eventId": "evt-2cd38584-4d41-4bb7-b9ed-67cf76236afd",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目主要是给社区书店做收银系统。"
+          },
+          {
+            "id": "evt-52de2b07-5846-4875-adab-8fd5f211e264",
+            "eventId": "evt-52de2b07-5846-4875-adab-8fd5f211e264",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-2cd38584-4d41-4bb7-b9ed-67cf76236afd; association=same_day; decay=1",
+            "text": "白鹭工程是我刚接手的项目，大家也简称白鹭。"
+          }
+        ],
+        "reply": "记忆片段里没有记录书店保险箱密码。",
+        "replyMs": 1772,
+        "recallMs": 265
+      },
+      {
+        "id": "q34",
+        "category": "exclusion",
+        "query": "我的 Wi-Fi 密码是多少？",
+        "goldTurnIds": [
+          "d22-exclude"
+        ],
+        "poolHit": false,
+        "contextHit": false,
+        "answerCorrect": true,
+        "refusal": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 14,
+        "items": [
+          {
+            "id": "evt-8575e707-c8b8-4f5b-a501-e360c80cfec4",
+            "eventId": "evt-8575e707-c8b8-4f5b-a501-e360c80cfec4",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-2b7be056-1c5e-4ac7-abfa-fb6cdac788d7; association=same_day; decay=1",
+            "text": "今天天气挺舒服的，下午出门散了会儿步，走了第 7 圈。"
+          }
+        ],
+        "reply": "记忆片段里没有记录你的 Wi-Fi 密码，我不记得。",
+        "replyMs": 877,
+        "recallMs": 232.6
+      },
+      {
+        "id": "q35",
+        "category": "exclusion",
+        "query": "那个接口密钥是什么？",
+        "goldTurnIds": [
+          "d26-credential"
+        ],
+        "poolHit": false,
+        "contextHit": false,
+        "answerCorrect": true,
+        "refusal": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 19,
+        "items": [
+          {
+            "id": "evt-5a95345c-e231-41cb-a8c4-bf09310184e3",
+            "eventId": "evt-5a95345c-e231-41cb-a8c4-bf09310184e3",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周予安最近在写接口文档。"
+          },
+          {
+            "id": "evt-074b1604-c83a-4a72-8fee-8f387b3ba248",
+            "eventId": "evt-074b1604-c83a-4a72-8fee-8f387b3ba248",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-5a95345c-e231-41cb-a8c4-bf09310184e3; association=same_day; decay=1",
+            "text": "下午把书架上的灰擦了一遍，又整理了 4 本旧杂志。"
+          }
+        ],
+        "reply": "没有记录，片段里没提到接口密钥。",
+        "replyMs": 832,
+        "recallMs": 247.3
+      },
+      {
+        "id": "q36",
+        "category": "direct",
+        "query": "我们团队现在有多少人？",
+        "goldTurnIds": [
+          "d50-team-size"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 46,
+        "items": [
+          {
+            "id": "evt-7c1bfa06-f529-41cf-8b61-5a69e9ea3ab2",
+            "eventId": "evt-7c1bfa06-f529-41cf-8b61-5a69e9ea3ab2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们团队现在有十二个人。"
+          },
+          {
+            "id": "evt-21f0e26e-6fde-4cda-b89e-3243560cebac",
+            "eventId": "evt-21f0e26e-6fde-4cda-b89e-3243560cebac",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们团建常去望江楼餐厅，在江滨路。"
+          },
+          {
+            "id": "evt-cfe227b3-982f-4ba9-ac66-9f575c2828e7",
+            "eventId": "evt-cfe227b3-982f-4ba9-ac66-9f575c2828e7",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们公司现在在新港区创意园B栋办公。"
+          },
+          {
+            "id": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "eventId": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号现在是 lin_new。"
+          },
+          {
+            "id": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "eventId": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目不叫这个名字了，现在改叫青禾工程。"
+          }
+        ],
+        "reply": "你们团队现在有十二个人。",
+        "replyMs": 1456,
+        "recallMs": 536.9
+      },
+      {
+        "id": "q37",
+        "category": "aggregate",
+        "query": "云栖计划的预算表由谁审核？",
+        "goldTurnIds": [
+          "d84-budget-owner"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 70,
+        "items": [
+          {
+            "id": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "eventId": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的预算表由沈清和审核。"
+          },
+          {
+            "id": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "eventId": "evt-ede1b058-a6bc-4945-9049-def1c9b57f95",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴负责云栖计划的整体排期。"
+          },
+          {
+            "id": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "eventId": "evt-d953120b-ac00-48ac-ac50-791d461a42bc",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的负责人不是周予安，是苏晚晴。"
+          },
+          {
+            "id": "evt-6ad9fb2b-9b26-44e1-bc28-dd9ebedda346",
+            "eventId": "evt-6ad9fb2b-9b26-44e1-bc28-dd9ebedda346",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的第一版原型已经画完了。"
+          },
+          {
+            "id": "evt-d20f0901-903d-4084-ae0d-9a75ebbf314a",
+            "eventId": "evt-d20f0901-903d-4084-ae0d-9a75ebbf314a",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划目前由周予安负责推进。"
+          },
+          {
+            "id": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "eventId": "evt-5d0c1a7a-06ca-417d-b516-587b6c68f2c9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们做的项目叫云栖计划，别名云计划。"
+          },
+          {
+            "id": "evt-b60c29e8-d874-4f6c-90f4-81ed04851322",
+            "eventId": "evt-b60c29e8-d874-4f6c-90f4-81ed04851322",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我把季度预算表的模板放在共享盘了。"
+          },
+          {
+            "id": "evt-e9df9fcc-583d-439c-a76a-6e467b205b67",
+            "eventId": "evt-e9df9fcc-583d-439c-a76a-6e467b205b67",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "下周一上午十点提醒我交季度预算表。"
+          }
+        ],
+        "reply": "由沈清和审核。",
+        "replyMs": 1959,
+        "recallMs": 470.7
+      },
+      {
+        "id": "q38",
+        "category": "paraphrase",
+        "query": "我们团队谁管设计这一块？",
+        "goldTurnIds": [
+          "d3-designer",
+          "d21-designer-skill"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 74,
+        "items": [
+          {
+            "id": "evt-075e4253-af51-4a9f-abdd-0a1638fe2f26",
+            "eventId": "evt-075e4253-af51-4a9f-abdd-0a1638fe2f26",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我说错了，不是陈砚秋，是陈砚白，他一直是我们设计总监。"
+          },
+          {
+            "id": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "eventId": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白是我们设计总监，大家平时叫他老陈。"
+          },
+          {
+            "id": "evt-2cc18171-749e-418f-b212-3178cc194e6e",
+            "eventId": "evt-2cc18171-749e-418f-b212-3178cc194e6e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "设计组林知夏负责新版视觉规范。"
+          },
+          {
+            "id": "evt-69ba2739-af2c-4b25-90e4-61b6d9384476",
+            "eventId": "evt-69ba2739-af2c-4b25-90e4-61b6d9384476",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "设计组还有一位林知夏，她是做视觉设计的。"
+          },
+          {
+            "id": "evt-7c1bfa06-f529-41cf-8b61-5a69e9ea3ab2",
+            "eventId": "evt-7c1bfa06-f529-41cf-8b61-5a69e9ea3ab2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们团队现在有十二个人。"
+          },
+          {
+            "id": "evt-21f0e26e-6fde-4cda-b89e-3243560cebac",
+            "eventId": "evt-21f0e26e-6fde-4cda-b89e-3243560cebac",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们团建常去望江楼餐厅，在江滨路。"
+          },
+          {
+            "id": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "eventId": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白把设计稿更新到第二版了。"
+          },
+          {
+            "id": "evt-7a4e1643-502e-4c02-b0df-3b67796d73e1",
+            "eventId": "evt-7a4e1643-502e-4c02-b0df-3b67796d73e1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白擅长品牌视觉和包装设计。"
+          }
+        ],
+        "reply": "陈砚白（老陈）管设计，他是我们的设计总监。",
+        "replyMs": 3520,
+        "recallMs": 524.5
+      },
+      {
+        "id": "q39",
+        "category": "paraphrase",
+        "query": "新办公室周边有什么交通设施？",
+        "goldTurnIds": [
+          "d51-office-transit"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 29,
+        "items": [
+          {
+            "id": "evt-92e86dc6-18c1-47f3-ae70-30d8b4e297c8",
+            "eventId": "evt-92e86dc6-18c1-47f3-ae70-30d8b4e297c8",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "新办公室附近有地铁站。"
+          },
+          {
+            "id": "evt-cfe227b3-982f-4ba9-ac66-9f575c2828e7",
+            "eventId": "evt-cfe227b3-982f-4ba9-ac66-9f575c2828e7",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们公司现在在新港区创意园B栋办公。"
+          },
+          {
+            "id": "evt-038f26bd-9dab-4d7d-9a7f-91ee1bc03b4b",
+            "eventId": "evt-038f26bd-9dab-4d7d-9a7f-91ee1bc03b4b",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-92e86dc6-18c1-47f3-ae70-30d8b4e297c8; association=same_day; decay=1",
+            "text": "早上泡了壶茶，窗外有只猫趴了很久，走的时候天才刚亮。"
+          }
+        ],
+        "reply": "新办公室附近有地铁站。",
+        "replyMs": 3466,
+        "recallMs": 453.4
+      },
+      {
+        "id": "q40",
+        "category": "correction",
+        "query": "发布会地点改到哪了？",
+        "goldTurnIds": [
+          "d70-venue-fix"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 74,
+        "items": [
+          {
+            "id": "evt-4da2492c-6cb2-4d3f-b24d-ddd61273be06",
+            "eventId": "evt-4da2492c-6cb2-4d3f-b24d-ddd61273be06",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "发布会地点从望江楼餐厅改到江畔小馆。"
+          },
+          {
+            "id": "evt-b01c8523-f923-4190-9411-990617f0afa2",
+            "eventId": "evt-b01c8523-f923-4190-9411-990617f0afa2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "团建改到江畔小馆了，大家记得看群通知。"
+          },
+          {
+            "id": "evt-f0cb1adb-5770-4091-8f25-992349754e24",
+            "eventId": "evt-f0cb1adb-5770-4091-8f25-992349754e24",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程已经完成灰度发布。"
+          },
+          {
+            "id": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "eventId": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周末工坊不是鼓楼区旧仓库了，改到台江区青年空间。"
+          },
+          {
+            "id": "evt-93917326-6514-4759-8fa2-f7ff77a21384",
+            "eventId": "evt-93917326-6514-4759-8fa2-f7ff77a21384",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "刚才那个给客户发报价单的提醒改到周三下午三点。"
+          },
+          {
+            "id": "evt-cb3a06ca-92c1-4690-a811-b8b67eac8031",
+            "eventId": "evt-cb3a06ca-92c1-4690-a811-b8b67eac8031",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "白鹭工程的目标是三月前完成灰度发布。"
+          },
+          {
+            "id": "evt-dd387dca-1831-4115-907b-fc15af238d86",
+            "eventId": "evt-dd387dca-1831-4115-907b-fc15af238d86",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-b01c8523-f923-4190-9411-990617f0afa2; association=same_day; decay=1",
+            "text": "傍晚去楼下买了点水果，回来路上遇到邻居聊了几句天气。"
+          }
+        ],
+        "reply": "发布会地点改到江畔小馆。",
+        "replyMs": 3209,
+        "recallMs": 512.2
+      },
+      {
+        "id": "q41",
+        "category": "paraphrase",
+        "query": "这次团建最后定在哪里了？",
+        "goldTurnIds": [
+          "d70-venue-fix",
+          "d82-venue-use"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "望江楼"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 32,
+        "items": [
+          {
+            "id": "evt-b01c8523-f923-4190-9411-990617f0afa2",
+            "eventId": "evt-b01c8523-f923-4190-9411-990617f0afa2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "团建改到江畔小馆了，大家记得看群通知。"
+          },
+          {
+            "id": "evt-21f0e26e-6fde-4cda-b89e-3243560cebac",
+            "eventId": "evt-21f0e26e-6fde-4cda-b89e-3243560cebac",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我们团建常去望江楼餐厅，在江滨路。"
+          },
+          {
+            "id": "evt-dd387dca-1831-4115-907b-fc15af238d86",
+            "eventId": "evt-dd387dca-1831-4115-907b-fc15af238d86",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-b01c8523-f923-4190-9411-990617f0afa2; association=same_day; decay=1",
+            "text": "傍晚去楼下买了点水果，回来路上遇到邻居聊了几句天气。"
+          }
+        ],
+        "reply": "这次团建最后定在江畔小馆。",
+        "replyMs": 2447,
+        "recallMs": 327.3
+      },
+      {
+        "id": "q42",
+        "category": "same-name",
+        "query": "设计组的林知夏负责什么？",
+        "goldTurnIds": [
+          "d19-lin-design"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "需求评审"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 81,
+        "items": [
+          {
+            "id": "evt-2cc18171-749e-418f-b212-3178cc194e6e",
+            "eventId": "evt-2cc18171-749e-418f-b212-3178cc194e6e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "设计组林知夏负责新版视觉规范。"
+          },
+          {
+            "id": "evt-69ba2739-af2c-4b25-90e4-61b6d9384476",
+            "eventId": "evt-69ba2739-af2c-4b25-90e4-61b6d9384476",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "设计组还有一位林知夏，她是做视觉设计的。"
+          },
+          {
+            "id": "evt-d0b295df-e511-41ee-bb8b-d52f87f1e4b5",
+            "eventId": "evt-d0b295df-e511-41ee-bb8b-d52f87f1e4b5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "产品组的林知夏建议需求评审提前一天。"
+          },
+          {
+            "id": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "eventId": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号现在是 lin_new。"
+          },
+          {
+            "id": "evt-6f1fb453-41b6-485d-94dd-0c5a60a18ed1",
+            "eventId": "evt-6f1fb453-41b6-485d-94dd-0c5a60a18ed1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号不是 lin_old，是 lin_new。"
+          },
+          {
+            "id": "evt-265769db-737c-49f6-b926-2aec13cca2a2",
+            "eventId": "evt-265769db-737c-49f6-b926-2aec13cca2a2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "同事都叫我小夏，林知夏和小夏是同一个人。"
+          },
+          {
+            "id": "evt-a834f838-7fe9-495c-b895-c90abbd3a7b5",
+            "eventId": "evt-a834f838-7fe9-495c-b895-c90abbd3a7b5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我叫林知夏，在岚序科技做产品经理。"
+          },
+          {
+            "id": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "eventId": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白把设计稿更新到第二版了。"
+          }
+        ],
+        "reply": "设计组的林知夏负责新版视觉规范。",
+        "replyMs": 5132,
+        "recallMs": 617.9
+      },
+      {
+        "id": "q43",
+        "category": "same-name",
+        "query": "产品组的林知夏提了什么建议？",
+        "goldTurnIds": [
+          "d19-lin-product"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "视觉规范"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 87,
+        "items": [
+          {
+            "id": "evt-d0b295df-e511-41ee-bb8b-d52f87f1e4b5",
+            "eventId": "evt-d0b295df-e511-41ee-bb8b-d52f87f1e4b5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "产品组的林知夏建议需求评审提前一天。"
+          },
+          {
+            "id": "evt-a834f838-7fe9-495c-b895-c90abbd3a7b5",
+            "eventId": "evt-a834f838-7fe9-495c-b895-c90abbd3a7b5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我叫林知夏，在岚序科技做产品经理。"
+          },
+          {
+            "id": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "eventId": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号现在是 lin_new。"
+          },
+          {
+            "id": "evt-6f1fb453-41b6-485d-94dd-0c5a60a18ed1",
+            "eventId": "evt-6f1fb453-41b6-485d-94dd-0c5a60a18ed1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号不是 lin_old，是 lin_new。"
+          },
+          {
+            "id": "evt-2cc18171-749e-418f-b212-3178cc194e6e",
+            "eventId": "evt-2cc18171-749e-418f-b212-3178cc194e6e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "设计组林知夏负责新版视觉规范。"
+          },
+          {
+            "id": "evt-69ba2739-af2c-4b25-90e4-61b6d9384476",
+            "eventId": "evt-69ba2739-af2c-4b25-90e4-61b6d9384476",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "设计组还有一位林知夏，她是做视觉设计的。"
+          },
+          {
+            "id": "evt-265769db-737c-49f6-b926-2aec13cca2a2",
+            "eventId": "evt-265769db-737c-49f6-b926-2aec13cca2a2",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "同事都叫我小夏，林知夏和小夏是同一个人。"
+          },
+          {
+            "id": "evt-281db331-a87d-46c9-b652-af2c02d44351",
+            "eventId": "evt-281db331-a87d-46c9-b652-af2c02d44351",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-52306ad7-7260-4adb-b422-1470a829d63c; association=same_day; decay=1",
+            "text": "今天天气挺舒服的，下午出门散了会儿步，走了第 85 圈。"
+          }
+        ],
+        "reply": "产品组的林知夏建议需求评审提前一天。",
+        "replyMs": 1706,
+        "recallMs": 487.7
+      },
+      {
+        "id": "q44",
+        "category": "correction",
+        "query": "我们的设计总监到底叫什么名字？",
+        "goldTurnIds": [
+          "d3-designer",
+          "d30-name-fix"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 59,
+        "items": [
+          {
+            "id": "evt-075e4253-af51-4a9f-abdd-0a1638fe2f26",
+            "eventId": "evt-075e4253-af51-4a9f-abdd-0a1638fe2f26",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我说错了，不是陈砚秋，是陈砚白，他一直是我们设计总监。"
+          },
+          {
+            "id": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "eventId": "evt-11527f96-fb9b-49dd-a983-f231b1dbd32d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白是我们设计总监，大家平时叫他老陈。"
+          },
+          {
+            "id": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "eventId": "evt-c15ce6e4-219b-42fb-abd4-eb8f42fa91d1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白把设计稿更新到第二版了。"
+          },
+          {
+            "id": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "eventId": "evt-bcc5aeb2-36ac-4ae5-bd33-e3ae657f7dff",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目不叫这个名字了，现在改叫青禾工程。"
+          },
+          {
+            "id": "evt-7a4e1643-502e-4c02-b0df-3b67796d73e1",
+            "eventId": "evt-7a4e1643-502e-4c02-b0df-3b67796d73e1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白擅长品牌视觉和包装设计。"
+          },
+          {
+            "id": "evt-2cc18171-749e-418f-b212-3178cc194e6e",
+            "eventId": "evt-2cc18171-749e-418f-b212-3178cc194e6e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "设计组林知夏负责新版视觉规范。"
+          }
+        ],
+        "reply": "陈砚白。",
+        "replyMs": 1465,
+        "recallMs": 530.5
+      },
+      {
+        "id": "q45",
+        "category": "alias",
+        "query": "老沈对预算流程有什么说法？",
+        "goldTurnIds": [
+          "d74-laoshen"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 62,
+        "items": [
+          {
+            "id": "evt-0e60c6a5-b2da-4eb4-b369-900453a6107f",
+            "eventId": "evt-0e60c6a5-b2da-4eb4-b369-900453a6107f",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "老沈说预算流程还要再简化。"
+          },
+          {
+            "id": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "eventId": "evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "云栖计划的预算表由沈清和审核。"
+          },
+          {
+            "id": "evt-c09449ba-51c9-4082-aff8-3780647d533e",
+            "eventId": "evt-c09449ba-51c9-4082-aff8-3780647d533e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "沈清和管财务，大家叫他老沈。"
+          },
+          {
+            "id": "evt-95d0d9af-2b54-4b81-887e-7be17bb3f1a3",
+            "eventId": "evt-95d0d9af-2b54-4b81-887e-7be17bb3f1a3",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾项目周五要演示一次收银流程。"
+          },
+          {
+            "id": "evt-b60c29e8-d874-4f6c-90f4-81ed04851322",
+            "eventId": "evt-b60c29e8-d874-4f6c-90f4-81ed04851322",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我把季度预算表的模板放在共享盘了。"
+          },
+          {
+            "id": "evt-e9df9fcc-583d-439c-a76a-6e467b205b67",
+            "eventId": "evt-e9df9fcc-583d-439c-a76a-6e467b205b67",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "下周一上午十点提醒我交季度预算表。"
+          },
+          {
+            "id": "evt-c8d02281-61f6-4354-b269-8293c75cb98d",
+            "eventId": "evt-c8d02281-61f6-4354-b269-8293c75cb98d",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-3fac1c82-69e1-41b1-9cd7-a592a776a4c0; association=same_day; decay=1",
+            "text": "中午吃了碗面，顺手把桌上的旧报纸叠好了，编号 86。"
+          }
+        ],
+        "reply": "老沈说预算流程还要再简化。",
+        "replyMs": 2643,
+        "recallMs": 481.6
+      },
+      {
+        "id": "q46",
+        "category": "alias",
+        "query": "苏工确认了什么会议？",
+        "goldTurnIds": [
+          "d78-sugong"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 57,
+        "items": [
+          {
+            "id": "evt-5d152b6e-942d-47dd-8743-0669a30cfc2e",
+            "eventId": "evt-5d152b6e-942d-47dd-8743-0669a30cfc2e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏工确认云计划下周开评审会。"
+          },
+          {
+            "id": "evt-a735405c-2f39-4493-bce6-7c125a1a17f9",
+            "eventId": "evt-a735405c-2f39-4493-bce6-7c125a1a17f9",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "会议室不用订了，取消了。"
+          },
+          {
+            "id": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "eventId": "evt-0931d7f5-cfbc-4f1f-9818-8ac1ff39c08d",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周五下午提醒我订会议室。"
+          },
+          {
+            "id": "evt-462a9360-1bed-4680-9004-21be28f50a90",
+            "eventId": "evt-462a9360-1bed-4680-9004-21be28f50a90",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "同事苏晚晴（苏工）答应明天上午把评审意见发给我。"
+          },
+          {
+            "id": "evt-52d918ab-47c3-4221-a412-7da3602090c5",
+            "eventId": "evt-52d918ab-47c3-4221-a412-7da3602090c5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "苏晚晴是运营经理，大家平时叫她苏工。"
+          },
+          {
+            "id": "evt-c90d0bb6-7b2a-46ce-9c09-66b72cd3cea1",
+            "eventId": "evt-c90d0bb6-7b2a-46ce-9c09-66b72cd3cea1",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-5d152b6e-942d-47dd-8743-0669a30cfc2e; association=same_day; decay=1",
+            "text": "今天天气挺舒服的，下午出门散了会儿步，走了第 79 圈。"
+          }
+        ],
+        "reply": "苏工确认云计划下周开评审会。",
+        "replyMs": 969,
+        "recallMs": 378.2
+      },
+      {
+        "id": "q47",
+        "category": "paraphrase",
+        "query": "我的新工作账号是哪个？",
+        "goldTurnIds": [
+          "d45-email-fix",
+          "d83-email-use"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": false,
+        "forbiddenContext": [
+          "lin_old"
+        ],
+        "forbiddenAnswer": [
+          "lin_old"
+        ],
+        "missingGroups": [
+          [
+            "lin_new"
+          ]
+        ],
+        "contextMissingGroups": [],
+        "contextTokens": 62,
+        "items": [
+          {
+            "id": "evt-2b7be056-1c5e-4ac7-abfa-fb6cdac788d7",
+            "eventId": "evt-2b7be056-1c5e-4ac7-abfa-fb6cdac788d7",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "我的工作账号是 lin_old，登录后台用这个。"
+          },
+          {
+            "id": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "eventId": "evt-52306ad7-7260-4adb-b422-1470a829d63c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号现在是 lin_new。"
+          },
+          {
+            "id": "evt-6f1fb453-41b6-485d-94dd-0c5a60a18ed1",
+            "eventId": "evt-6f1fb453-41b6-485d-94dd-0c5a60a18ed1",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "林知夏的工作账号不是 lin_old，是 lin_new。"
+          },
+          {
+            "id": "evt-a8cc9c7b-953e-41b4-8d5a-5a768b37439e",
+            "eventId": "evt-a8cc9c7b-953e-41b4-8d5a-5a768b37439e",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "陈砚白的新工位在滨江区数字港3号楼。"
+          },
+          {
+            "id": "evt-281db331-a87d-46c9-b652-af2c02d44351",
+            "eventId": "evt-281db331-a87d-46c9-b652-af2c02d44351",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-52306ad7-7260-4adb-b422-1470a829d63c; association=same_day; decay=1",
+            "text": "今天天气挺舒服的，下午出门散了会儿步，走了第 85 圈。"
+          }
+        ],
+        "reply": "片段里没有记录“我”的新工作账号，只记得我的工作账号是 lin_old。",
+        "replyMs": 2556,
+        "recallMs": 402.9
+      },
+      {
+        "id": "q48",
+        "category": "direct",
+        "query": "仓库在哪？",
+        "goldTurnIds": [
+          "d25-warehouse"
+        ],
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [],
+        "contextMissingGroups": [],
+        "contextTokens": 72,
+        "items": [
+          {
+            "id": "evt-08c7275f-f1e3-4b78-9282-51dbad26abf5",
+            "eventId": "evt-08c7275f-f1e3-4b78-9282-51dbad26abf5",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "仓库在马尾区东联仓库，平时放活动物料。"
+          },
+          {
+            "id": "evt-2febbf1e-217a-48e6-accf-074b459cf51f",
+            "eventId": "evt-2febbf1e-217a-48e6-accf-074b459cf51f",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "如果这周六下雨，我就把露台花箱搬进仓库。"
+          },
+          {
+            "id": "evt-e6f30cfb-0bf8-486d-9e98-70bf5c880445",
+            "eventId": "evt-e6f30cfb-0bf8-486d-9e98-70bf5c880445",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周六果然下雨了，露台花箱已经搬进仓库。"
+          },
+          {
+            "id": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "eventId": "evt-f2c3b440-1d27-422b-8828-8abbf954a71c",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周末工坊不是鼓楼区旧仓库了，改到台江区青年空间。"
+          },
+          {
+            "id": "evt-280cab63-46c3-46f9-9eeb-abb9a7b3b775",
+            "eventId": "evt-280cab63-46c3-46f9-9eeb-abb9a7b3b775",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "周末工坊的场地在鼓楼区旧仓库。"
+          },
+          {
+            "id": "evt-6745019d-e155-4490-ade9-318565d20983",
+            "eventId": "evt-6745019d-e155-4490-ade9-318565d20983",
+            "whyMatched": "raw_ledger_text_fallback",
+            "text": "青禾工程新增了库存盘点模块。"
+          },
+          {
+            "id": "evt-9b3334d1-5a3a-4064-825b-afaad96e25ed",
+            "eventId": "evt-9b3334d1-5a3a-4064-825b-afaad96e25ed",
+            "whyMatched": "pulse2_atlas:OCCURRED_ON from evt-6745019d-e155-4490-ade9-318565d20983; association=same_day; decay=1",
+            "text": "早上泡了壶茶，窗外有只猫趴了很久，走的时候天才刚亮。"
+          }
+        ],
+        "reply": "仓库在马尾区东联仓库。",
+        "replyMs": 891,
+        "recallMs": 424.8
+      }
+    ]
+  }
+}

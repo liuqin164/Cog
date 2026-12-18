@@ -1,0 +1,609 @@
+{
+  "updatedAt": "2026-12-18T16:36:01.912Z",
+  "gitHead": "c09f75e9+dirty",
+  "cases": [
+    {
+      "id": "failure-q03",
+      "kind": "recall-failure",
+      "category": "correction",
+      "query": "我的工作账号是什么？",
+      "goldTurnIds": [
+        "d45-email-fix",
+        "d83-email-use"
+      ],
+      "expectedAny": [
+        [
+          "lin_new"
+        ]
+      ],
+      "forbidden": [
+        "lin_old"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": false,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [
+          [
+            "lin_new"
+          ]
+        ]
+      },
+      "reply": ""
+    },
+    {
+      "id": "correction-q03",
+      "kind": "corrected-query",
+      "query": "我的工作账号是什么？",
+      "goldTurnIds": [
+        "d45-email-fix",
+        "d83-email-use"
+      ],
+      "expectedAny": [
+        [
+          "lin_new"
+        ]
+      ],
+      "forbidden": [
+        "lin_old"
+      ],
+      "reply": "",
+      "answerCorrect": false
+    },
+    {
+      "id": "failure-q04",
+      "kind": "recall-failure",
+      "category": "correction",
+      "query": "公司现在在哪个区哪栋楼？",
+      "goldTurnIds": [
+        "d52-office-fix"
+      ],
+      "expectedAny": [
+        [
+          "滨江区"
+        ],
+        [
+          "数字港3号楼",
+          "数字港"
+        ]
+      ],
+      "forbidden": [
+        "新港区",
+        "创意园B栋"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "新港区",
+          "创意园B栋"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": []
+      },
+      "reply": "公司现在在滨江区数字港3号楼。"
+    },
+    {
+      "id": "correction-q04",
+      "kind": "corrected-query",
+      "query": "公司现在在哪个区哪栋楼？",
+      "goldTurnIds": [
+        "d52-office-fix"
+      ],
+      "expectedAny": [
+        [
+          "滨江区"
+        ],
+        [
+          "数字港3号楼",
+          "数字港"
+        ]
+      ],
+      "forbidden": [
+        "新港区",
+        "创意园B栋"
+      ],
+      "reply": "公司现在在滨江区数字港3号楼。",
+      "answerCorrect": true
+    },
+    {
+      "id": "failure-q05",
+      "kind": "recall-failure",
+      "category": "paraphrase",
+      "query": "新办公室的地址是什么？",
+      "goldTurnIds": [
+        "d52-office-fix"
+      ],
+      "expectedAny": [
+        [
+          "滨江区"
+        ],
+        [
+          "数字港"
+        ]
+      ],
+      "forbidden": [
+        "新港区"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": false,
+        "contextHit": false,
+        "answerCorrect": false,
+        "forbiddenContext": [
+          "新港区"
+        ],
+        "forbiddenAnswer": [
+          "新港区"
+        ],
+        "missingGroups": [
+          [
+            "滨江区"
+          ],
+          [
+            "数字港"
+          ]
+        ]
+      },
+      "reply": "新办公室的地址是新港区创意园B栋。"
+    },
+    {
+      "id": "failure-q06",
+      "kind": "recall-failure",
+      "category": "correction",
+      "query": "周末工坊现在在哪？",
+      "goldTurnIds": [
+        "d63-workshop-fix"
+      ],
+      "expectedAny": [
+        [
+          "台江区"
+        ],
+        [
+          "青年空间"
+        ]
+      ],
+      "forbidden": [
+        "鼓楼区",
+        "旧仓库"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "鼓楼区",
+          "旧仓库"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": []
+      },
+      "reply": "周末工坊现在在台江区青年空间。"
+    },
+    {
+      "id": "correction-q06",
+      "kind": "corrected-query",
+      "query": "周末工坊现在在哪？",
+      "goldTurnIds": [
+        "d63-workshop-fix"
+      ],
+      "expectedAny": [
+        [
+          "台江区"
+        ],
+        [
+          "青年空间"
+        ]
+      ],
+      "forbidden": [
+        "鼓楼区",
+        "旧仓库"
+      ],
+      "reply": "周末工坊现在在台江区青年空间。",
+      "answerCorrect": true
+    },
+    {
+      "id": "failure-q09",
+      "kind": "recall-failure",
+      "category": "correction",
+      "query": "云栖计划现在谁负责？",
+      "goldTurnIds": [
+        "d40-owner-fix",
+        "d42-owner-fact"
+      ],
+      "expectedAny": [
+        [
+          "苏晚晴"
+        ]
+      ],
+      "forbidden": [
+        "周予安"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": false,
+        "forbiddenContext": [
+          "周予安"
+        ],
+        "forbiddenAnswer": [
+          "周予安"
+        ],
+        "missingGroups": []
+      },
+      "reply": "记录显示云栖计划负责人是苏晚晴，但目前由周予安负责推进。"
+    },
+    {
+      "id": "correction-q09",
+      "kind": "corrected-query",
+      "query": "云栖计划现在谁负责？",
+      "goldTurnIds": [
+        "d40-owner-fix",
+        "d42-owner-fact"
+      ],
+      "expectedAny": [
+        [
+          "苏晚晴"
+        ]
+      ],
+      "forbidden": [
+        "周予安"
+      ],
+      "reply": "云栖计划现在由苏晚晴负责。",
+      "answerCorrect": true
+    },
+    {
+      "id": "failure-q10",
+      "kind": "recall-failure",
+      "category": "alias",
+      "query": "云计划谁在负责？",
+      "goldTurnIds": [
+        "d40-owner-fix",
+        "d42-owner-fact"
+      ],
+      "expectedAny": [
+        [
+          "苏晚晴"
+        ]
+      ],
+      "forbidden": [
+        "周予安"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": false,
+        "forbiddenContext": [
+          "周予安"
+        ],
+        "forbiddenAnswer": [
+          "周予安"
+        ],
+        "missingGroups": []
+      },
+      "reply": "记忆片段有冲突：一条说云栖计划目前由周予安负责推进，另一条说负责人不是周予安而是苏晚晴。"
+    },
+    {
+      "id": "correction-q11",
+      "kind": "corrected-query",
+      "query": "青禾工程主要是做什么的？",
+      "goldTurnIds": [
+        "d58-project-rename",
+        "d75-project2-module",
+        "d86-project2-live"
+      ],
+      "expectedAny": [
+        [
+          "书店",
+          "收银"
+        ],
+        [
+          "系统",
+          "库存"
+        ]
+      ],
+      "forbidden": [],
+      "reply": "青禾工程主要是给社区书店做收银系统。",
+      "answerCorrect": true
+    },
+    {
+      "id": "failure-q28",
+      "kind": "recall-failure",
+      "category": "correction",
+      "query": "给客户发报价单的提醒改到什么时候了？",
+      "goldTurnIds": [
+        "d38-reschedule"
+      ],
+      "expectedAny": [
+        [
+          "周三"
+        ],
+        [
+          "三点",
+          "3点",
+          "15:00"
+        ]
+      ],
+      "forbidden": [
+        "周二"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "周二"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": []
+      },
+      "reply": "改到周三下午三点。"
+    },
+    {
+      "id": "correction-q28",
+      "kind": "corrected-query",
+      "query": "给客户发报价单的提醒改到什么时候了？",
+      "goldTurnIds": [
+        "d38-reschedule"
+      ],
+      "expectedAny": [
+        [
+          "周三"
+        ],
+        [
+          "三点",
+          "3点",
+          "15:00"
+        ]
+      ],
+      "forbidden": [
+        "周二"
+      ],
+      "reply": "改到周三下午三点。",
+      "answerCorrect": true
+    },
+    {
+      "id": "correction-q40",
+      "kind": "corrected-query",
+      "query": "发布会地点改到哪了？",
+      "goldTurnIds": [
+        "d70-venue-fix"
+      ],
+      "expectedAny": [
+        [
+          "江畔小馆"
+        ]
+      ],
+      "forbidden": [
+        "望江楼"
+      ],
+      "reply": "发布会地点改到江畔小馆了。",
+      "answerCorrect": true
+    },
+    {
+      "id": "failure-q41",
+      "kind": "recall-failure",
+      "category": "paraphrase",
+      "query": "这次团建最后定在哪里了？",
+      "goldTurnIds": [
+        "d70-venue-fix",
+        "d82-venue-use"
+      ],
+      "expectedAny": [
+        [
+          "江畔小馆"
+        ]
+      ],
+      "forbidden": [
+        "望江楼"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "望江楼"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": []
+      },
+      "reply": "这次团建最后定在江畔小馆。"
+    },
+    {
+      "id": "failure-q42",
+      "kind": "recall-failure",
+      "category": "same-name",
+      "query": "设计组的林知夏负责什么？",
+      "goldTurnIds": [
+        "d19-lin-design"
+      ],
+      "expectedAny": [
+        [
+          "视觉规范",
+          "视觉"
+        ]
+      ],
+      "forbidden": [
+        "需求评审"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "需求评审"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": []
+      },
+      "reply": "设计组的林知夏负责新版视觉规范。"
+    },
+    {
+      "id": "failure-q43",
+      "kind": "recall-failure",
+      "category": "same-name",
+      "query": "产品组的林知夏提了什么建议？",
+      "goldTurnIds": [
+        "d19-lin-product"
+      ],
+      "expectedAny": [
+        [
+          "需求评审"
+        ]
+      ],
+      "forbidden": [
+        "视觉规范"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": true,
+        "forbiddenContext": [
+          "视觉规范"
+        ],
+        "forbiddenAnswer": [],
+        "missingGroups": []
+      },
+      "reply": "产品组的林知夏建议需求评审提前一天。"
+    },
+    {
+      "id": "correction-q44",
+      "kind": "corrected-query",
+      "query": "我们的设计总监到底叫什么名字？",
+      "goldTurnIds": [
+        "d3-designer",
+        "d30-name-fix"
+      ],
+      "expectedAny": [
+        [
+          "陈砚白"
+        ]
+      ],
+      "forbidden": [
+        "陈砚秋"
+      ],
+      "reply": "我们的设计总监叫陈砚白。",
+      "answerCorrect": true
+    },
+    {
+      "id": "failure-q47",
+      "kind": "recall-failure",
+      "category": "paraphrase",
+      "query": "我的新工作账号是哪个？",
+      "goldTurnIds": [
+        "d45-email-fix",
+        "d83-email-use"
+      ],
+      "expectedAny": [
+        [
+          "lin_new"
+        ]
+      ],
+      "forbidden": [
+        "lin_old"
+      ],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": false,
+        "forbiddenContext": [
+          "lin_old"
+        ],
+        "forbiddenAnswer": [
+          "lin_old"
+        ],
+        "missingGroups": [
+          [
+            "lin_new"
+          ]
+        ]
+      },
+      "reply": "片段里没有记录“我”的新工作账号，只记得我的工作账号是 lin_old。"
+    },
+    {
+      "id": "failure-q11",
+      "kind": "recall-failure",
+      "category": "correction",
+      "query": "青禾工程主要是做什么的？",
+      "goldTurnIds": [
+        "d58-project-rename",
+        "d75-project2-module",
+        "d86-project2-live"
+      ],
+      "expectedAny": [
+        [
+          "书店",
+          "收银"
+        ],
+        [
+          "系统",
+          "库存"
+        ]
+      ],
+      "forbidden": [],
+      "refusal": false,
+      "failure": {
+        "poolHit": true,
+        "contextHit": true,
+        "answerCorrect": false,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [
+          [
+            "书店",
+            "收银"
+          ],
+          [
+            "系统",
+            "库存"
+          ]
+        ]
+      },
+      "reply": "记忆片段里没有记录青禾工程主要是做什么的。"
+    },
+    {
+      "id": "failure-q16",
+      "kind": "recall-failure",
+      "category": "direct",
+      "query": "周予安负责什么？",
+      "goldTurnIds": [
+        "d9-dev"
+      ],
+      "expectedAny": [
+        [
+          "后端",
+          "研发"
+        ]
+      ],
+      "forbidden": [],
+      "refusal": false,
+      "failure": {
+        "poolHit": false,
+        "contextHit": false,
+        "answerCorrect": false,
+        "forbiddenContext": [],
+        "forbiddenAnswer": [],
+        "missingGroups": [
+          [
+            "后端",
+            "研发"
+          ]
+        ]
+      },
+      "reply": "记录里只提到周予安最近在写接口文档，没有明确说他负责什么。"
+    }
+  ]
+}

@@ -16,6 +16,7 @@ import { FactCompiler } from '../engine/FactCompiler.js';
 import { InteractionBinder } from '../engine/InteractionBinder.js';
 import { LocalSemanticCompiler } from '../engine/LocalSemanticCompiler.js';
 import { PipelineMetrics } from '../engine/PipelineMetrics.js';
+import { StructuredExtractionService } from '../engine/StructuredExtraction.js';
 import type { EmbeddingProvider } from '../embedding/EmbeddingProvider.js';
 import { EventEmbeddingStore } from '../embedding/EventEmbeddingStore.js';
 import type { EncryptionProvider } from '../encryption/index.js';
@@ -121,6 +122,7 @@ export abstract class KernelServices {
   readonly factStore: FactStore;
   readonly entityStore: EntityStore;
   readonly entityGovernanceService: EntityGovernanceService;
+  readonly structuredExtraction: StructuredExtractionService;
   readonly beliefStore: BeliefStore;
   readonly beliefGovernanceService: BeliefGovernanceService;
   readonly temporalMemoryService: TemporalMemoryService;
@@ -264,6 +266,7 @@ export abstract class KernelServices {
     }
     this.sharedMemory = new SqliteSharedMemory(db);
     this.entityStore = new EntityStore(db);
+    this.structuredExtraction = new StructuredExtractionService(this.eventStore, this.entityStore);
     this.ensureGovernanceAuditTable(db);
     this.soul = new SoulService(db);
     const vectorDimension = config.vector.dimension;
@@ -591,6 +594,7 @@ export abstract class KernelServices {
         }))
       )),
       memoryFrameStore: this.memoryFrameStore,
+      runStructuredExtraction: (options) => this.structuredExtraction.run(options),
     });
     this.dreamScheduler = new DreamScheduler(this.episodeStore, this.dreamCuratorWorker, this.deepWriteCandidateStore, this.memoryFrameStore);
     this.localSemanticCompiler = new LocalSemanticCompiler();

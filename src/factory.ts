@@ -18,6 +18,8 @@ import { NeuronFactory } from './core/Neuron.js';
 import { MultidimensionalQueryPlanner } from './recall/index.js';
 import { type DeepWritePromotionDecision } from './engine/DeepWritePromotionPolicy.js';
 import { type DreamCuratorRunOptions, type DreamCuratorRunResult } from './engine/DreamCuratorWorker.js';
+import type { StructuredExtractionRunInput, StructuredExtractionRunResult } from './engine/StructuredExtraction.js';
+import { readStructuredRecords, type StructuredExtractionRecord, type StructuredRecordKind } from './engine/StructuredExtractionStore.js';
 import type { EmbeddingProvider } from './embedding/EmbeddingProvider.js';
 import { RECALL_TRACE_MAX_ROWS } from './observability/RecallDecisionTrace.js';
 import {
@@ -652,6 +654,12 @@ export class MemoryKernel extends KernelServices {
   }
   async runDreamCurator(options: DreamCuratorRunOptions = {}): Promise<DreamCuratorRunResult> {
     return this.dreamCuratorWorker.run(options);
+  }
+  async extractStructuredMemories(options: StructuredExtractionRunInput): Promise<StructuredExtractionRunResult> {
+    return this.structuredExtraction.run(options);
+  }
+  structuredExtractionRecords(projectId: string, kind?: StructuredRecordKind): StructuredExtractionRecord[] {
+    return readStructuredRecords(this.factStore.getDatabase(), projectId, kind);
   }
   async runNight(options: {
     projectId?: string;
