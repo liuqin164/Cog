@@ -30,7 +30,6 @@ export interface DeepWritePromotionPolicyDeps {
   beliefStore?: BeliefStore;
   entityStore?: EntityStore;
   summaryStore?: SummaryStore;
-  sedimentStore?: any;
   relationStore?: GraphEdgeStoreLike;
   minPromoteConfidence: number;
   promoteCausalLinks?: boolean;

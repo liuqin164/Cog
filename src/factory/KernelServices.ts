@@ -612,7 +612,6 @@ export abstract class KernelServices {
       entityStore: this.entityStore,
       beliefStore: this.beliefStore,
       summaryStore: this.summaryStore,
-      sedimentStore: this.sedimentStore,
       minPromoteConfidence: 0.86,
     });
     this.candidateReviewStore = new CandidateReviewStore(db);

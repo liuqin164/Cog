@@ -463,9 +463,9 @@ function mergeTaskStubs(digest: SessionDigest, stubs: readonly SessionDigestEntr
 }
 
 function renderSedimentLane(items: SessionContextItem[]): string {
-  const lines = ['[sediment: conclusion (not raw transcript)]'];
+  const lines = ['[sediment: included conclusions/decisions/residuals are not raw transcript]'];
   for (const item of items) {
-    lines.push(`- [沉淀结论（非原文）] ${serializeUntrustedLaneText(item.text)}`);
+    lines.push(`- ${serializeUntrustedLaneText(item.text)}`);
     const keys: string[] = [];
     if (item.anchorEvent) keys.push('anchorEvent=' + serializeUntrustedMemory(item.anchorEvent, 160));
     if (item.whyMatched) keys.push(serializeUntrustedMemory(item.whyMatched, 400));

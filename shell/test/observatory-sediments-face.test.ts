@@ -59,11 +59,25 @@ describe('observatory sediments face integration', () => {
       const scriptResponse = await fetch(`${face.baseUrl}/observatory/sediments.js`);
       expect(scriptResponse.status).toBe(200);
       expect(scriptResponse.headers.get('content-type')).toContain('javascript');
-      expect(await scriptResponse.text()).toContain('/observatory/sediments');
+      const scriptSource = await scriptResponse.text();
+      expect(scriptSource).toContain('/observatory/sediments');
+      expect(scriptSource).toContain('window.__cogmemObservatoryI18n');
+      expect(scriptSource).toContain("document.addEventListener('observatory-language'");
+      expect(scriptSource).toContain("new URLSearchParams(location.search).get('project')");
+      expect(scriptSource).toContain("qs.set('projectId', state.project)");
+      expect(scriptSource).toContain('state.layer = lsel.value');
+      expect(scriptSource).toContain('state.status = ssel.value');
 
       const appResponse = await fetch(`${face.baseUrl}/observatory/app.js`);
       expect(appResponse.status).toBe(200);
       const appSource = await appResponse.text();
+      const viewMetaStart = appSource.indexOf('const VIEW_META = {');
+      const viewMetaEnd = appSource.indexOf('\n};', viewMetaStart);
+      expect(viewMetaStart).toBeGreaterThan(-1);
+      expect(viewMetaEnd).toBeGreaterThan(viewMetaStart);
+      expect(appSource.slice(viewMetaStart, viewMetaEnd)).toMatch(/sediments:\s*\[\s*'view_sediments'\s*,\s*'viewNote_sediments'\s*,\s*'memory'\s*\]/u);
+      expect(appSource).toContain('window.__cogmemObservatoryI18n =');
+      expect(appSource).toContain("new CustomEvent('observatory-language'");
       const dictionary = (language: 'zh' | 'ja' | 'en') => {
         const start = appSource.indexOf(`  ${language}: {`);
         const end = appSource.indexOf('\n  },', start);
@@ -71,9 +85,16 @@ describe('observatory sediments face integration', () => {
         expect(end).toBeGreaterThan(start);
         return appSource.slice(start, end);
       };
-      expect(/slot_sediments:\s*'([^']+)'/u.exec(dictionary('zh'))?.[1]).toBe('沉淀');
-      expect(/slot_sediments:\s*'([^']+)'/u.exec(dictionary('ja'))?.[1]).toBe('沈殿');
-      expect(/slot_sediments:\s*'([^']+)'/u.exec(dictionary('en'))?.[1]).toBe('Conclusions');
+      const valueOf = (dict: string, key: string) => new RegExp(`${key}:\\s*'([^']+)'`, 'u').exec(dict)?.[1];
+      expect(valueOf(dictionary('zh'), 'slot_sediments')).toBe('沉淀');
+      expect(valueOf(dictionary('ja'), 'slot_sediments')).toBe('沈殿');
+      expect(valueOf(dictionary('en'), 'slot_sediments')).toBe('Conclusions');
+      const requiredKeys = ['view_sediments', 'viewNote_sediments', 'sed_loading', 'sed_layer', 'sed_status', 'sed_refresh', 'sed_all', 'sed_all_layers', 'sed_all_statuses', 'sed_layer_global', 'sed_layer_node', 'sed_layer_topic', 'sed_kind_conclusion', 'sed_kind_decision', 'sed_kind_residual', 'sed_status_active', 'sed_status_dirty', 'sed_status_superseded', 'sed_status_rejected', 'sed_dirty_reason', 'sed_superseded_by', 'sed_anchors', 'sed_empty'];
+      const referencedKeys = new Set([...scriptSource.matchAll(/'([a-z]+_[a-z_]+)'/gu)].map((match) => match[1]).filter((key) => key.startsWith('sed_')));
+      for (const key of [...requiredKeys, ...referencedKeys]) {
+        for (const language of ['zh', 'ja', 'en'] as const) expect(valueOf(dictionary(language), key), `${language}.${key}`).toBeTruthy();
+      }
+      expect([...referencedKeys].filter((key) => requiredKeys.includes(key)).length).toBeGreaterThanOrEqual(10);
     } finally {
       face.stop();
       kernel.close();

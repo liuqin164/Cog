@@ -19,12 +19,47 @@ describe('KernelAgentMemoryBackend sediments lane', () => {
       kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '旧'.repeat(10), confidence: 0.9, status: 'superseded', anchors: [{ eventId: 'evt-gs', at: 5000 }], updatedAt: 600 });
       const items = backend.sediments({ projectId: 'p1' });
       expect(items.map((item) => item.id)).toEqual([g1.sedimentId, g2.sedimentId]);
-      expect(items.reduce((sum, item) => sum + sessionTokens(item.text.replace('[沉淀结论（非原文）] ', '')), 0)).toBeLessThanOrEqual(300);
+      expect(items.reduce((sum, item) => sum + sessionTokens(item.text), 0)).toBeLessThanOrEqual(300);
       expect(items[0]?.text).toBe(`[沉淀结论（非原文）] ${g1.text}`);
       expect(items[0]?.sourceRefs).toEqual(['evt-g1']);
       expect(items[0]?.anchorEvent).toBe('evt-g1');
       expect(items[0]?.sourceLocator).toBe('read mem:evt-g1');
       expect(items[0]?.whyMatched).toBe('anchors=evt-g1@1000');
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('global cap skips a large first item and still recalls a small later item within budget', () => {
+    const dir = makeTempDir('sediment-lane-global-skip-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel);
+      kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '大'.repeat(500), confidence: 0.9, anchors: [{ eventId: 'evt-big', at: 1000 }], updatedAt: 300 });
+      const small = kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '小结论', confidence: 0.9, anchors: [{ eventId: 'evt-small', at: 2000 }], updatedAt: 200 });
+      const items = backend.sediments({ projectId: 'p1' });
+      expect(items.map((item) => item.id)).toEqual([small.sedimentId]);
+      expect(items[0]?.text).toBe('[沉淀结论（非原文）] 小结论');
+      expect(items.reduce((sum, item) => sum + sessionTokens(item.text), 0)).toBeLessThanOrEqual(300);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('labels conclusion, decision and residual sediments distinctly without duplicate prefixes', () => {
+    const dir = makeTempDir('sediment-lane-kinds-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel);
+      const conclusion = kernel.sedimentStore.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'kindmatch conclusion', confidence: 0.9, anchors: [{ eventId: 'evt-c', at: 1 }] });
+      const decision = kernel.sedimentStore.insert({ layer: 'node', kind: 'decision', scopeKey: 'p1', projectId: 'p1', text: 'kindmatch decision', confidence: 0.9, anchors: [{ eventId: 'evt-d', at: 2 }] });
+      const residual = kernel.sedimentStore.insert({ layer: 'node', kind: 'residual', scopeKey: 'p1', projectId: 'p1', text: 'kindmatch residual', confidence: 0.9, anchors: [{ eventId: 'evt-r', at: 3 }] });
+      const items = backend.sediments({ projectId: 'p1', query: 'kindmatch', limit: 10 });
+      const byId = new Map(items.map((item) => [item.id, item.text]));
+      expect(byId.get(conclusion.sedimentId)).toBe('[沉淀结论（非原文）] kindmatch conclusion');
+      expect(byId.get(decision.sedimentId)).toBe('[沉淀决策（非原文）] kindmatch decision');
+      expect(byId.get(residual.sedimentId)).toBe('[沉淀残留（非原文）] kindmatch residual');
+      for (const text of byId.values()) expect(text.split('] ').length - 1).toBe(1);
     } finally {
       kernel.close();
     }

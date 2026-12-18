@@ -2239,6 +2239,7 @@ const VIEW_META = {
   life: ['view_life', 'viewNote_life', 'memory'],
   emotion: ['view_emotion', 'viewNote_emotion', 'memory'],
   profile: ['view_profile', 'viewNote_profile', 'memory'],
+  sediments: ['view_sediments', 'viewNote_sediments', 'memory'],
 };
 function renderViewMeta(view) {
   const meta = VIEW_META[view];
@@ -2516,6 +2517,8 @@ const I18N = {
     view_channels: '渠道', viewNote_channels: '连接、配对与断开同伴的对话渠道', view_health: '健康', viewNote_health: '自检、最近做梦、预算与异常',
     view_search: '记忆搜索', viewNote_search: '只读全文检索；使用现有账本搜索，不新建索引', view_life: '生活清单', viewNote_life: '只读：日记、清单执行与候选去向',
     view_emotion: '情绪', viewNote_emotion: '只读：当前情绪、体力与变化历史', view_profile: '画像版本', viewNote_profile: '梦境编译快照历史；手动回滚需写入令牌并确认',
+    view_sediments: '沉淀', viewNote_sediments: '沉淀层的结论、决策与残留；可按层和状态筛选并查看来源锚点',
+    sed_loading: '加载中...', sed_layer: '层', sed_status: '状态', sed_refresh: '刷新', sed_all: '全部', sed_all_layers: '全部层', sed_all_statuses: '全部状态', sed_layer_global: '全局', sed_layer_node: '项目节点', sed_layer_topic: '主题', sed_kind_conclusion: '结论', sed_kind_decision: '决策', sed_kind_residual: '残留', sed_status_active: '生效', sed_status_dirty: '待确认', sed_status_superseded: '已取代', sed_status_rejected: '已拒绝', sed_dirty_reason: '脏原因', sed_superseded_by: '被取代于', sed_anchors: '锚点', sed_empty: '无沉淀数据',
     goalDefaultCriteria: '主人确认完成', mapCardHint: '点一颗星，看它的原文与出处', mapSummary: '{n} 个节点，按六类角色着色；拖拽旋转，滚轮缩放。',
     miniTag: '{n} 条 · 6 类', scopeAllShort: '全部', showRole: '显示{role}', dimRole: '只暗下{role}',
     brand: '星海', demoLabel: 'demo · 虚构', generated: '生成', mobileCap: '移动端 L1 只画最活跃的 {limit} 个（省略 {omitted}）', snapshotCap: '快照上限 {limit}', mode2d: '2D 降级',
@@ -2543,6 +2546,8 @@ const I18N = {
     view_channels: 'チャネル', viewNote_channels: '相棒の会話チャネルの接続・ペアリング・切断', view_health: '健全性', viewNote_health: '自己診断、最近の夢、予算と異常',
     view_search: '記憶検索', viewNote_search: '読み取り専用の全文検索；既存の台帳検索を使い、新しい索引は作りません', view_life: '暮らし一覧', viewNote_life: '読み取り専用：日記、チェック実行、候補の行方',
     view_emotion: '気分', viewNote_emotion: '読み取り専用：現在の気分・体力・変化の履歴', view_profile: 'プロフィール版', viewNote_profile: '夢のコンパイル履歴；手動ロールバックは書き込みトークンと確認が必要',
+    view_sediments: '沈殿', viewNote_sediments: '沈殿層の結論・決定・残留；層と状態で絞り込み、出典アンカーを確認できます',
+    sed_loading: '読み込み中...', sed_layer: '層', sed_status: '状態', sed_refresh: '更新', sed_all: 'すべて', sed_all_layers: 'すべての層', sed_all_statuses: 'すべての状態', sed_layer_global: 'グローバル', sed_layer_node: 'プロジェクトノード', sed_layer_topic: 'トピック', sed_kind_conclusion: '結論', sed_kind_decision: '決定', sed_kind_residual: '残留', sed_status_active: '有効', sed_status_dirty: '要確認', sed_status_superseded: '置換済み', sed_status_rejected: '拒否済み', sed_dirty_reason: 'ダーティ理由', sed_superseded_by: '置換先', sed_anchors: 'アンカー', sed_empty: '沈殿データはありません',
     goalDefaultCriteria: '本人の確認完了', mapCardHint: '星を押すと原文と出典を表示', mapSummary: '{n} ノード、六類の役割で色分け；ドラッグで回転、ホイールで拡大縮小。',
     miniTag: '{n} 件 · 6種', scopeAllShort: 'すべて', showRole: '{role}を表示', dimRole: '{role}だけ暗くする',
     brand: '星海', demoLabel: 'デモ · 架空', generated: '生成', mobileCap: 'モバイル L1 は最も活発な {limit} 件のみ（{omitted} 件省略）', snapshotCap: 'スナップショット上限 {limit}', mode2d: '2D フォールバック',
@@ -2570,6 +2575,8 @@ const I18N = {
     view_channels: 'Channels', viewNote_channels: 'Connect, pair and disconnect companion channels', view_health: 'Health', viewNote_health: 'Self-checks, recent dreams, budget and incidents',
     view_search: 'Memory search', viewNote_search: 'Read-only full-text search over the existing ledger; no new index', view_life: 'Life log', viewNote_life: 'Read-only: diary, checklist runs and candidate outcomes',
     view_emotion: 'Emotion', viewNote_emotion: 'Read-only: current mood, energy and change history', view_profile: 'Profile versions', viewNote_profile: 'Dream compile snapshots; manual rollback needs a write token and confirmation',
+    view_sediments: 'Sediments', viewNote_sediments: 'Sediment conclusions, decisions and residuals, filterable by layer and status with source anchors',
+    sed_loading: 'Loading...', sed_layer: 'Layer', sed_status: 'Status', sed_refresh: 'Refresh', sed_all: 'All', sed_all_layers: 'All layers', sed_all_statuses: 'All statuses', sed_layer_global: 'Global', sed_layer_node: 'Project node', sed_layer_topic: 'Topic', sed_kind_conclusion: 'Conclusion', sed_kind_decision: 'Decision', sed_kind_residual: 'Residual', sed_status_active: 'active', sed_status_dirty: 'dirty', sed_status_superseded: 'superseded', sed_status_rejected: 'rejected', sed_dirty_reason: 'dirtyReason', sed_superseded_by: 'supersededBy', sed_anchors: 'anchors', sed_empty: 'No sediments',
     goalDefaultCriteria: 'Owner confirmation', mapCardHint: 'Select a star to see its text and origin', mapSummary: '{n} nodes coloured by six roles; drag to rotate, scroll to zoom.',
     miniTag: '{n} nodes · 6 types', scopeAllShort: 'All', showRole: 'Show {role}', dimRole: 'Dim {role}',
     brand: 'Star Map', demoLabel: 'demo · fictional', generated: 'generated', mobileCap: 'Mobile L1 draws only the {limit} most active (omits {omitted})', snapshotCap: 'Snapshot cap {limit}', mode2d: '2D fallback',
@@ -2586,6 +2593,7 @@ const storedLang = localStorage.getItem(LANG_KEY);
 let lang = ['zh', 'ja', 'en'].includes(storedLang) ? storedLang : 'zh';
 if (storedLang !== null && storedLang !== lang) localStorage.setItem(LANG_KEY, lang);
 function t(key) { return (I18N[lang] || I18N.zh)[key] || I18N.zh[key] || key; }
+window.__cogmemObservatoryI18n = { t, get lang() { return lang; } };
 function applyLanguage() {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
   document.title = t('title');

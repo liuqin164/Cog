@@ -87,6 +87,12 @@ export {
   occasionEventText,
   overlapIsOnlySmallTalk,
 } from './AgentRecallText.js';
+const SEDIMENT_PREFIX: Record<string, string> = {
+  conclusion: '[沉淀结论（非原文）] ',
+  decision: '[沉淀决策（非原文）] ',
+  residual: '[沉淀残留（非原文）] ',
+};
+
 export class KernelAgentMemoryBackend {
   private readonly binding?: ChannelBinding;
   private readonly agentId?: string;
@@ -298,8 +304,9 @@ export class KernelAgentMemoryBackend {
     let gTokens = 0;
     for (const g of globalRaw) {
       const t = String(g.text ?? '');
-      if (gTokens + sessionTokens(t) > 300) break;
-      global.push(g); gTokens += sessionTokens(t);
+      const tokens = sessionTokens(`${SEDIMENT_PREFIX[String(g.kind)] ?? SEDIMENT_PREFIX.conclusion}${t}`);
+      if (gTokens + tokens > 300) continue;
+      global.push(g); gTokens += tokens;
     }
     const relevant = input.query ? (store.findRelevant(input.query, input.projectId, limit) as any[]) : [];
     const seen = new Set<string>();
@@ -311,7 +318,7 @@ export class KernelAgentMemoryBackend {
       const first = anchors[0];
       out.push({
         id: s.sedimentId,
-        text: `[沉淀结论（非原文）] ${s.text}`,
+        text: `${SEDIMENT_PREFIX[String(s.kind)] ?? SEDIMENT_PREFIX.conclusion}${s.text}`,
         sourceRefs: anchors.map((a: any) => a.eventId),
         ...(first ? { anchorEvent: first.eventId, sourceLocator: `read mem:${first.eventId}`, whyMatched: `anchors=${anchors.map((a:any)=>`${a.eventId}@${a.at}`).join(',')}` } : {}),
       });
