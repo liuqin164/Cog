@@ -188,6 +188,17 @@ export class SedimentStore {
     }
     return n;
   }
+  markDirtyByContent(projectId: string, target: string, reason: string): number {
+    if (target.length < 2) return 0;
+    const rows = this.db.prepare(`SELECT sediment_id, text FROM sediments WHERE status='active' AND project_id=?`).all(projectId) as Array<{ sediment_id: string; text: string }>;
+    let n = 0;
+    for (const row of rows) {
+      if (!row.text.includes(target)) continue;
+      this.markDirty(row.sediment_id, reason);
+      n++;
+    }
+    return n;
+  }
   listAll(input?: { projectId?: string; layer?: string; status?: string; scope?: string; limit?: number }): SedimentRecord[] {
     const params: any[] = [];
     let sql = `SELECT * FROM sediments WHERE 1=1`;

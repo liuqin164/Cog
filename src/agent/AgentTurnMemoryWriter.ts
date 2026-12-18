@@ -264,8 +264,28 @@ export class AgentTurnMemoryWriter {
   }): AgentTurnMemoryResult {
     const { turn, userEvent, assistantEvents, mode, sourceId, threadId, userText, occurredAt, turnId, memoryExcluded } = input;
     if (memoryExcluded) {
-      try { this.kernel.sedimentStore?.markDirtyByAnchor?.(userEvent.eventId, 'source excluded'); } catch {}
-      for (const ae of assistantEvents) try { this.kernel.sedimentStore?.markDirtyByAnchor?.(ae.eventId, 'source excluded'); } catch {}
+      const reason = 'source excluded';
+      const target = restoreTextFromExcluded(userText);
+      const dirtyEventIds = new Set<string>([userEvent.eventId, ...assistantEvents.map((event) => event.eventId)]);
+      if (target.length >= 2) {
+        try {
+          const prior = this.kernel.eventStore.listRawEventsAfterGlobalSeq({ projectId: turn.projectId, afterGlobalSeq: -1, limit: 5000 });
+          for (const event of prior) {
+            if (eventMemoryExcluded(event)) continue;
+            const text = String((event.payload as { text?: string } | undefined)?.text ?? '');
+            if (!text.includes(target)) continue;
+            this.kernel.eventStore.setMemoryExcluded(event.eventId, true);
+            this.kernel.eventStore.setEventMetadata(event.eventId, { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember_prior' });
+            dirtyEventIds.add(event.eventId);
+          }
+        } catch {}
+      }
+      for (const eventId of dirtyEventIds) {
+        try { this.kernel.sedimentStore?.markDirtyByAnchor?.(eventId, reason); } catch {}
+      }
+      if (target.length >= 2) {
+        try { this.kernel.sedimentStore?.markDirtyByContent?.(turn.projectId, target, reason); } catch {}
+      }
       return { mode: 'raw_archive_only', reason: 'raw_archive_only', compiled: false, rawEventIds: [userEvent, ...assistantEvents].map((event) => event.eventId), ...(turn.turnId ? { turnId: turn.turnId } : {}) };
     }
     try {

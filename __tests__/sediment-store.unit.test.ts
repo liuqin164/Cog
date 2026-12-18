@@ -17,6 +17,20 @@ describe('SedimentStore', () => {
     expect(s.listDirty()).toHaveLength(1);
     db.close();
   });
+  it('markDirtyByContent dirties active matching text with a generic reason', () => {
+    const db = new Database(':memory:');
+    const s = new SedimentStore(db);
+    const target = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'cloud plan owner is zhou', confidence: 0.9, anchors: [{ eventId: 'e1', at: 1 }] });
+    const other = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'unrelated note', confidence: 0.9, anchors: [{ eventId: 'e2', at: 2 }] });
+    const otherProject = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p2', projectId: 'p2', text: 'cloud plan owner is zhou', confidence: 0.9, anchors: [{ eventId: 'e3', at: 3 }] });
+    const reason = 'source excluded';
+    expect(s.markDirtyByContent('p1', 'cloud plan', reason)).toBe(1);
+    expect(s.getById(target.sedimentId)?.status).toBe('dirty');
+    expect(s.getById(target.sedimentId)?.dirtyReason).toBe(reason);
+    expect(s.getById(other.sedimentId)?.status).toBe('active');
+    expect(s.getById(otherProject.sedimentId)?.status).toBe('active');
+    db.close();
+  });
   it('listByScope filters by projectId when provided', () => {
     const db = new Database(':memory:');
     const s = new SedimentStore(db);

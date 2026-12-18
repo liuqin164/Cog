@@ -51,4 +51,38 @@ describe('KernelAgentMemoryBackend sediments lane', () => {
       kernel.close();
     }
   });
+
+  test('exclusion directive marks prior raw events excluded and dirties prior sediments', async () => {
+    const dir = makeTempDir('sediment-lane-exclusion-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel);
+      const projectId = 'p-exclusion';
+      const remember = '云栖计划的负责人是周予安。';
+      const first = await backend.rememberTurnWithResult({ agentId: 'a', projectId, sessionId: 's', userText: remember, assistantText: '收到。', timestamp: 1_700_000_000_000, ingestMode: 'raw_archive_only' });
+      const other = kernel.recordRawEvent({ projectId: 'other', workspaceId: 'other', threadId: 't', sessionId: 's', role: 'user', content: remember, occurredAt: 1_700_000_000_000, sourceId: 'test' });
+      await kernel.sedimentCompiler.run({ projectId, now: 1_700_000_000_100 });
+      const active = kernel.sedimentStore.listAll({ projectId, status: 'active', limit: 100 });
+      expect(active.length).toBeGreaterThan(0);
+      expect(active.some((record) => record.text.includes(remember))).toBe(true);
+      await backend.rememberTurnWithResult({ agentId: 'a', projectId, sessionId: 's', userText: `别记这个：${remember}`, assistantText: '好的。', timestamp: 1_700_000_001_000, ingestMode: 'raw_archive_only' });
+      const oldId = first.rawEventIds[0]!;
+      const oldEvent = kernel.eventStore.getEvent(oldId);
+      const oldMeta = (oldEvent?.payload as { metadata?: { memoryExcluded?: boolean; memoryExclusionReason?: string } } | undefined)?.metadata;
+      expect(oldMeta?.memoryExcluded).toBe(true);
+      expect(oldMeta?.memoryExclusionReason).toBe('owner_dont_remember_prior');
+      const otherEvent = kernel.eventStore.getEvent(other.eventId);
+      expect((otherEvent?.payload as { metadata?: { memoryExcluded?: boolean } } | undefined)?.metadata?.memoryExcluded).not.toBe(true);
+      for (const record of active) {
+        const dirty = kernel.sedimentStore.getById(record.sedimentId);
+        expect(dirty?.status).toBe('dirty');
+        expect(dirty?.dirtyReason).toBeTruthy();
+        expect(dirty?.dirtyReason).not.toContain('云栖计划');
+      }
+      expect(backend.sediments({ projectId, query: '云栖计划' })).toHaveLength(0);
+      expect(backend.sediments({ projectId })).toHaveLength(0);
+    } finally {
+      kernel.close();
+    }
+  });
 });

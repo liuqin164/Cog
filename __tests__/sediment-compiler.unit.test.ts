@@ -176,6 +176,9 @@ describe('SedimentCompiler', () => {
     const allEvents = es.listRawEventsAfterGlobalSeq({ projectId: 'p1', afterGlobalSeq: -1, limit: 10 });
     await c.run({ projectId: 'p1', eventIds: allEvents.map((e) => e.eventId) });
     expect(ss.listAll({ projectId: 'p1', layer: 'topic', status: 'active', limit: 100 }).filter((record) => record.anchors.some((anchor) => anchor.eventId === correctionEvent.eventId)).every((record) => record.text.includes('苏晚晴'))).toBe(true);
+    const nodeAfterCorrection = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion');
+    expect(nodeAfterCorrection?.text).toContain('青禾项目主要是收银系统');
+    expect(nodeAfterCorrection?.text).toContain('苏晚晴');
     for (const snapshot of snapshots) {
       const record = ss.getById(snapshot.id);
       expect(record?.status).toBe('active');
@@ -239,6 +242,71 @@ describe('SedimentCompiler', () => {
     expect(decisionAfter?.anchors.map((anchor) => anchor.eventId)).toEqual([decisionEvent.eventId]);
     expect(ss.listByScope('node', 'p1', { includeDirty: true, kind: 'decision' }).length).toBe(1);
     expect(ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')?.text).toContain('今天天气不错');
+    db.close();
+  });
+  it('does not inherit dirty text or anchors and counts processed dirty records', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const oldEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划由周予安负责' } });
+    await c.run({ projectId: 'p1', eventIds: [oldEvent.eventId] });
+    ss.markDirtyByContent('p1', '云栖计划', 'source excluded');
+    const dirtyBefore = ss.listAll({ projectId: 'p1', status: 'dirty', limit: 100 });
+    expect(dirtyBefore.length).toBeGreaterThanOrEqual(2);
+    const dirtyTopic = dirtyBefore.find((record) => record.layer === 'topic');
+    es.setEventMetadata(oldEvent.eventId, { memoryExcluded: true });
+    const unrelated = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '青禾项目周五演示收银流程' } });
+    const res = await c.run({ projectId: 'p1' });
+    expect(res.processedEvents).toBe(1);
+    expect(res.dirtyMarked).toBe(1);
+    expect(res.superseded).toBe(1);
+    const active = ss.listAll({ projectId: 'p1', status: 'active', limit: 100 });
+    expect(active.length).toBeGreaterThan(0);
+    for (const record of active) {
+      expect(record.text).toContain('青禾项目周五演示收银流程');
+      expect(record.text).not.toContain('周予安');
+      expect(record.anchors.map((anchor) => anchor.eventId)).toEqual([unrelated.eventId]);
+    }
+    expect(ss.getById(dirtyTopic!.sedimentId)?.status).toBe('dirty');
+    const excludedOnly = await c.run({ projectId: 'p1', eventIds: [oldEvent.eventId] });
+    expect(excludedOnly.processedEvents).toBe(0);
+    expect(excludedOnly.created).toBe(0);
+    expect(ss.getById(dirtyTopic!.sedimentId)?.status).toBe('dirty');
+    expect(ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).every((record) => !record.text.includes('周予安'))).toBe(true);
+    db.close();
+  });
+  it('keeps both weather and decision events in one batch and classifies decision kind', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const weather = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '今天天气不是很好' } });
+    const decision = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '我们决定采用 PostgreSQL' } });
+    await c.run({ projectId: 'p1', eventIds: [weather.eventId, decision.eventId] });
+    const active = ss.listByScope('node', 'p1');
+    const decisionRecord = active.find((record) => record.kind === 'decision');
+    const conclusionRecord = active.find((record) => record.kind === 'conclusion');
+    expect(decisionRecord?.text).toContain('PostgreSQL');
+    expect(decisionRecord?.text).not.toContain('天气');
+    expect(decisionRecord?.anchors.map((anchor) => anchor.eventId)).toEqual([decision.eventId]);
+    expect(conclusionRecord?.text).toContain('今天天气不是很好');
+    expect(conclusionRecord?.anchors.map((anchor) => anchor.eventId)).toEqual([weather.eventId]);
+    db.close();
+  });
+  it('does not duplicate active text when the same event is compiled twice', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const event = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '今天天气不错' } });
+    await c.run({ projectId: 'p1', eventIds: [event.eventId] });
+    const first = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')!;
+    await c.run({ projectId: 'p1', eventIds: [event.eventId] });
+    const second = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')!;
+    expect(second.text).toBe(first.text);
+    expect(second.text.split('今天天气不错').length - 1).toBe(1);
+    expect(second.anchors.map((anchor) => anchor.eventId)).toEqual([event.eventId]);
     db.close();
   });
   it('filters excluded and credential events', async () => {
