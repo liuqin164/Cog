@@ -292,7 +292,14 @@ export class KernelAgentMemoryBackend {
     const store = (this.kernel as any).sedimentStore;
     if (!store) return [];
     const limit = input.limit ?? 5;
-    const global = store.listGlobal(input.projectId) as any[];
+    const globalRaw = store.listGlobal(input.projectId) as any[];
+    const global = [];
+    let gTokens = 0;
+    for (const g of globalRaw) {
+      const t = String(g.text ?? '');
+      if (gTokens + Math.ceil(t.length/4) > 300) break;
+      global.push(g); gTokens += Math.ceil(t.length/4);
+    }
     const relevant = input.query ? (store.findRelevant(input.query, input.projectId, limit) as any[]) : [];
     const seen = new Set<string>();
     const out: SessionContextItem[] = [];
@@ -305,7 +312,7 @@ export class KernelAgentMemoryBackend {
         id: s.sedimentId,
         text: `[沉淀结论（非原文）] ${s.text}`,
         sourceRefs: anchors.map((a: any) => a.eventId),
-        ...(first ? { anchorEvent: first.eventId, sourceLocator: `read mem:${first.eventId}` } : {}),
+        ...(first ? { anchorEvent: first.eventId, sourceLocator: `read mem:${first.eventId}`, whyMatched: `anchors=${anchors.map((a:any)=>`${a.eventId}@${a.at}`).join(',')}` } : {}),
       });
     }
     return out.slice(0, 20);

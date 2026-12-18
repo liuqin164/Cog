@@ -23,6 +23,7 @@ export interface SessionContextPluginConfig {
   onAssemblyFailure?: (message: string) => void;
   onAssemblySuccess?: () => void;
   recallLimit?: number | (() => number);
+  sedimentEnabled?: boolean | (() => boolean);
   candidateBudget?: () => number;
   excludedRecallEventIds?: (query?: string) => readonly string[];
   dataDir?: string;
@@ -36,7 +37,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
       const backend = ctx.getService<KernelAgentMemoryBackend>('memory');
       let pendingBlock = '';
       let turn:
-        | { runId?: string; seq: number; query?: string; recent: string[]; recall: SessionContextItem[]; toolNames: string[]; assembly: SessionContextAssembly; pendingBlock: string; stablePrompt: string }
+        | { runId?: string; seq: number; query?: string; recent: string[]; recall: SessionContextItem[]; sediment: SessionContextItem[]; toolNames: string[]; assembly: SessionContextAssembly; pendingBlock: string; stablePrompt: string }
         | undefined;
       const assemble = (recall: SessionContextItem[], recent: string[], runId?: string, cachedDigest?: SessionContextAssembly['digest'], query?: string, toolNames?: readonly string[], toolTokens = 0, model?: string, sediment: SessionContextItem[] = []): SessionContextAssembly => {
         const factor = config.calibrationFactor?.(model) ?? 1;
@@ -89,9 +90,10 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
         try {
           if (busCtx?.runId && turn && turn.runId === busCtx.runId && turn.query === query && turn.seq === seq) {
             if (turn.recent.join('\n') !== recent.join('\n') || turn.toolNames.join(',') !== toolNames.join(',')) {
-              const assembly = assemble(turn.recall, recent, busCtx?.runId, turn.assembly.digest, query, toolNames, toolTokens, model);
+              const assembly = assemble(turn.recall, recent, busCtx?.runId, turn.assembly.digest, query, toolNames, toolTokens, model, turn.sediment);
               turn.assembly = assembly;
               turn.recent = recent;
+              turn.sediment = turn.sediment;
               turn.toolNames = toolNames;
               turn.stablePrompt = accept(assembly);
               turn.pendingBlock = pendingBlock;
@@ -121,11 +123,12 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
                 .filter((item) => { const pulse2 = item.pulseTrace?.some((entry) => entry.pulse === 2) === true; const text = item.text.replace(/\s+/gu, ' ').trim(); if (!pulse2 || text.length < 8) return true; return !stableLaneLines.some((line) => { const idx = line.indexOf(text); if (idx < 0) return false; const before = idx === 0 ? '' : line[idx - 1]!; const after = idx + text.length >= line.length ? '' : line[idx + text.length]!; return !/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after); }); })
                 .map((item) => toContextItem(item, config.dataDir))
             : [];
-          const sediment = (backend as any).sediments ? (backend as any).sediments({ projectId: config.projectId, query, limit: typeof config.recallLimit === 'function' ? config.recallLimit() : config.recallLimit ?? 3 }) : [];
+          const sedEnabled = typeof config.sedimentEnabled === 'function' ? config.sedimentEnabled() : (config.sedimentEnabled ?? true);
+          const sediment = sedEnabled && (backend as any).sediments ? (backend as any).sediments({ projectId: config.projectId, query, limit: typeof config.recallLimit === 'function' ? config.recallLimit() : config.recallLimit ?? 3 }) : [];
           const assembly = assemble(recall, recent, busCtx?.runId, undefined, query, toolNames, toolTokens, model, sediment);
           const stablePrompt = accept(assembly);
           turn = busCtx?.runId
-            ? { runId: busCtx.runId, seq, query, recent, recall, toolNames, assembly, pendingBlock, stablePrompt }
+            ? { runId: busCtx.runId, seq, query, recent, recall, sediment, toolNames, assembly, pendingBlock, stablePrompt }
             : undefined;
           return {
             ...request,
