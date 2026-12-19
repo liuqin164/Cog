@@ -105,6 +105,24 @@ describe('SedimentCompiler', () => {
     expect(superseded?.anchors.map((anchor) => anchor.eventId)).toHaveLength(1);
     db.close();
   });
+  it('archives stale sediments overnight and rebuilds them from the ledger on recompile', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const event = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '青禾项目周五演示收银流程' } });
+    const day = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const stale = ss.insert({ layer: 'topic', kind: 'conclusion', scopeKey: '旧话题', projectId: 'p1', text: '旧话题结论', confidence: 0.8, anchors: [{ eventId: event.eventId, at: 1 }], createdAt: now - 40 * day });
+    await c.run({ projectId: 'p1', eventIds: [event.eventId], now });
+    expect(ss.getById(stale.sedimentId)).toMatchObject({ status: 'archived', tier: 'archive', text: '旧话题结论' });
+    const rebuilt = await c.run({ projectId: 'p1', eventIds: [event.eventId], now: now + 1 });
+    expect(rebuilt.created).toBeGreaterThan(0);
+    const restored = ss.listByScope('node', 'p1').find((record) => record.text.includes('青禾项目周五演示收银流程'));
+    expect(restored?.status).toBe('active');
+    expect(restored?.anchors.map((anchor) => anchor.eventId)).toContain(event.eventId);
+    db.close();
+  });
   it('correction batch drops stale facts from active conclusions and old topics', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);

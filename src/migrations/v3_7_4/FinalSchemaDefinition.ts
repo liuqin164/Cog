@@ -961,9 +961,11 @@ export const FINAL_TABLES: readonly FinalSchemaObject[] = [
         text TEXT NOT NULL,
         confidence REAL NOT NULL,
         status TEXT NOT NULL,
+        tier TEXT NOT NULL DEFAULT 'hot',
         anchors_json TEXT NOT NULL,
         superseded_by TEXT,
         dirty_reason TEXT,
+        last_recalled_at INTEGER,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       )` },

@@ -110,6 +110,18 @@ const CURATOR_EPISODE_CHAR_BUDGET = 24000;
 const CURATOR_MIN_EVENT_CHARS = 200;
 export class DreamCuratorWorker {
   constructor(private readonly deps: DreamCuratorWorkerDeps) {}
+  private async compileSediments(projectId: string | undefined, now: number, eventIds: string[]): Promise<void> {
+    if (!this.deps.runSedimentCompilation || !projectId) return;
+    try {
+      await this.deps.runSedimentCompilation({ projectId, now, eventIds });
+    } catch (error) {
+      this.deps.pipelineMetrics?.recordNonFatal('sediment_compilation_failed', {
+        projectId,
+        message: error instanceof Error ? error.message : String(error),
+        details: { eventCount: eventIds.length },
+      });
+    }
+  }
   async run(options: DreamCuratorRunOptions = {}): Promise<DreamCuratorRunResult> {
     const before = this.deps.dreamLedgerStore.getStatus(options.projectId);
     const explicitEpisodeRun = Array.isArray(options.eventIds);
@@ -130,6 +142,7 @@ export class DreamCuratorWorker {
       const status = !explicitEpisodeRun && options.projectId && fetched.length > 0
         ? this.deps.dreamLedgerStore.markDreamed(options.projectId, Math.max(...fetched.map((event) => event.globalSeq || 0)), now)
         : before;
+      await this.compileSediments(options.projectId, now, []);
       return {
         projectId: options.projectId,
         skipped: true,
@@ -297,21 +310,7 @@ export class DreamCuratorWorker {
         });
       }
     }
-    if (this.deps.runSedimentCompilation && extractionProjectId) {
-      try {
-        await this.deps.runSedimentCompilation({
-          projectId: extractionProjectId,
-          now,
-          eventIds: events.map((event) => event.eventId),
-        });
-      } catch (error) {
-        this.deps.pipelineMetrics?.recordNonFatal('sediment_compilation_failed', {
-          projectId: extractionProjectId,
-          message: error instanceof Error ? error.message : String(error),
-          details: { eventCount: events.length },
-        });
-      }
-    }
+    await this.compileSediments(extractionProjectId, now, events.map((event) => event.eventId));
     return {
       runId: run.runId,
       projectId: options.projectId,

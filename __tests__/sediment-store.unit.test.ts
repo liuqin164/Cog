@@ -45,6 +45,27 @@ describe('SedimentStore', () => {
     expect(s.getById(otherProject.sedimentId)?.status).toBe('active');
     db.close();
   });
+  it('decays unrecoled sediments into warm and archive tiers and drops archived rows from recall', () => {
+    const db = new Database(':memory:');
+    const s = new SedimentStore(db);
+    const now = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    const fresh = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'fresh note', confidence: 0.9, anchors: [{ eventId: 'e1', at: 1 }], createdAt: now - 2 * day });
+    const warm = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'warm note', confidence: 0.9, anchors: [{ eventId: 'e2', at: 2 }], createdAt: now - 10 * day });
+    const stale = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'stale note', confidence: 0.9, anchors: [{ eventId: 'e3', at: 3 }], createdAt: now - 40 * day });
+    const recalled = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'recalled note', confidence: 0.9, anchors: [{ eventId: 'e4', at: 4 }], createdAt: now - 40 * day });
+    expect(s.findRelevant('recalled', 'p1', 5).map((record) => record.sedimentId)).toEqual([recalled.sedimentId]);
+    expect(s.decay(now)).toEqual({ hot: 2, warm: 1, archived: 1 });
+    expect(s.getById(fresh.sedimentId)?.tier).toBe('hot');
+    expect(s.getById(warm.sedimentId)?.tier).toBe('warm');
+    expect(s.getById(stale.sedimentId)).toMatchObject({ tier: 'archive', status: 'archived', text: 'stale note', anchors: [{ eventId: 'e3', at: 3 }] });
+    expect(s.getById(recalled.sedimentId)?.status).toBe('active');
+    expect(s.findRelevant('stale', 'p1', 5)).toHaveLength(0);
+    const activeIds = s.listByScope('node', 'p1').map((record) => record.sedimentId);
+    expect(activeIds).toHaveLength(3);
+    expect(activeIds).not.toContain(stale.sedimentId);
+    db.close();
+  });
   it('listByScope filters by projectId when provided', () => {
     const db = new Database(':memory:');
     const s = new SedimentStore(db);

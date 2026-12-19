@@ -62,6 +62,7 @@ export class SedimentCompiler {
     };
     if (events.length === 0) {
       rejectDanglingDirty();
+      this.sedimentStore.decay(now);
       return { projectId, processedEvents: 0, created, superseded, dirtyMarked };
     }
     const textOf = (e: MemoryEvent) => redactSecretText(eventTextForMemory(e)).text.trim();
@@ -223,6 +224,7 @@ export class SedimentCompiler {
       created++;
     }
     rejectDanglingDirty();
+    this.sedimentStore.decay(now);
     return { projectId, processedEvents: events.length, created, superseded, dirtyMarked };
   }
 }

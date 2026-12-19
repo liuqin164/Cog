@@ -4,7 +4,10 @@ import { registerDerivation } from '../governance/DerivationLedger.js';
 
 export type SedimentLayer = 'global' | 'node' | 'topic';
 export type SedimentKind = 'conclusion' | 'decision' | 'residual';
-export type SedimentStatus = 'active' | 'superseded' | 'dirty' | 'rejected';
+export type SedimentStatus = 'active' | 'superseded' | 'dirty' | 'rejected' | 'archived';
+export type SedimentTier = 'hot' | 'warm' | 'archive';
+const WARM_MS = 7 * 24 * 60 * 60 * 1000;
+const ARCHIVE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface SedimentAnchor {
   eventId: string;
@@ -20,9 +23,11 @@ export interface SedimentRecord {
   text: string;
   confidence: number;
   status: SedimentStatus;
+  tier: SedimentTier;
   anchors: SedimentAnchor[];
   supersededBySedimentId?: string;
   dirtyReason?: string;
+  lastRecalledAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -50,9 +55,11 @@ type SedimentRow = {
   text: string;
   confidence: number;
   status: SedimentStatus;
+  tier: SedimentTier;
   anchors_json: string;
   superseded_by: string | null;
   dirty_reason: string | null;
+  last_recalled_at: number | null;
   created_at: number;
   updated_at: number;
 };
@@ -75,9 +82,11 @@ export class SedimentStore {
         text TEXT NOT NULL,
         confidence REAL NOT NULL,
         status TEXT NOT NULL,
+        tier TEXT NOT NULL DEFAULT 'hot',
         anchors_json TEXT NOT NULL,
         superseded_by TEXT,
         dirty_reason TEXT,
+        last_recalled_at INTEGER,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
@@ -95,6 +104,13 @@ export class SedimentStore {
         INSERT INTO sediments_fts(rowid, text) VALUES (new.rowid, new.text);
       END;
     `);
+    this.ensureColumn('tier', `TEXT NOT NULL DEFAULT 'hot'`);
+    this.ensureColumn('last_recalled_at', 'INTEGER');
+  }
+  private ensureColumn(column: string, definition: string): void {
+    const columns = this.db.prepare(`PRAGMA table_info(sediments)`).all() as Array<{ name: string }>;
+    if (columns.some((item) => item.name === column)) return;
+    this.db.exec(`ALTER TABLE sediments ADD COLUMN ${column} ${definition}`);
   }
   insert(input: SedimentInput): SedimentRecord {
     const now = Date.now();
@@ -107,6 +123,7 @@ export class SedimentStore {
       text: input.text,
       confidence: input.confidence,
       status: input.status ?? 'active',
+      tier: 'hot',
       anchors: input.anchors,
       createdAt: input.createdAt ?? now,
       updatedAt: input.updatedAt ?? now,
@@ -136,7 +153,9 @@ export class SedimentStore {
     let sql = `SELECT * FROM sediments WHERE layer='global' AND status='active'`;
     if (projectId) { sql += ` AND (project_id IS NULL OR project_id=?)`; params.push(projectId); }
     sql += ` ORDER BY updated_at DESC`;
-    return (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
+    const records = (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
+    this.touchRecalled(records.map((record) => record.sedimentId));
+    return records;
   }
   findRelevant(query: string, projectId?: string, limit: number = 5): SedimentRecord[] {
     const trimmed = query.trim();
@@ -158,19 +177,41 @@ export class SedimentStore {
       for (const run of trimmed.match(/[\u4e00-\u9fff]{2,}/g) ?? []) {
         for (let i = 0; i + 1 < run.length; i += 1) grams.add(run.slice(i, i + 2));
       }
-      return rows.map((r) => {
+      const found = rows.map((r) => {
         const lower = r.text.toLowerCase();
         const direct = toks.filter((t) => lower.includes(t)).length;
         const overlap = [...grams].filter((g) => lower.includes(g)).length;
         return { r, score: direct * 10 + overlap };
       }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map((x) => this.mapRow(x.r));
+      this.touchRecalled(found.map((record) => record.sedimentId));
+      return found;
     };
     try {
       const rows = (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
-      return rows.length > 0 ? rows : fallback();
+      if (rows.length > 0) { this.touchRecalled(rows.map((record) => record.sedimentId)); return rows; }
+      return fallback();
     } catch {
       return fallback();
     }
+  }
+  private touchRecalled(ids: string[]): void {
+    if (ids.length === 0) return;
+    const now = Date.now();
+    const update = this.db.prepare(`UPDATE sediments SET last_recalled_at=? WHERE sediment_id=? AND status='active'`);
+    for (const id of ids) update.run(now, id);
+  }
+  decay(now: number = Date.now()): { hot: number; warm: number; archived: number } {
+    const rows = this.db.prepare(`SELECT sediment_id, tier, created_at, last_recalled_at FROM sediments WHERE status='active'`).all() as Array<{ sediment_id: string; tier: SedimentTier; created_at: number; last_recalled_at: number | null }>;
+    const counts = { hot: 0, warm: 0, archived: 0 };
+    const update = this.db.prepare(`UPDATE sediments SET tier=?, status=? WHERE sediment_id=?`);
+    for (const row of rows) {
+      const age = Math.max(0, now - (row.last_recalled_at ?? row.created_at));
+      const tier: SedimentTier = age >= ARCHIVE_MS ? 'archive' : age >= WARM_MS ? 'warm' : 'hot';
+      counts[tier === 'archive' ? 'archived' : tier] += 1;
+      if (tier === row.tier && tier !== 'archive') continue;
+      update.run(tier, tier === 'archive' ? 'archived' : 'active', row.sediment_id);
+    }
+    return counts;
   }
   supersede(id: string, byId?: string): SedimentRecord | null {
     this.db.prepare(`UPDATE sediments SET status='superseded', confidence=MIN(confidence, 0.3), superseded_by=COALESCE(?,superseded_by), updated_at=? WHERE sediment_id=?`).run(byId ?? null, Date.now(), id);
@@ -242,9 +283,11 @@ export class SedimentStore {
       text: row.text,
       confidence: row.confidence,
       status: row.status,
+      tier: row.tier ?? 'hot',
       anchors,
       supersededBySedimentId: row.superseded_by ?? undefined,
       dirtyReason: row.dirty_reason ?? undefined,
+      lastRecalledAt: row.last_recalled_at ?? undefined,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

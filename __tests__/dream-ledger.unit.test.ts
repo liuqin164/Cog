@@ -56,6 +56,20 @@ test('dream ledger markDreamed advances coverage without deleting raw events', a
   kernel.close();
 });
 
+test('quiet dream night still decays stale sediments', async () => {
+  const dir = makeTempDir('cogmem-dream-sediment-decay-');
+  const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.db'), vectorBackend: 'sqlite-vec' });
+  try {
+    const projectId = 'decay';
+    const stale = kernel.sedimentStore.insert({ layer: 'topic', kind: 'conclusion', scopeKey: 'stale-topic', projectId, text: '旧结论', confidence: 0.8, anchors: [{ eventId: 'evt-old', at: 1 }], createdAt: Date.now() - 40 * 24 * 60 * 60 * 1000 });
+    const result = await kernel.runDreamCurator({ projectId });
+    expect(result.skipped).toBe(true);
+    expect(kernel.sedimentStore.getById(stale.sedimentId)).toMatchObject({ status: 'archived', tier: 'archive', text: '旧结论' });
+  } finally {
+    kernel.close();
+  }
+});
+
 test('dream curator compiles raw backlog into governed candidates without hot vectors', async () => {
   const dir = makeTempDir('cogmem-dream-curator-');
   const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.db'), vectorBackend: 'sqlite-vec' });
