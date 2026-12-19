@@ -343,7 +343,14 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       const status = host.petStatus?.();
       if (!status) return { text: '本进程没有接上宠物模式。', receipt: true };
       if (status.mode === 'robot') return { text: '机器人模式（宠物状态冻结保留）：精力拉满，没有饥饿、疲劳和作息限制；用 /pet on 开启宠物模式。', receipt: true, data: { pet: status } };
-      const date = (at?: number): string => at === undefined ? '无' : (host.localTime?.(at) ?? new Date(at).toISOString()).slice(0, 10);
+      const date = (at?: number): string => {
+        if (at === undefined || !Number.isFinite(at) || Math.abs(at) > 8.64e15) return '无';
+        try {
+          return (host.localTime?.(at) ?? new Date(at).toISOString()).slice(0, 10);
+        } catch {
+          return '无';
+        }
+      };
       const rhythm = status.sleeping ? (status.sleepReason === 'night' ? '睡眠中（夜间）' : '睡眠中（疲惫）') : '清醒';
       return {
         text: [`宠物模式：精力 ${status.energy}/100 · 饱食 ${status.satiety}/100 · 亲近 ${status.closeness}/100`, `作息：${rhythm}`, `最近喂食：${date(status.lastFedAt)}；最近送礼：${date(status.lastGiftAt)}`, '用 /pet feed、/pet gift 互动，/pet off 切回机器人模式。'].join('\n'),

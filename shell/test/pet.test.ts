@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PetStore, readPetMode, type PetSnapshot } from '../src/pet.ts';
 import { ProactivityFilter } from '../src/proactivity.ts';
@@ -71,6 +71,48 @@ describe('pet state machine', () => {
     expect(readPetMode(dir)).toBe(true);
     expect(pet.status(NOON + 20 * HOUR)).toMatchObject({ energy: beforeOff.energy, satiety: beforeOff.satiety, closeness: beforeOff.closeness });
     expect(pet.status(NOON + 21 * HOUR)).toMatchObject({ energy: beforeOff.energy - 5, closeness: beforeOff.closeness });
+  });
+
+  test('corrupt timestamps fall back instead of breaking the prompt lane', () => {
+    const dir = makeTempDir('pet-corrupt-');
+    writeFileSync(join(dir, 'pet.json'), JSON.stringify({ enabled: true, energy: 80, satiety: 40, closeness: 60, updatedAt: 1e300, lastInteractionAt: -1e300, events: [{ kind: 'feed', at: 1e300 }, { kind: 'gift', at: -1e300 }] }));
+    const pet = new PetStore({ dataDir: dir, timeZone: 'UTC', enabled: () => true });
+    const status = pet.status(NOON);
+    expect(status).toMatchObject({ mode: 'pet', energy: 80, satiety: 40, closeness: 60 });
+    expect(status.lastFedAt).toBeUndefined();
+    expect(status.lastGiftAt).toBeUndefined();
+    expect(() => pet.line(NOON)).not.toThrow();
+    expect(pet.line(NOON)).toContain('last_fed: none');
+    expect(() => pet.line(1e300)).not.toThrow();
+    expect(pet.line(1e300)).not.toContain('Invalid');
+  });
+
+  test('persisted state is tightened to 0600 even when the file already exists', () => {
+    const dir = makeTempDir('pet-mode-');
+    writeFileSync(join(dir, 'pet.json'), JSON.stringify({ enabled: false, energy: 70, satiety: 70, closeness: 50, updatedAt: NOON, lastInteractionAt: NOON, events: [] }), { mode: 0o644 });
+    const pet = new PetStore({ dataDir: dir, timeZone: 'UTC', enabled: () => true });
+    expect(pet.setEnabled(true, NOON)).toBe(true);
+    expect(statSync(join(dir, 'pet.json')).mode & 0o777).toBe(0o600);
+  });
+
+  test('a repeated on keeps the last interaction, only off to on starts the grace window', () => {
+    const dir = makeTempDir('pet-repeat-');
+    const pet = new PetStore({ dataDir: dir, timeZone: 'UTC', enabled: () => true });
+    pet.record('feed', NOON);
+    expect(pet.setEnabled(true, NOON + 10 * HOUR)).toBe(true);
+    const repeated = JSON.parse(readFileSync(join(dir, 'pet.json'), 'utf8')) as { lastInteractionAt: number };
+    expect(repeated.lastInteractionAt).toBe(NOON);
+    pet.setEnabled(false, NOON + 30 * HOUR);
+    pet.setEnabled(true, NOON + 30 * HOUR);
+    const resumed = JSON.parse(readFileSync(join(dir, 'pet.json'), 'utf8')) as { lastInteractionAt: number };
+    expect(resumed.lastInteractionAt).toBe(NOON + 30 * HOUR);
+  });
+
+  test('setEnabled reports a failed write', () => {
+    const dir = makeTempDir('pet-fail-');
+    mkdirSync(join(dir, 'pet.json'));
+    const pet = new PetStore({ dataDir: dir, timeZone: 'UTC', enabled: () => true });
+    expect(pet.setEnabled(true, NOON)).toBe(false);
   });
 
   test('a restart continues from the stored state', () => {
@@ -148,6 +190,22 @@ describe('pet mode in the shell', () => {
       expect(second.pet.status(clock.at)).toMatchObject({ energy: saved.energy, satiety: saved.satiety, closeness: saved.closeness, lastFedAt: saved.lastFedAt });
     } finally {
       await second.stop();
+    }
+  });
+
+  test('a failed pet.json write is reported instead of a false success', async () => {
+    const dir = makeTempDir('pet-shell-fail-');
+    mkdirSync(join(dir, 'data', 'pet.json'), { recursive: true });
+    const shell = makeShell(dir, new ScriptedProvider([{ text: 'ok', toolCalls: [] }]), {}, { now: () => NOON });
+    await shell.start();
+    try {
+      const reply = await shell.runCommand('pet', 'on');
+      expect(reply.text).toContain('宠物模式已开');
+      expect(reply.text).toContain('pet.json 没写成功');
+      const data = reply.data as { persisted: boolean };
+      expect(data.persisted).toBe(false);
+    } finally {
+      await shell.stop();
     }
   });
 

@@ -11,7 +11,6 @@ export const PROPOSABLE_COMMANDS = [
   'commitments',
   'help',
   'continue',
-  'pet',
 ] as const;
 export function isProposableCommand(command: string): boolean {
   return (PROPOSABLE_COMMANDS as readonly string[]).includes(command);

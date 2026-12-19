@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type PetEventKind = 'feed' | 'gift';
@@ -32,6 +32,7 @@ const SLEEP_UNTIL_HOUR = 7;
 const FATIGUE_BELOW = 20;
 const IDLE_BEFORE_CLOSENESS_DECAY = 8 * HOUR;
 const MAX_EVENTS = 50;
+const MAX_TIME = 8.64e15;
 const clamp = (value: number): number => Math.max(0, Math.min(100, Math.round(value)));
 
 export function readPetMode(dataDir: string): boolean {
@@ -92,18 +93,25 @@ export class PetStore {
     this.write(next);
     return this.status(at);
   }
-  setEnabled(enabled: boolean, at: number): void {
+  setEnabled(enabled: boolean, at: number): boolean {
     const raw = this.read(at);
     const state = raw.enabled ? this.evolve(raw, at).state : raw;
-    this.write({ ...state, updatedAt: at, ...(enabled ? { lastInteractionAt: at } : {}) }, enabled);
+    return this.write({ ...state, updatedAt: at, ...(enabled && !raw.enabled ? { lastInteractionAt: at } : {}) }, enabled);
   }
   line(at: number): string {
     if (!this.enabled()) return '';
-    const s = this.status(at);
+    const s = this.status(this.timestamp(at, Date.now()));
     const rhythm = s.sleeping
       ? `sleeping (${s.sleepReason === 'night' ? 'night' : 'tired'}) — keep the wording soft and brief; no proactive pings unless urgent`
       : 'awake — normal tone and proactive sharing';
-    const date = (value?: number): string => value === undefined ? 'none' : new Intl.DateTimeFormat('en-CA', { timeZone: this.timeZone }).format(value);
+    const date = (value?: number): string => {
+      if (value === undefined) return 'none';
+      try {
+        return new Intl.DateTimeFormat('en-CA', { timeZone: this.timeZone }).format(value);
+      } catch {
+        return 'unknown';
+      }
+    };
     return [
       '<pet-state>',
       `energy: ${s.energy}/100 · satiety: ${s.satiety}/100 · closeness: ${s.closeness}/100`,
@@ -163,9 +171,9 @@ export class PetStore {
         energy: this.number(parsed.energy, DEFAULT_ENERGY),
         satiety: this.number(parsed.satiety, DEFAULT_SATIETY),
         closeness: this.number(parsed.closeness, DEFAULT_CLOSENESS),
-        updatedAt: this.number(parsed.updatedAt, at),
-        lastInteractionAt: this.number(parsed.lastInteractionAt, at),
-        events: Array.isArray(parsed.events) ? parsed.events.filter((event): event is PetEvent => (event?.kind === 'feed' || event?.kind === 'gift') && Number.isFinite(event?.at)).slice(-MAX_EVENTS) : [],
+        updatedAt: this.timestamp(parsed.updatedAt, at),
+        lastInteractionAt: this.timestamp(parsed.lastInteractionAt, at),
+        events: Array.isArray(parsed.events) ? parsed.events.filter((event): event is PetEvent => (event?.kind === 'feed' || event?.kind === 'gift') && typeof event.at === 'number' && Number.isFinite(event.at) && Math.abs(event.at) <= MAX_TIME).slice(-MAX_EVENTS) : [],
       };
     } catch {
       const seeded: PetState = { enabled: true, energy: DEFAULT_ENERGY, satiety: DEFAULT_SATIETY, closeness: DEFAULT_CLOSENESS, updatedAt: at, lastInteractionAt: at, events: [] };
@@ -176,10 +184,17 @@ export class PetStore {
   private number(value: unknown, fallback: number): number {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   }
-  private write(state: PetState, enabled = this.enabled()): void {
+  private timestamp(value: unknown, fallback: number): number {
+    return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_TIME ? value : fallback;
+  }
+  private write(state: PetState, enabled = this.enabled()): boolean {
     try {
       mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
       writeFileSync(this.path, `${JSON.stringify({ ...state, enabled })}\n`, { mode: 0o600 });
-    } catch {}
+      chmodSync(this.path, 0o600);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }

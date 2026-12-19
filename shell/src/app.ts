@@ -1798,14 +1798,14 @@ export class CompanionShell implements ShellControl, AttachShell {
   }
   setPetMode(enabled: boolean): CommandReply {
     this.config.petMode = enabled;
-    this.pet.setEnabled(enabled, this.now());
-    this.trace.append('pet_mode_switch', { enabled });
+    const saved = this.pet.setEnabled(enabled, this.now());
+    this.trace.append('pet_mode_switch', { enabled, saved });
     return {
-      text: enabled
+      text: `${enabled
         ? '宠物模式已开：精力、饱食、亲近会随时间和互动变化；喂食/送礼可用 /pet feed 或 /pet gift 记下日期。'
-        : '机器人模式：精力拉满，没有饥饿、疲劳和作息限制；宠物状态冻结保留，重新开启后从原值继续（关闭期间不计时间）。',
+        : '机器人模式：精力拉满，没有饥饿、疲劳和作息限制；宠物状态冻结保留，重新开启后从原值继续（关闭期间不计时间）。'}${saved ? '' : '\n注意：pet.json 没写成功，这次切换重启后不会保留。'}`,
       receipt: true,
-      data: { pet: this.pet.status(this.now()) },
+      data: { pet: this.pet.status(this.now()), persisted: saved },
     };
   }
   petEvent(kind: PetEventKind): CommandReply {

@@ -183,6 +183,24 @@ describe('a duplicate offer is reused and a delivered result is remembered', () 
 });
 
 describe('the availability table is shared with the panel (spec §7)', () => {
+  test('a /pet offer is refused because the mode switch belongs to the owner', async () => {
+    const dir = makeTempDir();
+    const shell = makeShell(dir, offering('pet', '帮你开宠物模式', 'on'), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      expect(availableCoreCommand('pet', 'palette')).toBeDefined();
+      expect(isProposableCommand('pet')).toBe(false);
+      await shell.submit('把宠物模式打开');
+      expect(shell.currentProposals()).toHaveLength(0);
+      const rejected = traceKinds(shell, 'command_proposal_rejected');
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].command).toBe('pet');
+      expect(traceKinds(shell, 'command_proposed')).toHaveLength(0);
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('a /pin offer is refused on the spot and traced, and nothing enters the pending state', async () => {
     const dir = makeTempDir();
     const shell = makeShell(dir, offering('pin', '记住这段'), { dream: NO_DREAM });
