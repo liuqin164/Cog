@@ -508,6 +508,9 @@ export class AgentRuntime {
             ...(limits?.historyTokens !== undefined ? { historyTokens: limits.historyTokens } : {}),
             ...(forceFoldTools ? { forceFoldToolResults: true } : {}),
           });
+          for (const targetId of context.foldToolResults(fitted.folds)) {
+            this.options.trace?.append('context_edit', { runId: input.runId, turnIndex, attempt, targetId }, this.clock());
+          }
           const estimated = accountRequest({ messages: fitted.messages, systemPrompt: request.systemPrompt, tools: request.tools ?? availableTools() });
           const account = this.calibrator.calibrate(request.model, estimated);
           this.options.onContextAssembled?.(account, fitted.toolOutput);
@@ -645,7 +648,6 @@ export class AgentRuntime {
             if (toolMessages.length > 0) {
               forceFoldTools = true;
               actions.push('fold_tool_results');
-              for (const message of toolMessages) trimmed.push(message.toolCallId ?? 'tool');
               const underBudget = () => {
                 if (budgetTokens === undefined) return false;
                 const check = fitFor(true);

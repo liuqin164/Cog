@@ -79,6 +79,7 @@ export interface FittedRequest {
   messages: AgentMessage[];
   toolOutput: ToolOutputAccount;
   historyTrimmed: number;
+  folds: Array<{ toolCallId: string; content: string }>;
 }
 export function fitRequestToBudget(input: {
   messages: readonly AgentMessage[];
@@ -96,6 +97,7 @@ export function fitRequestToBudget(input: {
   const scale = input.scale && input.scale > 0 ? input.scale : 1;
   const budget = input.budgetTokens === undefined ? undefined : input.budgetTokens / scale;
   const messages = [...input.messages];
+  const folds: Array<{ toolCallId: string; content: string }> = [];
   const indexes = input.messages
     .map((message, index) => message.role === 'tool' ? index : -1)
     .filter((index) => index >= 0);
@@ -115,8 +117,10 @@ export function fitRequestToBudget(input: {
     }
     if (input.forceFoldToolResults) {
       for (const index of indexes) {
-        const message = messages[index]!;
+        const message = input.messages[index]!;
+        if (isFoldStub(message.content)) continue;
         messages[index] = { ...message, content: stubs.get(index)!.content };
+        if (message.toolCallId) folds.push({ toolCallId: message.toolCallId, content: stubs.get(index)!.content });
         folded += 1;
       }
     } else {
@@ -132,6 +136,7 @@ export function fitRequestToBudget(input: {
       const newest = indexes.at(-1)!;
       for (const index of [...indexes].reverse()) {
         const message = input.messages[index]!;
+        if (isFoldStub(message.content)) continue;
         const raw = estimateTokens(message);
         const allow = index === newest
           ? Math.min(perResult, raw)
@@ -149,6 +154,7 @@ export function fitRequestToBudget(input: {
         const foldedBody = tail === '' ? head : `${head}\n…\n${tail}`;
         const content = foldedBody.length === 0 ? stub.content : `${foldedBody}${stub.content}`;
         messages[index] = { ...message, content };
+        if (message.toolCallId) folds.push({ toolCallId: message.toolCallId, content });
         headRoom = Math.max(0, headRoom - Math.min(raw, sessionTokens(foldedBody)));
         folded += 1;
       }
@@ -175,6 +181,7 @@ export function fitRequestToBudget(input: {
   return {
     messages,
     historyTrimmed,
+    folds,
     toolOutput: {
       ...(input.budgetTokens === undefined ? {} : { requestBudgetTokens: input.budgetTokens }),
       rawTokens,
@@ -213,6 +220,9 @@ function removeOldestHistory(messages: AgentMessage[]): number {
   }
   return 0;
 }
+function isFoldStub(content: string): boolean {
+  return content.includes('[tool output folded:');
+}
 function foldStub(message: AgentMessage, input: unknown): string {
   const text = message.content;
   const chars = [...text].length;
@@ -223,9 +233,11 @@ function foldStub(message: AgentMessage, input: unknown): string {
   const address = key === undefined
     ? `key: tool_call:${call} (full text is not addressable from here)`
     : `key: ${key} (re-read with the read tool)`;
-  const marker = `[tool output folded: ${tool} ${call}; ${address}]`;
+  const excerpt = text.replace(/\s+/gu, ' ').trim().slice(0, 80);
+  const quote = excerpt === '' ? '' : `; 原文: ${excerpt}`;
+  const marker = `[tool output folded: ${tool} ${call}; ${address}${quote}]`;
   if (tokens < 400) return `\n\n${marker}`;
-  return `\n\n[tool output folded: ${tool} ${call}, ${chars} chars / ~${tokens} tokens; ${address}]`;
+  return `\n\n[tool output folded: ${tool} ${call}, ${chars} chars / ~${tokens} tokens; ${address}${quote}]`;
 }
 function foldKey(message: AgentMessage, input: unknown): string | undefined {
   const path = input && typeof input === 'object' && 'path' in input

@@ -80,6 +80,21 @@ export class ContextProjection {
     );
     return target ? this.omitFailedAttempt(target.id) : undefined;
   }
+  foldToolResults(folds: ReadonlyArray<{ toolCallId: string; content: string }>): number[] {
+    const edited: number[] = [];
+    for (const fold of folds) {
+      if (!fold.toolCallId) continue;
+      const entry = this.entries.find(
+        (candidate) => candidate.type === 'message' && candidate.message.role === 'tool' && candidate.message.toolCallId === fold.toolCallId,
+      );
+      if (!entry || entry.type !== 'message') continue;
+      const current = this.edits.has(entry.id) ? this.edits.get(entry.id) : entry.message;
+      if (current?.content === fold.content) continue;
+      this.edit(entry.id, { ...entry.message, content: fold.content });
+      edited.push(entry.id);
+    }
+    return edited;
+  }
   project(): AgentMessage[] {
     const projected: AgentMessage[] = [];
     const liveCallIds = new Set<string>();

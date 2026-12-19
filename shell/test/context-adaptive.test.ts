@@ -248,7 +248,7 @@ describe('history and tool-result fitting', () => {
     const tool = fitted.messages.find((message) => message.role === 'tool')!;
     expect(tool.content).toContain('tool output folded');
     expect(tool.content).toContain('a.txt');
-    expect(tool.content).not.toContain('BIGRAW');
+    expect(tool.content.match(/BIGRAW/gu)).toHaveLength(13);
     expect(fitted.toolOutput.foldedResults).toBe(1);
   });
 });
@@ -288,11 +288,19 @@ describe('overflow recovery', () => {
     expect(seen).toHaveLength(3);
     const retryTool = seen[2]!.find((message) => message.role === 'tool')!;
     expect(retryTool.content).toContain('tool output folded');
-    expect(retryTool.content).not.toContain('BIGRAW');
+    expect(retryTool.content).toContain('原文: BIGRAW');
+    expect(retryTool.content.length).toBeLessThan(500);
     const recovery = records.find((entry: any) => entry.kind === 'overflow_recovery') as any;
     expect(recovery.action).toContain('fold_tool_results');
     expect(Array.isArray(recovery.trimmed)).toBe(true);
     expect(recovery.folded).toBe(1);
+    const edits = records.filter((entry): entry is { kind: string; targetId: number } => {
+      if (typeof entry !== 'object' || entry === null) return false;
+      const record = entry as Record<string, unknown>;
+      return record.kind === 'context_edit';
+    });
+    expect(edits).toHaveLength(1);
+    expect(edits[0]!.targetId).toBeNumber();
   });
 
   test('without tool results, compresses oldest history and retries once', async () => {
