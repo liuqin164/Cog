@@ -225,4 +225,20 @@ describe('open commitments in the prompt', () => {
       await shell.stop();
     }
   }, 30_000);
+
+  test('a kinship term stays whole at the 120-character cut', async () => {
+    const at = Date.parse('2028-06-01T02:00:00Z');
+    const shell = makeShell(makeTempDir('commitment-kin-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM, timeZone: 'UTC' }, { now: () => at });
+    await shell.start();
+    try {
+      const content = `我下周一前把${'海象报'.repeat(37)}发给外婆`;
+      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: shell.config.sessionId, turnId: 'kin', userText: `${content}。`, assistantText: '好。', timestamp: at });
+      shell.kernel.commitments.compile({ projectId: shell.config.projectId, now: at });
+      expect(shell.kernel.commitments.list({ projectId: shell.config.projectId, now: at })[0]!.recipient).toBe('外婆');
+      const line = shell.systemPromptSections().tail.split('\n').find((row) => row.includes('海象报'));
+      expect(line).toContain('发给外婆');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
 });

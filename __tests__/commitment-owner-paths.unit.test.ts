@@ -1516,6 +1516,16 @@ describe('owner commitment paths', () => {
     k.close();
   });
 
+  test('a bare role noun is not a recipient but a surname or nickname form is', () => {
+    const n = Date.parse('2028-06-01T02:00:00Z');
+    const rec = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' })[0];
+    expect(rec('明天给老师打电话。')?.content).toContain('打电话');
+    for (const role of ['老师', '房东', '司机', '家人']) expect(rec(`明天给${role}打电话。`)?.recipient).toBeUndefined();
+    expect(rec('明天给方老师打电话。')?.recipient).toBe('方老师');
+    expect(rec('明天给王医生打电话。')?.recipient).toBe('王医生');
+    expect(rec('明天给老方打电话。')?.recipient).toBe('老方');
+  });
+
   test('each promise in one message keeps its own recipient', () => {
     const n = Date.parse('2028-06-01T02:00:00Z');
     const rec = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' }).map((signal) => [signal.content, signal.recipient]);
