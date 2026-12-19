@@ -65,6 +65,27 @@ describe('KernelAgentMemoryBackend sediments lane', () => {
     }
   });
 
+  test('merges duplicate sediment text across scopes and keeps every anchor', () => {
+    const dir = makeTempDir('sediment-lane-merge-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel);
+      kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '云栖计划由苏晚晴负责', confidence: 0.9, anchors: [{ eventId: 'evt-g', at: 10 }] });
+      const node = kernel.sedimentStore.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: '云栖计划由苏晚晴负责，预算三十万', confidence: 0.9, anchors: [{ eventId: 'evt-n', at: 20 }] });
+      kernel.sedimentStore.insert({ layer: 'topic', kind: 'conclusion', scopeKey: '云栖计划', projectId: 'p1', text: '云栖计划由苏晚晴负责', confidence: 0.9, anchors: [{ eventId: 'evt-t', at: 30 }] });
+      const items = backend.sediments({ projectId: 'p1', query: '云栖计划谁负责', limit: 10 });
+      expect(items).toHaveLength(1);
+      expect(items[0]?.id).toBe(node.sedimentId);
+      expect([...(items[0]?.sourceRefs ?? [])].sort()).toEqual(['evt-g', 'evt-n', 'evt-t']);
+      const assembly = backend.assembleSessionContext({ projectId: 'p1', agentId: 'a', sessionId: 's', targetTokens: 5000, tailTurns: 0, recall: [], sediment: items });
+      const lane = assembly.lanes.find((candidate) => candidate.lane === 'sediment')!;
+      expect(lane.text.split('云栖计划由苏晚晴负责').length - 1).toBe(1);
+      expect(lane.text).toContain('预算三十万');
+    } finally {
+      kernel.close();
+    }
+  });
+
   test('query returns only matching active records and excludes dirty and superseded rows', () => {
     const dir = makeTempDir('sediment-lane-relevant-');
     const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });

@@ -97,6 +97,7 @@ interface SedimentRecordLike {
   sedimentId: string;
   text: string;
   kind: string;
+  layer?: string;
   anchors?: Array<{ eventId: string; at: number }>;
 }
 function toSedimentItem(s: SedimentRecordLike): SessionContextItem {
@@ -329,22 +330,26 @@ export class KernelAgentMemoryBackend {
     if (!store) return [];
     const limit = input.limit ?? 5;
     const globalRaw = store.listGlobal(input.projectId) as SedimentRecordLike[];
+    const relevantRaw = input.query ? (store.findRelevant(input.query, input.projectId, limit) as SedimentRecordLike[]) : [];
+    const merged: SedimentRecordLike[] = [];
+    for (const record of [...globalRaw, ...relevantRaw]) {
+      const index = merged.findIndex((kept) => kept.text.includes(record.text) || record.text.includes(kept.text));
+      if (index < 0) { merged.push(record); continue; }
+      const kept = merged[index]!;
+      const survivor = record.text.length > kept.text.length ? record : kept;
+      survivor.anchors = [...new Map([...(kept.anchors ?? []), ...(record.anchors ?? [])].map((anchor) => [anchor.eventId, anchor])).values()];
+      if (survivor !== kept) merged[index] = survivor;
+    }
     const laneHeader = '[sediment: included conclusions/decisions/residuals are not raw transcript]';
     let gTokens = sessionTokens(laneHeader);
-    const globalItems: SessionContextItem[] = [];
-    for (const g of globalRaw) {
-      const item = toSedimentItem(g);
-      const tokens = sessionTokens(`\n${renderedSedimentItem(item)}`);
-      if (gTokens + tokens > 300) continue;
-      gTokens += tokens;
-      globalItems.push(item);
-    }
-    const relevantItems = input.query ? (store.findRelevant(input.query, input.projectId, limit) as SedimentRecordLike[]).map(toSedimentItem) : [];
-    const seen = new Set<string>();
     const out: SessionContextItem[] = [];
-    for (const item of [...globalItems, ...relevantItems]) {
-      if (seen.has(item.id)) continue;
-      seen.add(item.id);
+    for (const record of merged) {
+      const item = toSedimentItem(record);
+      if (record.layer === 'global') {
+        const tokens = sessionTokens(`\n${renderedSedimentItem(item)}`);
+        if (gTokens + tokens > 300) continue;
+        gTokens += tokens;
+      }
       out.push(item);
     }
     return out.slice(0, 20);
