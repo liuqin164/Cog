@@ -5,6 +5,7 @@ import { pluginWorkspaceDir } from '../src/plugins/self-install.ts';
 import { readPluginRegistry, writePluginRegistry } from '../src/plugins/registry.ts';
 import type { ChannelRegistry } from '../src/channels/registry.ts';
 import type { ModelProvider } from '../src/state/agent-loop.ts';
+import { humanizeReply } from '../src/channels/telegram.ts';
 import { ScriptedProvider, makeShell, makeTempDir, waitUntil } from './helpers.ts';
 
 const NO_DREAM = { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 };
@@ -30,7 +31,12 @@ function deliveryText(entry: Sent): string | undefined {
         : undefined;
 }
 
-function startFakeTelegram(options: { richError?: string } = {}) {
+function richText(body: Record<string, unknown>): string {
+  const rich = body.rich_message;
+  return rich && typeof rich === 'object' && 'markdown' in rich && typeof rich.markdown === 'string' ? rich.markdown : '';
+}
+
+function startFakeTelegram(options: { richError?: string; richErrorFor?: (text: string) => string | undefined } = {}) {
   const sent: Sent[] = [];
   const updates: any[] = [];
   let calls = 0;
@@ -51,8 +57,9 @@ function startFakeTelegram(options: { richError?: string } = {}) {
         return Response.json({ ok: true, result: updates.filter((update) => update.update_id >= offset) });
       }
       sent.push({ method, body });
-      if (method === 'sendRichMessage' && options.richError) {
-        return Response.json({ ok: false, description: options.richError }, { status: 400 });
+      if (method === 'sendRichMessage') {
+        const fault = options.richError ?? options.richErrorFor?.(richText(body));
+        if (fault) return Response.json({ ok: false, description: fault }, { status: 400 });
       }
       if (method === 'sendMessage' || method === 'sendRichMessage') {
         const messageId = nextMessageId++;
@@ -859,6 +866,48 @@ describe('telegram channel plugin (F12)', () => {
       expect(texts).not.toContain('数据库');
       expect(texts).not.toContain('/home/');
       expect(shell.trace.read().some((record) => record.kind === 'command_auto_executed' && record.ok === true)).toBe(true);
+    } finally {
+      await shell.stop();
+      fake.stop();
+    }
+  }, 60_000);
+});
+
+describe('telegram reply bubbles', () => {
+  const LONG = '明天的会改到下午三点了，你上午可以慢慢来，不用赶。我把周四那份表格先整理出来，顺手把上周的数字也对了一遍。你回来以后我们再一起过，哪一行不确定就留着，明天问清楚再填。对了，窗台那盆绿萝我挪到有光的地方了，浇水的日子我贴在冰箱上。';
+
+  test('a long reply goes out as ordered bubbles with typing between them', async () => {
+    const fake = startFakeTelegram();
+    const { shell } = await startConnectedTelegram(fake, new ScriptedProvider([{ text: LONG, toolCalls: [] }]), 'telegram-bubbles-');
+    try {
+      const expected = humanizeReply(LONG);
+      expect(expected.length).toBeGreaterThan(1);
+      fake.push({ update_id: 1, message: { text: '说说明天', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendRichMessage' && richText(entry.body) === expected.at(-1)));
+      const edits = fake.sent.filter((entry) => entry.method === 'editMessageText');
+      expect(edits.at(-1)!.body.text).toBe(expected[0]);
+      const delivered = fake.sent.filter((entry) => entry.method === 'sendRichMessage' && expected.includes(richText(entry.body)));
+      expect(delivered.map((entry) => richText(entry.body))).toEqual(expected.slice(1));
+      const finalEditAt = fake.sent.findIndex((entry) => entry.method === 'editMessageText' && entry.body.text === expected[0]);
+      expect(fake.sent.slice(finalEditAt).some((entry) => entry.method === 'sendChatAction' && entry.body.action === 'typing')).toBe(true);
+      expect(new Set(delivered.map((entry) => entry.messageId)).size).toBe(delivered.length);
+    } finally {
+      await shell.stop();
+      fake.stop();
+    }
+  }, 60_000);
+
+  test('a failed bubble falls back to one message with the rest of the reply', async () => {
+    const expected = humanizeReply(LONG);
+    const second = expected[1]!;
+    const fake = startFakeTelegram({ richErrorFor: (text) => (text === second ? 'bubble rejected' : undefined) });
+    const { shell } = await startConnectedTelegram(fake, new ScriptedProvider([{ text: LONG, toolCalls: [] }]), 'telegram-bubbles-fallback-');
+    try {
+      fake.push({ update_id: 1, message: { text: '说说明天', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendMessage' && entry.body.text === second));
+      expect(fake.sent.some((entry) => entry.method === 'sendRichMessage' && richText(entry.body) === second)).toBe(true);
+      expect(shell.trace.read()).toContainEqual(expect.objectContaining({ kind: 'telegram_bubble_fallback', remaining: 1 }));
+      expect(fake.sent.some((entry) => entry.method === 'editMessageText' && entry.body.text === expected[0])).toBe(true);
     } finally {
       await shell.stop();
       fake.stop();

@@ -87,6 +87,48 @@ const TYPING_INTERVAL_MS = 3_000;
 const MAX_MESSAGE_TEXT = 4_096;
 const THINKING_TEXT = '正在想…';
 const FINALIZING_TEXT = '正在整理回答…';
+const BUBBLE_MIN_CHARS = 80;
+const BUBBLE_MAX = 4;
+const BUBBLE_PAUSE_MS = 600;
+const HAS_EMOJI = /\p{Extended_Pictographic}/u;
+const EMOJI_CUES: ReadonlyArray<{ pattern: RegExp; emoji: string }> = [
+  { pattern: /(?:晚安|睡啦|梦里|困了)/u, emoji: '🌙' },
+  { pattern: /(?:谢谢|喜欢|开心|高兴|好呀|哈哈|笑)/u, emoji: '😊' },
+  { pattern: /(?:累|难过|抱歉|对不起|哭|疼|失败)/u, emoji: '🥺' },
+  { pattern: /(?:吃|饭|饿|喝)/u, emoji: '🍚' },
+];
+function sentenceUnits(text: string): string[] {
+  const paragraphs = text.split(/\n{2,}/u).map((part) => part.trim()).filter(Boolean);
+  if (paragraphs.length > 1) return paragraphs;
+  return text.split(/(?<=[。！？!?…])|(?<=[.!?])\s+/u).map((part) => part.trim()).filter(Boolean);
+}
+export function humanizeReply(text: string): string[] {
+  const trimmed = text.trim();
+  if (trimmed.length < BUBBLE_MIN_CHARS) return [trimmed];
+  const units = sentenceUnits(trimmed);
+  if (units.length < 2) return [trimmed];
+  const target = Math.min(BUBBLE_MAX, Math.max(2, Math.ceil(trimmed.length / 80)));
+  const per = Math.ceil(trimmed.length / target);
+  // No sticker assets ship with the shell; the only visual is one emoji picked from the reply text.
+  const bubbles: string[] = [];
+  let current = '';
+  for (const unit of units) {
+    const joined = current === '' ? unit : current + (/^[A-Za-z0-9]/u.test(unit) && /[A-Za-z0-9.!?]$/u.test(current) ? ' ' : '') + unit;
+    if (current !== '' && joined.length > per && bubbles.length < target - 1) {
+      bubbles.push(current);
+      current = unit;
+    } else {
+      current = joined;
+    }
+  }
+  if (current !== '') bubbles.push(current);
+  if (bubbles.length < 2) return [trimmed];
+  if (!HAS_EMOJI.test(trimmed)) {
+    const cue = EMOJI_CUES.find(({ pattern }) => pattern.test(trimmed));
+    if (cue) bubbles[bubbles.length - 1] = `${bubbles[bubbles.length - 1]} ${cue.emoji}`;
+  }
+  return bubbles;
+}
 function field(value: unknown): string | undefined {
   const result = typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
   return result === '' ? undefined : result;
@@ -458,16 +500,35 @@ export class TelegramChannel {
       });
       return;
     }
+    const bubbles = humanizeReply(text);
     void live.ready.then(() => {
       if (live.messageId === undefined) {
         void this.send(text);
         return;
       }
-      this.scheduleLiveEdit(live, text, true);
+      this.scheduleLiveEdit(live, bubbles[0]!, true);
       void live.chain.then(() => {
         live.closed = true;
+        if (bubbles.length > 1) void this.sendBubbles(bubbles.slice(1));
       });
     });
+  }
+  private async sendBubbles(bubbles: string[]): Promise<void> {
+    const chatId = this.config.ownerId;
+    if (!chatId) return;
+    for (const [index, bubble] of bubbles.entries()) {
+      try {
+        await this.api.sendChatAction(chatId, 'typing');
+      } catch {}
+      await new Promise((resolve) => setTimeout(resolve, BUBBLE_PAUSE_MS));
+      try {
+        await this.api.sendRichMessage(chatId, bubble);
+      } catch (error) {
+        this.options.trace.append('telegram_bubble_fallback', { message: error instanceof Error ? error.message : String(error), remaining: bubbles.length - index });
+        await this.send(bubbles.slice(index).join('\n\n'));
+        return;
+      }
+    }
   }
   private discardLive(): void {
     const live = this.live;
