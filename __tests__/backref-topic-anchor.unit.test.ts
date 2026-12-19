@@ -99,4 +99,17 @@ describe('a generic "后来怎么样了" follow-up (#535 5.1)', () => {
     expect(first?.text).toContain('已取消');
     expect(first?.text).toContain('海象协议上线报告');
   });
+
+  test('a long promise keeps a person name whole at the 100-character cut', async () => {
+    const { kernel, backend } = setup();
+    const content = `我下周四前把${'海象报'.repeat(30)}发给方老师`;
+    await say(backend, `${content}。`, NOW, 'clip');
+    kernel.commitments.compile({ projectId: PROJECT, now: NOW + 1_000 });
+    expect(kernel.commitments.list({ projectId: PROJECT, now: NOW + 1_000 })[0]!.recipient).toBe('方老师');
+    const result = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '那件事后来怎么样了？', limit: 5, now: NOW + 2_000 });
+    const changes = result.items.find((item) => item.tags.includes('state_changes'));
+    const line = changes?.text.split('\n').find((row) => row.includes('海象报'));
+    expect(line).toContain('发给方老师');
+    expect(line).not.toMatch(/方老(?!师)/u);
+  });
 });

@@ -22,6 +22,20 @@ const REPLY_STYLE_REASON = 'reply_style.repeated';
 const REPLY_STYLE_PREFIX = '回复风格（主人重复要求）：';
 const REPLY_STYLE_RE = /(?:模板|格式|排版|简短|简洁|精简|啰嗦|冗长|长篇大论|小标题|分节|加粗|粗体|列点|标题|编号|列表|markdown|\btemplat\w*|\bformat\w*|\bconcise\b|\bbrief\w*|\bverbose\b|\bbullet\w*)/iu;
 const REPLY_FORMAT_RE = /(?:标题|编号|列表|分段|分节|markdown|\bformat\w*|\bbullet\w*)/iu;
+const NAME_AT_CUT = /[\p{Script=Han}](?:阿姨|叔叔|舅舅|老师|医生|师傅|先生|女士|同学|经理|主任|老板|姐|叔|哥|姨|总)/gu;
+function clipName(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  for (const match of text.matchAll(NAME_AT_CUT)) {
+    const start = match.index!;
+    const end = start + match[0].length;
+    if (start < limit && limit < end) return text.slice(0, end);
+  }
+  return text.slice(0, limit);
+}
+function commitmentText(entry: { content: string; recipient?: string }): string {
+  const mark = entry.recipient && !entry.content.includes(entry.recipient) ? `（收件人：${entry.recipient}）` : '';
+  return `${clipName(entry.content.replace(/\s+/gu, ' '), 120 - mark.length)}${mark}`;
+}
 const REPLY_REQUEST_RE = /(?:不要|别|不用|不必|不能|能不能|可不可以|以后|回复|回答|改成|换成|写成|请用|\bkeep\b|\bmake\b|\breply\b|\banswer\b|\bdon't\b|\bdo not\b)/iu;
 export class ContextLanes {
   private readonly redactor = new SecretRedactor();
@@ -141,12 +155,10 @@ export class ContextLanes {
         .slice(0, 5);
       const blocks = [
         entries.length > 0 ? ['<open-commitments>', `- 共 ${totalOpen} 条，这里显示 ${entries.length} 条${totalOpen > entries.length ? `；还有 ${totalOpen - entries.length} 条，用 /commitments 查看全部` : ''}`, ...entries.map((entry) => {
-          const text = `${entry.content}${entry.recipient && !entry.content.includes(entry.recipient) ? `（收件人：${entry.recipient}）` : ''}`;
-          return `- ${due(entry.dueAt)}${entry.status === 'overdue' || (entry.dueAt !== undefined && entry.dueAt < now) ? ' [已过期]' : ''} · ${text.replace(/\s+/gu, ' ').slice(0, 120)}`;
+          return `- ${due(entry.dueAt)}${entry.status === 'overdue' || (entry.dueAt !== undefined && entry.dueAt < now) ? ' [已过期]' : ''} · ${commitmentText(entry)}`;
         }), '</open-commitments>'].join('\n') : '',
         recent.length >= 2 ? ['<recently-closed>', ...recent.map((entry) => {
-          const text = `${entry.content}${entry.recipient && !entry.content.includes(entry.recipient) ? `（收件人：${entry.recipient}）` : ''}`;
-          return `- ${entry.status} · ${text.replace(/\s+/gu, ' ').slice(0, 120)}`;
+          return `- ${entry.status} · ${commitmentText(entry)}`;
         }), '</recently-closed>'].join('\n') : '',
       ].filter(Boolean);
       return blocks.join('\n');

@@ -209,4 +209,20 @@ describe('open commitments in the prompt', () => {
       await second.stop();
     }
   }, 30_000);
+
+  test('a long promise line keeps a person name whole at the cut', async () => {
+    const at = Date.parse('2028-06-01T02:00:00Z');
+    const shell = makeShell(makeTempDir('commitment-clip-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM, timeZone: 'UTC' }, { now: () => at });
+    await shell.start();
+    try {
+      const content = `我下周一前把${'海象报'.repeat(37)}发给方老师`;
+      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: shell.config.sessionId, turnId: 'clip', userText: `${content}。`, assistantText: '好。', timestamp: at });
+      shell.kernel.commitments.compile({ projectId: shell.config.projectId, now: at });
+      const line = shell.systemPromptSections().tail.split('\n').find((row) => row.includes('海象报'));
+      expect(line).toContain('发给方老师');
+      expect(line).not.toMatch(/方老(?!师)/u);
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
 });

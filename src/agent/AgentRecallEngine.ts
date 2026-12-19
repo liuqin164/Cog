@@ -135,6 +135,16 @@ const PROFILE_CUE_STOP_WORDS = new Set([
   '上次', '之前', '以前', '当时', '现在', '最近', '问题', '记忆',
   'the', 'a', 'an', 'what', 'did', 'do', 'we', 'you', 'last', 'about',
 ]);
+const NAME_AT_CUT = /[\p{Script=Han}](?:阿姨|叔叔|舅舅|老师|医生|师傅|先生|女士|同学|经理|主任|老板|姐|叔|哥|姨|总)/gu;
+function clipName(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  for (const match of text.matchAll(NAME_AT_CUT)) {
+    const start = match.index!;
+    const end = start + match[0].length;
+    if (start < limit && limit < end) return text.slice(0, end);
+  }
+  return text.slice(0, limit);
+}
 export class AgentRecallEngine {
   private recallContextCache?: Map<string, { ids: string[]; index: Map<string, number> }>;
   constructor(private readonly kernel: MemoryKernel, private readonly binding?: ChannelBinding) {}
@@ -383,8 +393,8 @@ export class AgentRecallEngine {
         if (!matches(entry.content)) continue;
         const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
         if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
-        const content = `${entry.content}${entry.recipient && !entry.content.includes(entry.recipient) ? `（收件人：${entry.recipient}）` : ''}`;
-        lines.push(`承诺「${content.replace(/\s+/gu, ' ').slice(0, 100)}」：${statusLabel[entry.status] ?? entry.status}`);
+        const mark = entry.recipient && !entry.content.includes(entry.recipient) ? `（收件人：${entry.recipient}）` : '';
+        lines.push(`承诺「${clipName(entry.content.replace(/\s+/gu, ' '), 100 - mark.length)}${mark}」：${statusLabel[entry.status] ?? entry.status}`);
       }
     } catch {  }
     try {
