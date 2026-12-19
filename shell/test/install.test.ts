@@ -865,3 +865,66 @@ describe('no inheritance or migration path (this round\'s definition)', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe('hatching a persona from five short answers', () => {
+  const HATCH_ANSWERS = ['住在一起的伙伴，不是客服', '嘴硬心软，爱吐槽但会照顾人', '短句，偶尔用颜文字', '不替主人做重大决定'];
+  const INTERACTIVE = ['mg', '', '', '', '小满', 'UTC', '2', '5', '', 'y', ...HATCH_ANSWERS];
+
+  test('--hatch asks four more questions, calls the model, and appends the generated soul', async () => {
+    const io = createScriptedIO(INTERACTIVE);
+    const seen: Array<{ choice: { model: string; apiKey: string }; answers: { name: string; relation: string; personality: string; style: string; boundary: string } }> = [];
+    const harness = makeHarness({
+      probeOk: true,
+      io,
+      flags: { yes: false, hatch: true },
+      hooks: {
+        hatch: async (choice, answers) => {
+          seen.push({ choice, answers });
+          return '你是小满，住在主人身边的伙伴。\n• 嘴硬心软。\n改了这个文件要告诉主人。';
+        },
+      },
+    });
+    expect(await harness.installer.run()).toBe(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.choice.model).toBe('auto/deepseek-v4.1-flash');
+    expect(seen[0]!.choice.apiKey).toBe('magpie');
+    expect(seen[0]!.answers).toEqual({
+      name: '小满',
+      relation: HATCH_ANSWERS[0]!,
+      personality: HATCH_ANSWERS[1]!,
+      style: HATCH_ANSWERS[2]!,
+      boundary: HATCH_ANSWERS[3]!,
+    });
+    const soul = readSoul(join(harness.dataDir, 'memory.sqlite'), 'cogmem-companion');
+    expect(soul?.version).toBe(1);
+    expect(soul?.content).toContain('你是小满');
+    const output = io.lines.join('\n');
+    expect(output).toContain('人设已孵化：soul v1');
+    expect(output).toContain(HATCH_ANSWERS[0]!);
+  });
+
+  test('a failed hatch keeps the default soul, warns, and still finishes the install', async () => {
+    const io = createScriptedIO(INTERACTIVE);
+    const harness = makeHarness({
+      probeOk: true,
+      io,
+      flags: { yes: false, hatch: true },
+      hooks: { hatch: async () => { throw new Error('hatch_empty'); } },
+    });
+    expect(await harness.installer.run()).toBe(0);
+    const soul = readSoul(join(harness.dataDir, 'memory.sqlite'), 'cogmem-companion');
+    expect(soul?.version).toBe(0);
+    expect(soul?.content).toBe(EXPECTED_SOUL);
+    const output = io.lines.join('\n');
+    expect(output).toContain('人设孵化失败（保留默认 soul）：hatch_empty');
+    expect(output).toContain('安装完成，但有降级');
+  });
+
+  test('without --hatch an interactive install asks nothing extra and keeps the default soul', async () => {
+    const io = createScriptedIO(['mg', '', '', '', '小海', 'UTC', '2', '5', '', 'y']);
+    const harness = makeHarness({ probeOk: true, io, flags: { yes: false } });
+    expect(await harness.installer.run()).toBe(0);
+    expect(readSoul(join(harness.dataDir, 'memory.sqlite'), 'cogmem-companion')?.content).toBe(EXPECTED_SOUL);
+    expect(io.lines.join('\n')).not.toContain('人设');
+  });
+});

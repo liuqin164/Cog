@@ -7,7 +7,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createMemoryKernel, mintObservatoryPairingCode } from 'cogmem';
 import { DEFAULT_AUTONOMOUS_BUDGET, DEFAULT_DAILY_BUDGET, DEFAULT_MAX_IDLE_TURNS, DEFAULT_NIGHT_BUDGET, DEFAULT_WORK_BUDGET } from '../config.ts';
 import { normalizeCompanionName } from '../companion-name.ts';
-import { DEFAULT_SOUL, readSoul, writeDefaultSoul } from './soul.ts';
+import { DEFAULT_SOUL, readSoul, writeDefaultSoul, writeHatchedSoul } from './soul.ts';
+import { HATCH_QUESTIONS, hatchSoul, type HatchAnswers } from './hatch.ts';
 import { MODEL_PRESETS, modelEnv, probeModel, type ModelChoice, type ModelProviderKind } from './model.ts';
 import { RouteStore, safeRouteName, type ModelRoute } from '../model/routes.ts';
 import {
@@ -66,6 +67,7 @@ export interface InstallFlags {
   embeddingModel?: string;
   embeddingDimensions?: string;
   embeddingQueryPrefix?: string;
+  hatch?: boolean;
   yes?: boolean;
   skipService?: boolean;
   uninstall?: boolean;
@@ -104,6 +106,7 @@ export interface ResidentHandle {
 }
 export interface InstallerHooks {
   probe?: typeof probeModel;
+  hatch?: typeof hatchSoul;
   ensureEmbedding?: (dataDir: string, onProgress?: (progress: EmbeddingProgress) => void) => Promise<EmbeddingEnsureResult>;
   probeEmbedding?: (config: EmbeddingConfig, apiKey: string) => Promise<EmbeddingProbeResult>;
   fetchHealth?: (url: string) => Promise<HealthPayload>;
@@ -776,7 +779,46 @@ export class Installer {
       ...(quietStart === null ? {} : { COG_QUIET_START: String(quietStart), COG_QUIET_END: String(quietEnd ?? 7) }),
     });
     this.io.say(`节律已写入：时区 ${timeZone}，做梦 ${dreamStart}:00-${dreamEnd}:00，勿扰 ${quietStart === null ? '关' : `${quietStart}:00-${quietEnd}:00`}`);
-    return { ok: true };
+    if (!this.flags.hatch) return { ok: true };
+    if (this.flags.yes) return { ok: true, warnings: ['--hatch 需要交互回答，非交互安装没有孵化人设，保留默认 soul'] };
+    return this.hatchPersona(companionName);
+  }
+  private async hatchPersona(name: string): Promise<StepResult> {
+    const answers: HatchAnswers = { name, relation: '', personality: '', style: '', boundary: '' };
+    for (const { key, label } of HATCH_QUESTIONS) {
+      if (key === 'name') continue;
+      answers[key] = (await this.io.ask(label, { default: '' })).trim();
+    }
+    const blank = HATCH_QUESTIONS.filter(({ key }) => answers[key] === '');
+    if (blank.length > 0) {
+      this.io.say(`人设孵化：${blank.map(({ label }) => label).join('、')}留空，模型按名字自拟。`);
+    }
+    try {
+      const content = await (this.hooks.hatch ?? hatchSoul)(this.hatchChoice(), answers);
+      const row = writeHatchedSoul(this.dbPath, this.choices.agentId, content, this.now());
+      this.io.say(`人设已孵化：soul v${row.version}，${Buffer.byteLength(row.content)} 字节（${name}）`);
+      return { ok: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.io.say(`人设孵化失败（保留默认 soul）：${message}`);
+      return { ok: true, warnings: [`人设孵化失败，保留默认 soul：${message}`] };
+    }
+  }
+  private hatchChoice(): ModelChoice {
+    const model = this.choices.model;
+    const preset = MODEL_PRESETS[model.provider === 'openai_compatible' ? 'openai_compatible' : 'mg'];
+    if (model.provider !== 'openai_compatible') {
+      return {
+        provider: 'mg',
+        baseUrl: model.baseUrl || preset.baseUrl,
+        apiKey: parseEnvFile(this.envPath).MG_API_KEY ?? 'magpie',
+        model: model.model || preset.model,
+      };
+    }
+    const store = new RouteStore(this.routesPath).load();
+    const route = store.active ? store.find(store.active) : undefined;
+    if (!route) throw new Error('hatch_no_route');
+    return { provider: 'openai_compatible', baseUrl: route.baseUrl, apiKey: route.apiKey, model: route.model };
   }
   private serviceSpec(): ServiceSpec {
     return {
@@ -939,7 +981,7 @@ export const INSTALL_USAGE = [
   '              [--http-port <n>] [--service-name <name>] [--home <dir>] [--platform linux]',
   '              [--provider mg|openai_compatible --base-url <url> --model <name>]',
   '              [--embedding-provider local|ollama|openai --embedding-base-url <url> --embedding-model <name>]',
-  '              [--yes] [--skip-service] [--uninstall] [--help]',
+  '              [--hatch] [--yes] [--skip-service] [--uninstall] [--help]',
   '  --data         数据目录（默认 ~/.cogmem/companion）',
   '  --name         同伴名字；装好后重跑 --name 即改名（Web 与观测台刷新即变）',
   '  --provider     模型路线；与 --base-url、--model 一起构成 --yes 的必填路线',
@@ -954,7 +996,7 @@ export const INSTALL_USAGE = [
   '  --skip-service 不注册用户服务，直接拉起进程（无 systemd/launchd 的沙箱）',
   '  --uninstall    停服务、摘单元；记忆库保留',
 ].join('\n');
-const BOOLEAN_FLAGS = new Set(['yes', 'skip-service', 'uninstall', 'help']);
+const BOOLEAN_FLAGS = new Set(['yes', 'skip-service', 'uninstall', 'help', 'hatch']);
 export function parseInstallFlags(argv: string[]): InstallFlags {
   const flags: InstallFlags = {};
   const value = (name: string): string | undefined => {

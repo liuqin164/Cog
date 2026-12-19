@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { SoulService, ensureSoulSchema, readSoulVersion } from 'cogmem';
+import { SoulService, ensureSoulSchema, readSoulVersion, soulTokens, SOUL_MAX_TOKENS } from 'cogmem';
 
 export const DEFAULT_SOUL = `You're not a chatbot. You're becoming someone.
 
@@ -47,6 +47,24 @@ export function writeDefaultSoul(dbPath: string, agentId: string, now = Date.now
       supersedes: row.supersedes,
       createdAt: row.createdAt,
     };
+  } finally {
+    db.close();
+  }
+}
+
+export function writeHatchedSoul(dbPath: string, agentId: string, content: string, now = Date.now()): SoulRow {
+  const text = content.trim();
+  if (text === '') throw new Error('soul_content_required');
+  if (soulTokens(text) > SOUL_MAX_TOKENS) throw new Error('soul_too_long');
+  const db = openSoulDb(dbPath);
+  try {
+    const current = readSoulVersion(db, agentId);
+    const version = current ? current.version + 1 : 0;
+    db.prepare(`
+      INSERT INTO soul_versions (agent_id, version, content, supersedes, created_at, created_by, reason)
+      VALUES (?, ?, ?, ?, ?, 'installer', 'hatching')
+    `).run(agentId, version, text, current?.version ?? null, now);
+    return { agentId, version, content: text, supersedes: current?.version ?? null, createdAt: now };
   } finally {
     db.close();
   }
