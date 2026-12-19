@@ -5,7 +5,7 @@ import { LifeLoop } from './life-loop.ts'; import { storeAttachment, attachmentM
 import { EmotionStore } from './emotion.ts';
 import { PetStore, type PetEventKind } from './pet.ts';
 import { ProactivityFilter } from './proactivity.ts';
-import { defaultShellConfig, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
+import { defaultShellConfig, persistProactivityLevel, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
 import { parseApprovalSwitch, persistApprovalMode, requiresCommandApproval, type ApprovalMode } from './approvals.ts';
 import { ensureWorkspaceDirectory } from './workspace.ts';
 import { StateMachine } from './state/machine.ts';
@@ -377,7 +377,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.progressWatchdog = new ProgressWatchdog(this);
     this.residentTick = new ResidentTick(this);
     this.lifeLoop = new LifeLoop(this);
-    this.proactivity = new ProactivityFilter({ dataDir: this.config.dataDir, timeZone: this.config.timeZone, resting: (now) => this.pet.resting(now), judge: async (candidate) => { if (!this.modelRouter || this.modelRouter.name === 'scripted') return { related: true, reason: 'test provider' }; try { const turn = await this.modelRouter.complete({ messages: [{ role: 'user', content: `候选主动消息：${candidate.text}\n来源：${candidate.source ?? 'unknown'}\n现在：${new Date(this.now()).toISOString()}\n只回答 JSON：{"related":true|false,"reason":"一句理由"}` }], tools: [], systemPrompt: '判断这条主动消息现在是否与主人有关；不确定就说不相关。', model: this.modelRouter.model, signal: AbortSignal.timeout(8_000) }); const match = /\{[\s\S]*\}/u.exec(turn.text); if (!match) return undefined; const parsed = JSON.parse(match[0]) as { related?: unknown; reason?: unknown }; return typeof parsed.related === 'boolean' ? { related: parsed.related, reason: typeof parsed.reason === 'string' ? parsed.reason : '' } : undefined; } catch { return undefined; } } });
+    this.proactivity = new ProactivityFilter({ dataDir: this.config.dataDir, timeZone: this.config.timeZone, level: this.config.proactivityLevel, resting: (now) => this.pet.resting(now), judge: async (candidate) => { if (!this.modelRouter || this.modelRouter.name === 'scripted') return { related: true, reason: 'test provider' }; try { const turn = await this.modelRouter.complete({ messages: [{ role: 'user', content: `候选主动消息：${candidate.text}\n来源：${candidate.source ?? 'unknown'}\n现在：${new Date(this.now()).toISOString()}\n只回答 JSON：{"related":true|false,"reason":"一句理由"}` }], tools: [], systemPrompt: '判断这条主动消息现在是否与主人有关；不确定就说不相关。', model: this.modelRouter.model, signal: AbortSignal.timeout(8_000) }); const match = /\{[\s\S]*\}/u.exec(turn.text); if (!match) return undefined; const parsed = JSON.parse(match[0]) as { related?: unknown; reason?: unknown }; return typeof parsed.related === 'boolean' ? { related: parsed.related, reason: typeof parsed.reason === 'string' ? parsed.reason : '' } : undefined; } catch { return undefined; } } });
     this.proposals = new CommandProposals(
       (command) =>
         isProposableCommand(command) &&
@@ -1596,7 +1596,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     candidateQueue: () => this.candidateQueue(),
     surfacingFeedback: () => this.backend.surfacingFeedbackState({ projectId: this.config.projectId, now: this.now() }),
     lifeLog: () => ({ text: ['生活清单（最近）:', ...this.lifeLoop.entries(20).map((entry) => `${new Date(entry.at).toISOString()} · ${entry.item} · ${entry.summary}`)].join('\n'), receipt: true }),
-    proactivityLog: () => { const label: Record<string, string> = { delivered: '已送达', duplicate: '重复，未送达', quiet: '静默时段，未送达', cooldown: '冷却中，未送达', degraded: '已被忽略两次，降级不再打扰', irrelevant: '判定不相关，未送达', budget: '超过每日上限，未单独送达', judge_unavailable: '相关性判定不可用，保守未送达' }; return { text: ['主动性账本（最近）:', ...this.proactivity.entries(20).map((entry) => `${new Date(entry.at).toISOString()} · ${label[entry.outcome] ?? entry.outcome}${entry.detail ? ` · ${entry.detail}` : ''}`)].join('\n'), receipt: true }; },
+    proactivityLog: () => { const label: Record<string, string> = { delivered: '已送达', duplicate: '重复，未送达', quiet: '静默时段，未送达', cooldown: '冷却中，未送达', degraded: '已被忽略两次，降级不再打扰', irrelevant: '判定不相关，未送达', budget: '超过每日上限，未单独送达', judge_unavailable: '相关性判定不可用，保守未送达', off: '主动性档位：从不，未送达' }; return { text: ['主动性账本（最近）:', ...this.proactivity.entries(20).map((entry) => `${new Date(entry.at).toISOString()} · ${label[entry.outcome] ?? entry.outcome}${entry.detail ? ` · ${entry.detail}` : ''}`)].join('\n'), receipt: true }; },
     stopSurfacing: (type: string | undefined) => this.stopSurfacing(type),
     resumeSurfacing: (type: string) => this.resumeSurfacing(type),
     snooze: (minutes: number, commitmentId: string | undefined) => this.snooze(minutes, commitmentId),
@@ -1741,6 +1741,8 @@ export class CompanionShell implements ShellControl, AttachShell {
     quietWindow: () => (this.config.quiet ? { ...this.config.quiet, active: this.clock!.quietWindowOpen() } : undefined),
     runBudgetEnabled: () => this.config.runBudgetEnabled,
     setRunBudgetEnabled: (enabled: boolean) => this.setRunBudgetEnabled(enabled),
+    proactivityLevel: () => this.config.proactivityLevel,
+    setProactivityLevel: (level: number) => this.setProactivityLevel(level),
     petStatus: () => this.pet.status(this.now()),
     setPetMode: (enabled: boolean) => this.setPetMode(enabled),
     petEvent: (kind: PetEventKind) => this.petEvent(kind),
@@ -1795,6 +1797,14 @@ export class CompanionShell implements ShellControl, AttachShell {
         : '好，之后非只读操作会先递给你确认，只读查询照常直接执行。',
       receipt: true,
     };
+  }
+  setProactivityLevel(level: number): CommandReply {
+    this.config.proactivityLevel = level;
+    this.proactivity.level = level;
+    persistProactivityLevel(this.config.dataDir, level);
+    this.trace.append('proactivity_level_switch', { level });
+    this.statusFace.emitStatus();
+    return { text: `主动性档位：${this.proactivity.line()}`, receipt: true };
   }
   setPetMode(enabled: boolean): CommandReply {
     this.config.petMode = enabled;

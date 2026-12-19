@@ -1,6 +1,7 @@
 import { readCompanionName, writeCompanionName } from './companion-name.ts';
 import type { ApprovalMode } from './approvals.ts';
 import { readSoul } from './install/soul.ts';
+import { PROACTIVITY_LEVELS } from './proactivity.ts';
 import { contextMetricsLine, laneReportLines, type ContextMetrics, type LaneAssemblyView } from './state/session-lanes.ts';
 import { capabilitySourceLabel, type ContextStatusView } from './model/capability.ts';
 import type { ToolOutputAccount } from './state/context-budget.ts';
@@ -63,6 +64,8 @@ export interface CommandHost {
     }>;
   };
   proactivityLog?(): { text: string; receipt: boolean };
+  proactivityLevel?(): number;
+  setProactivityLevel?(level: number): CommandReply;
   lifeLog?(): { text: string; receipt: boolean };
   surfacingFeedback?(): {
     types: Array<{ type: string; level: number; stopped: boolean; cooldownUntil: number | null; ignoredCount: number }>;
@@ -451,6 +454,26 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       if (!state) return { text: '本进程没有接上浮现反馈。', receipt: true };
       const lines = state.types.map((entry) => `${entry.type}：L${entry.level} 忽略 ${entry.ignoredCount}${entry.stopped ? ' · 已停' : ''}${entry.cooldownUntil === null ? '' : ` · 冷却至 ${new Date(entry.cooldownUntil).toISOString()}`}`);
       return { text: ['浮现反馈（按来源）：', ...lines, '用 /surfacing stop [来源] 停下，/surfacing resume <来源> 恢复。'].join('\n') };
+    },
+  },
+  {
+    name: 'proactivity',
+    description: '主动性档位：查看，或 /proactivity <0-4> 调（0 从不 → 4 粘人）',
+    argumentHint: '[0-4]',
+    surfaces: ['palette', 'resident', 'tui'],
+    run(host, args) {
+      const verb = args.trim();
+      const levels = PROACTIVITY_LEVELS.map((profile, index) => `${index} ${profile.name} · 每天最多 ${profile.dailyLimit} 条`).join('\n');
+      if (verb !== '') {
+        const level = Number(verb);
+        if (!Number.isInteger(level) || level < 0 || level >= PROACTIVITY_LEVELS.length) {
+          return { text: `用法：/proactivity <0-${PROACTIVITY_LEVELS.length - 1}>\n${levels}`, receipt: true };
+        }
+        return host.setProactivityLevel?.(level) ?? { text: '本进程没有接上主动性档位。', receipt: true };
+      }
+      const level = host.proactivityLevel?.();
+      if (level === undefined) return { text: '本进程没有接上主动性档位。', receipt: true };
+      return { text: [`主动性档位：${PROACTIVITY_LEVELS[level]!.name}（${level}）`, levels, '用 /proactivity <0-4> 调。'].join('\n'), receipt: true };
     },
   },
   {

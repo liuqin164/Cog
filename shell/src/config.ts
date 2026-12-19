@@ -7,6 +7,7 @@ import { readPetMode } from './pet.ts';
 import { DEFAULT_MAX_IDLE_TURNS } from './state/agent-loop.ts';
 import { normalizeCompanionName } from './companion-name.ts';
 import { readApprovalMode, type ApprovalMode } from './approvals.ts';
+import { DEFAULT_PROACTIVITY_LEVEL, PROACTIVITY_LEVELS } from './proactivity.ts';
 import {
   EMBEDDING_DIMENSIONS,
   EMBEDDING_MODEL,
@@ -68,6 +69,7 @@ export interface ShellConfig {
   embedding: EmbeddingConfig;
   attach: { enabled: boolean; socketPath?: string };
   approvalMode: ApprovalMode;
+  proactivityLevel: number;
 }
 function env(name: string): string | undefined {
   const value = process.env[name];
@@ -146,7 +148,7 @@ function quietFromEnv(): ShellConfig['quiet'] {
   }
   return { startHour, endHour };
 }
-function readBudgetConfig(dataDir: string): { work?: Partial<RunBudget>; autonomous?: Partial<RunBudget>; daily?: Partial<DailyBudget>; night?: Partial<NightBudget>; maxIdleTurns?: number; runBudgetEnabled?: boolean } {
+function readBudgetConfig(dataDir: string): { work?: Partial<RunBudget>; autonomous?: Partial<RunBudget>; daily?: Partial<DailyBudget>; night?: Partial<NightBudget>; maxIdleTurns?: number; runBudgetEnabled?: boolean; proactivityLevel?: number } {
   const path = join(dataDir, 'budgets.json');
   if (!existsSync(path)) return {};
   let parsed: unknown;
@@ -164,13 +166,16 @@ function readBudgetConfig(dataDir: string): { work?: Partial<RunBudget>; autonom
     ...(record.maxTokensPerNight === undefined ? {} : { night: nightBudget(record.maxTokensPerNight, path) }),
     ...(record.maxIdleTurns === undefined ? {} : { maxIdleTurns: positiveInteger(record.maxIdleTurns, path, 'maxIdleTurns') }),
     ...(record.runBudgetEnabled === undefined ? {} : { runBudgetEnabled: booleanValue(record.runBudgetEnabled, path, 'runBudgetEnabled') }),
+    ...(record.proactivityLevel === undefined ? {} : { proactivityLevel: proactivityLevel(record.proactivityLevel, path) }),
   };
 }
-function booleanValue(value: unknown, path: string, name: string): boolean {
-  if (typeof value !== 'boolean') throw new Error(`invalid_budgets_config: ${path}: ${name} must be a boolean`);
+function proactivityLevel(value: unknown, path: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value >= PROACTIVITY_LEVELS.length) {
+    throw new Error(`invalid_budgets_config: ${path}: proactivityLevel must be an integer 0-${PROACTIVITY_LEVELS.length - 1}`);
+  }
   return value;
 }
-export function persistRunBudgetEnabled(dataDir: string, enabled: boolean): void {
+function persistBudgetField(dataDir: string, field: string, value: unknown): void {
   const path = join(dataDir, 'budgets.json');
   const raw = existsSync(path) ? readFileSync(path, 'utf8') : '{}';
   let parsed: Record<string, unknown>;
@@ -179,7 +184,17 @@ export function persistRunBudgetEnabled(dataDir: string, enabled: boolean): void
   } catch (error) {
     throw new Error(`invalid_budgets_config: ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  writeFileSync(path, `${JSON.stringify({ ...parsed, runBudgetEnabled: enabled }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  writeFileSync(path, `${JSON.stringify({ ...parsed, [field]: value }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+}
+export function persistProactivityLevel(dataDir: string, level: number): void {
+  persistBudgetField(dataDir, 'proactivityLevel', proactivityLevel(level, join(dataDir, 'budgets.json')));
+}
+function booleanValue(value: unknown, path: string, name: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(`invalid_budgets_config: ${path}: ${name} must be a boolean`);
+  return value;
+}
+export function persistRunBudgetEnabled(dataDir: string, enabled: boolean): void {
+  persistBudgetField(dataDir, 'runBudgetEnabled', enabled);
 }
 function positiveInteger(value: unknown, path: string, name: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
@@ -291,5 +306,6 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
       socketPath: env('COG_ATTACH_SOCKET'),
     },
     approvalMode: overrides.approvalMode ?? readApprovalMode(dataDir),
+    proactivityLevel: overrides.proactivityLevel ?? operating.proactivityLevel ?? DEFAULT_PROACTIVITY_LEVEL,
   };
 }
