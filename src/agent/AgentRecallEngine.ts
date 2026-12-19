@@ -77,6 +77,16 @@ import {
   ZERO_EXPLANATION_SAMPLE,
 } from './AgentRecallText.js';
 const RRF_K = 60;
+interface ValueCorrection {
+  eventId: string;
+  occurredAt: number;
+  newValue: string;
+  oldTokens: string[];
+  targetEventIds: Set<string>;
+  targetTurnIds: Set<string>;
+}
+const VALUE_CORRECTION_CACHE = new WeakMap<object, Map<string, { watermark: string; corrections: ValueCorrection[] }>>();
+const QUANTITY_VALUE_RE = /^[0-9一二三四五六七八九十百千万两]+(?:个人|本|个|人|元|块|岁|点|号|天|周|次|件|瓶|盒|张|条|页|位|%|折)$/u;
 const RELATIVE_WINDOW_BOOST = 0.004;
 const RELATIVE_QUERY_FILLERS = new Set([...'发生做聊说讨论问提干记告诉事情要跟去来刚才方', 'just', 'now', 'moments', 'ago']);
 const RAW_TERM_DF_CACHE = new WeakMap<object, { watermark: number; counts: Map<string, number> }>();
@@ -560,6 +570,107 @@ export class AgentRecallEngine {
       suppressed: [{ reason: 'profile_superseded', count: dropped.length, ids: dropped }],
     };
   }
+  private valueCorrections(projectId: string): ValueCorrection[] {
+    const db = this.kernel.eventStore.getDatabase();
+    const meta = db.query("SELECT COALESCE(MAX(global_seq),0) AS seq, COUNT(*) AS count FROM memory_events WHERE project_id=?").get(projectId) as { seq?: number; count?: number } | null;
+    const watermark = `${Number(meta?.seq ?? 0)}:${Number(meta?.count ?? 0)}`;
+    const store = this.kernel.eventStore;
+    let cache = VALUE_CORRECTION_CACHE.get(store);
+    if (!cache) { cache = new Map(); VALUE_CORRECTION_CACHE.set(store, cache); }
+    const cached = cache.get(projectId);
+    if (cached?.watermark === watermark) return cached.corrections;
+    const rows = db.query("SELECT event_id, occurred_at, json_extract(payload_json,'$.text') AS text, turn_id FROM memory_events WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND role='user' AND json_valid(payload_json) AND COALESCE(json_extract(payload_json,'$.metadata.memoryExcluded'),0)!=1 ORDER BY occurred_at ASC, global_seq ASC").all(projectId) as Array<{ event_id: string; occurred_at: number; text: string | null; turn_id: string | null }>;
+    const userRows = rows.filter((row) => typeof row.text === 'string' && row.text.trim() !== '' && !/[?？]/u.test(row.text) && !/(?:吗|么|呢)\s*[。.!！]?$/u.test(row.text));
+    const corrections: ValueCorrection[] = [];
+    for (let index = 0; index < userRows.length; index += 1) {
+      const row = userRows[index]!;
+      const text = row.text!.trim();
+      const cue = /(?:不对|错了|说错|记错|纠正|更正)/u.test(text);
+      const pair = /不是\s*([^，,。；;！!？?\s]{1,24}?)\s*(?:[，,]\s*)?(?:而是|是)\s*([^，,。；;！!？?\s]{1,24})/u.exec(text);
+      if (!cue && !pair) continue;
+      let oldToken = pair?.[1]?.trim();
+      let newValue = pair?.[2]?.trim();
+      if (!newValue) {
+        const implicit = /(?:不对|错了|说错|记错|纠正|更正)[^。！？；\n]{0,20}?是\s*([^，,。；;！!？?\s]{1,24})/u.exec(text);
+        if (!implicit) continue;
+        newValue = implicit[1]!.trim();
+      }
+      if (!QUANTITY_VALUE_RE.test(newValue)) continue;
+      if (oldToken && !QUANTITY_VALUE_RE.test(oldToken)) continue;
+      const oldTokens = oldToken ? [...new Set([oldToken, oldToken.replace(/(?:店|馆)$/u, '')].filter((token) => token.length >= 2))] : [];
+      const targetEventIds = new Set<string>();
+      const targetTurnIds = new Set<string>();
+      if (oldTokens.length > 0) {
+        for (let prior = index - 1; prior >= 0; prior -= 1) {
+          const previous = userRows[prior]!;
+          if (row.occurred_at - previous.occurred_at > 7 * 86_400_000) continue;
+          if (!oldTokens.some((token) => previous.text!.includes(token))) continue;
+          targetEventIds.add(previous.event_id);
+          if (previous.turn_id) targetTurnIds.add(previous.turn_id);
+        }
+      } else {
+        const parts = /^([0-9一二三四五六七八九十百千万两]+)\s*(.+)$/u.exec(newValue);
+        const unit = parts?.[2]?.trim();
+        if (unit) {
+          const pattern = new RegExp(`[0-9一二三四五六七八九十百千万两]+\\s*${unit.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}`, 'u');
+          for (let prior = index - 1; prior >= 0; prior -= 1) {
+            const previous = userRows[prior]!;
+            if (row.occurred_at - previous.occurred_at > 6 * 3_600_000) break;
+            if (/(?:不对|错了|说错|记错|纠正|更正)/u.test(previous.text!)) continue;
+            const match = pattern.exec(previous.text!);
+            if (!match) continue;
+            oldToken = match[0];
+            oldTokens.push(oldToken);
+            targetEventIds.add(previous.event_id);
+            if (previous.turn_id) targetTurnIds.add(previous.turn_id);
+            break;
+          }
+        }
+      }
+      if (oldTokens.length === 0 && targetEventIds.size === 0) continue;
+      corrections.push({ eventId: row.event_id, occurredAt: row.occurred_at, newValue, oldTokens, targetEventIds, targetTurnIds });
+    }
+    cache.set(projectId, { watermark, corrections });
+    return corrections;
+  }
+  private withoutStaleValueCorrections(query: AgentRecallQuery, core: { result: RecallCoreResult; suppressed: RecallTraceSuppression[] }): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
+    if (!query.projectId || query.intent === 'forensic_quote' || query.intent === 'previous_session_summary') return core;
+    const corrections = this.valueCorrections(query.projectId);
+    if (corrections.length === 0) return core;
+    const matched = new Set<ValueCorrection>();
+    const dropped: string[] = [];
+    const kept = (core.result.items ?? []).filter((item) => {
+      const anchor = item.sourceAnchor?.eventId;
+      if (!anchor) return true;
+      const event = this.kernel.eventStore.getEvent(anchor);
+      if (!event) return true;
+      if (corrections.some((correction) => correction.eventId === anchor)) return true;
+      const occurredAt = event.occurredAt ?? item.sourceAnchor?.occurredAt ?? item.sourceContext?.event?.occurredAt;
+      if (occurredAt === undefined) return true;
+      for (const correction of corrections) {
+        if (occurredAt >= correction.occurredAt) continue;
+        if (correction.targetEventIds.has(anchor)
+          || (event.turnId !== undefined && correction.targetTurnIds.has(event.turnId))
+          || correction.oldTokens.some((token) => item.text.includes(token))) {
+          matched.add(correction);
+          dropped.push(item.id);
+          return false;
+        }
+      }
+      return true;
+    });
+    if (dropped.length === 0) return core;
+    const items = [...kept];
+    for (const correction of matched) {
+      if (items.some((item) => item.sourceAnchor?.eventId === correction.eventId)) continue;
+      const event = this.kernel.eventStore.getEvent(correction.eventId);
+      if (event) items.unshift(this.toAgentRawRecallItem(event, { sourceType: 'raw_ledger', whyMatched: 'value_correction', canAnswerExactQuote: true }));
+    }
+    return {
+      result: { ...core.result, items },
+      suppressed: [...core.suppressed, { reason: 'superseded_value', count: dropped.length, ids: dropped }],
+    };
+  }
   private withoutStalePlaces(query: AgentRecallQuery, core: { result: RecallCoreResult; suppressed: RecallTraceSuppression[] }): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
     if (!query.projectId || query.intent === 'forensic_quote' || query.intent === 'previous_session_summary') return core;
     const traces = this.kernel.placeSuppressionTrace(query.projectId);
@@ -1036,12 +1147,15 @@ export class AgentRecallEngine {
       query,
       this.withoutStructuredCorrections(
         query,
-        this.withoutStalePlaces(
+        this.withoutStaleValueCorrections(
           query,
-          this.withoutSupersededByProfile(
+          this.withoutStalePlaces(
             query,
-            this.recallCore(query, correctionSignals.length > 0 ? limit * 2 : limit),
-            correctionSignals,
+            this.withoutSupersededByProfile(
+              query,
+              this.recallCore(query, correctionSignals.length > 0 ? limit * 2 : limit),
+              correctionSignals,
+            ),
           ),
         ),
       ),
@@ -1058,7 +1172,7 @@ export class AgentRecallEngine {
       : result;
     const filteredPulse = this.withoutSameNameCompetitors(
       query,
-      this.withoutStructuredCorrections(query, this.withoutStalePlaces(query, { result: pulseResult, suppressed: [] })),
+      this.withoutStructuredCorrections(query, this.withoutStaleValueCorrections(query, this.withoutStalePlaces(query, { result: pulseResult, suppressed: [] }))),
     );
     const quoteIntent = forensic || FORENSIC_SOCIAL_EXEMPT_INTENTS.has(String(result.queryPlan?.intent ?? ''));
     const gated = this.gateSocialEntries(filteredPulse.result.items ?? [], query, quoteIntent);

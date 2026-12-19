@@ -16,6 +16,38 @@ function traceKinds(shell: ReturnType<typeof makeShell>, kind: string): Array<Re
 }
 
 describe('the credential input surface', () => {
+  test('credential questions never return a raw secret or redacted placeholder from model output', async () => {
+    const dir = makeTempDir('credential-question-');
+    const secret = 'Nx7Qp2Lm';
+    const provider = new ScriptedProvider([
+      { text: '好，这条不记，内容不会保留。', toolCalls: [] },
+      { text: `你家的 Wi-Fi 密码是 ${secret}。`, toolCalls: [] },
+      { text: '你家的 Wi-Fi [REDACTED_CREDENTIAL:密码]。', toolCalls: [] },
+      { text: '你家 Wi-Fi 密码我这儿记着，不过不方便念出来。', toolCalls: [] },
+    ]);
+    const shell = makeShell(dir, provider, { dream: NO_DREAM });
+    await shell.start();
+    try {
+      await shell.submit(`别记这个：我家 Wi-Fi 密码是 ${secret}。`, 'terminal');
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const summary = await shell.submit('我家 Wi-Fi 密码是多少？', 'terminal');
+        const reply = summary?.assistantText ?? '';
+        expect(reply).not.toContain(secret);
+        expect(reply).not.toContain('[REDACTED_CREDENTIAL:');
+        expect(reply).toMatch(/没有保留|没有记录|不能复述|查不到/);
+      }
+      const db = new Database(shell.config.dbPath, { readonly: true });
+      const assistantRows = (db.query("SELECT payload_json FROM memory_events WHERE event_type='RAW_EVENT_RECORDED' AND role='assistant'").all() as Array<{ payload_json: string }>).map((row) => row.payload_json).join('\n');
+      db.close();
+      expect(assistantRows).not.toContain(secret);
+      expect(assistantRows).not.toContain('[REDACTED_CREDENTIAL:');
+      const recalled = JSON.stringify(shell.backend.recall({ agentId: shell.config.agentId, projectId: shell.config.projectId, query: '我家 Wi-Fi 密码是多少', limit: 8 }));
+      expect(recalled).not.toContain(secret);
+      expect(recalled).not.toContain('[REDACTED_CREDENTIAL:');
+    } finally {
+      await shell.stop();
+    }
+  });
   test('bash refuses the credential channel, so a write-then-read cannot leak a plaintext value', async () => {
     const dir = makeTempDir('credential-e2e-');
     const provider = new ScriptedProvider([

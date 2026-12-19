@@ -3,7 +3,7 @@ import type { RunSummary } from '../state/agent-loop.ts';
 import { SecretRedactor } from '../kernel-host.ts';
 import type { TraceLog } from '../trace.ts';
 import type { NativePlugin } from './host.ts';
-import { correctCredentialFinding, credentialReplyFor, forgetCredentialsForRedactedText, redactCredentialText, rememberCredentialFindings } from './credential-vault.ts';
+import { CREDENTIAL_REFUSAL_TEXT, correctCredentialFinding, credentialReplyFor, forgetCredentialsForRedactedText, hasCredentialMaterial, isCredentialQuestion, redactCredentialText, rememberCredentialFindings } from './credential-vault.ts';
 let pendingCorrection: { projectId: string; from: string; to: string } | undefined;
 const MAX_CAPTURED_TOOL_RESULT_CHARS = 48_000;
 const MEMORY_REQUEST_RE = /记住|不要忘记|别忘记|remember|don't forget/i;
@@ -17,6 +17,14 @@ function boundToolResult(text: string): string {
   return `${text.slice(0, MAX_CAPTURED_TOOL_RESULT_CHARS)}\n\n[tool result truncated: ${text.length - MAX_CAPTURED_TOOL_RESULT_CHARS} chars omitted]`;
 }
 function contentOverlaps(left: string, right: string): boolean { const grams = (value: string) => { const set = new Set<string>(); for (const run of value.match(/[\u3400-\u9fff]{2,}|[A-Za-z0-9]{2,}/gu) ?? []) for (let index = 0; index < run.length - 1; index += 1) set.add(run.slice(index, index + 2)); return set; }; const a = grams(left); const b = grams(right); let count = 0; for (const gram of a) if (b.has(gram)) count += 1; return count >= 2; }
+export function hasMemoryExclusions(kernel: MemoryKernel, projectId: string): boolean {
+  try {
+    const row = kernel.eventStore.getDatabase().query("SELECT 1 AS hit FROM memory_events WHERE project_id=? AND event_type='RAW_EVENT_RECORDED' AND COALESCE(json_extract(payload_json,'$.metadata.memoryExcluded'),0)=1 AND COALESCE(json_extract(payload_json,'$.metadata.restoredFrom'),'')='' LIMIT 1").get(projectId);
+    return Boolean(row);
+  } catch {
+    return false;
+  }
+}
 export interface CaptureServiceOptions {
   backend: KernelAgentMemoryBackend;
   kernel: MemoryKernel;
@@ -61,7 +69,7 @@ export class CaptureService {
   credentialCorrection(text: string): string | undefined { return correctCredentialFinding(this.options.dataDir, text); }
   matchesExclusionKeyword(payloadJson: string, keyword: string): boolean { let text = ''; try { text = String((JSON.parse(payloadJson) as { text?: string }).text ?? ''); } catch { return false; } if (text.includes(keyword)) return true; const alt = keyword.replace(/(?:的)?(?:密码|口令|卡号|api\s*key|apikey|密钥|那条|内容)/giu, '').trim(); return alt.length >= 2 && alt !== keyword && text.includes(alt); }
   forgetCredentialsForText(text: string): number { return forgetCredentialsForRedactedText(this.options.dataDir, text); }
-  exclusionReference(text: string): { referenced: boolean; keyword: string } { if (!this.isMemoryExclusion(text)) return { referenced: false, keyword: '' }; const referenced = /(?:刚才|上一句|你刚才|上面|刚说|之前说|前面说|之前提|前面提|那条|那件|那句|这个|这条|这一条|这件事)/u.test(text); if (!referenced) return { referenced: false, keyword: '' }; let value = text.trim().replace(/^(?:请|麻烦)?(?:你)?(?:把|将)?/u, '').replace(/^(?:别记|不要记|不用记|先别记|不可以记|别存|不要存|别保存|不要保存)/u, ''); value = value.replace(/(?:别记|不要记|不用记|先别记|不可以记|别存|不要存|别保存|不要保存|记下来|记住|记录|保存)[\s\S]*$/u, '').replace(/(?:你|我)?(?:刚才|前面|之前|上面|刚刚)(?:说|提|讲)?的?|上一句|刚说|那条|那件|那句|那些|这个|那个|的|内容|事情|句子|话/gu, '').replace(/[。.!！?？:：\s]/gu, '').trim(); return { referenced: true, keyword: value }; }
+  exclusionReference(text: string): { referenced: boolean; keyword: string } { if (!this.isMemoryExclusion(text)) return { referenced: false, keyword: '' }; const referenced = /(?:刚才|上一句|你刚才|上面|刚说|之前说|前面说|之前提|前面提|那条|那件|那句|(?<!别记)(?<!不要记)(?<!不用记)(?<!先别记)(?<!不可以记)(?<!别存)(?<!不要存)(?<!别保存)(?<!不要保存)(?:这个|这条|这一条)|这件事)/u.test(text); if (!referenced) return { referenced: false, keyword: '' }; let value = text.trim().replace(/^(?:请|麻烦)?(?:你)?(?:把|将)?/u, '').replace(/^(?:别记|不要记|不用记|先别记|不可以记|别存|不要存|别保存|不要保存)/u, ''); value = value.replace(/(?:别记|不要记|不用记|先别记|不可以记|别存|不要存|别保存|不要保存|记下来|记住|记录|保存)[\s\S]*$/u, '').replace(/(?:你|我)?(?:刚才|前面|之前|上面|刚刚)(?:说|提|讲)?的?|上一句|刚说|那条|那件|那句|那些|这个|那个|的|内容|事情|句子|话/gu, '').replace(/[。.!！?？:：\s]/gu, '').trim(); return { referenced: true, keyword: value }; }
   earlierExclusionClarification(text: string): string | undefined { const { referenced, keyword } = this.exclusionReference(text); if (!referenced || !keyword) return undefined; const rows = this.options.kernel.eventStore.getDatabase().query("SELECT event_id, payload_json, occurred_at FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND role = 'user' AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 0 ORDER BY occurred_at DESC, global_seq DESC LIMIT 50").all(this.options.projectId) as Array<{ event_id: string; payload_json: string; occurred_at: number }>; const hits = rows.filter((row) => this.matchesExclusionKeyword(row.payload_json, keyword)); if (hits.length === 1) return undefined; if (hits.length === 0) return /(?:刚才|上一句|前面|之前|上面|刚说|那条|那件|那句)/u.test(text) ? `我没有找到包含「${keyword}」的那条记录，所以没有排除任何内容；请给我更准确的关键词。` : '好，这条不记，内容不会保留。'; const list = hits.slice(0, 5).map((row, index) => { let snippet = ''; try { snippet = String((JSON.parse(row.payload_json) as { text?: string }).text ?? '').slice(0, 28); } catch {} return `${index + 1}. ${new Date(row.occurred_at).toISOString().slice(0, 16).replace('T', ' ')} ${snippet}`; }).join('\n'); return `包含「${keyword}」的记录有 ${hits.length} 条：\n${list}\n请说更具体的关键词，我不会猜，也没有排除任何内容。`; }
   suppressCommitmentsForExcluded(kernel: MemoryKernel, projectId: string, eventIds: string[], evidenceEventId: string, now: number): void { const ids = new Set(eventIds); for (const entry of kernel.commitments.list({ projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] })) { if (entry.sourceRefs.some((ref) => ref.eventId && ids.has(ref.eventId))) { try { kernel.commitments.cancel({ projectId, commitmentId: entry.commitmentId, evidenceEventId, now }); } catch {} } } }
   applyEarlierExclusion(kernel: MemoryKernel, projectId: string, content: string, currentEventId: string, now: number): void { const { referenced, keyword } = this.exclusionReference(content); if (!referenced) return; const db = kernel.eventStore.getDatabase(); const base = "SELECT event_id, turn_id, role, payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND COALESCE(json_extract(payload_json, '$.metadata.memoryExcluded'), 0) = 0 AND event_id != ?"; const ids: string[] = []; const mark = (row: { event_id: string; payload_json: string } | null | undefined) => { if (!row?.event_id) return; kernel.eventStore.setMemoryExcluded(row.event_id, true); ids.push(row.event_id); try { const parsed = JSON.parse(row.payload_json) as { text?: string }; if (typeof parsed.text === 'string') this.forgetCredentialsForText(parsed.text); } catch {} }; if (keyword) { const rows = db.query(`${base} AND role = 'user' ORDER BY occurred_at DESC, global_seq DESC LIMIT 50`).all(projectId, currentEventId) as Array<{ event_id: string; turn_id: string | null; payload_json: string }>; const hits = rows.filter((row) => this.matchesExclusionKeyword(row.payload_json, keyword)); if (hits.length !== 1) return; mark(hits[0]!); const reply = hits[0]!.turn_id ? db.query("SELECT event_id, payload_json FROM memory_events WHERE project_id = ? AND turn_id = ? AND role = 'assistant' AND event_type = 'RAW_EVENT_RECORDED' ORDER BY occurred_at ASC LIMIT 1").get(projectId, hits[0]!.turn_id) as { event_id: string; payload_json: string } | undefined : undefined; mark(reply); } else { for (const role of ['user', 'assistant']) { const prev = db.query(`${base} AND role = ? ORDER BY occurred_at DESC, global_seq DESC LIMIT 1`).get(projectId, currentEventId, role) as { event_id: string; payload_json: string } | undefined; mark(prev); } } if (ids.length > 0) this.suppressCommitmentsForExcluded(kernel, projectId, ids, currentEventId, now); }
@@ -583,14 +591,15 @@ export function capturePlugin(config: CapturePluginConfig): NativePlugin {
           }
         }
         if (event.message?.role === 'assistant' && content) {
-          buffer.assistantText.push(content);
+          const safeContent = isCredentialQuestion(buffer.userText) && (hasCredentialMaterial(content) || hasMemoryExclusions(kernel, config.projectId)) ? CREDENTIAL_REFUSAL_TEXT : content;
+          buffer.assistantText.push(safeContent);
           if (buffer.userEventId) {
             const written = service.recordMessage({
               threadId: `companion-day:${clock.localDate()}`,
               turnId: `${busCtx.runId}:0`,
               turnSeq: buffer.turnSeq,
               role: 'assistant',
-              content,
+              content: safeContent,
               eventOrdinal: ++buffer.ordinal,
               memoryExcluded: buffer.memoryExcluded,
               parentEventId: buffer.assistantEventIds.at(-1) ?? buffer.userEventId,

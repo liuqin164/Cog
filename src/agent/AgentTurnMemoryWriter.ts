@@ -266,14 +266,30 @@ export class AgentTurnMemoryWriter {
     if (memoryExcluded) {
       const reason = 'source excluded';
       const target = restoreTextFromExcluded(userText);
+      const targetCore = target.replace(/\s+/gu, '').replace(/^[。.!！?？，,；;：:]+|[。.!！?？，,；;：:]+$/gu, '');
+      const valueMatch = /(?:叫|名叫|叫做|密码是|密码为|是|为)([^，。！？；:\s]{2,24})$/u.exec(targetCore);
+      const targetValue = valueMatch?.[1]?.trim() ?? '';
       const dirtyEventIds = new Set<string>([userEvent.eventId, ...assistantEvents.map((event) => event.eventId)]);
-      if (target.length >= 2) {
+      if (targetCore.length >= 2) {
         try {
           const prior = this.kernel.eventStore.listRawEventsAfterGlobalSeq({ projectId: turn.projectId, afterGlobalSeq: -1, limit: 50000 });
+          const matchedTurnIds = new Set<string>();
+          const matchedIds = new Set<string>();
           for (const event of prior) {
             if (eventMemoryExcluded(event)) continue;
-            const text = String((event.payload as { text?: string } | undefined)?.text ?? '');
-            if (!text.includes(target)) continue;
+            const text = String((event.payload as { text?: string } | undefined)?.text ?? '').replace(/\s+/gu, '');
+            if (!text.includes(targetCore) && !(targetValue.length >= 2 && text.includes(targetValue))) continue;
+            this.kernel.eventStore.setMemoryExcluded(event.eventId, true);
+            this.kernel.eventStore.setEventMetadata(event.eventId, { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember_prior' });
+            dirtyEventIds.add(event.eventId);
+            matchedIds.add(event.eventId);
+            if (event.turnId) matchedTurnIds.add(event.turnId);
+          }
+          for (const event of prior) {
+            if (eventMemoryExcluded(event)) continue;
+            const sibling = (event.turnId !== undefined && matchedTurnIds.has(event.turnId))
+              || (event.parentEventId !== undefined && matchedIds.has(event.parentEventId));
+            if (!sibling) continue;
             this.kernel.eventStore.setMemoryExcluded(event.eventId, true);
             this.kernel.eventStore.setEventMetadata(event.eventId, { memoryExcluded: true, memoryExclusionReason: 'owner_dont_remember_prior' });
             dirtyEventIds.add(event.eventId);
@@ -283,8 +299,11 @@ export class AgentTurnMemoryWriter {
       for (const eventId of dirtyEventIds) {
         try { this.kernel.sedimentStore?.markDirtyByAnchor?.(eventId, reason); } catch {}
       }
-      if (target.length >= 2) {
-        try { this.kernel.sedimentStore?.markDirtyByContent?.(turn.projectId, target, reason); } catch {}
+      if (targetCore.length >= 2) {
+        try { this.kernel.sedimentStore?.markDirtyByContent?.(turn.projectId, targetCore, reason); } catch {}
+      }
+      if (targetValue.length >= 2 && targetValue !== targetCore) {
+        try { this.kernel.sedimentStore?.markDirtyByContent?.(turn.projectId, targetValue, reason); } catch {}
       }
       return { mode: 'raw_archive_only', reason: 'raw_archive_only', compiled: false, rawEventIds: [userEvent, ...assistantEvents].map((event) => event.eventId), ...(turn.turnId ? { turnId: turn.turnId } : {}) };
     }

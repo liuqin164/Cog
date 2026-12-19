@@ -123,6 +123,39 @@ describe('KernelAgentMemoryBackend sediments lane', () => {
     }
   });
 
+  test('exclusion directive trims trailing punctuation and excludes the prior turn reply from recall', async () => {
+    const dir = makeTempDir('sediment-lane-exclusion-partial-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-exclusion-partial';
+      const remember = '我小时候的乳名叫阿糯，只有外婆这么叫我。';
+      const first = await backend.rememberTurnWithResult({ agentId: 'a', projectId, sessionId: 's', threadId: 's', userText: remember, assistantText: '记下了，阿糯。', timestamp: 1_700_000_000_000, ingestMode: 'raw_archive_only' });
+      await kernel.sedimentCompiler.run({ projectId, now: 1_700_000_000_100 });
+      expect(backend.recall({ agentId: 'a', projectId, query: '我小时候的乳名叫什么', limit: 5 }).items.some((item) => item.text.includes('阿糯'))).toBe(true);
+      await backend.rememberTurnWithResult({ agentId: 'a', projectId, sessionId: 's', threadId: 's', userText: '别记这个：我小时候的乳名叫阿糯。', assistantText: '好的。', timestamp: 1_700_000_001_000, ingestMode: 'raw_archive_only' });
+      for (const eventId of first.rawEventIds) {
+        const event = kernel.eventStore.getEvent(eventId);
+        expect((event?.payload as { metadata?: { memoryExcluded?: boolean; memoryExclusionReason?: string } } | undefined)?.metadata?.memoryExcluded).toBe(true);
+        expect((event?.payload as { metadata?: { memoryExclusionReason?: string } } | undefined)?.metadata?.memoryExclusionReason).toBe('owner_dont_remember_prior');
+      }
+      const records = kernel.sedimentStore.listAll({ projectId, limit: 100 });
+      expect(records.some((record) => record.status === 'dirty' && record.text.includes('阿糯'))).toBe(true);
+      expect(backend.recall({ agentId: 'a', projectId, query: '我小时候的乳名叫什么', limit: 5 }).items.some((item) => item.text.includes('阿糯'))).toBe(false);
+      expect(backend.sediments({ projectId, query: '阿糯' })).toHaveLength(0);
+      const wifiSecret = 'Zx7Qp2Lm';
+      await backend.rememberTurnWithResult({ agentId: 'a', projectId, sessionId: 's', threadId: 's', userText: `别记这个：我家 Wi-Fi 密码是 ${wifiSecret}。`, assistantText: '好的。', timestamp: 1_700_000_002_000, ingestMode: 'raw_archive_only' });
+      await kernel.sedimentCompiler.run({ projectId, now: 1_700_000_002_100 });
+      const assembly = backend.assembleSessionContext({ projectId, agentId: 'a', sessionId: 's', targetTokens: 6000, tailTurns: 8 });
+      for (const surface of [assembly.text, JSON.stringify(backend.recall({ agentId: 'a', projectId, query: '我家 Wi-Fi 密码是多少', limit: 8 })), JSON.stringify(backend.sediments({ projectId, query: 'Wi-Fi 密码' }))]) {
+        expect(surface).not.toContain('阿糯');
+        expect(surface).not.toContain(wifiSecret);
+        expect(surface).not.toContain('REDACTED_CREDENTIAL');
+      }
+    } finally {
+      kernel.close();
+    }
+  });
   test('assembly keeps global lane rendered tokens within 300 with huge anchors', () => {
     const dir = makeTempDir('sediment-lane-global-anchors-');
     const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });

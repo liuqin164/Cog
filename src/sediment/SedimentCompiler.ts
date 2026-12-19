@@ -21,19 +21,20 @@ export interface SedimentCompileResult {
 }
 
 export function isCorrection(text: string): boolean {
-  return /(?:不对|错了|纠正|更正|改口|改成|改为|搬到|搬去|搬至|改用|换成|换到|换为)/u.test(text) ||
+  return /(?:不对|错了|纠正|更正|改口|改成|改为|改到|改在|改至|搬到|搬去|搬至|改用|换成|换到|换为)/u.test(text) ||
     /不是[^。！？；\n]{0,40}(?:而是|，是|,是)/u.test(text);
 }
 
 export class SedimentCompiler {
   constructor(private readonly eventStore: EventStore, private readonly sedimentStore: SedimentStore) {}
 
-  private targetEvents(projectId: string, eventIds?: string[]): MemoryEvent[] {
+  private targetEvents(projectId: string, eventIds?: string[], now = Number.POSITIVE_INFINITY): MemoryEvent[] {
     const events = eventIds
       ? this.eventStore.getEventsByIds(eventIds)
-      : this.eventStore.listRawEventsAfterGlobalSeq({ projectId, afterGlobalSeq: -1, limit: 5000 });
+      : this.eventStore.listRawEventsAfterGlobalSeq({ projectId, afterGlobalSeq: -1, limit: 50_000 });
     return events
       .filter((e) => e.projectId === projectId)
+      .filter((e) => e.occurredAt <= now)
       .filter((e) => !eventMemoryExcluded(e))
       .filter((e) => countSecretFindings(eventTextForMemory(e)).total === 0)
       .sort((a, b) => a.occurredAt - b.occurredAt);
@@ -42,7 +43,7 @@ export class SedimentCompiler {
   async run(input: SedimentCompileInput): Promise<SedimentCompileResult> {
     const projectId = input.projectId;
     const now = input.now ?? Date.now();
-    const events = this.targetEvents(projectId, input.eventIds);
+    const events = this.targetEvents(projectId, input.eventIds, now);
     let created = 0;
     let superseded = 0;
     let dirtyMarked = 0;
@@ -76,29 +77,40 @@ export class SedimentCompiler {
       }
       return grams;
     };
-    const correctionEvents = events.filter((e) => isCorrection(textOf(e)));
+    const correctionEvents = events.filter((e) => e.role === 'user' && isCorrection(textOf(e)));
     const correction = correctionEvents.length > 0;
-    const correctionText = correctionEvents.map(textOf).filter(Boolean).join(' ');
-    const correctionGrams = gramsOf(correctionText);
-    const oldValueTokens = new Set<string>();
-    for (const match of correctionText.matchAll(/不是\s*([^，,。！？；;、\s]+?)(?=而是|是|[，,。！？；;、\s]|$)/gu)) {
-      const token = match[1]!.trim();
-      if (token.length >= 2 || /^[A-Za-z0-9]$/u.test(token)) oldValueTokens.add(token);
-    }
-    const correctsEvent = (text: string) => {
-      let shared = 0;
-      for (const gram of gramsOf(text)) {
-        if (!correctionGrams.has(gram)) continue;
-        shared += 1;
-        if (shared >= 3) return true;
+    const historyEvents = correction ? this.targetEvents(projectId, undefined, now) : events;
+    const correctionSourceEvents = correction
+      ? [...new Map([...historyEvents.filter((e) => e.role === 'user' && isCorrection(textOf(e))), ...correctionEvents].map((e) => [e.eventId, e])).values()]
+      : [];
+    const correctionMatchers = correctionSourceEvents.map((e) => {
+      const t = textOf(e);
+      const tokens = new Set<string>();
+      for (const match of t.matchAll(/不是\s*([^，,。！？；;、\s]+?)(?=而是|是|[，,。！？；;、\s]|$)/gu)) {
+        const token = match[1]!.trim();
+        if (token.length >= 2 || /^[A-Za-z0-9]$/u.test(token)) tokens.add(token);
+        const core = token.replace(/(?:公司|工作室|书店|茶馆|店|馆)$/u, '').trim();
+        if (core.length >= 2) tokens.add(core);
       }
-      for (const token of oldValueTokens) if (text.includes(token)) return true;
+      return { grams: gramsOf(t), tokens };
+    });
+    const correctsEvent = (text: string) => {
+      const grams = gramsOf(text);
+      for (const matcher of correctionMatchers) {
+        let shared = 0;
+        for (const gram of grams) {
+          if (!matcher.grams.has(gram)) continue;
+          shared += 1;
+          if (shared >= 3) return true;
+        }
+        for (const token of matcher.tokens) if (text.includes(token)) return true;
+      }
       return false;
     };
-    const batchKeptEvents = correction ? events.filter((e) => isCorrection(textOf(e)) || !correctsEvent(textOf(e))) : events;
+    const batchKeptEvents = correction ? events.filter((e) => (e.role === 'user' && isCorrection(textOf(e))) || !correctsEvent(textOf(e))) : events;
     const topicEvents = batchKeptEvents;
-    const nodeGlobalEvents = correction ? this.targetEvents(projectId).filter((e) => isCorrection(textOf(e)) || !correctsEvent(textOf(e))) : events;
-    const topicScanEvents = correction ? [...correctionEvents, ...topicEvents.filter((e) => !isCorrection(textOf(e)))] : topicEvents;
+    const nodeGlobalEvents = correction ? historyEvents.filter((e) => (e.role === 'user' && isCorrection(textOf(e))) || !correctsEvent(textOf(e))) : events;
+    const topicScanEvents = correction ? [...correctionEvents, ...topicEvents.filter((e) => !(e.role === 'user' && isCorrection(textOf(e))))] : topicEvents;
     const topics = Array.from(new Set(topicScanEvents.flatMap((e) => {
       const t = textOf(e);
       const m = t.match(/[\u4e00-\u9fff]{2,}/g);
@@ -109,10 +121,10 @@ export class SedimentCompiler {
       for (const e of correctionEvents) {
         for (const m of textOf(e).match(/[\u4e00-\u9fff]{2,}/g) ?? []) correctionTopics.add(m);
       }
-      for (const record of this.sedimentStore.listAll({ projectId, layer: 'topic', status: 'active', limit: 1000 })) {
+      for (const record of this.sedimentStore.listAll({ projectId, layer: 'topic', status: 'active', limit: 10000 })) {
         if (!correctsEvent(record.scopeKey) && !correctsEvent(record.text)) continue;
         correctionTopics.add(record.scopeKey);
-        if (!topics.includes(record.scopeKey) && topics.length < 48) topics.push(record.scopeKey);
+        if (!topics.includes(record.scopeKey)) topics.push(record.scopeKey);
       }
     }
     const mergeText = (newText: string, oldText: string) => {

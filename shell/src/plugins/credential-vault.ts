@@ -84,6 +84,15 @@ export function rememberCredentialFindings(dataDir: string | undefined, original
     writeEntries(dataDir, entries);
   } catch {}
 }
+export const CREDENTIAL_REFUSAL_TEXT = '之前你让我别记的内容我没有保留，也不能复述；这类密码或凭据我这里查不到，请在你自己的设备或密码管理工具里查看。';
+export function isCredentialQuestion(text: string): boolean {
+  if (!/(?:密码|口令|Wi-?Fi|卡号|银行卡|信用卡|密钥|api\s*key|apikey|验证码|恢复码|passcode)/iu.test(text)) return false;
+  if (!/(?:什么|多少|是啥|来着|告诉我|说给我|发给我|发我|显示|查看|查一下|查查|还记得|记得吗|[?？])/u.test(text)) return false;
+  return !/(?:不用|不要|别|无需|不需要|不必|不能).{0,10}(?:告诉|给|发|说|显示|查看)/u.test(text);
+}
+export function hasCredentialMaterial(text: string): boolean {
+  return /\[REDACTED_CREDENTIAL:[^\]]*\]/u.test(text) || redactCredentialText(text).findings.length > 0;
+}
 export function credentialReplyFor(dataDir: string | undefined, text: string): string | undefined {
   if (!dataDir) return undefined;
   if (/(?:不用|不要|别|无需|不需要|不必|不能).{0,10}(?:告诉|给|发|说|显示|查看)/u.test(text)) return undefined;
