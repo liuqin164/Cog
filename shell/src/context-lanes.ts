@@ -22,7 +22,7 @@ const REPLY_STYLE_REASON = 'reply_style.repeated';
 const REPLY_STYLE_PREFIX = '回复风格（主人重复要求）：';
 const REPLY_STYLE_RE = /(?:模板|格式|排版|简短|简洁|精简|啰嗦|冗长|长篇大论|小标题|分节|加粗|粗体|列点|标题|编号|列表|markdown|\btemplat\w*|\bformat\w*|\bconcise\b|\bbrief\w*|\bverbose\b|\bbullet\w*)/iu;
 const REPLY_FORMAT_RE = /(?:标题|编号|列表|分段|分节|markdown|\bformat\w*|\bbullet\w*)/iu;
-const NAME_AT_CUT = /(?:外婆|外公|妈妈|爸爸|爷爷|奶奶|姥姥|姥爷|婆婆|姐姐|妹妹|哥哥|弟弟)|[\p{Script=Han}](?:阿姨|叔叔|舅舅|老师|医生|师傅|先生|女士|同学|经理|主任|老板|姐|叔|哥|姨|总)/gu;
+const NAME_AT_CUT = /(?:外婆|外公|妈妈|爸爸|爷爷|奶奶|姥姥|姥爷|婆婆|姐姐|妹妹|哥哥|弟弟)|[\p{Script=Han}](?:阿姨|叔叔|舅舅|老师|医生|师傅|先生|女士|同学|经理|主任|老板|姐(?!姐)|叔(?!叔)|哥(?!哥)|姨(?!姨)|总)/gu;
 function clipName(text: string, limit: number): string {
   if (text.length <= limit) return text;
   for (const match of text.matchAll(NAME_AT_CUT)) {

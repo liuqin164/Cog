@@ -135,7 +135,7 @@ const PROFILE_CUE_STOP_WORDS = new Set([
   '上次', '之前', '以前', '当时', '现在', '最近', '问题', '记忆',
   'the', 'a', 'an', 'what', 'did', 'do', 'we', 'you', 'last', 'about',
 ]);
-const NAME_AT_CUT = /(?:外婆|外公|妈妈|爸爸|爷爷|奶奶|姥姥|姥爷|婆婆|姐姐|妹妹|哥哥|弟弟)|[\p{Script=Han}](?:阿姨|叔叔|舅舅|老师|医生|师傅|先生|女士|同学|经理|主任|老板|姐|叔|哥|姨|总)/gu;
+const NAME_AT_CUT = /(?:外婆|外公|妈妈|爸爸|爷爷|奶奶|姥姥|姥爷|婆婆|姐姐|妹妹|哥哥|弟弟)|[\p{Script=Han}](?:阿姨|叔叔|舅舅|老师|医生|师傅|先生|女士|同学|经理|主任|老板|姐(?!姐)|叔(?!叔)|哥(?!哥)|姨(?!姨)|总)/gu;
 function clipName(text: string, limit: number): string {
   if (text.length <= limit) return text;
   for (const match of text.matchAll(NAME_AT_CUT)) {
