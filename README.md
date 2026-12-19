@@ -239,7 +239,8 @@ bun src/bin/cogmem.ts install
 | --- | --- |
 | `<dataDir>/install.json` | 安装选择与六步完成状态；重跑 `cogmem install` 的续跑依据。 |
 | `<dataDir>/env`（0600） | 会话身份、模型与 embedding 环境变量（`MG_*`、`COGMEM_MODEL_KEY`、`COGMEM_EMBEDDING_*` 等）。 |
-| `<dataDir>/budgets.json`（0600） | 回合、每日与夜间模型预算；默认日上限 2,000,000 token，夜间 Dream 200,000 token。 |
+| `<dataDir>/budgets.json`（0600） | 回合、每日与夜间模型预算；默认日上限 2,000,000 token，夜间 Dream 200,000 token。`proactivityLevel` 为主动性档位 0-4（`/proactivity`，默认 2 平衡），`runBudgetEnabled` 用 `/status budget on|off` 切换。 |
+| `<dataDir>/approvals.json` | 批准策略：`/approvals on|off`（默认自由执行；凭据、soul、插件等红线操作仍会确认）。`/settings` 只读列出当前值、默认值与说明书；经对话改设置会先弹确认卡。 |
 | `<dataDir>/plugins.json`（0600） | 插件注册表；默认预装 `builtin:web-channel`、`builtin:telegram-channel`。 |
 | `<dataDir>/routes.json` | 模型路线；`/model` 切换，安装器写入自定义路线。 |
 | `<dataDir>/acp.json` | 外部 ACP 智能体与并发上限：`{"agents":{"<name>":{"command":"...","args":["acp"]}},"maxConcurrent":2}`。 |
@@ -255,7 +256,7 @@ bun src/bin/cogmem.ts install
 | --- | --- |
 | `COG_DATA`、`COG_WORKSPACE`、`COG_PROJECT`、`COG_AGENT` | 覆盖数据目录、工作区、项目作用域与智能体作用域。 |
 | `COG_HTTP_PORT`、`COG_HTTP`、`COG_TZ` | 回环 HTTP 端口、开关与时区。 |
-| `COG_DREAM_START`、`COG_DREAM_END`、`COG_DREAM_KERNEL`、`COG_DREAM_MAX_EPISODES` | Dream 窗口与夜间内核编译。 |
+| `COG_DREAM_START`、`COG_DREAM_END`、`COG_DREAM_KERNEL`、`COG_DREAM_MAX_EPISODES` | Dream 窗口（整点小时 0-23）与夜间内核编译。 |
 | `COG_QUIET_START`、`COG_QUIET_END` | 可选勿扰窗口（整点小时，两个都要给）。 |
 | `COG_LIFE_LOOP=off`、`COG_PULSE2=off` | 关闭生活循环、关闭 Pulse 2 联想召回。 |
 | `COG_BROWSER_BACKEND` | 只读浏览器插件后端：`system`、`chromium`、`obscura` 或 `none`。 |

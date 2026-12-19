@@ -33,6 +33,7 @@ import { sessionContextPlugin } from './plugins/session-context.ts';
 import { assignmentPlugin } from './plugins/assignment.ts';
 import { memoryToolPlugin, type MemoryToolConfig } from './plugins/memory-tool.ts';
 import { soulEditPlugin } from './plugins/soul-edit.ts';
+import { settingsView, type SettingEntry } from './settings.ts';
 import { PluginProposals, pluginWorkspaceDir, selfInstallPlugin } from './plugins/self-install.ts';
 import { dreamPlugin } from './plugins/dream.ts';
 import { emergencePlugin } from './plugins/emergence.ts';
@@ -386,7 +387,9 @@ export class CompanionShell implements ShellControl, AttachShell {
       this.now,
       (proposal) => void this.host.bus.emit('companion_command_proposal', { proposal }),
       {
-        shouldRun: (command, args) => !requiresCommandApproval(command, args, this.approvalMode()),
+        shouldRun: (command, args) => !(command === 'proactivity' && args.trim() !== '')
+          && !(command === 'status' && /^budget\b/u.test(args.trim()))
+          && !requiresCommandApproval(command, args, this.approvalMode()),
         run: (command, args) => this.runCommand(command, args),
       },
     );
@@ -1741,6 +1744,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     quietWindow: () => (this.config.quiet ? { ...this.config.quiet, active: this.clock!.quietWindowOpen() } : undefined),
     runBudgetEnabled: () => this.config.runBudgetEnabled,
     setRunBudgetEnabled: (enabled: boolean) => this.setRunBudgetEnabled(enabled),
+    settingsView: () => this.settingsView(),
     proactivityLevel: () => this.config.proactivityLevel,
     setProactivityLevel: (level: number) => this.setProactivityLevel(level),
     petStatus: () => this.pet.status(this.now()),
@@ -1797,6 +1801,18 @@ export class CompanionShell implements ShellControl, AttachShell {
         : '好，之后非只读操作会先递给你确认，只读查询照常直接执行。',
       receipt: true,
     };
+  }
+  settingsView(): SettingEntry[] {
+    return settingsView({
+      approvalMode: this.config.approvalMode,
+      petMode: this.config.petMode,
+      proactivityLevel: this.config.proactivityLevel,
+      runBudgetEnabled: this.config.runBudgetEnabled,
+      ...(this.config.quiet ? { quiet: this.config.quiet } : {}),
+      dream: this.config.dream,
+      model: this.config.model.model,
+      embeddingModel: this.config.embedding.model,
+    });
   }
   setProactivityLevel(level: number): CommandReply {
     this.config.proactivityLevel = level;

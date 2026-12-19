@@ -2,6 +2,7 @@ import { readCompanionName, writeCompanionName } from './companion-name.ts';
 import type { ApprovalMode } from './approvals.ts';
 import { readSoul } from './install/soul.ts';
 import { PROACTIVITY_LEVELS } from './proactivity.ts';
+import type { SettingEntry } from './settings.ts';
 import { contextMetricsLine, laneReportLines, type ContextMetrics, type LaneAssemblyView } from './state/session-lanes.ts';
 import { capabilitySourceLabel, type ContextStatusView } from './model/capability.ts';
 import type { ToolOutputAccount } from './state/context-budget.ts';
@@ -66,6 +67,7 @@ export interface CommandHost {
   proactivityLog?(): { text: string; receipt: boolean };
   proactivityLevel?(): number;
   setProactivityLevel?(level: number): CommandReply;
+  settingsView?(): SettingEntry[];
   lifeLog?(): { text: string; receipt: boolean };
   surfacingFeedback?(): {
     types: Array<{ type: string; level: number; stopped: boolean; cooldownUntil: number | null; ignoredCount: number }>;
@@ -457,6 +459,25 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
     },
   },
   {
+    name: 'settings',
+    description: '设置一览：当前值、默认值、改法与说明书原文；只读，改设置要先确认',
+    argumentHint: '[关键词]',
+    surfaces: ['palette', 'resident', 'tui'],
+    run(host, args) {
+      const entries = host.settingsView?.();
+      if (!entries) return { text: '本进程没有接上设置表。', receipt: true };
+      const query = args.trim().toLowerCase();
+      const words = query.split(/\s+/u).filter(Boolean);
+      const picked = entries.filter((entry) => words.length === 0 || words.some((word) => `${entry.key} ${entry.label} ${entry.doc}`.toLowerCase().includes(word)));
+      if (picked.length === 0) return { text: `没有匹配「${query}」的设置。可查的键：${entries.map((entry) => entry.key).join('、')}`, receipt: true };
+      return {
+        text: picked.map((entry) => `${entry.key}（${entry.label}）：现在 ${entry.value}；默认 ${entry.defaultValue}${entry.command ? `；改法 ${entry.command}（先确认才写）` : '；只能讲，不能在对话里改'}${entry.doc ? `\n  说明书：${entry.doc}` : ''}`).join('\n'),
+        receipt: true,
+        data: { settings: picked },
+      };
+    },
+  },
+  {
     name: 'proactivity',
     description: '主动性档位：查看，或 /proactivity <0-4> 调（0 从不 → 4 粘人）',
     argumentHint: '[0-4]',
@@ -465,8 +486,8 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       const verb = args.trim();
       const levels = PROACTIVITY_LEVELS.map((profile, index) => `${index} ${profile.name} · 每天最多 ${profile.dailyLimit} 条`).join('\n');
       if (verb !== '') {
-        const level = Number(verb);
-        if (!Number.isInteger(level) || level < 0 || level >= PROACTIVITY_LEVELS.length) {
+        const level = /^\d+$/u.test(verb) ? Number(verb) : PROACTIVITY_LEVELS.findIndex((profile) => profile.name === verb);
+        if (level < 0 || level >= PROACTIVITY_LEVELS.length) {
           return { text: `用法：/proactivity <0-${PROACTIVITY_LEVELS.length - 1}>\n${levels}`, receipt: true };
         }
         return host.setProactivityLevel?.(level) ?? { text: '本进程没有接上主动性档位。', receipt: true };

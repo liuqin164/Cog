@@ -30,6 +30,7 @@ export const RESERVED_CORE_COMMANDS: readonly string[] = [
   'browser',
   'pet',
   'proactivity',
+  'settings',
   'pin',
   'unpin',
 ];
