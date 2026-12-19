@@ -20,7 +20,7 @@ const RUN = `_erase_dw_run_ids`;
 const UNIT = `_erase_unit_ids`;
 
 function jsonHit(column: string): string {
-  return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${column}) THEN ${column} ELSE '[]' END) WHERE value IN (SELECT id FROM ${EVENT}) OR (json_type(value)='object' AND CASE WHEN json_type(value)='object' THEN json_extract(value,'$.eventId') END IN (SELECT id FROM ${EVENT})))`;
+  return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${column}) THEN ${column} ELSE '[]' END) je WHERE je.value IN (SELECT id FROM ${EVENT}) OR (je.type='object' AND json_extract(je.value,'$.eventId') IN (SELECT id FROM ${EVENT})))`;
 }
 
 export const ERASURE_RULES: ReadonlyArray<readonly [string, string]> = [
