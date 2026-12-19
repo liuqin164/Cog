@@ -388,6 +388,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       (proposal) => void this.host.bus.emit('companion_command_proposal', { proposal }),
       {
         shouldRun: (command, args) => !(command === 'proactivity' && args.trim() !== '')
+          && !(command === 'model' && args.trim() !== '')
           && !(command === 'status' && /^budget\b/u.test(args.trim()))
           && !requiresCommandApproval(command, args, this.approvalMode()),
         run: (command, args) => this.runCommand(command, args),
@@ -1815,12 +1816,18 @@ export class CompanionShell implements ShellControl, AttachShell {
     });
   }
   setProactivityLevel(level: number): CommandReply {
+    try {
+      persistProactivityLevel(this.config.dataDir, level);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.trace.append('proactivity_level_persist_failed', { level, message });
+      return { text: `没改成：budgets.json 写失败（${message}）。${this.proactivity.line()}`, receipt: true };
+    }
     this.config.proactivityLevel = level;
     this.proactivity.level = level;
-    persistProactivityLevel(this.config.dataDir, level);
     this.trace.append('proactivity_level_switch', { level });
     this.statusFace.emitStatus();
-    return { text: `主动性档位：${this.proactivity.line()}`, receipt: true };
+    return { text: this.proactivity.line(), receipt: true };
   }
   setPetMode(enabled: boolean): CommandReply {
     this.config.petMode = enabled;

@@ -17,9 +17,18 @@ function candidate(index: number, source = 'ledger') {
 }
 
 describe('proactivity levels', () => {
-  test('no level keeps the shipped behavior: three a day, six-hour cooldown, 06:30-21:30', () => {
+  test('no level keeps the shipped behavior: three a day, six-hour cooldown, 06:30-21:30', async () => {
     expect(DEFAULT_PROACTIVITY_LEVEL).toBe(2);
     expect(PROACTIVITY_LEVELS[DEFAULT_PROACTIVITY_LEVEL]!.name).toBe('平衡');
+    const gate = filter();
+    expect((await gate.admit([candidate(1, 'a')], NOON)).admitted).toHaveLength(1);
+    const repeat = await gate.admit([candidate(2, 'a')], NOON + 6 * 60_000);
+    expect(repeat.outcomes[0]).toMatchObject({ outcome: 'cooldown', detail: '同一来源 6 小时内已送达' });
+    expect((await gate.admit([candidate(3, 'b'), candidate(4, 'c')], NOON)).admitted).toHaveLength(2);
+    expect(gate.dailyCount(NOON)).toBe(3);
+    expect((await gate.admit([candidate(5, 'd')], NOON)).outcomes[0]!.outcome).toBe('budget');
+    expect(gate.dailyCount(NOON)).toBe(3);
+    expect((await filter().admit([candidate(6)], LATE_EVENING)).outcomes[0]!.outcome).toBe('quiet');
   });
 
   test('level 0 (never) refuses even an urgent candidate', async () => {
@@ -73,6 +82,22 @@ describe('proactivity level persistence', () => {
     expect(() => defaultShellConfig({ dataDir: dir })).toThrow('proactivityLevel');
   });
 
+  test('a failed persist keeps the old level in memory and reports it', async () => {
+    const shell = makeShell(makeTempDir('proactivity-persist-fail-'), new ScriptedProvider([{ text: 'ok', toolCalls: [] }]));
+    await shell.start();
+    try {
+      writeFileSync(join(shell.config.dataDir, 'budgets.json'), '{ not json');
+      const reply = await shell.runCommand('proactivity', '4');
+      expect(reply.text).toContain('没改成');
+      expect(shell.config.proactivityLevel).toBe(DEFAULT_PROACTIVITY_LEVEL);
+      expect(shell.proactivity.level).toBe(DEFAULT_PROACTIVITY_LEVEL);
+      expect(reply.text).toContain(PROACTIVITY_LEVELS[DEFAULT_PROACTIVITY_LEVEL]!.line);
+      expect(shell.trace.read()).toContainEqual(expect.objectContaining({ kind: 'proactivity_level_persist_failed', level: 4 }));
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('/proactivity switches the live filter and a restarted shell reads the saved level', async () => {
     const dir = makeTempDir('proactivity-shell-');
     const dataDir = join(dir, 'data');
@@ -81,7 +106,7 @@ describe('proactivity level persistence', () => {
     try {
       expect(first.proactivity.level).toBe(DEFAULT_PROACTIVITY_LEVEL);
       const receipt = await first.runCommand('proactivity', '4');
-      expect(receipt.text).toContain('粘人');
+      expect(receipt.text).toBe(PROACTIVITY_LEVELS[4]!.line);
       expect(first.proactivity.level).toBe(4);
       expect(first.systemPrompt()).toContain('主动性档位：粘人');
       expect(first.trace.read()).toContainEqual(expect.objectContaining({ kind: 'proactivity_level_switch', level: 4 }));

@@ -71,6 +71,7 @@ interface LiveMessage {
   desired: string;
   stages: string[];
   sent?: string;
+  failedText?: string;
   lastEditAt: number;
   force: boolean;
   pumping: boolean;
@@ -462,7 +463,9 @@ export class TelegramChannel {
           live.lastEditAt = Date.now();
           try {
             await this.api.editMessageText(live.chatId, live.messageId!, next);
+            live.failedText = undefined;
           } catch (error) {
+            live.failedText = next;
             this.options.trace.append('telegram_edit_failed', { message: error instanceof Error ? error.message : String(error) });
           }
         }
@@ -507,8 +510,14 @@ export class TelegramChannel {
         return;
       }
       this.scheduleLiveEdit(live, bubbles[0]!, true);
-      void live.chain.then(() => {
+      void live.chain.then(async () => {
         live.closed = true;
+        if (live.failedText === bubbles[0]) {
+          try {
+            await this.api.deleteMessage(live.chatId, live.messageId!);
+          } catch {}
+          await this.send(bubbles[0]!);
+        }
         if (bubbles.length > 1) void this.sendBubbles(bubbles.slice(1));
       });
     });

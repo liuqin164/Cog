@@ -36,7 +36,7 @@ function richText(body: Record<string, unknown>): string {
   return rich && typeof rich === 'object' && 'markdown' in rich && typeof rich.markdown === 'string' ? rich.markdown : '';
 }
 
-function startFakeTelegram(options: { richError?: string; richErrorFor?: (text: string) => string | undefined } = {}) {
+function startFakeTelegram(options: { richError?: string; richErrorFor?: (text: string) => string | undefined; editErrorFor?: (text: string) => string | undefined } = {}) {
   const sent: Sent[] = [];
   const updates: any[] = [];
   let calls = 0;
@@ -59,6 +59,10 @@ function startFakeTelegram(options: { richError?: string; richErrorFor?: (text: 
       sent.push({ method, body });
       if (method === 'sendRichMessage') {
         const fault = options.richError ?? options.richErrorFor?.(richText(body));
+        if (fault) return Response.json({ ok: false, description: fault }, { status: 400 });
+      }
+      if (method === 'editMessageText') {
+        const fault = options.editErrorFor?.(String(body.text));
         if (fault) return Response.json({ ok: false, description: fault }, { status: 400 });
       }
       if (method === 'sendMessage' || method === 'sendRichMessage') {
@@ -891,6 +895,22 @@ describe('telegram reply bubbles', () => {
       const finalEditAt = fake.sent.findIndex((entry) => entry.method === 'editMessageText' && entry.body.text === expected[0]);
       expect(fake.sent.slice(finalEditAt).some((entry) => entry.method === 'sendChatAction' && entry.body.action === 'typing')).toBe(true);
       expect(new Set(delivered.map((entry) => entry.messageId)).size).toBe(delivered.length);
+    } finally {
+      await shell.stop();
+      fake.stop();
+    }
+  }, 60_000);
+
+  test('a failed first-bubble edit falls back to sending it, so the opening segment is not lost', async () => {
+    const reply = '结论：周二。';
+    const fake = startFakeTelegram({ editErrorFor: (text) => (text === reply ? 'message is not modified' : undefined) });
+    const { shell } = await startConnectedTelegram(fake, new ScriptedProvider([{ text: reply, toolCalls: [] }]), 'telegram-first-edit-fallback-');
+    try {
+      fake.push({ update_id: 1, message: { text: '定在哪天', chat: { id: OWNER, type: 'private' }, from: { id: OWNER } } });
+      await waitUntil(() => fake.sent.some((entry) => entry.method === 'sendRichMessage' && richText(entry.body) === reply));
+      const status = fake.sent.find((entry) => entry.method === 'sendMessage' && entry.body.text === '正在想…')!;
+      expect(fake.sent.some((entry) => entry.method === 'deleteMessage' && entry.body.message_id === status.messageId)).toBe(true);
+      expect(shell.trace.read()).toContainEqual(expect.objectContaining({ kind: 'telegram_edit_failed' }));
     } finally {
       await shell.stop();
       fake.stop();

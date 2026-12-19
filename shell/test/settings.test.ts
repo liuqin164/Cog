@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { settingsView } from '../src/settings.ts';
 import { DEFAULT_PROACTIVITY_LEVEL, PROACTIVITY_LEVELS } from '../src/proactivity.ts';
+import { RouteStore } from '../src/model/routes.ts';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
 const SNAPSHOT = {
@@ -26,6 +29,16 @@ function proposing(command: string, args = ''): ScriptedProvider {
   ]);
 }
 
+async function shellWithRoutes() {
+  const dir = makeTempDir();
+  mkdirSync(join(dir, 'data'), { recursive: true });
+  const store = new RouteStore(join(dir, 'data', 'routes.json')).load();
+  store.add({ name: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-route-test', model: 'deepseek-chat' });
+  const shell = makeShell(dir, undefined);
+  await shell.start();
+  return shell;
+}
+
 describe('settings view answers from the live schema', () => {
   test('current values and shipped defaults come out of the config, not a prompt copy', () => {
     const entries = settingsView(SNAPSHOT);
@@ -34,6 +47,7 @@ describe('settings view answers from the live schema', () => {
     expect(byKey.get('proactivityLevel')?.defaultValue).toBe(byKey.get('proactivityLevel')?.value);
     expect(byKey.get('proactivityLevel')?.command).toBe('/proactivity <0-4>');
     expect(byKey.get('runBudgetEnabled')?.command).toBe('/status budget on|off');
+    expect(byKey.get('model')?.command).toBe('/model <名称>');
     expect(byKey.get('approvalMode')?.value).toBe('自由执行');
     expect(byKey.get('approvalMode')?.command).toBeUndefined();
     expect(byKey.get('petMode')?.value).toBe('机器人');
@@ -84,6 +98,31 @@ describe('settings through the existing command and proposal paths', () => {
       shell.discardProposal(cancelled.proposal.id);
       expect(shell.config.runBudgetEnabled).toBe(true);
       expect(shell.trace.read()).toContainEqual(expect.objectContaining({ kind: 'command_proposal_discarded' }));
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('a model route switch waits for the owner: unconfirmed and cancelled change nothing, confirmed switches', async () => {
+    const shell = await shellWithRoutes();
+    try {
+      const before = shell.currentStatus().model;
+      expect(shell.modelRoutes()).toHaveLength(2);
+      const offered = await shell.proposals.offer({ command: 'model', args: 'deepseek', reason: '换个更快的模型' });
+      expect(offered.autoExecuted).toBeUndefined();
+      expect(offered.created).toBe(true);
+      expect(shell.currentStatus().model).toBe(before);
+      shell.discardProposal(offered.proposal.id);
+      expect(shell.currentStatus().model).toBe(before);
+      expect(shell.trace.read().some((record) => record.kind === 'command_auto_executed' && record.command === 'model')).toBe(false);
+
+      const again = await shell.proposals.offer({ command: 'model', args: 'deepseek', reason: '换个更快的模型' });
+      expect(again.created).toBe(true);
+      const confirmed = await shell.confirmProposal(again.proposal.id);
+      expect(confirmed.ok).toBe(true);
+      expect(confirmed.reply?.text).toContain('已切到路线「deepseek」');
+      expect(shell.currentStatus().model).toBe('deepseek/deepseek-chat');
+      expect(shell.trace.read()).toContainEqual(expect.objectContaining({ kind: 'command_proposal_confirmed', command: 'model', args: 'deepseek' }));
     } finally {
       await shell.stop();
     }

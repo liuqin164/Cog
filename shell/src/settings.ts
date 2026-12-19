@@ -82,6 +82,7 @@ export function settingsView(snapshot: SettingsSnapshot): SettingEntry[] {
       label: '模型',
       value: snapshot.model,
       defaultValue: 'auto/deepseek-v4.1-flash（mg 网关）',
+      command: '/model <名称>',
       doc: manualLine('/model'),
     },
     {
