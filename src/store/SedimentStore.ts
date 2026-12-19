@@ -173,8 +173,19 @@ export class SedimentStore {
     }
   }
   supersede(id: string, byId?: string): SedimentRecord | null {
-    this.db.prepare(`UPDATE sediments SET status='superseded', superseded_by=COALESCE(?,superseded_by), updated_at=? WHERE sediment_id=?`).run(byId ?? null, Date.now(), id);
+    this.db.prepare(`UPDATE sediments SET status='superseded', confidence=MIN(confidence, 0.3), superseded_by=COALESCE(?,superseded_by), updated_at=? WHERE sediment_id=?`).run(byId ?? null, Date.now(), id);
     return this.getById(id);
+  }
+  supersedeChain(id: string): SedimentRecord[] {
+    const chain: SedimentRecord[] = [];
+    const seen = new Set<string>();
+    let current = this.getById(id);
+    while (current && !seen.has(current.sedimentId)) {
+      chain.push(current);
+      seen.add(current.sedimentId);
+      current = current.supersededBySedimentId ? this.getById(current.supersededBySedimentId) : null;
+    }
+    return chain;
   }
   markDirty(id: string, reason: string): SedimentRecord | null {
     this.db.prepare(`UPDATE sediments SET status='dirty', dirty_reason=?, updated_at=? WHERE sediment_id=?`).run(reason, Date.now(), id);

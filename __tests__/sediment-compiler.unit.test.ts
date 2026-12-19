@@ -100,6 +100,9 @@ describe('SedimentCompiler', () => {
     expect(all.length).toBe(2);
     const superseded = all.find((r) => r.status === 'superseded');
     expect(superseded?.supersededBySedimentId).toBe(activeId);
+    expect(superseded?.confidence).toBeLessThanOrEqual(0.3);
+    expect(ss.supersedeChain(superseded!.sedimentId).map((record) => record.sedimentId)).toEqual([superseded!.sedimentId, activeId]);
+    expect(superseded?.anchors.map((anchor) => anchor.eventId)).toHaveLength(1);
     db.close();
   });
   it('correction batch drops stale facts from active conclusions and old topics', async () => {

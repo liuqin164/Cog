@@ -17,6 +17,20 @@ describe('SedimentStore', () => {
     expect(s.listDirty()).toHaveLength(1);
     db.close();
   });
+  it('downgrades a superseded record and exposes the supersede chain with anchors', () => {
+    const db = new Database(':memory:');
+    const s = new SedimentStore(db);
+    const old = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'old', confidence: 0.9, anchors: [{ eventId: 'ev1', at: 1 }] });
+    const next = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'new', confidence: 0.9, anchors: [{ eventId: 'ev2', at: 2 }] });
+    s.supersede(old.sedimentId, next.sedimentId);
+    const downgraded = s.getById(old.sedimentId)!;
+    expect(downgraded.status).toBe('superseded');
+    expect(downgraded.confidence).toBeLessThanOrEqual(0.3);
+    expect(downgraded.anchors).toEqual([{ eventId: 'ev1', at: 1 }]);
+    expect(s.supersedeChain(old.sedimentId).map((record) => record.sedimentId)).toEqual([old.sedimentId, next.sedimentId]);
+    expect(s.supersedeChain(next.sedimentId).map((record) => record.sedimentId)).toEqual([next.sedimentId]);
+    db.close();
+  });
   it('markDirtyByContent dirties active matching text with a generic reason', () => {
     const db = new Database(':memory:');
     const s = new SedimentStore(db);
