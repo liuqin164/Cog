@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { localDateFor } from 'cogmem';
 import { readPluginRegistry } from './plugins/registry.ts';
+import { readPetMode } from './pet.ts';
 import { DEFAULT_MAX_IDLE_TURNS } from './state/agent-loop.ts';
 import { normalizeCompanionName } from './companion-name.ts';
 import { readApprovalMode, type ApprovalMode } from './approvals.ts';
@@ -63,6 +64,7 @@ export interface ShellConfig {
   plugins: string[];
   terminalEnabled: boolean;
   receipts: boolean;
+  petMode: boolean;
   embedding: EmbeddingConfig;
   attach: { enabled: boolean; socketPath?: string };
   approvalMode: ApprovalMode;
@@ -282,6 +284,7 @@ export function defaultShellConfig(overrides: Partial<ShellConfig> = {}): ShellC
     plugins: overrides.plugins ?? registryPlugins,
     terminalEnabled: overrides.terminalEnabled ?? envBool('COG_TERMINAL', true),
     receipts: overrides.receipts ?? envBool('COG_RECEIPTS', true),
+    petMode: overrides.petMode ?? readPetMode(dataDir),
     embedding: overrides.embedding ?? embeddingFromEnv(),
     attach: overrides.attach ?? {
       enabled: envBool('COG_ATTACH', false),

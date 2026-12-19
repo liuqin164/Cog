@@ -45,6 +45,11 @@
 - 所有主动候选先过同一层过滤：去重；06:30–21:30 之外只放紧急项；同来源 6 小时冷却；普通来源每日 3 条额度，超出合并成一条摘要；同来源被忽略两次后降级。
 - 可选的相关性判定失败时不发（fail-closed）。
 
+### 生活状态机（宠物 / 机器人模式）
+- 默认机器人模式：精力拉满，无饥饿、疲劳与作息限制，语气与主动频率沿用基线。
+- `/pet on` 进入宠物模式：精力/饱食/亲近随时间与互动变化，夜间（23:00–07:00）或精力过低时入睡；睡眠只放软语气并把普通主动消息按静默处理，不影响消息投递与回复可靠性。`/pet feed` 与 `/pet gift` 记下日期，观测台「生活 / 情绪」面板可见。
+- `/pet off` 回到机器人模式：状态冻结保留，重新开启从原值继续，关闭期间不计时间。
+
 ### 生活循环
 - 空闲时每 6 小时推进一项清单：日记、记忆回顾、笔记、外部内容源；夜间只轮日记与笔记。
 - 每日 400 token 预算，发现到期承诺仍交给主动性过滤；`COG_LIFE_LOOP=off` 可关闭。
@@ -239,6 +244,7 @@ bun src/bin/cogmem.ts install
 | `<dataDir>/routes.json` | 模型路线；`/model` 切换，安装器写入自定义路线。 |
 | `<dataDir>/acp.json` | 外部 ACP 智能体与并发上限：`{"agents":{"<name>":{"command":"...","args":["acp"]}},"maxConcurrent":2}`。 |
 | `<dataDir>/browser.json` | 只读浏览器插件后端（`/browser` 或 `COG_BROWSER_BACKEND` 也可设置；默认 `none`，`stealth` 固定关闭）。 |
+| `<dataDir>/pet.json`（0600） | 宠物模式开关与状态：精力/饱食/亲近、作息、喂食/送礼日期；`/pet on|off|feed|gift`，默认机器人模式（关闭时状态冻结保留）。 |
 | `<dataDir>/telegram-channel.json` | Telegram 凭据引用与已绑定主人 id，不存明文 token。 |
 | `<dataDir>/observatory-token`（0600） | 观测台写令牌；配对码单次 10 分钟有效。 |
 | `<dataDir>/memory.sqlite`、`snapshots/` | 主数据库与明文整库快照（每日 7 份、每周 4 份）。 |

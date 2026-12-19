@@ -45,6 +45,11 @@ Most agent frameworks are organized around a session: history sits in the contex
 - Every proactive candidate passes the same filter: deduplication; only urgent items outside 06:30–21:30; 6-hour cooldown per source; a daily quota of 3 for ordinary sources with anything over merged into one summary; and source degradation after two ignored items.
 - An optional relevance judge fails closed: when it is unavailable, nothing is sent.
 
+### Life state machine (pet / robot mode)
+- Robot mode is the default: energy is full, there is no hunger, fatigue, or schedule limit, and tone and proactivity stay at the existing baseline.
+- `/pet on` enters pet mode: energy, satiety, and closeness evolve with time and interaction, and it sleeps at night (23:00–07:00) or when energy is low; sleep only softens the tone and treats ordinary proactive candidates as quiet — message delivery and reply reliability are unaffected. `/pet feed` and `/pet gift` record dates, visible in the observatory Life / Emotion panels.
+- `/pet off` returns to robot mode: the state is frozen and kept, and turning it back on resumes from those values; time while off does not count.
+
 ### Life loop
 - While idle, a checklist advances every 6 hours: diary, memory review, notes, and external content sources; at night only diary and notes rotate.
 - A 400-token daily budget applies, and a due commitment found during review still goes through the proactivity filter; `COG_LIFE_LOOP=off` disables the loop.
@@ -239,6 +244,7 @@ Channels share one ledger and session: the first turn after switching channels c
 | `<dataDir>/routes.json` | Model routes; switched with `/model` and written by the installer for custom routes. |
 | `<dataDir>/acp.json` | External ACP agents and concurrency limit: `{"agents":{"<name>":{"command":"...","args":["acp"]}},"maxConcurrent":2}`. |
 | `<dataDir>/browser.json` | Read-only browser plugin backend (also `/browser` or `COG_BROWSER_BACKEND`; default `none`, `stealth` fixed off). |
+| `<dataDir>/pet.json` (0600) | Pet-mode switch and state: energy / satiety / closeness, schedule, feed and gift dates; `/pet on|off|feed|gift`; robot mode is the default (state frozen and kept while off). |
 | `<dataDir>/telegram-channel.json` | Telegram credential reference and bound owner id; never the plaintext token. |
 | `<dataDir>/observatory-token` (0600) | Observatory write token; pairing codes are single use and expire in 10 minutes. |
 | `<dataDir>/memory.sqlite`, `snapshots/` | Main database and plaintext whole-database snapshots (7 daily, 4 weekly). |

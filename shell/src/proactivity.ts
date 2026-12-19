@@ -30,7 +30,7 @@ const DAILY_LIMIT = 3;
 const LEDGER_MAX = 200;
 export class ProactivityFilter {
   private readonly ledgerPath: string;
-  constructor(private readonly options: { dataDir: string; timeZone?: string; judge?: (candidate: ProactivityCandidate) => Promise<{ related: boolean; reason: string } | undefined>; limit?: number }) {
+  constructor(private readonly options: { dataDir: string; timeZone?: string; resting?: (now: number) => boolean; judge?: (candidate: ProactivityCandidate) => Promise<{ related: boolean; reason: string } | undefined>; limit?: number }) {
     this.ledgerPath = join(options.dataDir, 'proactivity.json');
   }
   markIgnored(candidateId: string): void { const ledger = this.read(); ledger.ignored[candidateId] = (ledger.ignored[candidateId] ?? 0) + 1; const source = ledger.entries.find((entry) => entry.key.includes(`:${candidateId}@`))?.key.split(':')[0]; if (source) ledger.ignoredSources[source] = (ledger.ignoredSources[source] ?? 0) + 1; this.write(ledger); }
@@ -69,6 +69,7 @@ export class ProactivityFilter {
     if (candidate.source !== 'commitment' && ledger.said[key] !== undefined) return { outcome: 'duplicate' };
     if (candidate.source !== 'wake-intention' && ((ledger.ignored[candidate.id] ?? 0) >= 2 || (ledger.ignoredSources[candidate.source ?? 'unknown'] ?? 0) >= 2)) return { outcome: 'degraded', detail: '同一来源已忽略两次' };
     if (!candidate.urgent && !this.inWindow(now)) return { outcome: 'quiet' };
+    if (!candidate.urgent && this.options.resting?.(now) === true) return { outcome: 'quiet', detail: '宠物在休息' };
     const last = ledger.saidSources[candidate.source ?? 'unknown'] ?? ledger.said[key];
     if (!candidate.urgent && candidate.source !== 'wake-intention' && candidate.source !== 'commitment' && last !== undefined && now - last < COOLDOWN_MS) return { outcome: 'cooldown', detail: '同一来源 6 小时内已送达' };
     if (this.options.judge) {

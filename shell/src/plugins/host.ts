@@ -28,6 +28,7 @@ export const RESERVED_CORE_COMMANDS: readonly string[] = [
   'hold',
   'goal',
   'browser',
+  'pet',
   'pin',
   'unpin',
 ];

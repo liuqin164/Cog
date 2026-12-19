@@ -4,6 +4,7 @@ import { readSoul } from './install/soul.ts';
 import { contextMetricsLine, laneReportLines, type ContextMetrics, type LaneAssemblyView } from './state/session-lanes.ts';
 import { capabilitySourceLabel, type ContextStatusView } from './model/capability.ts';
 import type { ToolOutputAccount } from './state/context-budget.ts';
+import type { PetEventKind, PetSnapshot } from './pet.ts';
 export type CommandSurface = 'palette' | 'resident' | 'tui';
 export interface CommandReply {
   text: string;
@@ -74,6 +75,9 @@ export interface CommandHost {
   quietWindow?(): { startHour: number; endHour: number; active: boolean } | undefined;
   runBudgetEnabled?(): boolean;
   setRunBudgetEnabled?(enabled: boolean): CommandReply;
+  petStatus?(): PetSnapshot;
+  setPetMode?(enabled: boolean): CommandReply;
+  petEvent?(kind: PetEventKind): CommandReply;
   approvalMode?(): ApprovalMode;
   setApprovalMode?(mode: ApprovalMode): CommandReply;
   whyReport(): string;
@@ -325,6 +329,27 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
       if (verb !== '') return { text: '用法：/approvals off（自由执行）| /approvals on（非只读命令先询问）', receipt: true };
       const mode = host.approvalMode?.() ?? 'free';
       return { text: mode === 'ask' ? '批准策略：非只读命令先询问；只读查询直接执行；/approvals off 关闭额外批准。' : '批准策略：自由执行（默认）；红线操作仍会确认；/approvals on 改为非只读命令先询问。', receipt: true };
+    },
+  },
+  {
+    name: 'pet',
+    description: '宠物模式：/pet 查看；/pet on|off 切换；/pet feed|gift 记下喂食/送礼日期',
+    surfaces: ['palette', 'resident', 'tui'],
+    run(host, args) {
+      const verb = args.trim().toLowerCase();
+      if (verb === 'on' || verb === 'off') return host.setPetMode?.(verb === 'on') ?? { text: '本进程没有接上宠物模式。', receipt: true };
+      if (verb === 'feed' || verb === 'gift') return host.petEvent?.(verb) ?? { text: '本进程没有接上宠物模式。', receipt: true };
+      if (verb !== '') return { text: '用法：/pet；/pet on|off；/pet feed|gift', receipt: true };
+      const status = host.petStatus?.();
+      if (!status) return { text: '本进程没有接上宠物模式。', receipt: true };
+      if (status.mode === 'robot') return { text: '机器人模式（宠物状态冻结保留）：精力拉满，没有饥饿、疲劳和作息限制；用 /pet on 开启宠物模式。', receipt: true, data: { pet: status } };
+      const date = (at?: number): string => at === undefined ? '无' : (host.localTime?.(at) ?? new Date(at).toISOString()).slice(0, 10);
+      const rhythm = status.sleeping ? (status.sleepReason === 'night' ? '睡眠中（夜间）' : '睡眠中（疲惫）') : '清醒';
+      return {
+        text: [`宠物模式：精力 ${status.energy}/100 · 饱食 ${status.satiety}/100 · 亲近 ${status.closeness}/100`, `作息：${rhythm}`, `最近喂食：${date(status.lastFedAt)}；最近送礼：${date(status.lastGiftAt)}`, '用 /pet feed、/pet gift 互动，/pet off 切回机器人模式。'].join('\n'),
+        receipt: true,
+        data: { pet: status },
+      };
     },
   },
   {

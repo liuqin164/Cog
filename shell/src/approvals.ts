@@ -11,6 +11,7 @@ export function normalizeShellCommand(command: string, args = ''): { command: st
 export function isReadOnlyCommand(command: string, args = ''): boolean {
   const { command: name, args: rest } = normalizeShellCommand(command, args);
   if (name === 'status') return !/^budget\b/u.test(rest);
+  if (name === 'pet') return rest === '';
   if (name === 'context' || name === 'help') return true;
   if (name === 'soul' || name === 'model') return rest === '';
   if (name === 'commitments') {

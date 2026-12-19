@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { ChannelContract, createMemoryKernel, GoalBook, ensureObservatoryPairingCode, KernelAgentMemoryBackend, ModelRegistry, type ChannelSession, type EmbeddingProvider, type MemoryKernel, type ModelRoleConfig, type ModelRoleName, type ModelTextUsage, type Occasion, type SessionContextAssembly, type SurfacingSource } from 'cogmem';
 import { LifeLoop } from './life-loop.ts'; import { storeAttachment, attachmentMarker, attachmentPolicyBlock, type AttachmentInput, type StoredAttachment } from './channels/multimodal.ts';
 import { EmotionStore } from './emotion.ts';
+import { PetStore, type PetEventKind } from './pet.ts';
 import { ProactivityFilter } from './proactivity.ts';
 import { defaultShellConfig, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
 import { parseApprovalSwitch, persistApprovalMode, requiresCommandApproval, type ApprovalMode } from './approvals.ts';
@@ -147,6 +148,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   readonly statusFace: StatusFace;
   readonly selfCare: SelfCare;
   readonly emotion: EmotionStore;
+  readonly pet: PetStore;
   readonly contextLanes: ContextLanes;
   readonly runLoop: RunLoop;
   readonly progressWatchdog: ProgressWatchdog;
@@ -368,13 +370,14 @@ export class CompanionShell implements ShellControl, AttachShell {
     this.upgradeAdmin = new UpgradeAdmin(this);
     this.selfCare = new SelfCare(this);
     this.emotion = new EmotionStore(this.config.dataDir);
+    this.pet = new PetStore({ dataDir: this.config.dataDir, timeZone: this.config.timeZone, enabled: () => this.config.petMode });
     this.statusFace = new StatusFace(this);
     this.contextLanes = new ContextLanes(this);
     this.runLoop = new RunLoop(this);
     this.progressWatchdog = new ProgressWatchdog(this);
     this.residentTick = new ResidentTick(this);
     this.lifeLoop = new LifeLoop(this);
-    this.proactivity = new ProactivityFilter({ dataDir: this.config.dataDir, timeZone: this.config.timeZone, judge: async (candidate) => { if (!this.modelRouter || this.modelRouter.name === 'scripted') return { related: true, reason: 'test provider' }; try { const turn = await this.modelRouter.complete({ messages: [{ role: 'user', content: `候选主动消息：${candidate.text}\n来源：${candidate.source ?? 'unknown'}\n现在：${new Date(this.now()).toISOString()}\n只回答 JSON：{"related":true|false,"reason":"一句理由"}` }], tools: [], systemPrompt: '判断这条主动消息现在是否与主人有关；不确定就说不相关。', model: this.modelRouter.model, signal: AbortSignal.timeout(8_000) }); const match = /\{[\s\S]*\}/u.exec(turn.text); if (!match) return undefined; const parsed = JSON.parse(match[0]) as { related?: unknown; reason?: unknown }; return typeof parsed.related === 'boolean' ? { related: parsed.related, reason: typeof parsed.reason === 'string' ? parsed.reason : '' } : undefined; } catch { return undefined; } } });
+    this.proactivity = new ProactivityFilter({ dataDir: this.config.dataDir, timeZone: this.config.timeZone, resting: (now) => this.pet.resting(now), judge: async (candidate) => { if (!this.modelRouter || this.modelRouter.name === 'scripted') return { related: true, reason: 'test provider' }; try { const turn = await this.modelRouter.complete({ messages: [{ role: 'user', content: `候选主动消息：${candidate.text}\n来源：${candidate.source ?? 'unknown'}\n现在：${new Date(this.now()).toISOString()}\n只回答 JSON：{"related":true|false,"reason":"一句理由"}` }], tools: [], systemPrompt: '判断这条主动消息现在是否与主人有关；不确定就说不相关。', model: this.modelRouter.model, signal: AbortSignal.timeout(8_000) }); const match = /\{[\s\S]*\}/u.exec(turn.text); if (!match) return undefined; const parsed = JSON.parse(match[0]) as { related?: unknown; reason?: unknown }; return typeof parsed.related === 'boolean' ? { related: parsed.related, reason: typeof parsed.reason === 'string' ? parsed.reason : '' } : undefined; } catch { return undefined; } } });
     this.proposals = new CommandProposals(
       (command) =>
         isProposableCommand(command) &&
@@ -651,8 +654,8 @@ export class CompanionShell implements ShellControl, AttachShell {
         },
         companionName: () => readCompanionName(this.config.dataDir) ?? this.config.companionName,
         companionAvatar: () => companionAvatar(readCompanionName(this.config.dataDir) ?? this.config.companionName),
-        life: () => ({ entries: this.lifeLoop.entries(50) }),
-        emotion: () => ({ current: this.emotion.current(this.now()), history: this.emotion.history() }), profile: { versions: () => this.kernel.profile.versions(this.config.projectId), entries: () => this.kernel.profile.entries({ projectId: this.config.projectId }), rollbacks: () => this.kernel.profile.rollbacks(this.config.projectId), rollback: (input: { version: number; reason?: string }) => this.kernel.profile.rollback({ projectId: this.config.projectId, version: input.version, reason: input.reason, actor: 'user' }) }, search: (input: { query: string; limit?: number; offset?: number; projectId?: string; agent?: string }) => { const q = input.query.trim(); const requestedProject = input.projectId?.trim(); const requestedAgent = input.agent?.trim(); const scopeProject = requestedProject && this.kernel.eventStore.getDatabase().query('SELECT 1 FROM memory_events WHERE project_id = ? LIMIT 1').get(requestedProject) ? requestedProject : this.config.projectId; const scopeAgent = requestedAgent && this.kernel.eventStore.getDatabase().query("SELECT 1 FROM memory_events WHERE project_id = ? AND (source_id = ? OR substr(source_id, 1, ?) = ? OR substr(source_id, 1, ?) = ? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(payload_json, '$.metadata.tags') = 'array' THEN json_extract(payload_json, '$.metadata.tags') ELSE '[]' END) WHERE json_each.value = ?)) LIMIT 1").get(scopeProject, requestedAgent, requestedAgent.length + 1, `${requestedAgent}:`, requestedAgent.length + 1, `${requestedAgent}-`, `agent:${requestedAgent}`) ? requestedAgent : ''; const ql = q.toLowerCase(); const qn = ql.replace(/\s+/gu, ''); const asciiTokens = ql.match(/[a-z0-9_]{2,}/gu) ?? []; const terms = new Set<string>(); for (const run of ql.match(/[\u3400-\u9fff]+/gu) ?? []) { for (let index = 0; index < run.length - 1; index += 1) terms.add(run.slice(index, index + 2)); if (run.length === 1) terms.add(run); } for (const token of asciiTokens) terms.add(token); if (terms.size === 0) terms.add(qn); const minScore = terms.size >= 3 ? 2 : 1; const rawEvents = [q, ...(asciiTokens.length > 1 ? asciiTokens : [])].flatMap((query) => this.kernel.searchRawEvents(query, { projectId: scopeProject, agentId: scopeAgent || undefined, limit: 200 })); const seen = new Set<string>(); const scored: Array<{ event: (typeof rawEvents)[number]; text: string; score: number }> = []; for (const event of rawEvents) { if (!event.eventId || seen.has(event.eventId)) continue; seen.add(event.eventId); const text = String((event.payload as { text?: unknown })?.text ?? ''); const hay = text.toLowerCase(); let score = 0; for (const term of terms) if (hay.includes(term)) score += 1; if (score >= minScore) scored.push({ event, text, score }); } scored.sort((left, right) => right.score - left.score || right.event.occurredAt - left.event.occurredAt || String(left.event.eventId).localeCompare(String(right.event.eventId))); const offset = Math.max(0, Math.floor(Number(input.offset ?? 0) || 0)); const limit = Math.max(1, Math.min(20, Math.floor(Number(input.limit ?? 20) || 20))); const page = scored.slice(offset, offset + limit); return { query: q, terms: [...terms], minScore, total: scored.length, limit, offset, hasMore: offset + page.length < scored.length, items: page.map(({ event, text, score }) => ({ eventId: event.eventId, role: event.role ?? null, occurredAt: event.occurredAt, score, text: text.slice(0, 2000) })) }; },
+        life: () => ({ entries: this.lifeLoop.entries(50), pet: this.pet.status(this.now()) }),
+        emotion: () => ({ current: this.emotion.current(this.now()), history: this.emotion.history(), pet: this.pet.status(this.now()) }), profile: { versions: () => this.kernel.profile.versions(this.config.projectId), entries: () => this.kernel.profile.entries({ projectId: this.config.projectId }), rollbacks: () => this.kernel.profile.rollbacks(this.config.projectId), rollback: (input: { version: number; reason?: string }) => this.kernel.profile.rollback({ projectId: this.config.projectId, version: input.version, reason: input.reason, actor: 'user' }) }, search: (input: { query: string; limit?: number; offset?: number; projectId?: string; agent?: string }) => { const q = input.query.trim(); const requestedProject = input.projectId?.trim(); const requestedAgent = input.agent?.trim(); const scopeProject = requestedProject && this.kernel.eventStore.getDatabase().query('SELECT 1 FROM memory_events WHERE project_id = ? LIMIT 1').get(requestedProject) ? requestedProject : this.config.projectId; const scopeAgent = requestedAgent && this.kernel.eventStore.getDatabase().query("SELECT 1 FROM memory_events WHERE project_id = ? AND (source_id = ? OR substr(source_id, 1, ?) = ? OR substr(source_id, 1, ?) = ? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(payload_json, '$.metadata.tags') = 'array' THEN json_extract(payload_json, '$.metadata.tags') ELSE '[]' END) WHERE json_each.value = ?)) LIMIT 1").get(scopeProject, requestedAgent, requestedAgent.length + 1, `${requestedAgent}:`, requestedAgent.length + 1, `${requestedAgent}-`, `agent:${requestedAgent}`) ? requestedAgent : ''; const ql = q.toLowerCase(); const qn = ql.replace(/\s+/gu, ''); const asciiTokens = ql.match(/[a-z0-9_]{2,}/gu) ?? []; const terms = new Set<string>(); for (const run of ql.match(/[\u3400-\u9fff]+/gu) ?? []) { for (let index = 0; index < run.length - 1; index += 1) terms.add(run.slice(index, index + 2)); if (run.length === 1) terms.add(run); } for (const token of asciiTokens) terms.add(token); if (terms.size === 0) terms.add(qn); const minScore = terms.size >= 3 ? 2 : 1; const rawEvents = [q, ...(asciiTokens.length > 1 ? asciiTokens : [])].flatMap((query) => this.kernel.searchRawEvents(query, { projectId: scopeProject, agentId: scopeAgent || undefined, limit: 200 })); const seen = new Set<string>(); const scored: Array<{ event: (typeof rawEvents)[number]; text: string; score: number }> = []; for (const event of rawEvents) { if (!event.eventId || seen.has(event.eventId)) continue; seen.add(event.eventId); const text = String((event.payload as { text?: unknown })?.text ?? ''); const hay = text.toLowerCase(); let score = 0; for (const term of terms) if (hay.includes(term)) score += 1; if (score >= minScore) scored.push({ event, text, score }); } scored.sort((left, right) => right.score - left.score || right.event.occurredAt - left.event.occurredAt || String(left.event.eventId).localeCompare(String(right.event.eventId))); const offset = Math.max(0, Math.floor(Number(input.offset ?? 0) || 0)); const limit = Math.max(1, Math.min(20, Math.floor(Number(input.limit ?? 20) || 20))); const page = scored.slice(offset, offset + limit); return { query: q, terms: [...terms], minScore, total: scored.length, limit, offset, hasMore: offset + page.length < scored.length, items: page.map(({ event, text, score }) => ({ eventId: event.eventId, role: event.role ?? null, occurredAt: event.occurredAt, score, text: text.slice(0, 2000) })) }; },
         channels: this.channelRegistry,
         webChannel: () => (this.host.hasService('webChannel') ? this.host.getService<{ handle(request: Request, remoteAddress?: string): Promise<Response | null> }>('webChannel') : undefined),
       }); } catch (error) { await this.host.stop(); this.lock.release(process.pid); throw error; }
@@ -1058,6 +1061,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   async submit(text: string, channel = 'terminal', onRunStart?: (runId: string) => void): Promise<RunSummary | undefined> {
     if (/(重置心情|心情重置|别不开心了|重新开始心情)/u.test(text)) { this.emotion.reset(this.now()); return this.directReply('好，心情重置为平静，重新出发。', text); } if (/^（收到一条语音消息，但转写失败/u.test(text)) return this.directReply('这段语音转写失败了，我保留了语音引用，但不知道内容，不会编造。请重发语音或把内容打成文字发给我。', text); const exclusionClarify = this.captureService?.earlierExclusionClarification?.(text); if (exclusionClarify) return this.directReply(exclusionClarify, text); const credentialReply = this.captureService?.credentialReply?.(text); if (credentialReply) return this.directReply(credentialReply, text); text = this.captureService?.redactUserContinuation?.(text) ?? text; const correctedCredential = this.captureService?.credentialCorrection?.(text); if (correctedCredential) { try { this.kernel.recordRawEvent({ projectId: this.config.projectId, threadId: `companion-day:${this.clock!.localDate()}`, role: 'user', content: correctedCredential, eventOrdinal: 1, occurredAt: this.now(), sourceId: `${this.config.agentId}:${this.config.sessionId}`, metadata: { sourceAgent: this.config.agentId, credentialCorrected: true } }); } catch {} return this.directReply('好，刚才那条按普通内容恢复，不被当作凭据屏蔽。', text); }
     const emotionBefore = this.emotion.observeUser(text, this.now());
+    this.pet.interact(this.now());
     const approvalSwitch = this.machine.state !== 'RUNNING' ? parseApprovalSwitch(text) : null;
     if (approvalSwitch !== null) {
       const reply = this.setApprovalMode(approvalSwitch);
@@ -1737,6 +1741,9 @@ export class CompanionShell implements ShellControl, AttachShell {
     quietWindow: () => (this.config.quiet ? { ...this.config.quiet, active: this.clock!.quietWindowOpen() } : undefined),
     runBudgetEnabled: () => this.config.runBudgetEnabled,
     setRunBudgetEnabled: (enabled: boolean) => this.setRunBudgetEnabled(enabled),
+    petStatus: () => this.pet.status(this.now()),
+    setPetMode: (enabled: boolean) => this.setPetMode(enabled),
+    petEvent: (kind: PetEventKind) => this.petEvent(kind),
     refreshModelCapability: () => this.ensureModelCapability(),
     contextStatus: () => this.contextLanes.contextStatus(),
     approvalMode: () => this.approvalMode(),
@@ -1788,6 +1795,29 @@ export class CompanionShell implements ShellControl, AttachShell {
         : '好，之后非只读操作会先递给你确认，只读查询照常直接执行。',
       receipt: true,
     };
+  }
+  setPetMode(enabled: boolean): CommandReply {
+    this.config.petMode = enabled;
+    this.pet.setEnabled(enabled, this.now());
+    this.trace.append('pet_mode_switch', { enabled });
+    return {
+      text: enabled
+        ? '宠物模式已开：精力、饱食、亲近会随时间和互动变化；喂食/送礼可用 /pet feed 或 /pet gift 记下日期。'
+        : '机器人模式：精力拉满，没有饥饿、疲劳和作息限制；宠物状态冻结保留，重新开启后从原值继续（关闭期间不计时间）。',
+      receipt: true,
+      data: { pet: this.pet.status(this.now()) },
+    };
+  }
+  petEvent(kind: PetEventKind): CommandReply {
+    const at = this.now();
+    if (!this.config.petMode) return { text: '现在是机器人模式，不吃也不收礼；用 /pet on 开启宠物模式。', receipt: true };
+    const status = this.pet.record(kind, at);
+    if (!status) return { text: '宠物状态没有记上；用 /pet on 先开启宠物模式。', receipt: true };
+    const label = kind === 'feed' ? '喂食' : '送礼';
+    this.backend.recordRuntimeText({ projectId: this.config.projectId, kind: kind === 'feed' ? 'pet.feed' : 'pet.gift', text: `主人${label}（${this.formatLocalTime(at)}）` });
+    this.trace.append('pet_event', { kind, at });
+    const recent = kind === 'feed' ? `最近喂食：${this.formatLocalTime(status.lastFedAt ?? at).slice(0, 10)}` : `最近送礼：${this.formatLocalTime(status.lastGiftAt ?? at).slice(0, 10)}`;
+    return { text: `已记下${label}（${this.formatLocalTime(at).slice(0, 10)}）。精力 ${status.energy}/100 · 饱食 ${status.satiety}/100 · 亲近 ${status.closeness}/100；${recent}。`, receipt: true, data: { pet: status } };
   }
   setRunBudgetEnabled(enabled: boolean): CommandReply {
     persistRunBudgetEnabled(this.config.dataDir, enabled);
