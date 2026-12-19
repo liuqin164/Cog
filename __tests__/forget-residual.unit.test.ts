@@ -32,7 +32,7 @@ test('deleteRange leaves the window text in no table, including FTS shadows', ()
       occurredAt: base + 1_000,
     });
     kernel.compileMemory({ projectId, content: secret, createdAt: base + 1_000 }, event.eventId);
-    db.prepare(`INSERT INTO episode_closure_receipts (receipt_id, episode_id, project_id, closure_mode, closure_reason, source_event_ids_json, episode_type, importance, dream_recommended, dream_mode, created_at) VALUES ('receipt-1', 'episode-1', ?, 'auto', 'test', ?, 'chat', 1, 0, 'none', ?)`).run(projectId, JSON.stringify([event.eventId]), base + 2_000);
+    db.prepare(`INSERT INTO episode_closure_receipts (receipt_id, episode_id, project_id, closure_mode, closure_reason, source_event_ids_json, episode_type, importance, dream_recommended, dream_mode, created_at) VALUES ('receipt-1', 'episode-1', ?, 'auto', 'test', ?, 'chat', 1, 0, 'none', ?)`).run(projectId, JSON.stringify(['receipt-unrelated-before-match', event.eventId]), base + 2_000);
 
     db.exec(`
       CREATE TABLE project_branches (branch_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, branch_key TEXT NOT NULL, branch_kind TEXT NOT NULL, title TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
