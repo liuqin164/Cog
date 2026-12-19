@@ -140,8 +140,14 @@ export class ContextLanes {
         .filter((entry) => entry.closedAt !== undefined && now - entry.closedAt <= 10 * 60_000)
         .slice(0, 5);
       const blocks = [
-        entries.length > 0 ? ['<open-commitments>', `- 共 ${totalOpen} 条，这里显示 ${entries.length} 条${totalOpen > entries.length ? `；还有 ${totalOpen - entries.length} 条，用 /commitments 查看全部` : ''}`, ...entries.map((entry) => `- ${due(entry.dueAt)}${entry.status === 'overdue' || (entry.dueAt !== undefined && entry.dueAt < now) ? ' [已过期]' : ''} · ${entry.content.replace(/\s+/gu, ' ').slice(0, 120)}`), '</open-commitments>'].join('\n') : '',
-        recent.length >= 2 ? ['<recently-closed>', ...recent.map((entry) => `- ${entry.status} · ${entry.content.replace(/\s+/gu, ' ').slice(0, 120)}`), '</recently-closed>'].join('\n') : '',
+        entries.length > 0 ? ['<open-commitments>', `- 共 ${totalOpen} 条，这里显示 ${entries.length} 条${totalOpen > entries.length ? `；还有 ${totalOpen - entries.length} 条，用 /commitments 查看全部` : ''}`, ...entries.map((entry) => {
+          const text = `${entry.content}${entry.recipient && !entry.content.includes(entry.recipient) ? `（收件人：${entry.recipient}）` : ''}`;
+          return `- ${due(entry.dueAt)}${entry.status === 'overdue' || (entry.dueAt !== undefined && entry.dueAt < now) ? ' [已过期]' : ''} · ${text.replace(/\s+/gu, ' ').slice(0, 120)}`;
+        }), '</open-commitments>'].join('\n') : '',
+        recent.length >= 2 ? ['<recently-closed>', ...recent.map((entry) => {
+          const text = `${entry.content}${entry.recipient && !entry.content.includes(entry.recipient) ? `（收件人：${entry.recipient}）` : ''}`;
+          return `- ${entry.status} · ${text.replace(/\s+/gu, ' ').slice(0, 120)}`;
+        }), '</recently-closed>'].join('\n') : '',
       ].filter(Boolean);
       return blocks.join('\n');
     } catch {

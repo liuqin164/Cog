@@ -765,7 +765,7 @@ export class SurfacingCandidates {
       source: 'commitment',
       sourceId: item.commitmentId,
       sourceOutcome: `commitment:${item.status}:${item.owner}`,
-      content: item.content,
+      content: `${item.content}${item.recipient && !item.content.includes(item.recipient) ? `（收件人：${item.recipient}）` : ''}`,
       sourceRefs: item.sourceRefs,
       observedAt: item.dueAt,
       expiresAt: item.dueAt + SURFACING_DUE_WINDOW_MS,

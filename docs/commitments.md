@@ -181,6 +181,7 @@ Adding a method is an additive change and does not bump the constant. Removing o
 | `owner` | `user`, `agent` or `third-party`. |
 | `agentId` | The agent whose turn made an `agent` promise, when the ledger named one; an unnamed one belongs to the single-agent case. |
 | `content` | The clause, quoted. Never a paraphrase. |
+| `recipient` | The named person the promise is with or directed to, when the clause or its lead-in names one. |
 | `dueAt` | The due instant, when the clause names one. |
 | `dueCondition` | The event condition, when the clause names one instead of an instant. |
 | `status` | One of the five derived statuses. |
@@ -198,7 +199,7 @@ Adding a method is an additive change and does not bump the constant. Removing o
 
 | Type | Written when | Payload |
 |---|---|---|
-| `COMMITMENT_OPENED` | A compile derives a promise it had not recorded. | `commitmentId`, `projectId`, `owner`, `content`, `dueAt?`, `dueCondition?`, `confidence`, `sourceRefs`, `openedAt`, `version` |
+| `COMMITMENT_OPENED` | A compile derives a promise it had not recorded. | `commitmentId`, `projectId`, `owner`, `content`, `recipient?`, `dueAt?`, `dueCondition?`, `confidence`, `sourceRefs`, `openedAt`, `version` |
 | `COMMITMENT_CLOSED` | Completion or cancellation evidence lands. | `commitmentId`, `projectId`, `status`, `closedAt`, `sourceRefs`, `version` |
 | `COMMITMENT_SURFACED` | A due promise is announced. | `commitmentId`, `projectId`, `dueKey`, `at` |
 | `COMMITMENT_ASKED` | The one ambiguity question is asked. | `commitmentId`, `projectId`, `question`, `at` |

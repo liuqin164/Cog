@@ -308,7 +308,8 @@ export class AgentRecallEngine {
         if (entry.status === 'completed' || entry.status === 'cancelled') continue;
         const eventId = entry.sourceRefs[0]?.eventId;
         if (!inScope(eventId)) continue;
-        live.push({ kind: 'commitment', text: entry.content, cues: cuesOf(entry.content), occurredAt: entry.openedAt, eventId });
+        const text = entry.recipient && !entry.content.includes(entry.recipient) ? `${entry.content}（收件人：${entry.recipient}）` : entry.content;
+        live.push({ kind: 'commitment', text, cues: cuesOf(text), occurredAt: entry.openedAt, eventId });
       }
     } catch {  }
     try {
@@ -382,7 +383,8 @@ export class AgentRecallEngine {
         if (!matches(entry.content)) continue;
         const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
         if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
-        lines.push(`承诺「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」：${statusLabel[entry.status] ?? entry.status}`);
+        const content = `${entry.content}${entry.recipient && !entry.content.includes(entry.recipient) ? `（收件人：${entry.recipient}）` : ''}`;
+        lines.push(`承诺「${content.replace(/\s+/gu, ' ').slice(0, 100)}」：${statusLabel[entry.status] ?? entry.status}`);
       }
     } catch {  }
     try {

@@ -1494,6 +1494,22 @@ describe('owner commitment paths', () => {
     repeated.close();
   });
 
+  test('a recipient named in the lead-in survives extraction and storage', () => {
+    const n = Date.parse('2028-06-01T02:00:00Z');
+    const rec = (text: string) => recognizeCommitments({ text, role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' })[0];
+    expect(rec('我答应方老师，下周四前把珍本清单发过去。')?.content).toBe('下周四前把珍本清单发过去');
+    expect(rec('我答应方老师，下周四前把珍本清单发过去。')?.recipient).toBe('方老师');
+    expect(rec('跟唐叔说好了，下周五前把样书寄过去。')?.recipient).toBe('唐叔');
+    expect(rec('王姐那边，明天把合同发过去。')?.recipient).toBe('王姐');
+    expect(rec('陈老师答应我下周三前把古籍目录发给我。')?.recipient).toBe('陈老师');
+    expect(rec('我周五前把家里的旧书整理好。')?.recipient).toBeUndefined();
+    const k = kernel();
+    record(k, '我答应方老师，下周四前把珍本清单发过去。', NOW);
+    k.commitments.compile({ projectId: PROJECT, now: NOW });
+    expect(k.commitments.list({ projectId: PROJECT, now: NOW, limit: 10 })[0]!.recipient).toBe('方老师');
+    k.close();
+  });
+
   test('persona nuances keep meetings, third parties, past changes, and exclusion questions straight', () => {
     const n = Date.parse('2027-03-01T01:00:00Z');
     const meeting = recognizeCommitments({ text: '我周三下午两点要去春熙路的茶叶市场见供货商周姐。', role: 'user', occurredAt: n, timeZone: 'Asia/Shanghai' });

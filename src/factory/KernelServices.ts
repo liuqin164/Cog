@@ -503,7 +503,7 @@ export abstract class KernelServices {
         for (const commitment of this.commitments.dueForAgent({ projectId, agentId, now })) {
           items.push({
             id: `commitment:${commitment.commitmentId}`,
-            text: `承诺：${commitment.content}`,
+            text: `承诺：${commitment.content}${commitment.recipient && !commitment.content.includes(commitment.recipient) ? `（收件人：${commitment.recipient}）` : ''}`,
             sourceRefs: commitment.sourceRefs.map((ref) => ref.eventId).filter((id): id is string => Boolean(id)),
             protected: true,
           });
