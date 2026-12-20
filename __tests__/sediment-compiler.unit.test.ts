@@ -948,6 +948,33 @@ describe('SedimentCompiler distillation', () => {
     db.close();
   });
 
+  it('discards model entries when the final batch overruns the distillation budget', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const event = append(es, '这是一条普通的日常记录内容', 1);
+    setSystemTime(new Date('2030-01-01T00:00:00Z'));
+    try {
+      let calls = 0;
+      const c = new SedimentCompiler(es, ss, {
+        generateText: () => async () => {
+          calls += 1;
+          setSystemTime(new Date(Date.now() + 11 * 60 * 1000));
+          return entriesJson([{ kind: 'conclusion', text: '最终批超预算蒸馏', quote: '这是一条普通的日常记录内容', anchors: [event.eventId] }]);
+        },
+      });
+      const res = await c.run({ projectId: 'p1', eventIds: [event.eventId] });
+      expect(calls).toBe(1);
+      expect(res).toMatchObject({ mode: 'rules', processedEvents: 1, distilled: 0, fallbackReason: 'model_output_unavailable' });
+      const texts = ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).map((record) => record.text).join(' ');
+      expect(texts).toContain('这是一条普通的日常记录内容');
+      expect(texts).not.toContain('最终批超预算蒸馏');
+    } finally {
+      setSystemTime();
+    }
+    db.close();
+  });
+
   it('falls back to rules for empty, unparseable, or throwing model output', async () => {
     for (const reply of ['', 'not json', undefined]) {
       const db = new Database(':memory:');

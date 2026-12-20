@@ -168,6 +168,7 @@ export class SedimentCompiler {
         entries.push({ kind: kind as SedimentKind, text, quote, anchors: anchored.filter((event): event is MemoryEvent => Boolean(event)).map((event) => event.eventId) });
       }
     }
+    if (Date.now() - startedAt > DISTILL_BUDGET_MS) failures += 1;
     return { entries, rejected, failures };
   }
   private writeSediment(input: {
