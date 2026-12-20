@@ -81,25 +81,13 @@ function pickPositive(record: Record<string, unknown> | undefined, keys: readonl
   }
   return undefined;
 }
-function entryContextWindow(entry: Record<string, unknown>): number | undefined {
-  const direct = pickPositive(entry, WINDOW_KEYS);
+function entryLimit(entry: Record<string, unknown>, keys: readonly string[]): number | undefined {
+  const direct = pickPositive(entry, keys);
   if (direct !== undefined) return direct;
   for (const nestedKey of ['top_provider', 'metadata', 'limits']) {
     const nested = entry[nestedKey];
     if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-      const value = pickPositive(nested as Record<string, unknown>, WINDOW_KEYS);
-      if (value !== undefined) return value;
-    }
-  }
-  return undefined;
-}
-function entryMaxOutput(entry: Record<string, unknown>): number | undefined {
-  const direct = pickPositive(entry, OUTPUT_KEYS);
-  if (direct !== undefined) return direct;
-  for (const nestedKey of ['top_provider', 'metadata', 'limits']) {
-    const nested = entry[nestedKey];
-    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-      const value = pickPositive(nested as Record<string, unknown>, OUTPUT_KEYS);
+      const value = pickPositive(nested as Record<string, unknown>, keys);
       if (value !== undefined) return value;
     }
   }
@@ -129,14 +117,11 @@ function findModelEntry(entries: readonly unknown[], model: string): Record<stri
 export function parseModelsResponse(body: unknown, model: string): { contextWindow?: number; maxOutputTokens?: number } | undefined {
   if (!body || typeof body !== 'object') return undefined;
   const record = body as Record<string, unknown>;
-  const list = Array.isArray(record.data) ? record.data
-    : Array.isArray(record.models) ? record.models
-      : Array.isArray(body) ? body
-        : [];
+  const list = [record.data, record.models, body].find(Array.isArray) ?? [];
   const entry = findModelEntry(list, model);
   if (!entry) return undefined;
-  const contextWindow = entryContextWindow(entry);
-  const maxOutputTokens = entryMaxOutput(entry);
+  const contextWindow = entryLimit(entry, WINDOW_KEYS);
+  const maxOutputTokens = entryLimit(entry, OUTPUT_KEYS);
   if (contextWindow === undefined && maxOutputTokens === undefined) return undefined;
   return {
     ...(contextWindow === undefined ? {} : { contextWindow }),

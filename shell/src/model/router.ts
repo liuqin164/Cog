@@ -1,7 +1,7 @@
 import type { ModelCompletionInput, ModelProvider, ModelTurn } from '../state/agent-loop.ts';
 import type { NativePlugin } from '../plugins/host.ts';
 import { MgModelProvider, type MgProviderConfig } from '../plugins/mg-provider.ts';
-import { BUILTIN_ROUTE_NAME, RouteStore, redactUrl, summarizeRoute, type ModelRoute, type RouteSummary } from './routes.ts';
+import { BUILTIN_ROUTE_NAME, RouteStore, redactUrl, type ModelRoute } from './routes.ts';
 import { planContextBudget, probeModelMetadata, resolveModelCapability, type ContextBudgetPlan, type ModelCapability, type ModelProbeStatus } from './capability.ts';
 const DEFAULT_PROBE_BACKOFF_BASE_MS = 30_000;
 const DEFAULT_PROBE_BACKOFF_MAX_MS = 15 * 60_000;
@@ -71,9 +71,6 @@ export class ModelRouter implements ModelProvider {
   }
   routes(): ModelRoute[] {
     return [this.options.builtin, ...this.options.store.list().filter((route) => route.name !== BUILTIN_ROUTE_NAME)];
-  }
-  summaries(): RouteSummary[] {
-    return this.routes().map((route) => summarizeRoute(route, route.name === BUILTIN_ROUTE_NAME));
   }
   labels(): string[] {
     return this.routes().map((route) => `${route.name}/${route.model}`);

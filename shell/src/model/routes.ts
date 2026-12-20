@@ -17,28 +17,6 @@ interface RoutesFile {
   active?: string;
   routes: ModelRoute[];
 }
-export interface RouteSummary {
-  name: string;
-  baseUrl: string;
-  model: string;
-  hasKey: boolean;
-  builtin: boolean;
-  targetTokens?: number;
-  contextWindow?: number;
-  maxOutputTokens?: number;
-}
-export function summarizeRoute(route: ModelRoute, builtin = false): RouteSummary {
-  return {
-    name: route.name,
-    baseUrl: route.baseUrl,
-    model: route.model,
-    hasKey: route.apiKey !== '',
-    builtin,
-    ...(route.targetTokens === undefined ? {} : { targetTokens: route.targetTokens }),
-    ...(route.contextWindow === undefined ? {} : { contextWindow: route.contextWindow }),
-    ...(route.maxOutputTokens === undefined ? {} : { maxOutputTokens: route.maxOutputTokens }),
-  };
-}
 function asRoute(value: unknown): ModelRoute | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const record = value as Record<string, unknown>;
@@ -133,14 +111,6 @@ export class RouteStore {
     else this.data.routes[index] = clean;
     this.save();
     return clean;
-  }
-  remove(name: string): boolean {
-    const before = this.data.routes.length;
-    this.data.routes = this.data.routes.filter((entry) => entry.name !== name);
-    const removed = this.data.routes.length !== before;
-    if (this.data.active === name) this.data.active = undefined;
-    if (removed) this.save();
-    return removed;
   }
   setActive(name: string | undefined): void {
     this.data.active = name;
