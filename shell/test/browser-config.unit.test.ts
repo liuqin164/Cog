@@ -93,7 +93,7 @@ describe('browser backend config', () => {
   test('tools report missing backends and malformed config consistently', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'browser-config-tool-'));
     const host = new PluginHost();
-    host.register(browserPlugin({ dataDir: dir }));
+    host.register(browserPlugin({ dataDir: dir, binary: '' }));
     await host.start();
     try {
       const fetchNone = await host.tools.invoke('browser_fetch', { toolCallId: 'b1', input: { url: 'https://example.com' } }, { runId: 'r' });
@@ -107,15 +107,9 @@ describe('browser backend config', () => {
       expect(broken.isError).toBe(true);
       expect(broken.output).toContain(`browser_config_invalid: ${join(dir, 'browser.json')}`);
       writeBrowserConfig(dir, 'chromium');
-      const oldPath = process.env.PATH;
-      process.env.PATH = '';
-      try {
-        const missing = await host.tools.invoke('browser_fetch', { toolCallId: 'b4', input: { url: 'https://example.com' } }, { runId: 'r' });
-        expect(missing.isError).toBe(true);
-        expect(missing.output).toContain('browser_backend_unavailable: chromium binary not found');
-      } finally {
-        process.env.PATH = oldPath;
-      }
+      const missing = await host.tools.invoke('browser_fetch', { toolCallId: 'b4', input: { url: 'https://example.com' } }, { runId: 'r' });
+      expect(missing.isError).toBe(true);
+      expect(missing.output).toContain('browser_backend_unavailable: chromium binary not found');
     } finally {
       await host.stop();
     }
