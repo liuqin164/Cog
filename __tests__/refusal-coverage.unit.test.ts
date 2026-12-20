@@ -33,7 +33,7 @@ const EXCEPTIONS: Record<string, string> = {
  * of the version check (#150): it reads the registry and writes a cache file, and it is silent by
  * contract, so it has no refusal document to render.
  */
-const NO_DATABASE = ['CliArgs', 'CliJson', 'cog', 'cogmem', 'doctor', 'install', 'normalize-transcript', 'version-check-refresh'];
+const NO_DATABASE = ['CliArgs', 'CliJson', 'cog', 'cogmem', 'doctor', 'install', 'normalize-transcript', 'pair', 'version-check-refresh'];
 
 test('every entrypoint that opens a database renders refusals through the shared document', () => {
   const entries = readdirSync(BIN).filter((file) => file.endsWith('.ts')).map((file) => file.slice(0, -3));

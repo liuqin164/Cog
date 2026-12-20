@@ -119,7 +119,7 @@ function tokenRow() {
     }),
     el('p', {
       class: 'channel-token-help',
-      text: T(`配对码在安装或启动输出里；也可以用 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容粘贴。`, `ペアリングコードはインストールまたは起動出力にあります；${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} の内容を貼り付けても使えます。`, `The pairing code is in the install or startup output; you can also paste the contents of ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'}.`),
+      text: T(`配对码：在终端运行 cogmem pair 生成（10 分钟内有效，一次性，旧码随即失效）；也可以粘贴 ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} 的内容。`, `ペアリングコード：ターミナルで cogmem pair を実行して生成（10 分間有効、1 回限り、以前のコードは無効になります）；${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'} の内容も貼り付けできます。`, `Pairing code: run cogmem pair in a terminal (valid 10 minutes, single use, the previous code stops working); you can also paste the contents of ${(window.__COGMEM_COMPANION__ || {}).tokenPath || '<dataDir>/observatory-token'}.`),
     }),
   ]);
 }
