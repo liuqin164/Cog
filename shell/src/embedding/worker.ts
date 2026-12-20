@@ -7,6 +7,7 @@ interface Extract {
     dims?: number[];
   }>;
 }
+const EMBED_MAX_BATCH = 4;
 let extract: Extract | undefined;
 let failure: string | undefined;
 let queue: Promise<void> = Promise.resolve();
@@ -29,6 +30,7 @@ async function init(modelsRoot: string, allowRemoteModels: boolean, prefix: stri
   try {
     const loaded = await pipeline('feature-extraction', EMBEDDING_MODEL, {
       dtype: 'q8',
+      session_options: { enableCpuMemArena: false, enableMemPattern: false },
       progress_callback: (progress: { status?: string; file?: string; progress?: number }) => {
         parentPort?.postMessage({ type: 'progress', ...progress });
       },
@@ -47,12 +49,15 @@ async function init(modelsRoot: string, allowRemoteModels: boolean, prefix: stri
 async function embedMany(texts: string[]): Promise<Float32Array[]> {
   if (!extract) throw new Error(failure ?? 'embedding model not loaded');
   if (texts.length === 0) return [];
-  const result = await extract(texts, { pooling: 'mean', normalize: true });
-  const rows = result.dims?.[0] ?? texts.length;
-  const dimensions = result.dims?.[1] ?? Math.floor(result.data.length / rows);
   const vectors: Float32Array[] = [];
-  for (let index = 0; index < rows; index += 1) {
-    vectors.push(result.data.slice(index * dimensions, (index + 1) * dimensions));
+  for (let start = 0; start < texts.length; start += EMBED_MAX_BATCH) {
+    const chunk = texts.slice(start, start + EMBED_MAX_BATCH);
+    const result = await extract(chunk, { pooling: 'mean', normalize: true });
+    const rows = result.dims?.[0] ?? chunk.length;
+    const dimensions = result.dims?.[1] ?? Math.floor(result.data.length / rows);
+    for (let index = 0; index < rows; index += 1) {
+      vectors.push(result.data.slice(index * dimensions, (index + 1) * dimensions));
+    }
   }
   return vectors;
 }
