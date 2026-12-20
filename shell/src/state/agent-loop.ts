@@ -814,9 +814,13 @@ export class AgentRuntime {
           idleTurns += 1;
         }
         if (assistantDraft.content.trim() === '') noOutputTurns += 1; else noOutputTurns = 0;
+        if (terminateRequested || decision?.action === 'end') {
+          stopReason = 'run_complete';
+          break;
+        }
         if (!forceAnswer && turn.toolCalls.length > 0 && turns >= toolRoundLimit) {
-          const lastResult = [...allToolResults].reverse().find((result) => !result.isError);
-          const progress = lastResult ? `${lastResult.toolName}: ${lastResult.output.replace(/\s+/gu, ' ').slice(0, 160)}` : `已调用 ${allToolCalls.length} 次工具，还没有成功结果`;
+          const succeeded = allToolResults.filter((result) => !result.isError).length;
+          const progress = `已调用 ${allToolCalls.length} 次工具，成功 ${succeeded} 条，最近：${allToolCalls.at(-1)?.toolName ?? '无'}`;
           if (!toolRoundsContinued) {
             toolRoundsContinued = true;
             toolRoundLimit += TOOL_ROUND_CONTINUATION;
@@ -829,10 +833,6 @@ export class AgentRuntime {
             context.append({ role: 'system', content: '工具调用轮次已达上限。请停止调用工具，直接基于已经拿到的结果回答主人；缺什么就诚实说明。' });
             this.options.trace?.append('tool_rounds_capped', { runId: input.runId, turnIndex, turns }, this.clock());
           }
-        }
-        if (terminateRequested || decision?.action === 'end') {
-          stopReason = 'run_complete';
-          break;
         }
         if (idleTurns >= maxIdleTurns) {
           stopReason = 'run_error';

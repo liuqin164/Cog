@@ -208,7 +208,7 @@ describe('Pi-aligned loop', () => {
     expect(summary.stopReason).toBe('run_complete');
     expect(notices).toHaveLength(1);
     expect(notices[0]).toContain('续一轮');
-    expect(notices[0]).toContain('echo:');
+    expect(notices[0]).toContain('最近：echo');
     expect(provider.calls[16]?.tools.map((tool) => tool.name)).toEqual(['echo']);
     expect(provider.calls[16]?.messages.some((message) => message.role === 'system' && message.content.includes('more rounds are granted'))).toBe(true);
   });
@@ -227,9 +227,30 @@ describe('Pi-aligned loop', () => {
     expect(summary.stopReason).toBe('run_complete');
     expect(notices.filter((text) => text.includes('续一轮'))).toHaveLength(1);
     expect(notices.filter((text) => text.includes('硬上限'))).toHaveLength(1);
+    expect(provider.calls[23]?.tools.map((tool) => tool.name)).toEqual(['echo']);
     expect(provider.calls[24]?.tools).toEqual([]);
+    expect(provider.calls[24]?.messages.some((message) => message.role === 'system' && message.content.includes('工具调用轮次已达上限'))).toBe(true);
     expect(summary.toolCalls).toHaveLength(24);
     expect(summary.assistantText).toContain('done');
+  });
+
+  test('a turn that terminates the run does not announce a continuation', async () => {
+    const bus = new EventBus();
+    const notices: string[] = [];
+    let executed = 0;
+    bus.on('companion_notice', (event: { text?: string }) => {
+      notices.push(String(event.text ?? ''));
+    });
+    bus.on('afterToolCall', () => {
+      executed += 1;
+      return executed >= 16 ? { terminate: true } : undefined;
+    });
+    const script = Array.from({ length: 16 }, (_, index) => ({ text: 'working', toolCalls: [{ toolCallId: `c${index}`, toolName: 'echo', input: { step: index } }] }));
+    const provider = new ScriptedProvider(script);
+    const summary = await runtime(bus, provider, tools(), new RunCage({ maxTurnsPerRun: 40, maxTokensPerRun: 10_000, toolWhitelist: null })).run({ runId: 'r', sessionId: 's', userText: 'go' });
+    expect(summary.turns).toBe(16);
+    expect(summary.stopReason).toBe('run_complete');
+    expect(notices).toEqual([]);
   });
 
   test('afterToolCall can replace a result and terminate the run', async () => {
