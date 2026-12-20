@@ -110,7 +110,6 @@ export function humanizeReply(text: string): string[] {
   if (units.length < 2) return [trimmed];
   const target = Math.min(BUBBLE_MAX, Math.max(2, Math.ceil(trimmed.length / 80)));
   const per = Math.ceil(trimmed.length / target);
-  // No sticker assets ship with the shell; the only visual is one emoji picked from the reply text.
   const bubbles: string[] = [];
   let current = '';
   for (const unit of units) {
