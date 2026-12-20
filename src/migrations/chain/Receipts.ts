@@ -31,7 +31,7 @@ export function readAppliedMigrations(db: Database): AppliedMigration[] {
 
 export function migrationChecksum(migration: SchemaMigration): string {
   return migration.checksum ?? createHash('sha256')
-    .update([migration.version, migration.description, String(migration.schemaVersion)].join('\n'))
+    .update([migration.version, migration.description, String(migration.schemaVersion), migration.apply.toString()].join('\n'))
     .digest('hex');
 }
 

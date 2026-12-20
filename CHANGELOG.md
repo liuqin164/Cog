@@ -7,8 +7,9 @@
   and then 5.1 → 6.0 for a jump — after copying the database to `snapshots/pre-migration-*`; the
   chain runs in one transaction, a step may rebuild its derived layer from the ledger, and the
   event count and lexical recall probe run after each step before its receipt is kept. A failure
-  rolls the transaction back, a changed checksum is refused, and a database that has not reached
-  the 5.0 schema keeps the `no_upgrade_path:` refusal. `/upgrade` reports the ledger probe beside
+  rolls the transaction back, a changed checksum (its apply body included) is refused, and a
+  database that has not reached the 5.0 schema keeps the `no_upgrade_path:` refusal. `/upgrade`
+  reports the ledger probe beside
   its existing gate checks.
   User-visible effect, in one line: a 5.0 brain survives the next release instead of meeting a
   refusal.

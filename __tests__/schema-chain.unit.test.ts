@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { createMemoryKernel } from '../src/factory.js';
 import { migrateDatabase, probeLedgerFile, SCHEMA_MIGRATIONS, type SchemaMigration } from '../src/migrations/chain/SchemaChain.js';
+import { migrationChecksum } from '../src/migrations/chain/Receipts.js';
 import { writeSchemaFiveDatabase } from './fixtures/schema-5.0.js';
 import { makeTempDir } from './helpers/tmp.js';
 
@@ -162,6 +163,29 @@ describe('the 5.0 migration chain', () => {
     db.exec(`UPDATE _schema_migrations SET checksum='tampered' WHERE version='5.0.0'`);
 
     expect(() => migrateDatabase(db)).toThrow(/migration_checksum_mismatch:5\.0\.0/);
+    db.close();
+  });
+
+  test('every shipped step pins a checksum over its apply body', () => {
+    for (const shipped of SCHEMA_MIGRATIONS) {
+      const { checksum, ...raw } = shipped;
+      expect(checksum).toBe(migrationChecksum(raw));
+    }
+  });
+
+  test('an applied step whose apply body changed is refused', () => {
+    const path = tempPath();
+    createMemoryKernel({ dbPath: path }).close();
+    const original = step('5.1.0', 35, (db) => {
+      db.exec('CREATE TABLE body_probe (id TEXT)');
+    });
+    const changed = step('5.1.0', 35, (db) => {
+      db.exec('CREATE TABLE body_probe_renamed (id TEXT)');
+    });
+    const db = new Database(path);
+    migrateDatabase(db, { dbPath: path, chain: [...SCHEMA_MIGRATIONS, original] });
+
+    expect(() => migrateDatabase(db, { chain: [...SCHEMA_MIGRATIONS, changed] })).toThrow(/migration_checksum_mismatch:5\.1\.0/);
     db.close();
   });
 
