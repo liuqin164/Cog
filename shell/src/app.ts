@@ -7,7 +7,7 @@ import { PetStore, type PetEventKind } from './pet.ts';
 import { ProactivityFilter } from './proactivity.ts';
 import { defaultShellConfig, persistProactivityLevel, persistRunBudgetEnabled, previousSessionLaneId, sessionLaneId, type ShellConfig } from './config.ts';
 import { parseApprovalSwitch, persistApprovalMode, requiresCommandApproval, type ApprovalMode } from './approvals.ts';
-import { ensureWorkspaceDirectory } from './workspace.ts';
+import { ensurePluginDocs, ensureWorkspaceDirectory } from './workspace.ts';
 import { StateMachine } from './state/machine.ts';
 import { CheckpointStore, type InFlightToolCall } from './state/checkpoint.ts';
 import { ShellStateLedger } from './state/state-ledger.ts';
@@ -582,6 +582,11 @@ export class CompanionShell implements ShellControl, AttachShell {
   async start(): Promise<void> {
     if (this.started) return;
     ensureWorkspaceDirectory(this.config.workspaceRoot);
+    try {
+      ensurePluginDocs(this.config.workspaceRoot);
+    } catch (error) {
+      this.trace.append('plugin_docs_failed', { message: error instanceof Error ? error.message : String(error) });
+    }
     this.startupPairingCode = ensureObservatoryPairingCode(this.config.dataDir);
     const lock = this.lock.acquire(process.pid, this.now());
     if (lock.recoveredStalePid) this.trace.append('stale_lock_recovered', { pid: lock.recoveredStalePid });

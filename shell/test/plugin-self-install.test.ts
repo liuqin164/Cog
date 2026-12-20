@@ -582,6 +582,8 @@ describe('plugin proposals reject the boundaries before anything is loaded', () 
       const prompt = shell.systemPrompt();
       expect(prompt).toContain('ctx.registerTool({ name, description, parameters, replay, execute({ args }) })');
       expect(prompt).toContain(join(shell.config.workspaceRoot, 'cogmem-plugins', 'plugin-authoring.md'));
+      expect(readFileSync(join(shell.config.workspaceRoot, 'cogmem-plugins', 'plugin-authoring.md'), 'utf8')).toContain('./cogmem-plugins/example-hello.ts');
+      expect(existsSync(join(shell.config.workspaceRoot, 'cogmem-plugins', 'example-hello.ts'))).toBe(true);
     } finally {
       await shell.stop();
     }

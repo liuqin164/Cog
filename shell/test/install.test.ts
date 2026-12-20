@@ -403,7 +403,7 @@ describe('the six-step install', () => {
     expect(output).toContain('召回对上');
     expect(output).toContain('安装完成');
     const pluginDocs = join(harness.workspace, 'cogmem-plugins');
-    expect(readFileSync(join(pluginDocs, 'plugin-authoring.md'), 'utf8')).toContain('ctx.registerTool');
+    expect(readFileSync(join(pluginDocs, 'plugin-authoring.md'), 'utf8')).toContain('./cogmem-plugins/example-hello.ts');
     expect(readFileSync(join(pluginDocs, 'example-hello.ts'), 'utf8')).toContain('ctx.registerTool');
   });
 
@@ -605,6 +605,16 @@ describe('the six-step install', () => {
     expect(await harness.installer.run()).toBe(0);
     expect(readFileSync(join(harness.workspace, 'cogmem-plugins', 'plugin-authoring.md'), 'utf8')).toBe('ctx.registerTool');
     expect(readFileSync(join(harness.workspace, 'cogmem-plugins', 'example-hello.ts'), 'utf8')).toBe('ctx.registerTool');
+  });
+
+  test('a package without docs still installs and says the docs copy failed', async () => {
+    const dir = makeTempDir();
+    const pkg = join(dir, 'node_modules', 'cogmem');
+    mkdirSync(join(pkg, 'dist', 'shell', 'install'), { recursive: true });
+    writeFileSync(join(pkg, 'dist', 'shell', 'cli.js'), '');
+    const harness = makeHarness({ probeOk: true, shellDir: pkg });
+    expect(await harness.installer.run()).toBe(0);
+    expect(harness.io.lines.join('\n')).toContain('插件撰写文档：写入');
   });
 
   test('a degraded semantic lane is reported at install time, not hidden behind lexical recall (#280)', async () => {

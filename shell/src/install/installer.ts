@@ -38,6 +38,7 @@ import {
 } from '../embedding/model.ts';
 import { probeEmbedding, resolveEmbeddingDimensions, type EmbeddingProbeResult } from '../embedding/provider.ts';
 import { writeAtomicFile } from '../upgrade/records.ts';
+import { ensurePluginDocs as copyPluginDocs } from '../workspace.ts';
 const INSTALL_STEPS = ['preflight', 'place', 'model', 'rhythm', 'resident', 'awake'] as const;
 export type InstallStepId = (typeof INSTALL_STEPS)[number];
 const STEP_LABELS: Record<InstallStepId, string> = {
@@ -235,11 +236,12 @@ export class Installer {
   private ensurePluginDocs(): void {
     const root = existsSync(join(this.shellDir, 'docs')) ? this.shellDir : join(this.shellDir, '..');
     const target = join(this.choices.workspaceRoot, 'cogmem-plugins');
-    mkdirSync(target, { recursive: true });
-    for (const [from, to] of [['plugin-authoring.md', 'plugin-authoring.md'], [join('examples', 'plugin-hello.ts'), 'example-hello.ts']] as const) {
-      writeAtomicFile(join(target, to), readFileSync(join(root, 'docs', from), 'utf8'));
+    try {
+      copyPluginDocs(this.choices.workspaceRoot, join(root, 'docs'));
+      this.io.say(`插件撰写文档：${target}（plugin-authoring.md、example-hello.ts）`);
+    } catch (error) {
+      this.io.say(`插件撰写文档：写入 ${target} 失败（${error instanceof Error ? error.message : String(error)}），安装继续`);
     }
-    this.io.say(`插件撰写文档：${target}（plugin-authoring.md、example-hello.ts）`);
   }
   private ensureObservatoryToken(): void {
     const path = join(this.choices.dataDir, 'observatory-token');
