@@ -153,9 +153,7 @@ export class SedimentStore {
     let sql = `SELECT * FROM sediments WHERE layer='global' AND status='active'`;
     if (projectId) { sql += ` AND (project_id IS NULL OR project_id=?)`; params.push(projectId); }
     sql += ` ORDER BY updated_at DESC`;
-    const records = (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
-    this.touchRecalled(records.map((record) => record.sedimentId));
-    return records;
+    return (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
   }
   findRelevant(query: string, projectId?: string, limit: number = 5): SedimentRecord[] {
     const trimmed = query.trim();
@@ -177,24 +175,21 @@ export class SedimentStore {
       for (const run of trimmed.match(/[\u4e00-\u9fff]{2,}/g) ?? []) {
         for (let i = 0; i + 1 < run.length; i += 1) grams.add(run.slice(i, i + 2));
       }
-      const found = rows.map((r) => {
+      return rows.map((r) => {
         const lower = r.text.toLowerCase();
         const direct = toks.filter((t) => lower.includes(t)).length;
         const overlap = [...grams].filter((g) => lower.includes(g)).length;
         return { r, score: direct * 10 + overlap };
       }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map((x) => this.mapRow(x.r));
-      this.touchRecalled(found.map((record) => record.sedimentId));
-      return found;
     };
     try {
       const rows = (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
-      if (rows.length > 0) { this.touchRecalled(rows.map((record) => record.sedimentId)); return rows; }
-      return fallback();
+      return rows.length > 0 ? rows : fallback();
     } catch {
       return fallback();
     }
   }
-  private touchRecalled(ids: string[]): void {
+  touchRecalled(ids: string[]): void {
     if (ids.length === 0) return;
     const now = Date.now();
     const update = this.db.prepare(`UPDATE sediments SET last_recalled_at=? WHERE sediment_id=? AND status='active'`);

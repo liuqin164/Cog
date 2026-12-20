@@ -62,9 +62,12 @@ test('quiet dream night still decays stale sediments', async () => {
   try {
     const projectId = 'decay';
     const stale = kernel.sedimentStore.insert({ layer: 'topic', kind: 'conclusion', scopeKey: 'stale-topic', projectId, text: '旧结论', confidence: 0.8, anchors: [{ eventId: 'evt-old', at: 1 }], createdAt: Date.now() - 40 * 24 * 60 * 60 * 1000 });
-    const result = await kernel.runDreamCurator({ projectId });
+    const result = await kernel.runDreamTick({ projectId });
     expect(result.skipped).toBe(true);
     expect(kernel.sedimentStore.getById(stale.sedimentId)).toMatchObject({ status: 'archived', tier: 'archive', text: '旧结论' });
+    const staleNight = kernel.sedimentStore.insert({ layer: 'topic', kind: 'conclusion', scopeKey: 'stale-night-topic', projectId, text: '旧夜结论', confidence: 0.8, anchors: [{ eventId: 'evt-old-night', at: 1 }], createdAt: Date.now() - 40 * 24 * 60 * 60 * 1000 });
+    await kernel.runNight({ projectId });
+    expect(kernel.sedimentStore.getById(staleNight.sedimentId)).toMatchObject({ status: 'archived', tier: 'archive', text: '旧夜结论' });
   } finally {
     kernel.close();
   }

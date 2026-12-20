@@ -86,6 +86,49 @@ describe('KernelAgentMemoryBackend sediments lane', () => {
     }
   });
 
+  test('does not mark budget-dropped sediments as recalled', () => {
+    const dir = makeTempDir('sediment-lane-budget-touch-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel);
+      const now = Date.now();
+      const day = 24 * 60 * 60 * 1000;
+      const big = Array.from({ length: 10 }, (_, index) => kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: `${index}${'大'.repeat(600)}`, confidence: 0.9, anchors: [{ eventId: `evt-big-${index}`, at: index }], createdAt: now - 40 * day, updatedAt: 500 - index }));
+      expect(backend.sediments({ projectId: 'p1' })).toHaveLength(0);
+      for (const record of big) expect(kernel.sedimentStore.getById(record.sedimentId)?.lastRecalledAt).toBeUndefined();
+      expect(kernel.sedimentStore.decay(now).archived).toBe(10);
+      const small = kernel.sedimentStore.insert({ layer: 'global', kind: 'conclusion', scopeKey: 'global', projectId: 'p1', text: '小结论', confidence: 0.9, anchors: [{ eventId: 'evt-small', at: 20 }], createdAt: now - 40 * day, updatedAt: 400 });
+      expect(backend.sediments({ projectId: 'p1' }).map((item) => item.id)).toEqual([small.sedimentId]);
+      expect(kernel.sedimentStore.getById(small.sedimentId)?.lastRecalledAt).toBeGreaterThan(0);
+      expect(kernel.sedimentStore.decay(now)).toEqual({ hot: 1, warm: 0, archived: 0 });
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('3-level correction injects only the newest correction and keeps every anchor', async () => {
+    const dir = makeTempDir('sediment-lane-correction-chain-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel);
+      const projectId = 'p1';
+      const texts = ['云栖计划由周予安负责', '不对，云栖计划的负责人不是周予安，是苏晚晴', '不对，云栖计划的负责人不是苏晚晴，是林知远'];
+      const eventIds: string[] = [];
+      for (const [index, text] of texts.entries()) {
+        const event = kernel.recordRawEvent({ projectId, workspaceId: 'w', threadId: 't', sessionId: 's', role: 'user', content: text, occurredAt: index + 1, sourceId: 'test' });
+        eventIds.push(event.eventId);
+        await kernel.sedimentCompiler.run({ projectId, eventIds: [event.eventId], now: index + 1 });
+      }
+      const items = backend.sediments({ projectId, query: '云栖计划的负责人是谁', limit: 10 });
+      expect(items).toHaveLength(1);
+      expect(items[0]?.text).toContain('是林知远');
+      expect(items[0]?.text).not.toContain('不是周予安');
+      expect([...(items[0]?.sourceRefs ?? [])].sort()).toEqual([...eventIds].sort());
+    } finally {
+      kernel.close();
+    }
+  });
+
   test('query returns only matching active records and excludes dirty and superseded rows', () => {
     const dir = makeTempDir('sediment-lane-relevant-');
     const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });

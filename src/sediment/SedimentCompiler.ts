@@ -84,34 +84,38 @@ export class SedimentCompiler {
     const correctionSourceEvents = correction
       ? [...new Map([...historyEvents.filter((e) => e.role === 'user' && isCorrection(textOf(e))), ...correctionEvents].map((e) => [e.eventId, e])).values()]
       : [];
-    const correctionMatchers = correctionSourceEvents.map((e) => {
-      const t = textOf(e);
-      const tokens = new Set<string>();
-      for (const match of t.matchAll(/不是\s*([^，,。！？；;、\s]+?)(?=而是|是|[，,。！？；;、\s]|$)/gu)) {
-        const token = match[1]!.trim();
-        if (token.length >= 2 || /^[A-Za-z0-9]$/u.test(token)) tokens.add(token);
-        const core = token.replace(/(?:公司|工作室|书店|茶馆|店|馆)$/u, '').trim();
-        if (core.length >= 2) tokens.add(core);
-      }
-      return { grams: gramsOf(t), tokens };
-    });
-    const correctsEvent = (text: string) => {
-      const grams = gramsOf(text);
-      for (const matcher of correctionMatchers) {
-        let shared = 0;
-        for (const gram of grams) {
-          if (!matcher.grams.has(gram)) continue;
-          shared += 1;
-          if (shared >= 3) return true;
+    const correctionMatchers = [...correctionSourceEvents]
+      .sort((a, b) => a.occurredAt - b.occurredAt || (a.globalSeq ?? 0) - (b.globalSeq ?? 0))
+      .map((e) => {
+        const t = textOf(e);
+        const tokens = new Set<string>();
+        for (const match of t.matchAll(/不是\s*([^，,。！？；;、\s]+?)(?=而是|是|[，,。！？；;、\s]|$)/gu)) {
+          const token = match[1]!.trim();
+          if (token.length >= 2 || /^[A-Za-z0-9]$/u.test(token)) tokens.add(token);
+          const core = token.replace(/(?:公司|工作室|书店|茶馆|店|馆)$/u, '').trim();
+          if (core.length >= 2) tokens.add(core);
         }
-        for (const token of matcher.tokens) if (text.includes(token)) return true;
+        return { eventId: e.eventId, text: t, grams: gramsOf(t), tokens };
+      });
+    const matchesCorrection = (matcher: { grams: Set<string>; tokens: Set<string> }, text: string) => {
+      const grams = gramsOf(text);
+      let shared = 0;
+      for (const gram of grams) {
+        if (!matcher.grams.has(gram)) continue;
+        shared += 1;
+        if (shared >= 3) return true;
       }
+      for (const token of matcher.tokens) if (text.includes(token)) return true;
       return false;
     };
-    const batchKeptEvents = correction ? events.filter((e) => (e.role === 'user' && isCorrection(textOf(e))) || !correctsEvent(textOf(e))) : events;
+    const correctsEvent = (text: string) => correctionMatchers.some((matcher) => matchesCorrection(matcher, text));
+    const supersededCorrections = new Set(correctionMatchers.flatMap((matcher, index) =>
+      correctionMatchers.slice(index + 1).some((later) => matchesCorrection(later, matcher.text)) ? [matcher.eventId] : []));
+    const keepCorrectionEvent = (event: MemoryEvent) => !supersededCorrections.has(event.eventId);
+    const batchKeptEvents = correction ? events.filter((e) => (e.role === 'user' && isCorrection(textOf(e)) && keepCorrectionEvent(e)) || !correctsEvent(textOf(e))) : events;
     const topicEvents = batchKeptEvents;
-    const nodeGlobalEvents = correction ? historyEvents.filter((e) => (e.role === 'user' && isCorrection(textOf(e))) || !correctsEvent(textOf(e))) : events;
-    const topicScanEvents = correction ? [...correctionEvents, ...topicEvents.filter((e) => !(e.role === 'user' && isCorrection(textOf(e))))] : topicEvents;
+    const nodeGlobalEvents = correction ? historyEvents.filter((e) => (e.role === 'user' && isCorrection(textOf(e)) && keepCorrectionEvent(e)) || !correctsEvent(textOf(e))) : events;
+    const topicScanEvents = correction ? [...correctionEvents.filter(keepCorrectionEvent), ...topicEvents.filter((e) => !(e.role === 'user' && isCorrection(textOf(e))))] : topicEvents;
     const topics = Array.from(new Set(topicScanEvents.flatMap((e) => {
       const t = textOf(e);
       const m = t.match(/[\u4e00-\u9fff]{2,}/g);
@@ -133,11 +137,22 @@ export class SedimentCompiler {
       if (!newText) return oldText;
       if (newText.includes(oldText)) return newText;
       if (oldText.includes(newText)) return oldText;
+      const sentencesOf = (text: string) => text.split(/(?<=[。！？；!?;\n])|\s+/u).map((part) => part.trim()).filter(Boolean);
+      const canonical = (sentence: string) => sentence.replace(/[。！？；!?;，,\s]+$/u, '');
       const seen = new Set<string>();
       const out: string[] = [];
-      for (const part of `${newText} ${oldText}`.split(/\s+/u)) {
-        if (!part || seen.has(part)) continue;
-        seen.add(part);
+      for (const part of sentencesOf(newText)) {
+        const key = canonical(part);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push(part);
+      }
+      const newKeys = [...seen];
+      for (const part of sentencesOf(oldText)) {
+        const key = canonical(part);
+        if (!key || newKeys.some((kept) => kept.includes(key))) continue;
+        if (seen.has(key)) continue;
+        seen.add(key);
         out.push(part);
       }
       return out.join(' ');
@@ -168,7 +183,7 @@ export class SedimentCompiler {
     const topicSources = new Map<string, MemoryEvent[]>();
     for (const topic of topics) {
       const literal = topicEvents.filter((e) => textOf(e).includes(topic));
-      topicSources.set(topic, literal.length > 0 ? literal : correctionTopics.has(topic) ? correctionEvents : []);
+      topicSources.set(topic, literal.length > 0 ? literal : correctionTopics.has(topic) ? correctionEvents.filter(keepCorrectionEvent) : []);
     }
     const scopes: Array<{
       layer: 'global' | 'node' | 'topic';
@@ -189,9 +204,9 @@ export class SedimentCompiler {
       if (correction && sc.layer === 'topic' && !correctionTopics.has(sc.scopeKey) && existing.length > 0) continue;
       const activeExisting = existing.filter((record) => record.status === 'active');
       const kindEvents = sc.sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
-      const correctionKindEvents = correction ? correctionEvents.filter((e) => classify(textOf(e)) === sc.kind) : [];
+      const correctionKindEvents = correction ? correctionEvents.filter((e) => classify(textOf(e)) === sc.kind && keepCorrectionEvent(e)) : [];
       if (kindEvents.length === 0 && !(correction && existing.length > 0)) continue;
-      const textEvents = kindEvents.length > 0 ? kindEvents : correction && existing.length > 0 ? correctionKindEvents.length > 0 ? correctionKindEvents : correctionEvents : [];
+      const textEvents = kindEvents.length > 0 ? kindEvents : correction && existing.length > 0 ? correctionKindEvents.length > 0 ? correctionKindEvents : correctionEvents.filter(keepCorrectionEvent) : [];
       if (textEvents.length === 0) continue;
       const newText = joinRecent(textEvents, sc.cap);
       const oldText = correction ? '' : activeExisting.map((o) => o.text).filter(Boolean).join(' ');

@@ -55,6 +55,9 @@ describe('SedimentStore', () => {
     const stale = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'stale note', confidence: 0.9, anchors: [{ eventId: 'e3', at: 3 }], createdAt: now - 40 * day });
     const recalled = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: 'recalled note', confidence: 0.9, anchors: [{ eventId: 'e4', at: 4 }], createdAt: now - 40 * day });
     expect(s.findRelevant('recalled', 'p1', 5).map((record) => record.sedimentId)).toEqual([recalled.sedimentId]);
+    expect(s.getById(recalled.sedimentId)?.lastRecalledAt).toBeUndefined();
+    s.touchRecalled([recalled.sedimentId]);
+    expect(s.getById(recalled.sedimentId)?.lastRecalledAt).toBeGreaterThan(0);
     expect(s.decay(now)).toEqual({ hot: 2, warm: 1, archived: 1 });
     expect(s.getById(fresh.sedimentId)?.tier).toBe('hot');
     expect(s.getById(warm.sedimentId)?.tier).toBe('warm');

@@ -163,6 +163,44 @@ describe('SedimentCompiler', () => {
     }
     db.close();
   });
+  it('keeps only the newest correction in active text while the supersede chain keeps every anchor', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const original = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划由周予安负责' } });
+    await c.run({ projectId: 'p1', eventIds: [original.eventId], now: 1 });
+    const second = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，云栖计划的负责人不是周予安，是苏晚晴' } });
+    await c.run({ projectId: 'p1', eventIds: [second.eventId], now: 2 });
+    const third = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 3, payload: { text: '不对，云栖计划的负责人不是苏晚晴，是林知远' } });
+    await c.run({ projectId: 'p1', eventIds: [third.eventId], now: 3 });
+    const node = ss.listAll({ projectId: 'p1', layer: 'node', limit: 100 });
+    const active = node.filter((record) => record.status === 'active');
+    expect(active).toHaveLength(1);
+    expect(active[0].text).toBe('不对，云栖计划的负责人不是苏晚晴，是林知远');
+    expect(node.some((record) => ss.supersedeChain(record.sedimentId).length === 3)).toBe(true);
+    for (const record of node) for (const anchor of record.anchors) expect(es.getEvent(anchor.eventId)).not.toBeNull();
+    for (const record of ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).filter((item) => item.text.includes('云栖计划'))) {
+      expect(record.text).not.toContain('不是周予安');
+    }
+    db.close();
+  });
+  it('merges restated sentences once across incremental recompiles', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const texts = ['云栖计划由苏晚晴负责。', '云栖计划由苏晚晴负责，预算三十万。', '云栖计划由苏晚晴负责，预算三十万元，周五演示收银流程。'];
+    for (const [index, text] of texts.entries()) {
+      const event = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: index + 1, payload: { text } });
+      await c.run({ projectId: 'p1', eventIds: [event.eventId], now: index + 1 });
+    }
+    const node = ss.listByScope('node', 'p1');
+    expect(node).toHaveLength(1);
+    expect(node[0].text.split('云栖计划由苏晚晴负责').length - 1).toBe(1);
+    expect(node[0].text).toContain('周五演示收银流程');
+    db.close();
+  });
   it('correction batch keeps global correction-only when the correction carries a global cue', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);

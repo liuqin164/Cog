@@ -352,7 +352,9 @@ export class KernelAgentMemoryBackend {
       }
       out.push(item);
     }
-    return out.slice(0, 20);
+    const injected = out.slice(0, 20);
+    store.touchRecalled(injected.map((item) => item.id));
+    return injected;
   }
   assembleSessionContext(input: AssembleSessionContextInput): SessionContextAssembly {
     return this.kernel.sessionContext.assemble(input);

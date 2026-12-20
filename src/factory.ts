@@ -704,6 +704,7 @@ export class MemoryKernel extends KernelServices {
   }
   async runDreamTick(options: DreamTickOptions = {}): Promise<DreamTickResult> {
     const result = await this.dreamScheduler.tick(options);
+    this.sedimentStore.decay(options.now ?? Date.now());
     let deepCards: { created: number; error?: string };
     try {
       const compiled = await this.sessionContext.compileEpisodeCards({
