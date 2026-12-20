@@ -37,6 +37,8 @@ export function isCorrection(text: string): boolean {
 
 const DISTILL_BATCH_SIZE = 40;
 const DISTILL_MAX_BATCHES = 20;
+const DISTILL_MAX_EVENTS = DISTILL_BATCH_SIZE * DISTILL_MAX_BATCHES;
+const DISTILL_BUDGET_MS = 10 * 60 * 1000;
 const DISTILL_EVENT_CHARS = 800;
 const DISTILL_SYSTEM_PROMPT = [
   'You distill raw conversation events into durable sediments. Return strict JSON only, no markdown.',
@@ -115,12 +117,16 @@ export class SedimentCompiler {
   }
 
   private async distill(events: MemoryEvent[], textOf: (event: MemoryEvent) => string, generate: TextGenerateFn): Promise<{ entries: DistilledEntry[]; rejected: number; failures: number }> {
-    const bounded = events.slice(-DISTILL_BATCH_SIZE * DISTILL_MAX_BATCHES);
+    const startedAt = Date.now();
     const entries: DistilledEntry[] = [];
     let rejected = 0;
     let failures = 0;
-    for (let start = 0; start < bounded.length; start += DISTILL_BATCH_SIZE) {
-      const batch = bounded.slice(start, start + DISTILL_BATCH_SIZE);
+    for (let start = 0; start < events.length; start += DISTILL_BATCH_SIZE) {
+      if (Date.now() - startedAt > DISTILL_BUDGET_MS) {
+        failures += 1;
+        break;
+      }
+      const batch = events.slice(start, start + DISTILL_BATCH_SIZE);
       const rows = batch.map((event) => ({
         eventId: event.eventId,
         role: event.role,
@@ -155,7 +161,7 @@ export class SedimentCompiler {
           rejected += 1;
           continue;
         }
-        if (evidenceKey(quote).length < 2 || text.length > 2000 || countSecretFindings(text).total > 0) {
+        if (evidenceKey(quote).length < 8 || text.length > 2000 || countSecretFindings(text).total > 0) {
           rejected += 1;
           continue;
         }
@@ -234,15 +240,22 @@ export class SedimentCompiler {
     let rejected = 0;
     let fallbackReason: string | undefined = undefined;
     if (generate) {
-      try {
-        distillation = await this.distill(events, textOf, generate);
-        rejected = distillation.rejected;
-      } catch {
-        fallbackReason = 'model_call_failed';
-      }
-      if (distillation?.entries.length === 0) {
-        fallbackReason = distillation.failures > 0 ? 'model_output_unavailable' : 'no_anchored_entries';
-        distillation = undefined;
+      if (events.length > DISTILL_MAX_EVENTS) {
+        fallbackReason = 'event_limit_exceeded';
+      } else {
+        try {
+          distillation = await this.distill(events, textOf, generate);
+          rejected = distillation.rejected;
+        } catch {
+          fallbackReason = 'model_call_failed';
+        }
+        if (distillation?.failures) {
+          fallbackReason = 'model_output_unavailable';
+          distillation = undefined;
+        } else if (distillation?.entries.length === 0) {
+          fallbackReason = 'no_anchored_entries';
+          distillation = undefined;
+        }
       }
     }
     const classify = (text: string): 'decision' | 'residual' | 'conclusion' => {

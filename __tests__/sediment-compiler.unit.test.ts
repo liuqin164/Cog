@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setSystemTime } from 'bun:test';
 import Database from 'bun:sqlite';
 import { join } from 'node:path';
 import { EventStore } from '../src/store/EventStore.js';
@@ -781,6 +781,8 @@ describe('SedimentCompiler', () => {
 
 describe('SedimentCompiler distillation', () => {
   const entriesJson = (entries: unknown[]) => JSON.stringify({ entries });
+  const DISTILL_TEST_BATCH = 40;
+  const DISTILL_TEST_MAX_BATCHES = 20;
   const append = (es: EventStore, text: string, occurredAt: number, projectId = 'p1') => es.append({
     streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId, role: 'user', occurredAt, payload: { text },
   });
@@ -794,7 +796,7 @@ describe('SedimentCompiler distillation', () => {
     const c = new SedimentCompiler(es, ss, {
       generateText: () => async (_system, user) => {
         prompts.push(user);
-        return entriesJson([{ kind: 'conclusion', text: '云栖计划由苏晚晴负责', quote: '苏晚晴负责推进', anchors: [event.eventId] }]);
+        return entriesJson([{ kind: 'conclusion', text: '云栖计划由苏晚晴负责', quote: '云栖计划由苏晚晴负责推进', anchors: [event.eventId] }]);
       },
     });
     const res = await c.run({ projectId: 'p1', eventIds: [event.eventId] });
@@ -802,7 +804,7 @@ describe('SedimentCompiler distillation', () => {
     const node = ss.listByScope('node', 'p1');
     expect(node).toHaveLength(1);
     expect(node[0].text).toBe('云栖计划由苏晚晴负责');
-    expect(node[0].anchors[0]).toMatchObject({ eventId: event.eventId, quote: '苏晚晴负责推进' });
+    expect(node[0].anchors[0]).toMatchObject({ eventId: event.eventId, quote: '云栖计划由苏晚晴负责推进' });
     expect(prompts[0]).toContain(event.eventId);
     db.close();
   });
@@ -815,7 +817,7 @@ describe('SedimentCompiler distillation', () => {
     const second = append(es, '青禾项目周五演示收银流程', 2);
     const c = new SedimentCompiler(es, ss, {
       generateText: () => async () => entriesJson([
-        { kind: 'conclusion', text: '云栖计划负责人是苏晚晴', quote: '苏晚晴负责推进', anchors: [first.eventId] },
+        { kind: 'conclusion', text: '云栖计划负责人是苏晚晴', quote: '云栖计划由苏晚晴负责推进', anchors: [first.eventId] },
         { kind: 'conclusion', text: '无锚点结论', quote: '云栖计划', anchors: [] },
         { kind: 'conclusion', text: '未知锚点结论', quote: '云栖计划', anchors: ['evt-not-in-batch'] },
         { kind: 'conclusion', text: '混入未知锚点结论', quote: '云栖计划', anchors: [first.eventId, 'evt-not-in-batch'] },
@@ -853,6 +855,96 @@ describe('SedimentCompiler distillation', () => {
     const node = ss.listByScope('node', 'p1');
     expect(node[0].text).toContain('云栖计划由苏晚晴负责推进');
     expect(node[0].anchors[0].eventId).toBe(event.eventId);
+    db.close();
+  });
+
+  it('rejects a short quote found in the source and keeps a long anchored quote', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const event = append(es, '云栖计划由苏晚晴负责推进', 1);
+    const c = new SedimentCompiler(es, ss, {
+      generateText: () => async () => entriesJson([
+        { kind: 'conclusion', text: '短引文结论', quote: '计划', anchors: [event.eventId] },
+        { kind: 'conclusion', text: '云栖计划负责人是苏晚晴', quote: '云栖计划由苏晚晴负责推进', anchors: [event.eventId] },
+      ]),
+    });
+    const res = await c.run({ projectId: 'p1', eventIds: [event.eventId] });
+    expect(res).toMatchObject({ mode: 'model', distilled: 1, rejected: 1 });
+    const texts = ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).map((record) => record.text).join(' ');
+    expect(texts).toContain('云栖计划负责人是苏晚晴');
+    expect(texts).not.toContain('短引文结论');
+    db.close();
+  });
+
+  it('falls back to rules for the whole compile when one model batch fails', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const text = '这是一条普通的日常记录内容';
+    const events = Array.from({ length: DISTILL_TEST_BATCH + 1 }, (_, index) => append(es, text, index + 1));
+    let calls = 0;
+    const c = new SedimentCompiler(es, ss, {
+      generateText: () => async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('batch failed');
+        return entriesJson([{ kind: 'conclusion', text: '蒸馏不应写入', quote: text, anchors: [events.at(-1)!.eventId] }]);
+      },
+    });
+    const res = await c.run({ projectId: 'p1' });
+    expect(calls).toBe(2);
+    expect(res).toMatchObject({ mode: 'rules', processedEvents: DISTILL_TEST_BATCH + 1, distilled: 0, fallbackReason: 'model_output_unavailable' });
+    const texts = ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).map((record) => record.text).join(' ');
+    expect(texts).toContain(text);
+    expect(texts).not.toContain('蒸馏不应写入');
+    db.close();
+  });
+
+  it('skips model distillation when events exceed the distillation capacity', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const text = '这是一条普通的日常记录内容';
+    const total = DISTILL_TEST_BATCH * DISTILL_TEST_MAX_BATCHES + 1;
+    for (let index = 0; index < total; index += 1) append(es, text, index + 1);
+    let calls = 0;
+    const c = new SedimentCompiler(es, ss, {
+      generateText: () => async () => {
+        calls += 1;
+        return entriesJson([]);
+      },
+    });
+    const res = await c.run({ projectId: 'p1' });
+    expect(calls).toBe(0);
+    expect(res).toMatchObject({ mode: 'rules', processedEvents: total, fallbackReason: 'event_limit_exceeded' });
+    expect(res.created).toBeGreaterThan(0);
+    db.close();
+  });
+
+  it('stops calling the model after the distillation budget and falls back to rules', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const text = '这是一条普通的日常记录内容';
+    const events = Array.from({ length: DISTILL_TEST_BATCH + 1 }, (_, index) => append(es, text, index + 1));
+    setSystemTime(new Date('2030-01-01T00:00:00Z'));
+    try {
+      let calls = 0;
+      const c = new SedimentCompiler(es, ss, {
+        generateText: () => async () => {
+          calls += 1;
+          setSystemTime(new Date(Date.now() + 11 * 60 * 1000));
+          return entriesJson([{ kind: 'conclusion', text: '预算内蒸馏', quote: text, anchors: [events[0]!.eventId] }]);
+        },
+      });
+      const res = await c.run({ projectId: 'p1' });
+      expect(calls).toBe(1);
+      expect(res).toMatchObject({ mode: 'rules', processedEvents: DISTILL_TEST_BATCH + 1, fallbackReason: 'model_output_unavailable' });
+      const texts = ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).map((record) => record.text).join(' ');
+      expect(texts).not.toContain('预算内蒸馏');
+    } finally {
+      setSystemTime();
+    }
     db.close();
   });
 
@@ -903,13 +995,13 @@ describe('SedimentCompiler distillation', () => {
     const oldFact = append(es, '云栖计划由周予安负责推进', 1);
     const day = 24 * 60 * 60 * 1000;
     const now = Date.now();
-    let reply = entriesJson([{ kind: 'conclusion', text: '云栖计划由周予安负责', quote: '周予安负责推进', anchors: [oldFact.eventId] }]);
+    let reply = entriesJson([{ kind: 'conclusion', text: '云栖计划由周予安负责', quote: '云栖计划由周予安负责推进', anchors: [oldFact.eventId] }]);
     const c = new SedimentCompiler(es, ss, { generateText: () => async () => reply });
     await c.run({ projectId: 'p1', eventIds: [oldFact.eventId], now });
     const oldRecord = ss.listByScope('node', 'p1', { kind: 'conclusion' })[0]!;
     const fix = append(es, '不对，云栖计划的负责人不是周予安，是苏晚晴', 2);
     reply = entriesJson([
-      { kind: 'conclusion', text: '云栖计划由周予安负责', quote: '周予安负责推进', anchors: [oldFact.eventId] },
+      { kind: 'conclusion', text: '云栖计划由周予安负责', quote: '云栖计划由周予安负责推进', anchors: [oldFact.eventId] },
       { kind: 'conclusion', text: '云栖计划的负责人是苏晚晴', quote: '不是周予安，是苏晚晴', anchors: [fix.eventId] },
     ]);
     const second = await c.run({ projectId: 'p1', eventIds: [oldFact.eventId, fix.eventId], now: now + 1 });
@@ -929,7 +1021,7 @@ describe('SedimentCompiler distillation', () => {
 
     const longEvent = append(es, `乙${'丙'.repeat(1500)}`, 3);
     reply = entriesJson([
-      { kind: 'conclusion', text: `乙${'丙'.repeat(1499)}`, quote: '乙丙', anchors: [longEvent.eventId] },
+      { kind: 'conclusion', text: `乙${'丙'.repeat(1499)}`, quote: `乙${'丙'.repeat(20)}`, anchors: [longEvent.eventId] },
       { kind: 'conclusion', text: `我的原则是${'丁'.repeat(400)}`, quote: `我的原则是${'丁'.repeat(400)}`, anchors: [longEvent.eventId] },
     ]);
     await c.run({ projectId: 'p1', eventIds: [longEvent.eventId], now: now + 3 });
@@ -952,7 +1044,7 @@ describe('SedimentCompiler distillation', () => {
     const c = new SedimentCompiler(es, ss, {
       generateText: () => async (_system, user) => {
         prompts.push(user);
-        return entriesJson([{ kind: 'conclusion', text: `我的原则是${'甲'.repeat(400)}`, quote: '我的原则', anchors: [cue.eventId] }]);
+        return entriesJson([{ kind: 'conclusion', text: `我的原则是${'甲'.repeat(400)}`, quote: `我的原则是${'甲'.repeat(20)}`, anchors: [cue.eventId] }]);
       },
     });
     const res = await c.run({ projectId: 'p1', now: 4 });
@@ -960,7 +1052,7 @@ describe('SedimentCompiler distillation', () => {
     const globals = ss.listGlobal('p1');
     expect(globals).toHaveLength(1);
     expect(globals[0].text).toBe(`我的原则是${'甲'.repeat(295)}`);
-    expect(globals[0].anchors[0]).toMatchObject({ eventId: cue.eventId, quote: '我的原则' });
+    expect(globals[0].anchors[0]).toMatchObject({ eventId: cue.eventId, quote: `我的原则是${'甲'.repeat(20)}` });
     const prompt = prompts.join('\n');
     expect(prompt).toContain(cue.eventId);
     expect(prompt).not.toContain('482913000');
