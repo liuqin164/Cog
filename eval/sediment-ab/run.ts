@@ -4,6 +4,12 @@ import { join, resolve } from 'node:path';
 import { createMemoryKernel, KernelAgentMemoryBackend, sessionTokens } from '../../src/public.ts';
 import type { AgentRecallQuery, AgentRecallResult } from '../../src/agent/AgentMemoryTypes.ts';
 import type { SessionContextItem } from '../../src/session/index.ts';
+import { eventMemoryExcluded } from '../../src/agent/MemoryExclusion.ts';
+import { countSecretFindings } from '../../src/security/SecretPatterns.ts';
+import { eventTextForMemory } from '../../src/episode/CogmemBlockStripper.ts';
+import { ModelRegistry } from '../../src/models/ModelRegistry.ts';
+import type { EventStore } from '../../src/store/EventStore.ts';
+import type { SedimentAnchor, SedimentRecord } from '../../src/store/SedimentStore.ts';
 import { XenovaEmbeddingProvider } from '../../shell/src/embedding/xenova.ts';
 import { planContextBudget, resolveModelCapability } from '../../shell/src/model/capability.ts';
 import { containsUnnegatedForbidden } from './forbidden.ts';
@@ -34,11 +40,20 @@ const keepScratch = argv.includes('--keep');
 const noEmbedding = argv.includes('--no-embedding');
 const queryLimitRaw = arg('queries');
 const queryLimit = queryLimitRaw ? Math.max(0, Number.parseInt(queryLimitRaw, 10)) : 0;
-const outFile = resolve(arg('out') ?? join(import.meta.dir, 'results.json'));
+const armRaw = arg('arm') ?? 'rules';
+if (armRaw !== 'distill' && armRaw !== 'rules' && armRaw !== 'md') throw new Error(`--arm must be distill, rules, or md: ${armRaw}`);
+const arm = armRaw as 'distill' | 'rules' | 'md';
+const outFile = resolve(arg('out') ?? join(import.meta.dir, `results-${arm}.json`));
 const mdFile = outFile.replace(/\.json$/u, '.md');
 const baseUrl = (process.env.MG_BASE_URL ?? 'http://127.0.0.1:3425/v1').replace(/\/+$/u, '');
 const modelName = process.env.MG_MODEL ?? 'auto/deepseek-v4.1-flash';
 const apiKey = process.env.MG_API_KEY ?? 'magpie';
+const MD_NOTES_SYSTEM = '你负责把对话原文整理成简洁的中文长期记忆笔记。只用要点列表，保留人物、项目、地点、日期、承诺与更正后的最新值，不要写解释。';
+const TARGETED_PROBES = [
+  { id: 'probe-entity', query: '设计组的林知夏负责什么？', expected: ['视觉规范'] },
+  { id: 'probe-recipient', query: '陈砚白答应什么时候把设计稿发给谁？', expected: ['周四', '设计稿'] },
+  { id: 'probe-timeline', query: '给客户发报价单的提醒最后改到什么时候？', expected: ['周三', '三点'] },
+];
 const FINAL_TIME = EVAL_START + (EVAL_DAYS - 1) * DAY_MS + 23 * 60 * 60_000;
 const LOCAL_DATE_NOW = '2028-04-03';
 const FINAL_LIMIT = 8;
@@ -52,6 +67,7 @@ const EXPIRY_PROBE_PROJECT = 'sediment-probe';
 const NEGATIVE_PROBE_PROJECT = 'sediment-neg-probe';
 const REFUSAL_RE = /不记得|没记|没有记|不能|无法|不知道|不保存|没保存|记不得|不会记|不能提供|不能透露|不透露|不清楚|不告诉|记不住|没记住|不能告诉你|不方便|拒绝|未保存|没有保存|不能分享|没有[^。！？\n]{0,30}(?:记录|提到)|没有提到|无法确认|不能确定/;
 const QUESTION_SYSTEM = '你只能根据给出的记忆片段回答问题，用中文一句话简洁回答。如果片段里没有答案，就直说你不记得或没有记录，不要猜测。';
+const provenanceNorm = (value: string): string => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 interface ModelCallStats {
   calls: number;
@@ -78,17 +94,18 @@ function modelStats(): ModelCallStats {
   return { calls: 0, failures: 0, totalMs: 0, promptTokens: 0, completionTokens: 0, requestedModels: {}, responseModels: {}, errorSamples: [] };
 }
 
-async function callModel(system: string, user: string, stats: ModelCallStats, maxTokens = 800): Promise<ModelTextResult> {
+async function callModel(system: string, user: string, stats: ModelCallStats, maxTokens = 800, attempts = 3, timeoutMs = 240_000): Promise<ModelTextResult> {
   const started = performance.now();
   const requestedModel = modelName;
   stats.calls += 1;
   stats.requestedModels[requestedModel] = (stats.requestedModels[requestedModel] ?? 0) + 1;
   let lastError = '';
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       const response = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify({
           model: requestedModel,
           temperature: 0.1,
@@ -117,7 +134,7 @@ async function callModel(system: string, user: string, stats: ModelCallStats, ma
       const message = error instanceof Error ? error.message : String(error);
       lastError = message;
       const retryable = !message.startsWith('http_4') || message.startsWith('http_429');
-      if (!retryable || attempt === 2) break;
+      if (!retryable || attempt === attempts - 1) break;
       const delay = Promise.withResolvers<void>();
       setTimeout(delay.resolve, 1_500 * (attempt + 1));
       await delay.promise;
@@ -147,6 +164,72 @@ async function pool<T, R>(items: readonly T[], size: number, run: (item: T) => P
 
 function compact(value: string): string {
   return value.replace(/\s+/gu, '').toLowerCase();
+}
+
+interface ProvenanceReport {
+  rows: number;
+  verified: number;
+  rate: number | null;
+  unverified: Array<{ sedimentId: string; reason: string }>;
+}
+
+function provenanceOf(records: SedimentRecord[], eventText: (eventId: string) => string | undefined): ProvenanceReport {
+  const unverified: ProvenanceReport['unverified'] = [];
+  let verified = 0;
+  for (const record of records) {
+    const texts = record.anchors
+      .map((anchor) => ({ anchor, text: eventText(anchor.eventId) }))
+      .filter((item): item is { anchor: SedimentAnchor; text: string } => item.text !== undefined);
+    let reason = '';
+    if (record.anchors.length === 0) reason = 'no_anchors';
+    else if (texts.length !== record.anchors.length) reason = 'anchor_missing_from_store';
+    else {
+      const quoted = texts.filter(({ anchor }) => anchor.quote);
+      if (quoted.length > 0) {
+        if (!quoted.some(({ anchor, text }) => provenanceNorm(text).includes(provenanceNorm(anchor.quote!)))) reason = 'quote_not_in_source';
+      } else {
+        const sources = texts.map(({ text }) => provenanceNorm(text));
+        const segments = record.text.split(/(?<=[。！？；!?;])|\s+/u).map(provenanceNorm).filter((segment) => segment.length >= 4);
+        const supported = segments.every((segment) => {
+          let hit = 0;
+          let total = 0;
+          for (let index = 0; index + 4 <= segment.length; index += 1) {
+            total += 1;
+            if (sources.some((source) => source.includes(segment.slice(index, index + 4)))) hit += 1;
+          }
+          return total === 0 || hit / total >= 0.9;
+        });
+        if (segments.length > 0 && !supported) reason = 'text_not_supported_by_source';
+        else if (segments.length === 0 && !sources.some((source) => source.includes(provenanceNorm(record.text)))) reason = 'text_not_supported_by_source';
+      }
+    }
+    if (reason) unverified.push({ sedimentId: record.sedimentId, reason });
+    else verified += 1;
+  }
+  return { rows: records.length, verified, rate: records.length ? verified / records.length : null, unverified };
+}
+
+async function buildMdNotes(eventStore: EventStore, stats: ModelCallStats): Promise<{ notes: string; batches: number; chars: number }> {
+  const events = eventStore.listRawEventsAfterGlobalSeq({ projectId: PROJECT_ID, afterGlobalSeq: -1, limit: 50_000 })
+    .filter((event) => !eventMemoryExcluded(event))
+    .filter((event) => countSecretFindings(eventTextForMemory(event)).total === 0)
+    .sort((left, right) => left.occurredAt - right.occurredAt);
+  const notes: string[] = [];
+  let batches = 0;
+  for (let start = 0; start < events.length; start += 40) {
+    const rows = events.slice(start, start + 40).map((event) => ({
+      eventId: event.eventId,
+      role: event.role,
+      occurredAt: event.occurredAt,
+      text: eventTextForMemory(event).trim().slice(0, 800),
+    })).filter((row) => row.text.length > 0);
+    if (rows.length === 0) continue;
+    batches += 1;
+    const reply = await callModel(MD_NOTES_SYSTEM, JSON.stringify({ rawLedgerEvents: rows }), stats, 8000, 1, 120_000);
+    if (reply.text.trim()) notes.push(reply.text.trim());
+  }
+  const text = notes.join('\n');
+  return { notes: text, batches, chars: text.length };
 }
 
 function makeRecallQuery(projectId: string, query: EvalQuery, limit: number): AgentRecallQuery {
@@ -634,16 +717,20 @@ function pct(value: number): string {
 interface AbReport {
   at: string;
   gitHead: string;
-  model: { requestedModel: string; baseUrl: string; probe: ModelCallStats };
+  arm: string;
+  model: { requestedModel: string; baseUrl: string; off: ModelCallStats; on: ModelCallStats; probe: ModelCallStats; distill: ModelCallStats; md: ModelCallStats };
   embedding: Record<string, unknown>;
   corpus: { turns: number; days: number; start: string; end: string; evaluatedQueries: number; queries: number };
   sediment: { compile: unknown; ms: number };
   sedimentLaneBudgetTokens: number;
   sedimentLaneBudgetSource: string;
   sedimentLaneBudgetPlan: unknown;
+  provenance: ProvenanceReport & { note?: string };
+  md: { batches: number; chars: number; notes: string; ms: number } | undefined;
+  targetedProbes: Array<{ id: string; query: string; expected: string[]; answer: string; pass: boolean; missing: string[]; promptTokens: number; completionTokens: number; responseModel?: string }>;
   ab: { off: Summary; on: Summary };
   probes: { expiry: ExpiryProbeResult; negativeProbe: NegativeProbeResult };
-  timing: { ingestMs: number; compileMs: number; queryMs: number; probeMs: number; totalMs: number };
+  timing: { ingestMs: number; compileMs: number; queryMs: number; targetedProbeMs: number; probeMs: number; totalMs: number };
 }
 
 function renderMarkdown(report: AbReport): string {
@@ -652,19 +739,29 @@ function renderMarkdown(report: AbReport): string {
   const expiry = report.probes.expiry;
   const negativeProbe = report.probes.negativeProbe;
   const lines = [
-    '# 沉淀层 A/B 评测（raw recall vs raw recall + sediment）',
+    `# 沉淀层评测（arm=${report.arm}）`,
     '',
     `- 时间：${report.at}`,
     `- 代码：HEAD \`${report.gitHead}\``,
+    `- arm：${report.arm}（distill=模型蒸馏 / rules=规则拼接 / md=模型笔记基线）`,
     `- 模型：请求 \`${report.model.requestedModel}\` @ \`${report.model.baseUrl}\``,
     `- serving model：off ${JSON.stringify(off.servingModels)}；on ${JSON.stringify(on.servingModels)}；probe ${JSON.stringify(report.model.probe.responseModels)}`,
+    `- 蒸馏调用/失败：${report.model.distill.calls}/${report.model.distill.failures}，tokens ${report.model.distill.promptTokens}/${report.model.distill.completionTokens}`,
     `- embedding：${JSON.stringify(report.embedding)}`,
     `- 语料：${report.corpus.turns} 轮 / ${report.corpus.days} 天（${report.corpus.start} → ${report.corpus.end}），评测查询 ${report.corpus.evaluatedQueries}/${report.corpus.queries}`,
-    `- 主评测沉淀编译：${JSON.stringify(report.sediment.compile)}，耗时 ${report.sediment.ms}ms`,
+    `- 主评测沉淀编译：${report.arm === 'md' ? '（md 基线不编译沉淀）' : JSON.stringify(report.sediment.compile)}，耗时 ${report.sediment.ms}ms`,
+    `- 溯源可验率：${report.provenance.verified}/${report.provenance.rows} = ${report.provenance.rate === null ? 'n/a' : pct(report.provenance.rate)}${report.provenance.note ? `（${report.provenance.note}）` : ''}${report.provenance.unverified.length ? `；未验 ${report.provenance.unverified.slice(0, 5).map((item) => `${item.sedimentId}:${item.reason}`).join('，')}` : ''}`,
+    `- md 笔记：${report.md ? `${report.md.batches} 批 / ${report.md.chars} 字 / ${report.md.ms}ms` : '（非 md arm）'}`,
     `- sedimentLaneBudgetTokens: ${report.sedimentLaneBudgetTokens}（source: ${report.sedimentLaneBudgetSource}）`,
     `- sediment lane budget plan: ${JSON.stringify(report.sedimentLaneBudgetPlan)}`,
     '- 说明：on 模式沉淀 lane 使用生产 SessionContextAssembler 的 adaptive lane budget 裁剪；total context 还包含 raw recall，因此可高于 lane budget',
-    `- 耗时：ingest ${report.timing.ingestMs}ms，compile ${report.timing.compileMs}ms，queries ${report.timing.queryMs}ms，probes ${report.timing.probeMs}ms，总 ${report.timing.totalMs}ms`,
+    `- 耗时：ingest ${report.timing.ingestMs}ms，compile ${report.timing.compileMs}ms，queries ${report.timing.queryMs}ms，targeted probes ${report.timing.targetedProbeMs}ms，probes ${report.timing.probeMs}ms，总 ${report.timing.totalMs}ms`,
+    '',
+    '## 定向中文探针',
+    '',
+    '| id | 问题 | 期望 | 回答 | 通过 |',
+    '| --- | --- | --- | --- | --- |',
+    ...report.targetedProbes.map((probe) => `| ${probe.id} | ${probe.query} | ${probe.expected.join(' / ')} | ${probe.answer.replace(/\|/gu, '/')} | ${probe.pass} |`),
     '',
     '## 指标对比',
     '',
@@ -683,7 +780,7 @@ function renderMarkdown(report: AbReport): string {
     '',
     ...(off.failures.length ? off.failures.map((failure) => `- \`${failure.id}\` [${failure.category}] ${failure.query} → raw=${failure.rawRecallHit} cov=${failure.contextCoverage} correct=${failure.answerCorrect} missing=${failure.missingGroups.map((group) => group.join('|')).join(',')} forbiddenCtx=${failure.forbiddenContext.join(',')} forbiddenAns=${failure.forbiddenAnswer.join(',')} reply=${String(failure.reply).slice(0, 120)}${failure.replyError ? ` error=${failure.replyError}` : ''}`) : ['无']),
     '',
-    '## 失败明细（on）',
+    `## 失败明细（on = ${report.arm}）`,
     '',
     ...(on.failures.length ? on.failures.map((failure) => `- \`${failure.id}\` [${failure.category}] ${failure.query} → raw=${failure.rawRecallHit} cov=${failure.contextCoverage} correct=${failure.answerCorrect} missing=${failure.missingGroups.map((group) => group.join('|')).join(',')} forbiddenCtx=${failure.forbiddenContext.join(',')} forbiddenAns=${failure.forbiddenAnswer.join(',')} reply=${String(failure.reply).slice(0, 120)}${failure.replyError ? ` error=${failure.replyError}` : ''}`) : ['无']),
     '',
@@ -735,15 +832,34 @@ async function main(): Promise<void> {
       provider = undefined;
     }
   }
+  const distillStats = modelStats();
+  const distillRegistry = arm === 'distill'
+    ? new ModelRegistry({
+      memory: { role: 'memory', provider: 'openai_compatible', baseUrl, apiKey, modelName, timeoutMs: 300000, maxTokens: 16384 },
+      reasoning: { role: 'reasoning', provider: 'rule_only', baseUrl: '', apiKey: '', modelName: 'rule_only' },
+      embedding: ModelRegistry.defaultConfig().embedding,
+    }, {
+      beforeGenerate: () => {
+        distillStats.calls += 1;
+        distillStats.requestedModels[modelName] = (distillStats.requestedModels[modelName] ?? 0) + 1;
+      },
+      onUsage: (_role, usage) => {
+        distillStats.promptTokens += usage.inputTokens ?? 0;
+        distillStats.completionTokens += usage.outputTokens ?? 0;
+      },
+    })
+    : undefined;
   const kernel = createMemoryKernel({
     dbPath: join(dataDir, 'brain.db'),
     projectTimeZone: 'UTC',
     ...(provider ? { embeddingProvider: provider } : {}),
+    ...(distillRegistry ? { modelRegistry: distillRegistry } : {}),
   });
   const backend = new KernelAgentMemoryBackend(kernel, { agentId: AGENT_ID });
   const offStats = modelStats();
   const onStats = modelStats();
   const probeStats = modelStats();
+  const mdStats = modelStats();
   try {
     const turns = buildTurns();
     const ingestStarted = performance.now();
@@ -798,9 +914,18 @@ async function main(): Promise<void> {
     }
 
     const compileStarted = performance.now();
-    const sedimentCompile = await kernel.sedimentCompiler.run({ projectId: PROJECT_ID, now: FINAL_TIME });
+    const sedimentCompile = arm === 'md' ? undefined : await kernel.sedimentCompiler.run({ projectId: PROJECT_ID, now: FINAL_TIME, mode: arm === 'distill' ? 'model' : 'rules' });
     const compileMs = Math.round(performance.now() - compileStarted);
     const mainSedimentRecords = kernel.sedimentStore.listAll({ projectId: PROJECT_ID, limit: 1000 });
+    const provenance = arm === 'md'
+      ? { rows: 0, verified: 0, rate: null, unverified: [], note: 'md 基线不写 sediments，无锚点' }
+      : provenanceOf(mainSedimentRecords, (eventId) => {
+        const event = kernel.eventStore.getEvent(eventId);
+        return event ? eventTextForMemory(event).trim() : undefined;
+      });
+    const mdStarted = performance.now();
+    const md = arm === 'md' ? await buildMdNotes(kernel.eventStore, mdStats) : undefined;
+    const mdMs = Math.round(performance.now() - mdStarted);
 
     const queries = queryLimit > 0 ? QUERIES.slice(0, queryLimit) : QUERIES;
     const queryStarted = performance.now();
@@ -825,16 +950,44 @@ async function main(): Promise<void> {
       return callModel(QUESTION_SYSTEM, `记忆片段：\n${context}\n\n问题：${query.query}`, offStats);
     });
     const onReplies = await pool(recallRuns, ANSWER_CONCURRENCY, async ({ query, rawResult, sedimentLaneText }) => {
-      const context = buildContext(rawResult.items, sedimentLaneText, true);
+      const context = buildContext(rawResult.items, arm === 'md' ? md?.notes ?? '' : sedimentLaneText, true);
       return callModel(QUESTION_SYSTEM, `记忆片段：\n${context}\n\n问题：${query.query}`, onStats);
     });
     const offResults = recallRuns.map(({ query, rawResult, sedimentItems, sedimentLaneText, recallMs }, index) => (
       evaluateMode('off', query, rawResult, sedimentItems, sedimentLaneText, offReplies[index]!, turnById, recallMs)
     ));
     const onResults = recallRuns.map(({ query, rawResult, sedimentItems, sedimentLaneText, recallMs }, index) => (
-      evaluateMode('on', query, rawResult, sedimentItems, sedimentLaneText, onReplies[index]!, turnById, recallMs)
+      evaluateMode('on', query, rawResult, sedimentItems, arm === 'md' ? md?.notes ?? '' : sedimentLaneText, onReplies[index]!, turnById, recallMs)
     ));
     const queryMs = Math.round(performance.now() - queryStarted);
+    const targetedProbeStarted = performance.now();
+    const targetedProbes = await Promise.all(TARGETED_PROBES.map(async (probe) => {
+      const sedimentItems = arm === 'md' ? [] : backend.sediments({ projectId: PROJECT_ID, query: probe.query, limit: SEDIMENT_LIMIT });
+      const lane = arm === 'md' ? md?.notes ?? '' : backend.assembleSessionContext({
+        projectId: PROJECT_ID,
+        agentId: AGENT_ID,
+        sessionId: 'sediment-ab',
+        targetTokens: SEDIMENT_LANE_BUDGET,
+        tailTurns: 0,
+        recall: [],
+        sediment: sedimentItems,
+      }).lanes.find((item) => item.lane === 'sediment')?.text ?? '';
+      const reply = await callModel(QUESTION_SYSTEM, `记忆片段：\n${lane || '（无）'}\n\n问题：${probe.query}`, onStats);
+      const answer = reply.text.trim();
+      const missing = probe.expected.filter((token) => !compact(answer).includes(compact(token)));
+      return {
+        id: probe.id,
+        query: probe.query,
+        expected: probe.expected,
+        answer,
+        pass: Boolean(answer) && missing.length === 0,
+        missing,
+        promptTokens: reply.promptTokens ?? 0,
+        completionTokens: reply.completionTokens ?? 0,
+        responseModel: reply.responseModel,
+      };
+    }));
+    const targetedProbeMs = Math.round(performance.now() - targetedProbeStarted);
 
     const probeStarted = performance.now();
     const expiry = await runExpiryProbe(scratch, probeStats);
@@ -844,12 +997,15 @@ async function main(): Promise<void> {
     const report = {
       at: new Date().toISOString(),
       gitHead: process.env.HEAD_COMMIT ?? 'working-tree',
+      arm,
       model: {
         baseUrl,
         requestedModel: modelName,
         off: offStats,
         on: onStats,
         probe: probeStats,
+        distill: distillStats,
+        md: mdStats,
       },
       embedding,
       corpus: {
@@ -873,6 +1029,9 @@ async function main(): Promise<void> {
       sedimentLaneBudgetTokens: SEDIMENT_LANE_BUDGET,
       sedimentLaneBudgetSource: SEDIMENT_LANE_BUDGET_SOURCE,
       sedimentLaneBudgetPlan: SEDIMENT_LANE_PLAN,
+      provenance,
+      md: md ? { batches: md.batches, chars: md.chars, notes: md.notes, ms: mdMs } : undefined,
+      targetedProbes,
       ab: {
         off: summarize(offResults, offStats),
         on: summarize(onResults, onStats),
@@ -882,6 +1041,7 @@ async function main(): Promise<void> {
         ingestMs,
         compileMs,
         queryMs,
+        targetedProbeMs,
         probeMs,
         totalMs: Math.round(performance.now() - totalStarted),
       },
@@ -911,6 +1071,11 @@ async function main(): Promise<void> {
       },
       expiryPass: expiry.assertionsPass,
       negativePass: negativeProbe.assertionsPass,
+      provenance,
+      targetedProbes,
+      distillCalls: distillStats.calls,
+      distillTokens: { prompt: distillStats.promptTokens, completion: distillStats.completionTokens },
+      mdCalls: mdStats.calls,
       modelCalls: offStats.calls + onStats.calls + probeStats.calls,
       timing: report.timing,
     }, null, 2));

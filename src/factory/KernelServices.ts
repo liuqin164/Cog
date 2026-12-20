@@ -582,7 +582,9 @@ export abstract class KernelServices {
     this.pipelineMetrics = new PipelineMetrics(db);
     this.summaryStore = new SummaryStore(db);
     this.sedimentStore = new SedimentStore(db);
-    this.sedimentCompiler = new SedimentCompiler(this.eventStore, this.sedimentStore);
+    this.sedimentCompiler = new SedimentCompiler(this.eventStore, this.sedimentStore, {
+      generateText: () => this.modelRegistry.isRuleOnly('memory') ? undefined : this.modelRegistry.getTextGenerator('memory'),
+    });
     this.eventEmbeddingStore = new EventEmbeddingStore(db, options.semanticRelativeThreshold);
     this.summaryStore.migrateLegacyFactSummaries();
     this.deepWriteCandidateStore = new DeepWriteCandidateStore(db);

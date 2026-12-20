@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'bun:test';
 import Database from 'bun:sqlite';
+import { join } from 'node:path';
 import { EventStore } from '../src/store/EventStore.js';
 import { SedimentStore } from '../src/store/SedimentStore.js';
+import { createMemoryKernel } from '../src/factory.js';
+import { ModelRegistry } from '../src/models/ModelRegistry.js';
+import type { TextGenerateFn } from '../src/models/ModelRole.js';
 import { isCorrection, SedimentCompiler } from '../src/sediment/SedimentCompiler.js';
+import { makeTempDir } from './helpers/tmp.js';
 
 describe('SedimentCompiler', () => {
   it('incremental compile creates node and topic sediments without global for ordinary chat', async () => {
@@ -770,6 +775,200 @@ describe('SedimentCompiler', () => {
     const res = await c.run({ projectId: 'p1', eventIds: evs.map((e) => e.eventId) });
     expect(res.processedEvents).toBe(0);
     expect(ss.listAll({ projectId: 'p1', limit: 100 }).length).toBe(0);
+    db.close();
+  });
+});
+
+describe('SedimentCompiler distillation', () => {
+  const entriesJson = (entries: unknown[]) => JSON.stringify({ entries });
+  const append = (es: EventStore, text: string, occurredAt: number, projectId = 'p1') => es.append({
+    streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId, role: 'user', occurredAt, payload: { text },
+  });
+
+  it('inserts a distilled entry with its anchor and verbatim quote', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const event = append(es, '云栖计划由苏晚晴负责推进', 1);
+    const prompts: string[] = [];
+    const c = new SedimentCompiler(es, ss, {
+      generateText: () => async (_system, user) => {
+        prompts.push(user);
+        return entriesJson([{ kind: 'conclusion', text: '云栖计划由苏晚晴负责', quote: '苏晚晴负责推进', anchors: [event.eventId] }]);
+      },
+    });
+    const res = await c.run({ projectId: 'p1', eventIds: [event.eventId] });
+    expect(res).toMatchObject({ mode: 'model', distilled: 1, rejected: 0, created: 2 });
+    const node = ss.listByScope('node', 'p1');
+    expect(node).toHaveLength(1);
+    expect(node[0].text).toBe('云栖计划由苏晚晴负责');
+    expect(node[0].anchors[0]).toMatchObject({ eventId: event.eventId, quote: '苏晚晴负责推进' });
+    expect(prompts[0]).toContain(event.eventId);
+    db.close();
+  });
+
+  it('rejects entries with missing anchors, unknown anchors, or a quote absent from the anchored event', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const first = append(es, '云栖计划由苏晚晴负责推进', 1);
+    const second = append(es, '青禾项目周五演示收银流程', 2);
+    const c = new SedimentCompiler(es, ss, {
+      generateText: () => async () => entriesJson([
+        { kind: 'conclusion', text: '云栖计划负责人是苏晚晴', quote: '苏晚晴负责推进', anchors: [first.eventId] },
+        { kind: 'conclusion', text: '无锚点结论', quote: '云栖计划', anchors: [] },
+        { kind: 'conclusion', text: '未知锚点结论', quote: '云栖计划', anchors: ['evt-not-in-batch'] },
+        { kind: 'conclusion', text: '混入未知锚点结论', quote: '云栖计划', anchors: [first.eventId, 'evt-not-in-batch'] },
+        { kind: 'conclusion', text: '青禾项目周六演示', quote: '周六演示收银流程', anchors: [second.eventId] },
+        { kind: 'decision', text: '青禾项目周五演示收银流程', quote: '周五演示收银流程', anchors: [second.eventId] },
+      ]),
+    });
+    const res = await c.run({ projectId: 'p1', eventIds: [first.eventId, second.eventId] });
+    expect(res).toMatchObject({ mode: 'model', distilled: 2, rejected: 4 });
+    const texts = ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).map((record) => record.text).join(' ');
+    expect(texts).toContain('云栖计划负责人是苏晚晴');
+    expect(texts).toContain('青禾项目周五演示收银流程');
+    expect(texts).not.toContain('无锚点结论');
+    expect(texts).not.toContain('未知锚点结论');
+    expect(texts).not.toContain('混入未知锚点结论');
+    expect(texts).not.toContain('周六演示');
+    for (const anchor of ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).flatMap((record) => record.anchors)) {
+      expect([first.eventId, second.eventId]).toContain(anchor.eventId);
+      expect(es.getEvent(anchor.eventId)).not.toBeNull();
+    }
+    db.close();
+  });
+
+  it('falls back to rule concatenation when every model entry is rejected', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const event = append(es, '云栖计划由苏晚晴负责推进', 1);
+    const c = new SedimentCompiler(es, ss, {
+      generateText: () => async () => entriesJson([{ kind: 'conclusion', text: '无锚点结论', quote: '云栖计划', anchors: [] }]),
+    });
+    const res = await c.run({ projectId: 'p1', eventIds: [event.eventId] });
+    expect(res).toMatchObject({ mode: 'rules', fallbackReason: 'no_anchored_entries', rejected: 1 });
+    expect(res.created).toBeGreaterThan(0);
+    const node = ss.listByScope('node', 'p1');
+    expect(node[0].text).toContain('云栖计划由苏晚晴负责推进');
+    expect(node[0].anchors[0].eventId).toBe(event.eventId);
+    db.close();
+  });
+
+  it('falls back to rules for empty, unparseable, or throwing model output', async () => {
+    for (const reply of ['', 'not json', undefined]) {
+      const db = new Database(':memory:');
+      const es = new EventStore(db);
+      const ss = new SedimentStore(db);
+      const event = append(es, '云栖计划由苏晚晴负责推进', 1);
+      const compiler = new SedimentCompiler(es, ss, {
+        generateText: () => async () => {
+          if (reply === undefined) throw new Error('model down');
+          return reply;
+        },
+      });
+      const result = await compiler.run({ projectId: 'p1', eventIds: [event.eventId], now: 2 });
+      expect(result.mode).toBe('rules');
+      expect(result.fallbackReason).toBe('model_output_unavailable');
+      expect(result.created).toBeGreaterThan(0);
+      expect(ss.listAll({ projectId: 'p1', status: 'active', limit: 100 }).every((record) => record.anchors.length > 0)).toBe(true);
+      db.close();
+    }
+  });
+
+  it('completes the dream entry point on malformed model output', async () => {
+    class BadModelRegistry extends ModelRegistry {
+      constructor() { super(ModelRegistry.defaultConfig()); }
+      override isRuleOnly(): boolean { return false; }
+      override getTextGenerator(): TextGenerateFn { return async () => 'not json'; }
+    }
+    const kernel = createMemoryKernel({ dbPath: join(makeTempDir('cogmem-sediment-distill-'), 'brain.db'), modelRegistry: new BadModelRegistry() });
+    try {
+      const event = kernel.eventStore.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划由苏晚晴负责推进' } });
+      const result = await kernel.runDreamCurator({ projectId: 'p1', eventIds: [event.eventId], now: 2 });
+      expect(result.skipped).toBe(false);
+      const records = kernel.sedimentStore.listAll({ projectId: 'p1', status: 'active', limit: 100 });
+      expect(records.length).toBeGreaterThan(0);
+      expect(records.every((record) => record.anchors.length > 0)).toBe(true);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  it('keeps #609 merge, supersede, decay, caps, and corrected values on distilled rows', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const oldFact = append(es, '云栖计划由周予安负责推进', 1);
+    const day = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    let reply = entriesJson([{ kind: 'conclusion', text: '云栖计划由周予安负责', quote: '周予安负责推进', anchors: [oldFact.eventId] }]);
+    const c = new SedimentCompiler(es, ss, { generateText: () => async () => reply });
+    await c.run({ projectId: 'p1', eventIds: [oldFact.eventId], now });
+    const oldRecord = ss.listByScope('node', 'p1', { kind: 'conclusion' })[0]!;
+    const fix = append(es, '不对，云栖计划的负责人不是周予安，是苏晚晴', 2);
+    reply = entriesJson([
+      { kind: 'conclusion', text: '云栖计划由周予安负责', quote: '周予安负责推进', anchors: [oldFact.eventId] },
+      { kind: 'conclusion', text: '云栖计划的负责人是苏晚晴', quote: '不是周予安，是苏晚晴', anchors: [fix.eventId] },
+    ]);
+    const second = await c.run({ projectId: 'p1', eventIds: [oldFact.eventId, fix.eventId], now: now + 1 });
+    expect(second.superseded).toBe(1);
+    const superseded = ss.getById(oldRecord.sedimentId);
+    expect(superseded?.status).toBe('superseded');
+    expect(superseded?.confidence).toBeLessThanOrEqual(0.3);
+    const active = ss.listByScope('node', 'p1', { kind: 'conclusion' });
+    expect(active).toHaveLength(1);
+    expect(active[0].text).toContain('苏晚晴');
+    expect(active[0].text).not.toContain('周予安');
+    const before = active[0].text.split('云栖计划的负责人是苏晚晴').length - 1;
+    expect(before).toBe(1);
+    await c.run({ projectId: 'p1', eventIds: [oldFact.eventId, fix.eventId], now: now + 2 });
+    const after = ss.listByScope('node', 'p1', { kind: 'conclusion' })[0]!;
+    expect(after.text.split('云栖计划的负责人是苏晚晴').length - 1).toBe(1);
+
+    const longEvent = append(es, `乙${'丙'.repeat(1500)}`, 3);
+    reply = entriesJson([
+      { kind: 'conclusion', text: `乙${'丙'.repeat(1499)}`, quote: '乙丙', anchors: [longEvent.eventId] },
+      { kind: 'conclusion', text: `我的原则是${'丁'.repeat(400)}`, quote: `我的原则是${'丁'.repeat(400)}`, anchors: [longEvent.eventId] },
+    ]);
+    await c.run({ projectId: 'p1', eventIds: [longEvent.eventId], now: now + 3 });
+    const longRecord = ss.listByScope('node', 'p1', { kind: 'conclusion' })[0]!;
+    expect(longRecord.text.length).toBe(1200);
+
+    await c.run({ projectId: 'p1', eventIds: [], now: now + 40 * day });
+    expect(ss.getById(longRecord.sedimentId)?.status).toBe('archived');
+    db.close();
+  });
+
+  it('enforces the global cap on distilled rows and never prompts with excluded or credential events', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const cue = append(es, `我的原则是${'甲'.repeat(400)}`, 1);
+    es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: `别记这个：书店保险箱密码是 ${['482913', '000'].join('')}`, metadata: { memoryExcluded: true } } });
+    append(es, `接口密钥是 ${['sk', 'abcdefghijklmnopqrstuvwx'].join('-')}`, 3);
+    const prompts: string[] = [];
+    const c = new SedimentCompiler(es, ss, {
+      generateText: () => async (_system, user) => {
+        prompts.push(user);
+        return entriesJson([{ kind: 'conclusion', text: `我的原则是${'甲'.repeat(400)}`, quote: '我的原则', anchors: [cue.eventId] }]);
+      },
+    });
+    const res = await c.run({ projectId: 'p1', now: 4 });
+    expect(res.processedEvents).toBe(1);
+    const globals = ss.listGlobal('p1');
+    expect(globals).toHaveLength(1);
+    expect(globals[0].text).toBe(`我的原则是${'甲'.repeat(295)}`);
+    expect(globals[0].anchors[0]).toMatchObject({ eventId: cue.eventId, quote: '我的原则' });
+    const prompt = prompts.join('\n');
+    expect(prompt).toContain(cue.eventId);
+    expect(prompt).not.toContain('482913000');
+    expect(prompt).not.toContain(['sk', 'abcdefghijklmnopqrstuvwx'].join('-'));
+    expect(prompt).not.toContain('别记这个');
+    const rules = await c.run({ projectId: 'p1', now: 5, mode: 'rules' });
+    expect(rules.mode).toBe('rules');
+    expect(prompts).toHaveLength(1);
     db.close();
   });
 });

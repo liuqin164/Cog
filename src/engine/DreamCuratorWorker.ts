@@ -113,7 +113,15 @@ export class DreamCuratorWorker {
   private async compileSediments(projectId: string | undefined, now: number, eventIds: string[]): Promise<void> {
     if (!this.deps.runSedimentCompilation || !projectId) return;
     try {
-      await this.deps.runSedimentCompilation({ projectId, now, eventIds });
+      const result = await this.deps.runSedimentCompilation({ projectId, now, eventIds });
+      const fallbackReason = result && typeof result === 'object' && 'fallbackReason' in result ? result.fallbackReason : undefined;
+      if (typeof fallbackReason === 'string' && fallbackReason) {
+        this.deps.pipelineMetrics?.recordNonFatal('sediment_distillation_fallback', {
+          projectId,
+          message: fallbackReason,
+          details: { eventCount: eventIds.length },
+        });
+      }
     } catch (error) {
       this.deps.pipelineMetrics?.recordNonFatal('sediment_compilation_failed', {
         projectId,

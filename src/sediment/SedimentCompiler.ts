@@ -3,13 +3,15 @@ import { redactSecretText, countSecretFindings } from '../security/SecretPattern
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
 import { randomUUID } from 'node:crypto';
 import type { EventStore } from '../store/EventStore.js';
-import type { SedimentStore } from '../store/SedimentStore.js';
+import type { SedimentAnchor, SedimentKind, SedimentLayer, SedimentRecord, SedimentStore } from '../store/SedimentStore.js';
 import type { MemoryEvent } from '../types/index.js';
+import type { TextGenerateFn } from '../models/ModelRole.js';
 
 export interface SedimentCompileInput {
   projectId: string;
   now?: number;
   eventIds?: string[];
+  mode?: 'model' | 'rules';
 }
 
 export interface SedimentCompileResult {
@@ -18,6 +20,14 @@ export interface SedimentCompileResult {
   created: number;
   superseded: number;
   dirtyMarked: number;
+  mode: 'model' | 'rules';
+  distilled: number;
+  rejected: number;
+  fallbackReason?: string;
+}
+
+export interface SedimentCompilerDeps {
+  generateText?: () => TextGenerateFn | undefined;
 }
 
 export function isCorrection(text: string): boolean {
@@ -25,8 +35,72 @@ export function isCorrection(text: string): boolean {
     /不是[^。！？；\n]{0,40}(?:而是|，是|,是)/u.test(text);
 }
 
+const DISTILL_BATCH_SIZE = 40;
+const DISTILL_MAX_BATCHES = 20;
+const DISTILL_EVENT_CHARS = 800;
+const DISTILL_SYSTEM_PROMPT = [
+  'You distill raw conversation events into durable sediments. Return strict JSON only, no markdown.',
+  'Schema: {"entries":[{"kind":"conclusion|decision|residual","text":"...","quote":"...","anchors":["eventId"]}]}.',
+  'kind: conclusion = an established fact about people, projects, places, dates, or values; decision = a settled choice; residual = an open todo or unfinished matter.',
+  'text is one concise self-contained Chinese sentence stating the sediment as current truth. Keep names, numbers, dates, and recipients exact. Never restate a superseded value as current; when a later event corrects an earlier one, state only the corrected value.',
+  'quote is a verbatim span copied character for character from one anchored event, and it must directly support text.',
+  'anchors lists only eventId values supplied in rawLedgerEvents, at least one, and must include the event the quote comes from.',
+  'Skip assistant small talk, greetings, tool output, secrets, passwords, keys, and hypotheticals. Emit at most 12 entries.',
+].join('\n');
+const evidenceKey = (text: string): string => text.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const SEDIMENT_KINDS: SedimentKind[] = ['decision', 'residual', 'conclusion'];
+interface DistilledEntry { kind: SedimentKind; text: string; quote: string; anchors: string[] }
+
+function mergeSedimentText(newText: string, oldText: string): string {
+  if (!oldText) return newText;
+  if (!newText) return oldText;
+  if (newText.includes(oldText)) return newText;
+  if (oldText.includes(newText)) return oldText;
+  const sentencesOf = (text: string) => text.split(/(?<=[。！？；!?;\n])|\s+/u).map((part) => part.trim()).filter(Boolean);
+  const canonical = (sentence: string) => sentence.replace(/[。！？；!?;，,\s]+$/u, '');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of sentencesOf(newText)) {
+    const key = canonical(part);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(part);
+  }
+  const newKeys = [...seen];
+  for (const part of sentencesOf(oldText)) {
+    const key = canonical(part);
+    if (!key || newKeys.some((kept) => kept.includes(key))) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(part);
+  }
+  return out.join(' ');
+}
+
+function parseDistilledEntries(raw: string): Array<Record<string, unknown>> | undefined {
+  const trimmed = raw.trim().replace(/^```(?:json)?\s*/iu, '').replace(/\s*```$/u, '');
+  const start = trimmed.indexOf('{');
+  const end = trimmed.lastIndexOf('}');
+  if (start < 0 || end <= start) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed.slice(start, end + 1)) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    if (!('entries' in parsed)) return undefined;
+    const entries = parsed.entries;
+    return Array.isArray(entries)
+      ? entries.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class SedimentCompiler {
-  constructor(private readonly eventStore: EventStore, private readonly sedimentStore: SedimentStore) {}
+  constructor(
+    private readonly eventStore: EventStore,
+    private readonly sedimentStore: SedimentStore,
+    private readonly deps: SedimentCompilerDeps = {},
+  ) {}
 
   private targetEvents(projectId: string, eventIds?: string[], now = Number.POSITIVE_INFINITY): MemoryEvent[] {
     const events = eventIds
@@ -40,6 +114,95 @@ export class SedimentCompiler {
       .sort((a, b) => a.occurredAt - b.occurredAt);
   }
 
+  private async distill(events: MemoryEvent[], textOf: (event: MemoryEvent) => string, generate: TextGenerateFn): Promise<{ entries: DistilledEntry[]; rejected: number; failures: number }> {
+    const bounded = events.slice(-DISTILL_BATCH_SIZE * DISTILL_MAX_BATCHES);
+    const entries: DistilledEntry[] = [];
+    let rejected = 0;
+    let failures = 0;
+    for (let start = 0; start < bounded.length; start += DISTILL_BATCH_SIZE) {
+      const batch = bounded.slice(start, start + DISTILL_BATCH_SIZE);
+      const rows = batch.map((event) => ({
+        eventId: event.eventId,
+        role: event.role,
+        occurredAt: event.occurredAt,
+        text: textOf(event).slice(0, DISTILL_EVENT_CHARS),
+      })).filter((row) => row.text.length > 0);
+      if (rows.length === 0) continue;
+      const batchById = new Map(batch.map((event) => [event.eventId, event]));
+      let raw = '';
+      try {
+        raw = await generate(DISTILL_SYSTEM_PROMPT, JSON.stringify({ rawLedgerEvents: rows }));
+      } catch {
+        failures += 1;
+        continue;
+      }
+      const parsed = parseDistilledEntries(raw);
+      if (!parsed) {
+        failures += 1;
+        continue;
+      }
+      for (const item of parsed) {
+        const kind = item.kind;
+        const text = typeof item.text === 'string' ? item.text.trim() : '';
+        const quote = typeof item.quote === 'string' ? item.quote.trim() : '';
+        const anchorIds = Array.isArray(item.anchors) ? item.anchors.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+        if (!SEDIMENT_KINDS.includes(kind as SedimentKind) || !text || !quote || anchorIds.length === 0) {
+          rejected += 1;
+          continue;
+        }
+        const anchored = [...new Set(anchorIds)].map((id) => batchById.get(id));
+        if (anchored.some((event) => !event) || !anchored.some((event) => event && evidenceKey(textOf(event)).includes(evidenceKey(quote)))) {
+          rejected += 1;
+          continue;
+        }
+        if (evidenceKey(quote).length < 2 || text.length > 2000 || countSecretFindings(text).total > 0) {
+          rejected += 1;
+          continue;
+        }
+        entries.push({ kind: kind as SedimentKind, text, quote, anchors: anchored.filter((event): event is MemoryEvent => Boolean(event)).map((event) => event.eventId) });
+      }
+    }
+    return { entries, rejected, failures };
+  }
+  private writeSediment(input: {
+    layer: SedimentLayer;
+    kind: SedimentKind;
+    scopeKey: string;
+    projectId: string;
+    now: number;
+    text: string;
+    cap: number;
+    anchors: SedimentAnchor[];
+    existing: SedimentRecord[];
+    mergeOld: boolean;
+  }): { created: number; superseded: number; dirtyMarked: number } {
+    const oldText = input.mergeOld ? input.existing.filter((record) => record.status === 'active').map((record) => record.text).filter(Boolean).join(' ') : '';
+    const finalText = mergeSedimentText(input.text, oldText).trim().slice(0, input.cap);
+    if (!finalText) return { created: 0, superseded: 0, dirtyMarked: 0 };
+    const newId = `${input.layer}-${input.scopeKey}-${input.kind}-${randomUUID()}`;
+    const anchorMap = new Map<string, SedimentAnchor>();
+    for (const record of input.existing) if (record.status === 'active') for (const anchor of record.anchors) anchorMap.set(anchor.eventId, anchor);
+    for (const anchor of input.anchors) anchorMap.set(anchor.eventId, anchor);
+    let dirtyMarked = 0;
+    for (const record of input.existing) {
+      if (record.status === 'dirty') dirtyMarked += 1;
+      this.sedimentStore.supersede(record.sedimentId, newId);
+    }
+    this.sedimentStore.insert({
+      sedimentId: newId,
+      layer: input.layer,
+      kind: input.kind,
+      scopeKey: input.scopeKey,
+      projectId: input.projectId,
+      text: finalText,
+      confidence: 0.8,
+      anchors: [...anchorMap.values()],
+      status: 'active',
+      createdAt: input.now,
+      updatedAt: input.now,
+    });
+    return { created: 1, superseded: input.existing.length, dirtyMarked };
+  }
   async run(input: SedimentCompileInput): Promise<SedimentCompileResult> {
     const projectId = input.projectId;
     const now = input.now ?? Date.now();
@@ -63,9 +226,25 @@ export class SedimentCompiler {
     if (events.length === 0) {
       rejectDanglingDirty();
       this.sedimentStore.decay(now);
-      return { projectId, processedEvents: 0, created, superseded, dirtyMarked };
+      return { projectId, processedEvents: 0, created, superseded, dirtyMarked, mode: 'rules', distilled: 0, rejected: 0 };
     }
     const textOf = (e: MemoryEvent) => redactSecretText(eventTextForMemory(e)).text.trim();
+    const generate = input.mode === 'rules' ? undefined : this.deps.generateText?.();
+    let distillation: { entries: DistilledEntry[]; rejected: number; failures: number } | undefined;
+    let rejected = 0;
+    let fallbackReason: string | undefined = undefined;
+    if (generate) {
+      try {
+        distillation = await this.distill(events, textOf, generate);
+        rejected = distillation.rejected;
+      } catch {
+        fallbackReason = 'model_call_failed';
+      }
+      if (distillation?.entries.length === 0) {
+        fallbackReason = distillation.failures > 0 ? 'model_output_unavailable' : 'no_anchored_entries';
+        distillation = undefined;
+      }
+    }
     const classify = (text: string): 'decision' | 'residual' | 'conclusion' => {
       if (/(?:决定|采用|确定|拍板|敲定|选定)/u.test(text)) return 'decision';
       if (/(?:待办|还要|剩下|未完成|残留|TODO|todo|遗留)/u.test(text)) return 'residual';
@@ -155,31 +334,6 @@ export class SedimentCompiler {
         if (!topics.includes(record.scopeKey)) topics.push(record.scopeKey);
       }
     }
-    const mergeText = (newText: string, oldText: string) => {
-      if (!oldText) return newText;
-      if (!newText) return oldText;
-      if (newText.includes(oldText)) return newText;
-      if (oldText.includes(newText)) return oldText;
-      const sentencesOf = (text: string) => text.split(/(?<=[。！？；!?;\n])|\s+/u).map((part) => part.trim()).filter(Boolean);
-      const canonical = (sentence: string) => sentence.replace(/[。！？；!?;，,\s]+$/u, '');
-      const seen = new Set<string>();
-      const out: string[] = [];
-      for (const part of sentencesOf(newText)) {
-        const key = canonical(part);
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        out.push(part);
-      }
-      const newKeys = [...seen];
-      for (const part of sentencesOf(oldText)) {
-        const key = canonical(part);
-        if (!key || newKeys.some((kept) => kept.includes(key))) continue;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push(part);
-      }
-      return out.join(' ');
-    };
     const joinRecent = (sourceEvents: MemoryEvent[], cap: number) => {
       const sorted = [...sourceEvents].sort((a, b) => b.occurredAt - a.occurredAt);
       const parts: string[] = [];
@@ -201,68 +355,111 @@ export class SedimentCompiler {
       return parts.join(' ');
     };
 
-    const kinds: Array<'decision'|'residual'|'conclusion'> = ['decision','residual','conclusion'];
     const globalEvents = nodeGlobalEvents.filter((e) => /(?:我是|我叫|我的(?:目标|习惯|偏好|原则|底线|规矩|规则)|长期目标|目标|原则|规矩|铁律|习惯|偏好|喜欢|不喜欢|不要|必须|禁止|底线|以后都|永远)/u.test(textOf(e)));
-    const topicSources = new Map<string, MemoryEvent[]>();
-    for (const topic of topics) {
-      const literal = topicEvents.filter((e) => textOf(e).includes(topic));
-      topicSources.set(topic, literal.length > 0 ? literal : correctionTopics.has(topic) ? correctionEvents.filter(keepCorrectionEvent) : []);
-    }
-    const scopes: Array<{
-      layer: 'global' | 'node' | 'topic';
-      scopeKey: string;
-      cap: number;
-      kind: 'decision' | 'residual' | 'conclusion';
-      sourceEvents: MemoryEvent[];
-    }> = [];
-    for (const kind of kinds) {
-      scopes.push({ layer: 'node', scopeKey: projectId, cap: 1200, kind, sourceEvents: nodeGlobalEvents });
-      if (globalEvents.length > 0) scopes.push({ layer: 'global', scopeKey: 'global', cap: 300, kind, sourceEvents: globalEvents });
-      for (const topic of topics) scopes.push({ layer: 'topic', scopeKey: topic, cap: 800, kind, sourceEvents: topicSources.get(topic) ?? [] });
-    }
-
-    for (const sc of scopes) {
-      const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true, kind: sc.kind, projectId })
-        .filter((record) => record.status === 'active' || record.status === 'dirty');
-      if (correction && sc.layer === 'topic' && !correctionTopics.has(sc.scopeKey) && existing.length > 0) continue;
-      const activeExisting = existing.filter((record) => record.status === 'active');
-      const kindEvents = sc.sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
-      const correctionKindEvents = correction ? correctionEvents.filter((e) => classify(textOf(e)) === sc.kind && keepCorrectionEvent(e)) : [];
-      if (kindEvents.length === 0 && !(correction && existing.length > 0)) continue;
-      const textEvents = kindEvents.length > 0 ? kindEvents : correction && existing.length > 0 ? correctionKindEvents.length > 0 ? correctionKindEvents : correctionEvents.filter(keepCorrectionEvent) : [];
-      if (textEvents.length === 0) continue;
-      const newText = joinRecent(textEvents, sc.cap);
-      const oldText = correction ? '' : activeExisting.map((o) => o.text).filter(Boolean).join(' ');
-      const mergedText = correction ? newText : mergeText(newText, oldText);
-      const finalText = mergedText.trim().slice(0, sc.cap);
-      if (!finalText) continue;
-      const newId = `${sc.layer}-${sc.scopeKey}-${sc.kind}-${randomUUID()}`;
-      const anchorMap = new Map<string, { eventId: string; at: number }>();
-      for (const old of activeExisting) for (const anchor of old.anchors) anchorMap.set(anchor.eventId, anchor);
-      for (const event of textEvents) anchorMap.set(event.eventId, { eventId: event.eventId, at: event.occurredAt });
-      const mergedAnchors = [...anchorMap.values()];
-      for (const old of existing) {
-        if (old.status === 'dirty') dirtyMarked++;
-        this.sedimentStore.supersede(old.sedimentId, newId);
-        superseded++;
+    if (distillation) {
+      const eventById = new Map(events.map((event) => [event.eventId, event]));
+      const globalIds = new Set(globalEvents.map((event) => event.eventId));
+      const ordered = distillation.entries.map((entry) => ({
+        entry,
+        at: Math.max(...entry.anchors.map((id) => eventById.get(id)?.occurredAt ?? 0)),
+        correction: entry.anchors.some((id) => {
+          const event = eventById.get(id);
+          return Boolean(event && event.role === 'user' && isCorrection(textOf(event)) && keepCorrectionEvent(event));
+        }),
+      })).sort((a, b) => Number(b.correction) - Number(a.correction) || b.at - a.at);
+      const distilledScopes = new Map<string, { layer: SedimentLayer; scopeKey: string; cap: number; kind: SedimentKind; text: string; anchors: SedimentAnchor[] }>();
+      const collect = (entry: DistilledEntry, anchorEvents: MemoryEvent[], layer: SedimentLayer, scopeKey: string, cap: number) => {
+        const key = `${layer}\u0000${scopeKey}\u0000${entry.kind}`;
+        const scope = distilledScopes.get(key) ?? { layer, scopeKey, cap, kind: entry.kind, text: '', anchors: [] };
+        scope.text = mergeSedimentText(scope.text, entry.text);
+        let quoted = false;
+        for (const event of anchorEvents) {
+          const quote = !quoted && evidenceKey(textOf(event)).includes(evidenceKey(entry.quote)) ? entry.quote : undefined;
+          if (quote) quoted = true;
+          scope.anchors.push({ eventId: event.eventId, at: event.occurredAt, ...(quote ? { quote } : {}) });
+        }
+        distilledScopes.set(key, scope);
+      };
+      for (const { entry } of ordered) {
+        const anchorEvents = entry.anchors.map((id) => eventById.get(id)).filter((event): event is MemoryEvent => Boolean(event));
+        if (anchorEvents.length === 0) continue;
+        if (correction && !anchorEvents.some((event) => (event.role === 'user' && isCorrection(textOf(event)) && keepCorrectionEvent(event)) || !correctsEvent(textOf(event)))) continue;
+        if (correction && correctionMatchers.some((matcher) => {
+          const stale = [...matcher.tokens, ...matcher.oldValues].filter((value) => value.length >= 2);
+          const introduced = [...matcher.introduced].filter((value) => value.length >= 2);
+          return stale.some((value) => entry.text.includes(value)) && !introduced.some((value) => entry.text.includes(value));
+        })) continue;
+        collect(entry, anchorEvents, 'node', projectId, 1200);
+        if (anchorEvents.some((event) => globalIds.has(event.eventId))) collect(entry, anchorEvents, 'global', 'global', 300);
+        for (const topic of topics) {
+          if (anchorEvents.some((event) => textOf(event).includes(topic))) collect(entry, anchorEvents, 'topic', topic, 800);
+        }
       }
-      this.sedimentStore.insert({
-        sedimentId: newId,
-        layer: sc.layer,
-        kind: sc.kind,
-        scopeKey: sc.scopeKey,
-        projectId,
-        text: finalText,
-        confidence: 0.8,
-        anchors: mergedAnchors,
-        status: 'active',
-        createdAt: now,
-        updatedAt: now,
-      });
-      created++;
+      for (const scope of distilledScopes.values()) {
+        const existing = this.sedimentStore.listByScope(scope.layer, scope.scopeKey, { includeDirty: true, kind: scope.kind, projectId })
+          .filter((record) => record.status === 'active' || record.status === 'dirty');
+        const written = this.writeSediment({ ...scope, projectId, now, existing, mergeOld: !correction });
+        created += written.created;
+        superseded += written.superseded;
+        dirtyMarked += written.dirtyMarked;
+      }
+    } else {
+      const topicSources = new Map<string, MemoryEvent[]>();
+      for (const topic of topics) {
+        const literal = topicEvents.filter((e) => textOf(e).includes(topic));
+        topicSources.set(topic, literal.length > 0 ? literal : correctionTopics.has(topic) ? correctionEvents.filter(keepCorrectionEvent) : []);
+      }
+      const scopes: Array<{
+        layer: 'global' | 'node' | 'topic';
+        scopeKey: string;
+        cap: number;
+        kind: 'decision' | 'residual' | 'conclusion';
+        sourceEvents: MemoryEvent[];
+      }> = [];
+      for (const kind of SEDIMENT_KINDS) {
+        scopes.push({ layer: 'node', scopeKey: projectId, cap: 1200, kind, sourceEvents: nodeGlobalEvents });
+        if (globalEvents.length > 0) scopes.push({ layer: 'global', scopeKey: 'global', cap: 300, kind, sourceEvents: globalEvents });
+        for (const topic of topics) scopes.push({ layer: 'topic', scopeKey: topic, cap: 800, kind, sourceEvents: topicSources.get(topic) ?? [] });
+      }
+
+      for (const sc of scopes) {
+        const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true, kind: sc.kind, projectId })
+          .filter((record) => record.status === 'active' || record.status === 'dirty');
+        if (correction && sc.layer === 'topic' && !correctionTopics.has(sc.scopeKey) && existing.length > 0) continue;
+        const kindEvents = sc.sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
+        const correctionKindEvents = correction ? correctionEvents.filter((e) => classify(textOf(e)) === sc.kind && keepCorrectionEvent(e)) : [];
+        if (kindEvents.length === 0 && !(correction && existing.length > 0)) continue;
+        const textEvents = kindEvents.length > 0 ? kindEvents : correction && existing.length > 0 ? correctionKindEvents.length > 0 ? correctionKindEvents : correctionEvents.filter(keepCorrectionEvent) : [];
+        if (textEvents.length === 0) continue;
+        const written = this.writeSediment({
+          layer: sc.layer,
+          kind: sc.kind,
+          scopeKey: sc.scopeKey,
+          projectId,
+          now,
+          cap: sc.cap,
+          text: joinRecent(textEvents, sc.cap),
+          anchors: textEvents.map((event) => ({ eventId: event.eventId, at: event.occurredAt })),
+          existing,
+          mergeOld: !correction,
+        });
+        created += written.created;
+        superseded += written.superseded;
+        dirtyMarked += written.dirtyMarked;
+      }
     }
     rejectDanglingDirty();
     this.sedimentStore.decay(now);
-    return { projectId, processedEvents: events.length, created, superseded, dirtyMarked };
+    return {
+      projectId,
+      processedEvents: events.length,
+      created,
+      superseded,
+      dirtyMarked,
+      mode: distillation ? 'model' : 'rules',
+      distilled: distillation?.entries.length ?? 0,
+      rejected,
+      ...(fallbackReason ? { fallbackReason } : {}),
+    };
   }
 }
