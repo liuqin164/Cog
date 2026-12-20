@@ -1078,15 +1078,6 @@ export class CompanionShell implements ShellControl, AttachShell {
     const confirmAll = /^(?:全部确认|都确认|全确认)$/u.test(normalized);
     const confirm = confirmAll || /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|好的|可以|就这样|改吧|就这么办)(?:吧|啊)?$/u.test(normalized);
     const cancel = /^\s*(?:算了[，, ]*取消|算了|取消|不要了|先不要了|不用了|以后再说|先别装|别改了)(?:吧|啊)?\s*[。.!！]?\s*$/u.test(text);
-    if (this.machine.state !== 'RUNNING' && !pending.length && (confirm || cancel) && this.pendingCancelConfirm === undefined && this.machine.runtime.suspension?.kind !== 'question') {
-      const runId = `proposal-${Date.now().toString(36)}`;
-      const assistantText = cancel ? '现在没有待确认的提议。' : '现在没有待确认的提议，不需要确认。';
-      const summary: RunSummary = { runId, sessionId: this.config.sessionId, turnId: `${runId}:0`, origin: 'user', userText: text, assistantText, lastAssistantText: assistantText, toolCalls: [], toolResults: [], turns: 1, tokens: 0, stopReason: 'run_complete' };
-      await this.host.bus.emit('message_start', { message: { role: 'assistant' } }, { runId });
-      await this.host.bus.emit('message_end', { message: { role: 'assistant', content: assistantText } }, { runId });
-      if (channel.startsWith('telegram:')) await this.host.bus.emit('companion_notice', { text: assistantText }, { runId });
-      return summary;
-    }
     const selective = /^(?:(?:好|行|嗯|对)[，, ]*)?(?:确认|确定|就是|就按|按|改成|改到|就)\s*[，,：:]?\s*(.+)$/u.exec(normalized);
     if (selective && !confirm && pending.length > 0) {
       const target = selective[1]!.replace(/那个|这条|那条|提案|就|改成|改到|按|是/gu, '').trim();

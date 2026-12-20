@@ -545,7 +545,8 @@ describe('natural confirmation of pending proposals', () => {
 
 describe('natural confirmation variants', () => {
   test('accepts 好，就这样 and rejects 不要确认', async () => {
-    const shell = makeShell(makeTempDir(), offering('pause', '测试'), { dream: NO_DREAM });
+    const provider = offering('pause', '测试');
+    const shell = makeShell(makeTempDir(), provider, { dream: NO_DREAM });
     await shell.start();
     try {
       await shell.runCommand('approvals', 'on');
@@ -557,8 +558,11 @@ describe('natural confirmation variants', () => {
       const accepted = await shell.submit('好，就这样');
       expect(accepted?.assistantText).toContain('已暂停捕获');
       expect(shell.capturePaused).toBe(true);
+      const before = provider.calls.length;
       const none = await shell.submit('确认');
-      expect(none?.assistantText).toContain('没有待确认');
+      expect(none?.assistantText).not.toContain('没有待确认');
+      expect(provider.calls.length).toBe(before + 1);
+      expect(provider.calls.at(-1)!.messages.at(-1)).toMatchObject({ role: 'user', content: '确认' });
     } finally {
       await shell.stop();
     }
