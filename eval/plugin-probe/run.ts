@@ -37,8 +37,8 @@ const notices: string[] = [];
 shell.host.bus.on('companion_notice', (event: { text?: string }) => {
   notices.push(String(event.text ?? ''));
 });
-await shell.start();
 try {
+  await shell.start();
   const summary = await shell.submit(prompt);
   console.log(JSON.stringify({
     prompt,

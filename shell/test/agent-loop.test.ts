@@ -227,6 +227,7 @@ describe('Pi-aligned loop', () => {
     expect(summary.stopReason).toBe('run_complete');
     expect(notices.filter((text) => text.includes('续一轮'))).toHaveLength(1);
     expect(notices.filter((text) => text.includes('硬上限'))).toHaveLength(1);
+    expect(notices.find((text) => text.includes('硬上限'))).toContain('已调用 24 次工具');
     expect(provider.calls[23]?.tools.map((tool) => tool.name)).toEqual(['echo']);
     expect(provider.calls[24]?.tools).toEqual([]);
     expect(provider.calls[24]?.messages.some((message) => message.role === 'system' && message.content.includes('工具调用轮次已达上限'))).toBe(true);
