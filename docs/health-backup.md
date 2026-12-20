@@ -295,7 +295,8 @@ remain readable from the database.
   `cogmem backup snapshot|list|bundle|restore` is the operator face.
 - The observatory gains a read-only health tab. Its named writes remain the soul editor and candidate
   review.
-- The update boundary is stated rather than invented: 5.0 has **no pre-migration snapshot** — 4.0
-  refuses an old database and writes no backup (ADR-0007), and `cogmem snapshot export|import` is
-  the one DB snapshot format. The nightly snapshot reuses it, so there is no second format to
-  reconcile.
+- The update boundary is stated rather than invented: 5.0 starts the versioned migration chain and
+  copies the database to `snapshots/pre-migration-*` before any step runs; a step that changes the
+  event count or the recall probe rolls back. Databases created before 5.0 are still refused
+  without a backup (ADR-0007), and `cogmem snapshot export|import` remains the one DB snapshot
+  format. The nightly snapshot reuses it, so there is no second format to reconcile.

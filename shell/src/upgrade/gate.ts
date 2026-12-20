@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createMemoryKernel, KernelAgentMemoryBackend } from 'cogmem';
+import { createMemoryKernel, KernelAgentMemoryBackend, ledgerProbeMatches, probeLedgerFile, type MemoryKernel } from 'cogmem';
 import { readSoul } from '../install/soul.ts';
 import { readTreeVersion, treeOfThisProcess } from './paths.ts';
 import type { UpgradeCheck } from './records.ts';
@@ -34,7 +34,8 @@ export async function runUpgradeGate(input: UpgradeGateInput): Promise<UpgradeGa
   } catch (error) {
     checks.push({ id: 'snapshot-dir', ok: false, detail: error instanceof Error ? error.message : String(error) });
   }
-  let kernel: ReturnType<typeof createMemoryKernel> | undefined;
+  const ledgerBefore = existsSync(input.dbPath) ? probeLedgerFile(input.dbPath) : undefined;
+  let kernel: MemoryKernel | undefined;
   try {
     kernel = createMemoryKernel({ dbPath: input.dbPath });
     const health = kernel.getHealthStatus();
@@ -42,6 +43,14 @@ export async function runUpgradeGate(input: UpgradeGateInput): Promise<UpgradeGa
       id: 'kernel-migration',
       ok: health.status === 'ok' && health.package === 'cogmem' && health.dbPath === input.dbPath,
       detail: `status=${health.status} package=${health.package} db=${health.dbPath}`,
+    });
+    const ledgerAfter = probeLedgerFile(input.dbPath);
+    checks.push({
+      id: 'ledger-probe',
+      ok: ledgerAfter !== undefined && (ledgerBefore === undefined || ledgerProbeMatches(ledgerBefore, ledgerAfter)),
+      detail: ledgerBefore && ledgerAfter
+        ? `${ledgerBefore.count} → ${ledgerAfter.count} 条，召回探针 ${ledgerBefore.ids.length} → ${ledgerAfter.ids.length}`
+        : ledgerAfter === undefined ? '升级后账本不可读' : '没有升级前账本',
     });
   } catch (error) {
     checks.push({ id: 'kernel-migration', ok: false, detail: error instanceof Error ? error.message : String(error) });

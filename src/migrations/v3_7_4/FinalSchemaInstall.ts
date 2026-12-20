@@ -7,6 +7,7 @@ import {
   FINAL_TABLES,
 } from './FinalSchemaDefinition.js';
 import { tableExists } from '../../utils/Values.js';
+import { recordBaseMigration } from '../chain/v5_0_0.js';
 
 export function installFinalSchema(db: Database): void {
   db.exec('PRAGMA defer_foreign_keys=ON; PRAGMA legacy_alter_table=ON');
@@ -21,6 +22,7 @@ export function installFinalSchema(db: Database): void {
   db.exec('DROP TABLE IF EXISTS _cogmem_bootstrap_state; PRAGMA legacy_alter_table=OFF');
   const issue = multidimensionalMemoryGraph374Issue(db);
   if (issue) throw new Error(`multidimensional_memory_graph_3_7_4_postcondition_failed:${issue}`);
+  recordBaseMigration(db);
 }
 
 const REBUILDABLE_PROJECTIONS = [

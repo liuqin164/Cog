@@ -3,6 +3,11 @@ export {
   createMemoryKernel,
   createMemoryKernelFromConfig,
 } from './factory.js';
+export {
+  ledgerProbeMatches,
+  probeLedgerFile,
+  type LedgerProbe,
+} from './migrations/chain/SchemaChain.js';
 export type {
   ForgetUserResult,
   GovernanceAuditRecord,

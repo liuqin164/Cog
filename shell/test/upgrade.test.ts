@@ -698,7 +698,8 @@ describe('the pre-switch health gate', () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.checks.map((check) => check.id)).toEqual(['data-dir', 'snapshot-dir', 'kernel-migration', 'soul', 'recall-self-check']);
+    expect(result.checks.map((check) => check.id)).toEqual(['data-dir', 'snapshot-dir', 'kernel-migration', 'ledger-probe', 'soul', 'recall-self-check']);
+    expect(result.checks.find((check) => check.id === 'ledger-probe')?.detail).toContain('0 → 0');
     expect(result.checks.find((check) => check.id === 'recall-self-check')?.detail).toContain('upgrade-probe-fixed');
     expect(result.treeVersion).not.toBe('unknown');
   });

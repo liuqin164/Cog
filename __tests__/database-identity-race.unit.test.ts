@@ -13,6 +13,7 @@ import { makeTempDir } from './helpers/tmp.js';
 function midInitialization(path: string): string {
   const db = new Database(path);
   createFinalSchema(db);
+  db.exec('DELETE FROM _schema_migrations');
   db.close();
   return path;
 }

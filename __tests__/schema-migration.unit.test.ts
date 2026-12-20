@@ -52,16 +52,13 @@ describe('a database 4.0 creates', () => {
     const path = join(dir, 'memory.db');
     createMemoryKernel({ dbPath: path }).close();
 
-    // The marker is what lets the next open accept this file without walking the
-    // whole schema, so it is pinned rather than assumed. The receipts table is
-    // created and left empty: 4.0 records no migration history.
     const db = new Database(path, { readonly: true });
     const marker = db.prepare(`SELECT value FROM _meta WHERE key='schema_version'`).get() as { value?: string } | undefined;
-    const receipts = db.prepare(`SELECT COUNT(*) AS count FROM _schema_migrations`).get() as { count: number };
+    const receipts = db.prepare(`SELECT version FROM _schema_migrations ORDER BY version`).all() as Array<{ version: string }>;
     db.close();
 
     expect(Number(marker?.value)).toBe(LATEST_SCHEMA_VERSION);
-    expect(receipts.count).toBe(0);
+    expect(receipts.map((receipt) => receipt.version)).toEqual(['5.0.0']);
 
     createMemoryKernel({ dbPath: path }).close();
     rmSync(dir, { recursive: true, force: true });

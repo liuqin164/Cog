@@ -36,6 +36,7 @@ import {
   createFinalSchema,
   hasUserSchema,
 } from '../migrations/v3_7_4/FinalSchema.js';
+import { migrateDatabase } from '../migrations/chain/SchemaChain.js';
 import { ensureUsableTempSpace } from '../utils/SqliteTempDirectory.js';
 import { EntityGovernanceService } from '../entity/index.js';
 import { TemporalMemoryService, WakeIntentionService, WakeScheduler } from '../temporal/index.js';
@@ -230,6 +231,7 @@ export abstract class KernelServices {
       try {
         migrationDb.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
         if (hasUserSchema(migrationDb)) {
+          migrateDatabase(migrationDb, { dbPath: this.dbPath });
           assertSupportedDatabase(migrationDb);
         } else {
           migrationDb.exec(`

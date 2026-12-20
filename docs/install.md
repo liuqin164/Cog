@@ -231,9 +231,10 @@ for one process.
 ### Upgrading
 
 The resident upgrades itself from `/upgrade` in `cog`. It stages the next package beside the
-serving one, snapshots the brain before the new version opens it, runs the health gate, and rolls
-back if any check fails. Only a silent resident (`IDLE` or `DORMANT`) may start it, and the result
-is reported on the next attach. There is no automatic upgrade and no second command.
+serving one, snapshots the brain and writes a pre-migration copy of the database before the new
+version opens it, then runs the health gate, and rolls back if any check fails. Only a silent
+resident (`IDLE` or `DORMANT`) may start it, and the result is reported on the next attach. There is
+no automatic upgrade and no second command.
 
 ## 5. Platforms
 
@@ -268,6 +269,15 @@ forward, export the conversations from the old install into files, create a new 
 import those files (`cogmem import openclaw` / `cogmem import hermes`, or
 `cogmem episode import --format jsonl --file <path>`). Importing the old database or a snapshot of
 it is not a migration — it meets the same refusal.
+
+5.0 freezes the data structure and starts the migration chain. A database this release creates
+records `5.0.0` in `_schema_migrations`. A later release applies each missing step in order — a
+5.0 database opened by 5.1 does 5.0 → 5.1, and one opened by 6.0 also does 5.1 → 6.0 — after
+copying the database to `snapshots/pre-migration-*`. The chain runs in one transaction and a step
+may rebuild its derived layer from the ledger; the same event count and a lexical recall probe are
+checked before the receipts are kept, a failure rolls the transaction back, and the old version
+keeps the file. An applied step whose checksum changed is refused. A database created before 5.0
+still meets the `no_upgrade_path:` refusal above.
 
 The nightly snapshot and the weekly archive are complete copies of the SQLite database in
 plaintext. They live under `<data dir>/snapshots` with mode 0700, but mode 0700 is not encryption:

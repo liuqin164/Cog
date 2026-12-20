@@ -2,6 +2,16 @@
 
 ## 5.0.0 (unreleased)
 
+- **5.0 freezes its schema and starts a versioned migration chain (#613).** A 5.0 database records
+  `5.0.0` in `_schema_migrations`. A later release applies every missing step in order — 5.0 → 5.1
+  and then 5.1 → 6.0 for a jump — after copying the database to `snapshots/pre-migration-*`; each
+  step runs in one transaction, may rebuild its derived layer from the ledger, and is probed against
+  the same event count and a lexical recall probe before its receipt is kept. A failure rolls the
+  transaction back, a changed checksum is refused, and a database created before 5.0 keeps the
+  `no_upgrade_path:` refusal. `/upgrade` reports the ledger probe beside its existing gate checks.
+  User-visible effect, in one line: a 5.0 brain survives the next release instead of meeting a
+  refusal.
+
 - **Dream sediment distillation is opt-in (#611).** The anchored model distillation added in #611
   stays in the tree but is off by default: dream compilation uses the deterministic rule path and
   makes no model calls. `[dream] sediment_distillation = true` in the kernel config enables the

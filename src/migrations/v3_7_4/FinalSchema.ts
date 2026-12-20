@@ -6,8 +6,10 @@ import {
   multidimensionalMemoryGraph374Issue,
 } from './FinalSchemaInstall.js';
 import { tableExists } from '../../utils/Values.js';
+import { SCHEMA_MIGRATIONS, latestMigration, latestSchemaVersion } from '../chain/SchemaChain.js';
+import { compareReleaseVersions, isReleaseVersion, migrationChecksum, readAppliedMigrations } from '../chain/Receipts.js';
 
-export const LATEST_SCHEMA_VERSION = 34;
+export const LATEST_SCHEMA_VERSION = latestSchemaVersion();
 
 export function createFinalSchema(db: Database): void {
   db.exec('PRAGMA temp_store = MEMORY');
@@ -49,8 +51,25 @@ export function assertSupportedDatabase(db: Database): void {
 
 function assertSupportedDatabaseOnce(db: Database): void {
   if (tableExists(db, '_schema_migrations')) {
-    const versions = (db.prepare(`SELECT version FROM _schema_migrations ORDER BY version`).all() as Array<{ version: string }>)
-      .map((row) => row.version);
+    const applied = readAppliedMigrations(db);
+    const releases = applied.filter((entry) => isReleaseVersion(entry.version));
+    if (releases.length > 0) {
+      const current = [...releases].sort((left, right) => compareReleaseVersions(right.version, left.version))[0]!;
+      const latest = latestMigration();
+      const order = compareReleaseVersions(current.version, latest.version);
+      if (order > 0) throw new Error(`unsupported_development_schema:${current.version}`);
+      if (order < 0) throw new Error(`migration_required:${current.version}`);
+      for (const receipt of releases) {
+        const step = SCHEMA_MIGRATIONS.find((candidate) => candidate.version === receipt.version);
+        if (step && receipt.checksum && receipt.checksum !== migrationChecksum(step)) {
+          throw new Error(`migration_checksum_mismatch:${receipt.version}`);
+        }
+      }
+      if (readsSchemaVersion(db) === LATEST_SCHEMA_VERSION) return;
+      assertFinalSchema(db);
+      return;
+    }
+    const versions = applied.map((entry) => entry.version);
     if (versions.length > 0) {
       const newer = versions.find((version) => Number(version) > LATEST_SCHEMA_VERSION);
       if (newer) throw new Error(`unsupported_development_schema:${newer}`);
