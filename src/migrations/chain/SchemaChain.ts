@@ -80,11 +80,8 @@ export function migrateDatabase(db: Database, options: MigrationOptions = {}): M
   if (!planned.stampBase && planned.steps.length === 0) {
     return { from: planned.from, to: planned.from, applied: [] };
   }
-  const backup = options.dbPath && options.dbPath !== ':memory:'
-    ? writeMigrationBackup(db, options.dbPath, planned.from)
-    : undefined;
-  const before = probeLedger(db);
   const applied: string[] = [];
+  let backup: string | undefined = undefined;
   let failureVersion = planned.from;
   let current = planned;
   try {
@@ -95,6 +92,14 @@ export function migrateDatabase(db: Database, options: MigrationOptions = {}): M
       if (!locked) throw new Error('database_identity_changed');
       current = locked;
       failureVersion = locked.from;
+      if (!locked.stampBase && locked.steps.length === 0) {
+        db.exec('COMMIT');
+        return { from: locked.from, to: locked.from, applied: [] };
+      }
+      if (options.dbPath && options.dbPath !== ':memory:') {
+        backup = writeMigrationBackup(options.dbPath, locked.from);
+      }
+      const before = probeLedger(db);
       if (locked.stampBase) {
         failureVersion = chain[0]!.version;
         recordAppliedMigration(db, chain[0]!);
@@ -171,12 +176,17 @@ function writeSchemaVersion(db: Database, version: number): void {
   db.prepare(`INSERT OR REPLACE INTO _meta(key, value) VALUES ('schema_version', ?)`).run(String(version));
 }
 
-function writeMigrationBackup(db: Database, dbPath: string, from: string): string {
+function writeMigrationBackup(dbPath: string, from: string): string {
   const directory = join(dirname(dbPath), 'snapshots');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const stamp = new Date().toISOString().replace(/[:.]/gu, '-');
   const file = join(directory, `pre-migration-${from}-${stamp}-${process.pid}.sqlite`);
-  db.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
+  const source = new Database(dbPath, { readonly: true });
+  try {
+    source.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
+  } finally {
+    source.close();
+  }
   chmodSync(file, 0o600);
   return file;
 }

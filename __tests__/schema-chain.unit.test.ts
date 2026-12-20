@@ -199,6 +199,7 @@ describe('the 5.0 migration chain', () => {
 
     expect(receipt).toBe(1);
     expect(runs).toBe(1);
+    expect(readdirSync(join(dirname(path), 'snapshots')).filter((name) => name.startsWith('pre-migration-5.0.0-'))).toHaveLength(1);
   });
 
   test('a database from a newer release is refused instead of downgraded', () => {
