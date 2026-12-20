@@ -5,6 +5,8 @@ import { AttachClient } from '../src/attach/client.ts';
 import type { AttachServerMessage, AttachSnapshot } from '../src/attach/server.ts';
 import { defaultShellConfig } from '../src/config.ts';
 import { RunCage } from '../src/plugins/cage.ts';
+import { PluginHost } from '../src/plugins/host.ts';
+import { loadNativePlugins } from '../src/plugins/load.ts';
 import { ScriptedProvider, makeShell, makeTempDir, waitUntil } from './helpers.ts';
 
 const GREETING_SOURCE = `export default {
@@ -568,6 +570,41 @@ describe('plugin proposals reject the boundaries before anything is loaded', () 
       expect(detail).not.toContain('未命中 node:fs/process.env/credentials/Bun.spawn/fetch');
       const flagged = shell.pluginProposals.pending().find((proposal) => proposal.name === 'scan-eval');
       expect((flagged?.detail ?? []).join('\n')).toContain('eval（高风险）');
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('the self-manual names the plugin API and the installed authoring doc', async () => {
+    const shell = makeShell(makeTempDir('plugin-manual-'), new ScriptedProvider([{ text: 'ok', toolCalls: [] }]));
+    await shell.start();
+    try {
+      const prompt = shell.systemPrompt();
+      expect(prompt).toContain('ctx.registerTool({ name, description, parameters, replay, execute({ args }) })');
+      expect(prompt).toContain(join(shell.config.workspaceRoot, 'cogmem-plugins', 'plugin-authoring.md'));
+    } finally {
+      await shell.stop();
+    }
+  });
+
+  test('the shipped example passes the proposal gate and loads its tool', async () => {
+    const shell = makeShell(makeTempDir('plugin-example-'), new ScriptedProvider([{ text: 'ok', toolCalls: [] }]));
+    await shell.start();
+    try {
+      const source = readFileSync(new URL('../../docs/examples/plugin-hello.ts', import.meta.url), 'utf8');
+      const proposed = shell.pluginProposals.propose({ name: 'example-hello', purpose: '随安装附带的最小插件示例', source, permissions: { provide: [], inject: [], data: [] } });
+      expect(proposed.accepted).toBe(true);
+      const host = new PluginHost();
+      const loaded = await loadNativePlugins(host, [proposed.proposal!.sourcePath], { cwd: shell.config.workspaceRoot });
+      expect(loaded[0]?.status).toBe('loaded');
+      await host.start();
+      try {
+        const result = await host.tools.invoke('hello_time', { toolCallId: 't1', input: {} }, { runId: 'test' });
+        expect(result.isError).toBe(false);
+        expect(result.output).toMatch(/^\d{4}-\d{2}-\d{2}T/u);
+      } finally {
+        await host.stop();
+      }
     } finally {
       await shell.stop();
     }

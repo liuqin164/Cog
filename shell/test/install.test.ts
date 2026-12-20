@@ -402,6 +402,9 @@ describe('the six-step install', () => {
     expect(output).toContain('/health');
     expect(output).toContain('召回对上');
     expect(output).toContain('安装完成');
+    const pluginDocs = join(harness.workspace, 'cogmem-plugins');
+    expect(readFileSync(join(pluginDocs, 'plugin-authoring.md'), 'utf8')).toContain('ctx.registerTool');
+    expect(readFileSync(join(pluginDocs, 'example-hello.ts'), 'utf8')).toContain('ctx.registerTool');
   });
 
   test('the plugin registry preinstalls the official channel and a re-run never overwrites it', async () => {
@@ -588,6 +591,20 @@ describe('the six-step install', () => {
     expect(defaultShellHome(join(pkg, 'dist', 'shell', 'install'))).toBe(pkg);
     const spec = { ...serviceSpec(dir), shellDir: pkg };
     expect(residentArgs(spec)).toContain(join(pkg, 'dist', 'shell', 'cli.js'));
+  });
+
+  test('an installed package layout writes the plugin authoring docs into the workspace', async () => {
+    const dir = makeTempDir();
+    const pkg = join(dir, 'node_modules', 'cogmem');
+    mkdirSync(join(pkg, 'dist', 'shell', 'install'), { recursive: true });
+    mkdirSync(join(pkg, 'docs', 'examples'), { recursive: true });
+    writeFileSync(join(pkg, 'dist', 'shell', 'cli.js'), '');
+    writeFileSync(join(pkg, 'docs', 'plugin-authoring.md'), 'ctx.registerTool');
+    writeFileSync(join(pkg, 'docs', 'examples', 'plugin-hello.ts'), 'ctx.registerTool');
+    const harness = makeHarness({ probeOk: true, shellDir: pkg });
+    expect(await harness.installer.run()).toBe(0);
+    expect(readFileSync(join(harness.workspace, 'cogmem-plugins', 'plugin-authoring.md'), 'utf8')).toBe('ctx.registerTool');
+    expect(readFileSync(join(harness.workspace, 'cogmem-plugins', 'example-hello.ts'), 'utf8')).toBe('ctx.registerTool');
   });
 
   test('a degraded semantic lane is reported at install time, not hidden behind lexical recall (#280)', async () => {

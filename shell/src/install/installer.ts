@@ -232,6 +232,15 @@ export class Installer {
     this.state.updatedAt = this.now();
     writeAtomicFile(this.statePath, `${JSON.stringify(this.state, null, 2)}\n`);
   }
+  private ensurePluginDocs(): void {
+    const root = existsSync(join(this.shellDir, 'docs')) ? this.shellDir : join(this.shellDir, '..');
+    const target = join(this.choices.workspaceRoot, 'cogmem-plugins');
+    mkdirSync(target, { recursive: true });
+    for (const [from, to] of [['plugin-authoring.md', 'plugin-authoring.md'], [join('examples', 'plugin-hello.ts'), 'example-hello.ts']] as const) {
+      writeAtomicFile(join(target, to), readFileSync(join(root, 'docs', from), 'utf8'));
+    }
+    this.io.say(`插件撰写文档：${target}（plugin-authoring.md、example-hello.ts）`);
+  }
   private ensureObservatoryToken(): void {
     const path = join(this.choices.dataDir, 'observatory-token');
     if (existsSync(path)) return;
@@ -273,6 +282,7 @@ export class Installer {
     this.io.say('全新安装：无旧安装分流、无记忆继承、无迁移分支。');
     mkdirSync(this.choices.dataDir, { recursive: true, mode: 0o700 });
     this.announceWorkspaceRisk();
+    this.ensurePluginDocs();
     this.ensureObservatoryToken();
     const pairingCode = mintObservatoryPairingCode(this.choices.dataDir);
     this.io.say(`观测台配对码：${pairingCode}（10 分钟内有效，只显示这一次）`);

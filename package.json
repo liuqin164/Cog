@@ -71,6 +71,8 @@
     "docs/agent-install.md",
     "docs/install.md",
     "docs/events.md",
+    "docs/plugin-authoring.md",
+    "docs/examples/plugin-hello.ts",
     "SECURITY.md",
     "LICENSE"
   ],
