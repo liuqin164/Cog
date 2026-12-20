@@ -4,11 +4,12 @@
 
 - **5.0 freezes its schema and starts a versioned migration chain (#613).** A 5.0 database records
   `5.0.0` in `_schema_migrations`. A later release applies every missing step in order — 5.0 → 5.1
-  and then 5.1 → 6.0 for a jump — after copying the database to `snapshots/pre-migration-*`; each
-  step runs in one transaction, may rebuild its derived layer from the ledger, and is probed against
-  the same event count and a lexical recall probe before its receipt is kept. A failure rolls the
-  transaction back, a changed checksum is refused, and a database created before 5.0 keeps the
-  `no_upgrade_path:` refusal. `/upgrade` reports the ledger probe beside its existing gate checks.
+  and then 5.1 → 6.0 for a jump — after copying the database to `snapshots/pre-migration-*`; the
+  chain runs in one transaction, a step may rebuild its derived layer from the ledger, and the
+  event count and lexical recall probe run after each step before its receipt is kept. A failure
+  rolls the transaction back, a changed checksum is refused, and a database that has not reached
+  the 5.0 schema keeps the `no_upgrade_path:` refusal. `/upgrade` reports the ledger probe beside
+  its existing gate checks.
   User-visible effect, in one line: a 5.0 brain survives the next release instead of meeting a
   refusal.
 

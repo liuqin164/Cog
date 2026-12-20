@@ -13,6 +13,13 @@ import { makeTempDir } from './helpers/tmp.js';
 function midInitialization(path: string): string {
   const db = new Database(path);
   createFinalSchema(db);
+  db.close();
+  return path;
+}
+
+function unmarkedInitialization(path: string): string {
+  const db = new Database(path);
+  createFinalSchema(db);
   db.exec('DELETE FROM _schema_migrations');
   db.close();
   return path;
@@ -81,7 +88,7 @@ async function waitForFile(path: string, timeoutMs = 10_000): Promise<void> {
 test('a populated database with no marker is given time for the writer initializing it', async () => {
   const dir = tempDir();
   try {
-    const path = midInitialization(join(dir, 'mid-init.db'));
+    const path = unmarkedInitialization(join(dir, 'mid-init.db'));
     const ready = join(dir, 'probe.ready');
     const verdict = join(dir, 'probe.verdict');
     const probe = Bun.spawn(['bun', '-e', probeScript(path, ready, verdict)], { stdout: 'ignore', stderr: 'pipe' });
@@ -102,10 +109,22 @@ test('a populated database with no marker is given time for the writer initializ
   }
 });
 
+test('a populated database with the 5.0 receipt but no meta marker is accepted', () => {
+  const dir = tempDir();
+  try {
+    const path = midInitialization(join(dir, 'receipt-only.db'));
+    const probe = new Database(path);
+    expect(() => assertSupportedDatabase(probe)).not.toThrow();
+    probe.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a populated database that stays unmarked is still refused', () => {
   const dir = tempDir();
   try {
-    const path = midInitialization(join(dir, 'foreign.db'));
+    const path = unmarkedInitialization(join(dir, 'foreign.db'));
     const probe = new Database(path);
     // No writer is coming: the file is simply not ours, and the refusal has to survive the wait.
     expect(() => assertSupportedDatabase(probe)).toThrow('unsupported_database_identity');

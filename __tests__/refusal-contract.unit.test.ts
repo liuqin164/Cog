@@ -40,7 +40,7 @@ test('both refusals answer --json with the contract, and the message is the huma
     const steps = document.nextSteps as Array<{ id: string; action: string; safeForAutomation: boolean }>;
     expect(steps.length).toBe(2);
     expect(steps.map((step) => step.id)).toEqual(reason === 'no_upgrade_path'
-      ? ['keep_with_3x', 'use_new_database']
+      ? ['keep_with_source_release', 'use_new_database']
       : ['use_new_database', 'verify_database_path']);
     for (const step of steps) expect(typeof step.action).toBe('string');
     // The human sentence, not a paraphrase: the plain run prints it byte for byte.

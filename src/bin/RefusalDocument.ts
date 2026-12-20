@@ -25,8 +25,8 @@ const REFUSAL_NEXT_STEPS: Record<RefusalReason, RefusalNextStep[]> = {
   ],
   no_upgrade_path: [
     {
-      id: 'keep_with_3x',
-      action: 'keep this database for Cog 3.x, which is what still reads it',
+      id: 'keep_with_source_release',
+      action: 'keep this database for the install that created it, which is what still reads it',
       safeForAutomation: false,
     },
     {

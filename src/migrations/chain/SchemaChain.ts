@@ -50,13 +50,15 @@ export function latestSchemaVersion(): number {
   return latestMigration().schemaVersion;
 }
 
-export function migrateDatabase(db: Database, options: MigrationOptions = {}): MigrationResult {
-  const chain = options.chain ?? SCHEMA_MIGRATIONS;
+interface MigrationPlan {
+  from: string;
+  stampBase: boolean;
+  steps: readonly SchemaMigration[];
+}
+
+function planMigrations(db: Database, chain: readonly SchemaMigration[]): MigrationPlan | undefined {
   const latest = chain[chain.length - 1]!;
   const releases = readAppliedMigrations(db).filter((entry) => isReleaseVersion(entry.version));
-  let from: string;
-  let plan: readonly SchemaMigration[];
-  let stampBase = false;
   if (releases.length > 0) {
     const current = [...releases].sort((left, right) => compareReleaseVersions(right.version, left.version))[0]!;
     if (compareReleaseVersions(current.version, latest.version) > 0) {
@@ -65,46 +67,65 @@ export function migrateDatabase(db: Database, options: MigrationOptions = {}): M
     assertReceiptChecksums(chain, releases);
     const index = chain.findIndex((step) => step.version === current.version);
     if (index < 0) throw new Error(`unknown_schema_release:${current.version}`);
-    from = current.version;
-    plan = chain.slice(index + 1);
-  } else {
-    if (readSchemaVersion(db) !== chain[0]!.schemaVersion) {
-      return { from: undefined, to: undefined, applied: [] };
-    }
-    from = chain[0]!.version;
-    stampBase = true;
-    plan = chain.slice(1);
+    return { from: current.version, stampBase: false, steps: chain.slice(index + 1) };
   }
-  if (!stampBase && plan.length === 0) return { from, to: from, applied: [] };
+  if (readSchemaVersion(db) !== chain[0]!.schemaVersion) return undefined;
+  return { from: chain[0]!.version, stampBase: true, steps: chain.slice(1) };
+}
+
+export function migrateDatabase(db: Database, options: MigrationOptions = {}): MigrationResult {
+  const chain = options.chain ?? SCHEMA_MIGRATIONS;
+  const planned = planMigrations(db, chain);
+  if (!planned) return { from: undefined, to: undefined, applied: [] };
+  if (!planned.stampBase && planned.steps.length === 0) {
+    return { from: planned.from, to: planned.from, applied: [] };
+  }
   const backup = options.dbPath && options.dbPath !== ':memory:'
-    ? writeMigrationBackup(db, options.dbPath, from)
+    ? writeMigrationBackup(db, options.dbPath, planned.from)
     : undefined;
   const before = probeLedger(db);
-  let applying = from;
+  const applied: string[] = [];
+  let failureVersion = planned.from;
+  let current = planned;
   try {
-    db.transaction(() => {
-      if (stampBase) {
-        applying = chain[0]!.version;
+    db.exec('PRAGMA busy_timeout = 5000');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const locked = planMigrations(db, chain);
+      if (!locked) throw new Error('database_identity_changed');
+      current = locked;
+      failureVersion = locked.from;
+      if (locked.stampBase) {
+        failureVersion = chain[0]!.version;
         recordAppliedMigration(db, chain[0]!);
         writeSchemaVersion(db, chain[0]!.schemaVersion);
+        applied.push(chain[0]!.version);
       }
-      for (const step of plan) {
-        applying = step.version;
+      for (const step of locked.steps) {
+        failureVersion = step.version;
         step.apply(db);
         step.rebuildDerived?.(db);
         recordAppliedMigration(db, step);
         writeSchemaVersion(db, step.schemaVersion);
+        applied.push(step.version);
+        assertLedgerProbe(db, before, probeLedger(db));
       }
-      assertLedgerProbe(db, before, probeLedger(db));
-    })();
+      db.exec('COMMIT');
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+      }
+      throw error;
+    }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`schema_migration_failed:${applying}:${detail}`);
+    throw new Error(`schema_migration_failed:${failureVersion}:${detail}`);
   }
   return {
-    from,
-    to: plan[plan.length - 1]?.version ?? from,
-    applied: [...(stampBase ? [chain[0]!.version] : []), ...plan.map((step) => step.version)],
+    from: current.from,
+    to: applied[applied.length - 1] ?? current.from,
+    applied,
     backup,
   };
 }

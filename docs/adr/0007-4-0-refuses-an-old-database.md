@@ -1,8 +1,8 @@
 # 4.0 is a clean start: an old database is refused, never upgraded
 
-> Superseded for databases created by 5.0 and later (#613): 5.0 freezes the structure and later
-> releases upgrade it through a versioned migration chain. Databases created before 5.0 are still
-> refused exactly as this ADR says.
+> Superseded for databases that reached the 5.0 schema (#613): 5.0 freezes the structure and later
+> releases upgrade it through a versioned migration chain. Databases that have not reached that
+> schema are still refused exactly as this ADR says.
 
 4.0 ships on a different schema baseline from 3.7.x, and until now a released
 3.7.3 database was **upgraded in place** the first time 4.0 opened it: the kernel

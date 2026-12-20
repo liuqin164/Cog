@@ -34,7 +34,8 @@ export async function runUpgradeGate(input: UpgradeGateInput): Promise<UpgradeGa
   } catch (error) {
     checks.push({ id: 'snapshot-dir', ok: false, detail: error instanceof Error ? error.message : String(error) });
   }
-  const ledgerBefore = existsSync(input.dbPath) ? probeLedgerFile(input.dbPath) : undefined;
+  const ledgerExisted = existsSync(input.dbPath);
+  const ledgerBefore = ledgerExisted ? probeLedgerFile(input.dbPath) : undefined;
   let kernel: MemoryKernel | undefined;
   try {
     kernel = createMemoryKernel({ dbPath: input.dbPath });
@@ -47,10 +48,16 @@ export async function runUpgradeGate(input: UpgradeGateInput): Promise<UpgradeGa
     const ledgerAfter = probeLedgerFile(input.dbPath);
     checks.push({
       id: 'ledger-probe',
-      ok: ledgerAfter !== undefined && (ledgerBefore === undefined || ledgerProbeMatches(ledgerBefore, ledgerAfter)),
-      detail: ledgerBefore && ledgerAfter
-        ? `${ledgerBefore.count} → ${ledgerAfter.count} 条，召回探针 ${ledgerBefore.ids.length} → ${ledgerAfter.ids.length}`
-        : ledgerAfter === undefined ? '升级后账本不可读' : '没有升级前账本',
+      ok: ledgerAfter !== undefined
+        && (!ledgerExisted || ledgerBefore !== undefined)
+        && (ledgerBefore === undefined || ledgerProbeMatches(ledgerBefore, ledgerAfter)),
+      detail: ledgerAfter === undefined
+        ? '升级后账本不可读'
+        : ledgerExisted && ledgerBefore === undefined
+          ? '升级前账本不可读'
+          : ledgerBefore && ledgerAfter
+            ? `${ledgerBefore.count} → ${ledgerAfter.count} 条，召回探针 ${ledgerBefore.ids.length} → ${ledgerAfter.ids.length}`
+            : '没有升级前账本',
     });
   } catch (error) {
     checks.push({ id: 'kernel-migration', ok: false, detail: error instanceof Error ? error.message : String(error) });

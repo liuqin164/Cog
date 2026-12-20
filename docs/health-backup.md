@@ -297,6 +297,6 @@ remain readable from the database.
   review.
 - The update boundary is stated rather than invented: 5.0 starts the versioned migration chain and
   copies the database to `snapshots/pre-migration-*` before any step runs; a step that changes the
-  event count or the recall probe rolls back. Databases created before 5.0 are still refused
-  without a backup (ADR-0007), and `cogmem snapshot export|import` remains the one DB snapshot
-  format. The nightly snapshot reuses it, so there is no second format to reconcile.
+  event count or the recall probe rolls back. Databases that have not reached the 5.0 schema are
+  still refused without a backup (ADR-0007), and `cogmem snapshot export|import` remains the one DB
+  snapshot format. The nightly snapshot reuses it, so there is no second format to reconcile.

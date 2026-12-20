@@ -69,7 +69,7 @@ function assertSupportedDatabaseOnce(db: Database): void {
       assertFinalSchema(db);
       return;
     }
-    const versions = applied.map((entry) => entry.version);
+    const versions = applied.map((entry) => entry.version).sort((left, right) => Number(left) - Number(right));
     if (versions.length > 0) {
       const newer = versions.find((version) => Number(version) > LATEST_SCHEMA_VERSION);
       if (newer) throw new Error(`unsupported_development_schema:${newer}`);
@@ -101,7 +101,7 @@ function unknownIdentityMessage(): string {
 }
 
 function refusalMessage(latest: string): string {
-  return `no_upgrade_path:${latest} - this is a database created before 4.0 and 5.0 does not upgrade an old database. `
+  return `no_upgrade_path:${latest} - this database predates the 5.0 schema and this release does not upgrade an old database. `
     + 'Keep it for the install that created it, or point 5.0 at a new database path (a new `db_path` in the config, or --db for one command) '
     + 'and import history exported from the old install. This file has not been changed.';
 }

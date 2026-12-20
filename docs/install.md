@@ -262,11 +262,12 @@ The optional browser plugin (`browser_fetch`, `browser_screenshot`) is read-only
 
 ## 6. Old databases, snapshots and encryption
 
-A database created before 4.0 cannot be opened by this release. It is identified and refused with
-a message beginning `no_upgrade_path:`; the file is left byte-for-byte unchanged, with no backup
-written beside it and no partial rewrite. Keep the old install for that file. To move the history
-forward, export the conversations from the old install into files, create a new database, and
-import those files (`cogmem import openclaw` / `cogmem import hermes`, or
+A database that has not reached the 5.0 schema — including every pre-4.0 file — cannot be opened
+by this release. It is identified and refused with a message beginning `no_upgrade_path:`; the
+file is left byte-for-byte unchanged, with no backup written beside it and no partial rewrite.
+Keep the install that created it for that file. To move the history forward, export the
+conversations from the old install into files, create a new database, and import those files
+(`cogmem import openclaw` / `cogmem import hermes`, or
 `cogmem episode import --format jsonl --file <path>`). Importing the old database or a snapshot of
 it is not a migration — it meets the same refusal.
 
@@ -274,10 +275,10 @@ it is not a migration — it meets the same refusal.
 records `5.0.0` in `_schema_migrations`. A later release applies each missing step in order — a
 5.0 database opened by 5.1 does 5.0 → 5.1, and one opened by 6.0 also does 5.1 → 6.0 — after
 copying the database to `snapshots/pre-migration-*`. The chain runs in one transaction and a step
-may rebuild its derived layer from the ledger; the same event count and a lexical recall probe are
-checked before the receipts are kept, a failure rolls the transaction back, and the old version
-keeps the file. An applied step whose checksum changed is refused. A database created before 5.0
-still meets the `no_upgrade_path:` refusal above.
+may rebuild its derived layer from the ledger; the event count and a lexical recall probe are
+checked after each step before its receipt is kept, a failure rolls the transaction back, and the
+old version keeps the file. An applied step whose checksum changed is refused. A database that has
+not reached the 5.0 schema still meets the `no_upgrade_path:` refusal above.
 
 The nightly snapshot and the weekly archive are complete copies of the SQLite database in
 plaintext. They live under `<data dir>/snapshots` with mode 0700, but mode 0700 is not encryption:

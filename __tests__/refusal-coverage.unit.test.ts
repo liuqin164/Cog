@@ -73,7 +73,7 @@ test('the episode path answers both refusals with the contract', () => {
   const { foreign, old3x } = refusalFixtures();
   const cases = [
     [foreign, 'unsupported_database_identity', ['use_new_database', 'verify_database_path']],
-    [old3x, 'no_upgrade_path', ['keep_with_3x', 'use_new_database']],
+    [old3x, 'no_upgrade_path', ['keep_with_source_release', 'use_new_database']],
   ] as const;
   for (const [config, reason, ids] of cases) {
     const result = spawnSync('bun', [join(BIN, 'cogmem.ts'), 'episode', 'list', '--project', 'p',
