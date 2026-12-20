@@ -176,6 +176,62 @@ describe('Pi-aligned loop', () => {
     expect(summary.error).toContain('turn_budget_exceeded');
   });
 
+  test('a run under the tool-round limit is unchanged', async () => {
+    const bus = new EventBus();
+    const notices: string[] = [];
+    bus.on('companion_notice', (event: { text?: string }) => {
+      notices.push(String(event.text ?? ''));
+    });
+    const provider = new ScriptedProvider([
+      { text: 'working', toolCalls: [{ toolCallId: 'c1', toolName: 'echo', input: { step: 1 } }] },
+      { text: 'working', toolCalls: [{ toolCallId: 'c2', toolName: 'echo', input: { step: 2 } }] },
+      { text: 'done', toolCalls: [] },
+    ]);
+    const summary = await runtime(bus, provider, tools(), new RunCage({ maxTurnsPerRun: 10, maxTokensPerRun: 10_000, toolWhitelist: null })).run({ runId: 'r', sessionId: 's', userText: 'go' });
+    expect(summary.turns).toBe(3);
+    expect(summary.stopReason).toBe('run_complete');
+    expect(notices).toEqual([]);
+    expect(provider.calls.map((call) => call.tools.map((tool) => tool.name))).toEqual([['echo'], ['echo'], ['echo']]);
+  });
+
+  test('hitting the tool-round limit continues once and tells the owner', async () => {
+    const bus = new EventBus();
+    const notices: string[] = [];
+    bus.on('companion_notice', (event: { text?: string }) => {
+      notices.push(String(event.text ?? ''));
+    });
+    const script = Array.from({ length: 17 }, (_, index) => ({ text: 'working', toolCalls: [{ toolCallId: `c${index}`, toolName: 'echo', input: { step: index } }] }));
+    script.push({ text: 'done', toolCalls: [] });
+    const provider = new ScriptedProvider(script);
+    const summary = await runtime(bus, provider, tools(), new RunCage({ maxTurnsPerRun: 40, maxTokensPerRun: 10_000, toolWhitelist: null })).run({ runId: 'r', sessionId: 's', userText: 'go' });
+    expect(summary.turns).toBe(18);
+    expect(summary.stopReason).toBe('run_complete');
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('续一轮');
+    expect(notices[0]).toContain('echo:');
+    expect(provider.calls[16]?.tools.map((tool) => tool.name)).toEqual(['echo']);
+    expect(provider.calls[16]?.messages.some((message) => message.role === 'system' && message.content.includes('more rounds are granted'))).toBe(true);
+  });
+
+  test('the continuation is bounded by a hard tool-round cap', async () => {
+    const bus = new EventBus();
+    const notices: string[] = [];
+    bus.on('companion_notice', (event: { text?: string }) => {
+      notices.push(String(event.text ?? ''));
+    });
+    const script = Array.from({ length: 24 }, (_, index) => ({ text: 'working', toolCalls: [{ toolCallId: `c${index}`, toolName: 'echo', input: { step: index } }] }));
+    script.push({ text: 'done', toolCalls: [] });
+    const provider = new ScriptedProvider(script);
+    const summary = await runtime(bus, provider, tools(), new RunCage({ maxTurnsPerRun: 40, maxTokensPerRun: 100_000, toolWhitelist: null })).run({ runId: 'r', sessionId: 's', userText: 'go' });
+    expect(summary.turns).toBe(25);
+    expect(summary.stopReason).toBe('run_complete');
+    expect(notices.filter((text) => text.includes('续一轮'))).toHaveLength(1);
+    expect(notices.filter((text) => text.includes('硬上限'))).toHaveLength(1);
+    expect(provider.calls[24]?.tools).toEqual([]);
+    expect(summary.toolCalls).toHaveLength(24);
+    expect(summary.assistantText).toContain('done');
+  });
+
   test('afterToolCall can replace a result and terminate the run', async () => {
     const bus = new EventBus();
     bus.on('afterToolCall', () => ({ result: { toolCallId: 'c1', toolName: 'echo', output: 'rewritten', isError: false }, terminate: true }));

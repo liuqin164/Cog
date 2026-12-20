@@ -224,6 +224,7 @@ function steerIntent(text: string): 'stop' | 'redirect' | null { return STOP_STE
 export const DEFAULT_MAX_IDLE_TURNS = 4;
 const MAX_NO_OUTPUT_TURNS = 25;
 const MAX_TOOL_ROUNDS = 16;
+const TOOL_ROUND_CONTINUATION = 8;
 async function emitToolStart(context: ToolCallPipelineContext, call: ToolCall): Promise<void> {
   await context.bus.emit('tool_execution_start', { type: 'tool_execution_start', toolCallId: call.toolCallId, toolName: call.toolName, input: call.input }, { runId: context.runId });
 }
@@ -419,6 +420,8 @@ export class AgentRuntime {
     const seenToolResults = new Map<string, { result: ToolResult; terminate: boolean }>();
     const surfacedToolOutputs = new Map<string, string>();
     let forceAnswer = false;
+    let toolRoundLimit = MAX_TOOL_ROUNDS;
+    let toolRoundsContinued = false;
     let delegateNudged = false;
     let delegateAttempted = false;
     const delegateReady = Boolean(input.delegateHint && availableTools().some((tool) => tool.name === 'delegate_acp'));
@@ -811,7 +814,22 @@ export class AgentRuntime {
           idleTurns += 1;
         }
         if (assistantDraft.content.trim() === '') noOutputTurns += 1; else noOutputTurns = 0;
-        if (!forceAnswer && turns >= MAX_TOOL_ROUNDS && turn.toolCalls.length > 0) { forceAnswer = true; context.append({ role: 'system', content: '工具调用轮次已达上限。请停止调用工具，直接基于已经拿到的结果回答主人；缺什么就诚实说明。' }); this.options.trace?.append('tool_rounds_capped', { runId: input.runId, turnIndex, turns }, this.clock()); }
+        if (!forceAnswer && turn.toolCalls.length > 0 && turns >= toolRoundLimit) {
+          const lastResult = [...allToolResults].reverse().find((result) => !result.isError);
+          const progress = lastResult ? `${lastResult.toolName}: ${lastResult.output.replace(/\s+/gu, ' ').slice(0, 160)}` : `已调用 ${allToolCalls.length} 次工具，还没有成功结果`;
+          if (!toolRoundsContinued) {
+            toolRoundsContinued = true;
+            toolRoundLimit += TOOL_ROUND_CONTINUATION;
+            await this.options.bus.emit('companion_notice', { text: `工具轮次已到 ${turns} 轮，自动续一轮（再给 ${TOOL_ROUND_CONTINUATION} 轮）；当前进度：${progress}`, tone: 'info' }, { runId: input.runId });
+            context.append({ role: 'system', content: `Tool rounds reached ${turns}. ${TOOL_ROUND_CONTINUATION} more rounds are granted: finish the most important evidence, then answer with what you have.` });
+            this.options.trace?.append('tool_rounds_continued', { runId: input.runId, turnIndex, turns, extraRounds: TOOL_ROUND_CONTINUATION }, this.clock());
+          } else {
+            forceAnswer = true;
+            await this.options.bus.emit('companion_notice', { text: `工具轮次已到硬上限 ${toolRoundLimit} 轮，停止调用工具并基于已有结果回答；当前进度：${progress}`, tone: 'warn' }, { runId: input.runId });
+            context.append({ role: 'system', content: '工具调用轮次已达上限。请停止调用工具，直接基于已经拿到的结果回答主人；缺什么就诚实说明。' });
+            this.options.trace?.append('tool_rounds_capped', { runId: input.runId, turnIndex, turns }, this.clock());
+          }
+        }
         if (terminateRequested || decision?.action === 'end') {
           stopReason = 'run_complete';
           break;
