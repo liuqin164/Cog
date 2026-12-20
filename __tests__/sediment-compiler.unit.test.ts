@@ -316,6 +316,66 @@ describe('SedimentCompiler', () => {
     expect(node.anchors.map((anchor) => anchor.eventId)).toEqual(expect.arrayContaining([timeFix.eventId, placeFix.eventId]));
     db.close();
   });
+  it('chains corrections whose introduced value carries a trailing predicate', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const original = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划由周予安负责' } });
+    await c.run({ projectId: 'p1', eventIds: [original.eventId], now: 1 });
+    const firstFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，云栖计划的负责人不是周予安，是苏晚晴负责' } });
+    await c.run({ projectId: 'p1', eventIds: [firstFix.eventId], now: 2 });
+    const secondFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 3, payload: { text: '不对，云栖计划的负责人不是苏晚晴，是林知远' } });
+    await c.run({ projectId: 'p1', eventIds: [secondFix.eventId], now: 3 });
+    const node = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')!;
+    expect(node.text).toBe('不对，云栖计划的负责人不是苏晚晴，是林知远');
+    expect(node.text).not.toContain('苏晚晴负责');
+    expect(node.anchors.map((anchor) => anchor.eventId)).toEqual(expect.arrayContaining([firstFix.eventId, secondFix.eventId]));
+    db.close();
+  });
+  it('keeps budget and cost corrections apart when their values line up', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const budgetFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '不对，云栖计划的预算不是二十万，是三十万' } });
+    await c.run({ projectId: 'p1', eventIds: [budgetFix.eventId], now: 1 });
+    const costFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，云栖计划的成本不是三十万，是四十万' } });
+    await c.run({ projectId: 'p1', eventIds: [costFix.eventId], now: 2 });
+    const node = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')!;
+    expect(node.text).toContain('不是二十万，是三十万');
+    expect(node.text).toContain('不是三十万，是四十万');
+    expect(node.anchors.map((anchor) => anchor.eventId)).toEqual(expect.arrayContaining([budgetFix.eventId, costFix.eventId]));
+    db.close();
+  });
+  it('keeps corrections for entities whose subject has no 的', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const yunqiFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '不对，云栖计划负责人不是周予安，是苏晚晴' } });
+    const qingheFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，青禾计划负责人不是苏晚晴，是林知远' } });
+    await c.run({ projectId: 'p1', eventIds: [yunqiFix.eventId, qingheFix.eventId], now: 2 });
+    const node = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')!;
+    expect(node.text).toContain('云栖计划负责人不是周予安，是苏晚晴');
+    expect(node.text).toContain('青禾计划负责人不是苏晚晴，是林知远');
+    expect(node.anchors.map((anchor) => anchor.eventId)).toEqual(expect.arrayContaining([yunqiFix.eventId, qingheFix.eventId]));
+    db.close();
+  });
+  it('keeps owner and place corrections apart', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const ownerFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '不对，分享会的负责人不是周予安，是苏晚晴' } });
+    const placeFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，分享会的地点不是拱墅区，是西湖区' } });
+    await c.run({ projectId: 'p1', eventIds: [ownerFix.eventId, placeFix.eventId], now: 2 });
+    const node = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')!;
+    expect(node.text).toContain('苏晚晴');
+    expect(node.text).toContain('西湖区');
+    expect(node.anchors.map((anchor) => anchor.eventId)).toEqual(expect.arrayContaining([ownerFix.eventId, placeFix.eventId]));
+    db.close();
+  });
   it('merges restated sentences once across incremental recompiles', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);

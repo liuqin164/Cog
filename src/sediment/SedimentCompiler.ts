@@ -84,7 +84,19 @@ export class SedimentCompiler {
     const correctionSourceEvents = correction
       ? [...new Map([...historyEvents.filter((e) => e.role === 'user' && isCorrection(textOf(e))), ...correctionEvents].map((e) => [e.eventId, e])).values()]
       : [];
-    const normalizeValue = (value: string) => value.replace(/[\s，,。！？；;、]/gu, '').replace(/(?:元|块)$/u, '');
+    const normalizeValue = (value: string) => value
+      .replace(/[\s，,。！？；;、]/gu, '')
+      .replace(/(?:在)?(?:负责|工作|任职|左右|上下|附近|多|等)+$/u, '')
+      .replace(/(?:元|块)$/u, '');
+    const attributeGroups: Record<string, string> = { 预算: '预算', 金额: '预算', 地点: '地点', 地址: '地点', 场地: '地点', 位置: '地点', 日期: '日期', 时间: '日期' };
+    const attributeOf = (text: string) => {
+      const clause = text.split(/[，,。！？；;\n]/u).find((part) => part.includes('不是')) ?? '';
+      const before = clause.slice(0, clause.indexOf('不是'));
+      const match = before.match(/.*(负责人|联系人|预算|费用|金额|价格|成本|押金|地点|地址|场地|位置|日期|时间|人数|电话)/u);
+      const name = match?.[1] ?? '';
+      const at = match ? match[0].length - name.length : 0;
+      return { attribute: attributeGroups[name] ?? name, subject: at > 0 ? before.slice(0, at).replace(/的$/u, '').trim() : '' };
+    };
     const correctionMatchers = [...correctionSourceEvents]
       .sort((a, b) => a.occurredAt - b.occurredAt || (a.globalSeq ?? 0) - (b.globalSeq ?? 0))
       .map((e) => {
@@ -103,8 +115,7 @@ export class SedimentCompiler {
           const core = value.replace(/(?:公司|工作室|书店|茶馆|店|馆)$/u, '').trim();
           if (core.length >= 2) introduced.add(normalizeValue(core));
         }
-        const subject = t.match(/([^，,。！？；;、\s]{1,16})的[^，,。！？；;、\s]{0,8}不是/u)?.[1] ?? '';
-        return { eventId: e.eventId, text: t, grams: gramsOf(t), tokens, oldValues: new Set([...tokens].map(normalizeValue)), introduced, subject };
+        return { eventId: e.eventId, text: t, grams: gramsOf(t), tokens, oldValues: new Set([...tokens].map(normalizeValue)), introduced, ...attributeOf(t) };
       });
     const matchesCorrection = (matcher: { grams: Set<string>; tokens: Set<string> }, text: string) => {
       const grams = gramsOf(text);
@@ -120,7 +131,8 @@ export class SedimentCompiler {
     const correctsEvent = (text: string) => correctionMatchers.some((matcher) => matchesCorrection(matcher, text));
     const supersededCorrections = new Set(correctionMatchers.flatMap((matcher, index) =>
       correctionMatchers.slice(index + 1).some((later) =>
-        (!matcher.subject || !later.subject || matcher.subject === later.subject) &&
+        !!matcher.subject && matcher.subject === later.subject &&
+        !!matcher.attribute && matcher.attribute === later.attribute &&
         [...later.oldValues].some((value) => matcher.introduced.has(value))) ? [matcher.eventId] : []));
     const keepCorrectionEvent = (event: MemoryEvent) => !supersededCorrections.has(event.eventId);
     const batchKeptEvents = correction ? events.filter((e) => (e.role === 'user' && isCorrection(textOf(e)) && keepCorrectionEvent(e)) || !correctsEvent(textOf(e))) : events;
