@@ -72,6 +72,8 @@ describe('the approved concept values are the shell values', () => {
     expect(observatory).not.toContain('class="tabbar"');
     expect(observatory).toContain('id="nav-toggle"');
     expect(observatory).toContain('.side.open');
+    expect(observatory).toContain('.side-backdrop { display: none; }');
+    expect(observatory).toContain('.side-backdrop:not([hidden]) { display: block; }');
     for (const group of ['chat', 'memory', 'settings']) {
       expect(observatory).toContain(`<!--ui:tabs:${group}-->`);
     }
