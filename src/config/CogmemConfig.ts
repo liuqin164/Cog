@@ -98,6 +98,7 @@ export function loadCogmemConfig(options: LoadCogmemConfigOptions = {}): LoadedC
   const embedding = section(root, 'embedding');
   const memoryModel = section(root, 'memory_model');
   const reasoningModel = section(root, 'reasoning_model');
+  const dream = section(root, 'dream');
   const governance = section(root, 'governance');
   const episodeBoundary = section(root, 'episode_boundary');
   const shared = section(root, 'shared');
@@ -119,6 +120,8 @@ export function loadCogmemConfig(options: LoadCogmemConfigOptions = {}): LoadedC
   optionsOut.dbPath = resolvePath(interpolate(dbPath, env, diagnostics), homeDir, env);
   optionsOut.sharedEnabled = booleanValue(shared.enabled) === true;
   if (numberValue(shared.recall_limit) !== undefined) optionsOut.sharedRecallLimit = numberValue(shared.recall_limit);
+  const sedimentDistillation = booleanValue(dream.sediment_distillation);
+  if (sedimentDistillation !== undefined) optionsOut.sedimentDistillation = sedimentDistillation;
 
   const coreVectorDimension = core.vector_dimension;
   const embeddingVectorDimension = embedding.vector_dimension;

@@ -794,6 +794,7 @@ describe('SedimentCompiler distillation', () => {
     const event = append(es, '云栖计划由苏晚晴负责推进', 1);
     const prompts: string[] = [];
     const c = new SedimentCompiler(es, ss, {
+      distillationEnabled: true,
       generateText: () => async (_system, user) => {
         prompts.push(user);
         return entriesJson([{ kind: 'conclusion', text: '云栖计划由苏晚晴负责', quote: '云栖计划由苏晚晴负责推进', anchors: [event.eventId] }]);
@@ -816,6 +817,7 @@ describe('SedimentCompiler distillation', () => {
     const first = append(es, '云栖计划由苏晚晴负责推进', 1);
     const second = append(es, '青禾项目周五演示收银流程', 2);
     const c = new SedimentCompiler(es, ss, {
+      distillationEnabled: true,
       generateText: () => async () => entriesJson([
         { kind: 'conclusion', text: '云栖计划负责人是苏晚晴', quote: '云栖计划由苏晚晴负责推进', anchors: [first.eventId] },
         { kind: 'conclusion', text: '无锚点结论', quote: '云栖计划', anchors: [] },
@@ -847,6 +849,7 @@ describe('SedimentCompiler distillation', () => {
     const ss = new SedimentStore(db);
     const event = append(es, '云栖计划由苏晚晴负责推进', 1);
     const c = new SedimentCompiler(es, ss, {
+      distillationEnabled: true,
       generateText: () => async () => entriesJson([{ kind: 'conclusion', text: '无锚点结论', quote: '云栖计划', anchors: [] }]),
     });
     const res = await c.run({ projectId: 'p1', eventIds: [event.eventId] });
@@ -864,6 +867,7 @@ describe('SedimentCompiler distillation', () => {
     const ss = new SedimentStore(db);
     const event = append(es, '云栖计划由苏晚晴负责推进', 1);
     const c = new SedimentCompiler(es, ss, {
+      distillationEnabled: true,
       generateText: () => async () => entriesJson([
         { kind: 'conclusion', text: '短引文结论', quote: '计划', anchors: [event.eventId] },
         { kind: 'conclusion', text: '云栖计划负责人是苏晚晴', quote: '云栖计划由苏晚晴负责推进', anchors: [event.eventId] },
@@ -885,6 +889,7 @@ describe('SedimentCompiler distillation', () => {
     const events = Array.from({ length: DISTILL_TEST_BATCH + 1 }, (_, index) => append(es, text, index + 1));
     let calls = 0;
     const c = new SedimentCompiler(es, ss, {
+      distillationEnabled: true,
       generateText: () => async () => {
         calls += 1;
         if (calls === 1) throw new Error('batch failed');
@@ -909,6 +914,7 @@ describe('SedimentCompiler distillation', () => {
     for (let index = 0; index < total; index += 1) append(es, text, index + 1);
     let calls = 0;
     const c = new SedimentCompiler(es, ss, {
+      distillationEnabled: true,
       generateText: () => async () => {
         calls += 1;
         return entriesJson([]);
@@ -931,6 +937,7 @@ describe('SedimentCompiler distillation', () => {
     try {
       let calls = 0;
       const c = new SedimentCompiler(es, ss, {
+        distillationEnabled: true,
         generateText: () => async () => {
           calls += 1;
           setSystemTime(new Date(Date.now() + 11 * 60 * 1000));
@@ -957,6 +964,7 @@ describe('SedimentCompiler distillation', () => {
     try {
       let calls = 0;
       const c = new SedimentCompiler(es, ss, {
+        distillationEnabled: true,
         generateText: () => async () => {
           calls += 1;
           setSystemTime(new Date(Date.now() + 11 * 60 * 1000));
@@ -982,6 +990,7 @@ describe('SedimentCompiler distillation', () => {
       const ss = new SedimentStore(db);
       const event = append(es, '云栖计划由苏晚晴负责推进', 1);
       const compiler = new SedimentCompiler(es, ss, {
+        distillationEnabled: true,
         generateText: () => async () => {
           if (reply === undefined) throw new Error('model down');
           return reply;
@@ -1002,7 +1011,7 @@ describe('SedimentCompiler distillation', () => {
       override isRuleOnly(): boolean { return false; }
       override getTextGenerator(): TextGenerateFn { return async () => 'not json'; }
     }
-    const kernel = createMemoryKernel({ dbPath: join(makeTempDir('cogmem-sediment-distill-'), 'brain.db'), modelRegistry: new BadModelRegistry() });
+    const kernel = createMemoryKernel({ dbPath: join(makeTempDir('cogmem-sediment-distill-'), 'brain.db'), modelRegistry: new BadModelRegistry(), sedimentDistillation: true });
     try {
       const event = kernel.eventStore.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划由苏晚晴负责推进' } });
       const result = await kernel.runDreamCurator({ projectId: 'p1', eventIds: [event.eventId], now: 2 });
@@ -1015,6 +1024,49 @@ describe('SedimentCompiler distillation', () => {
     }
   });
 
+  it('keeps the rule path by default and distills only when enabled', async () => {
+    let reply = '';
+    class CountingModelRegistry extends ModelRegistry {
+      calls = 0;
+      constructor() { super(ModelRegistry.defaultConfig()); }
+      override isRuleOnly(): boolean { return false; }
+      override getTextGenerator(): TextGenerateFn {
+        return async () => {
+          this.calls += 1;
+          return reply;
+        };
+      }
+    }
+    const dir = makeTempDir('cogmem-sediment-switch-');
+    const registry = new CountingModelRegistry();
+    const text = '云栖计划由苏晚晴负责推进';
+    const ruleKernel = createMemoryKernel({ dbPath: join(dir, 'rules.db'), modelRegistry: registry });
+    try {
+      const event = ruleKernel.eventStore.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text } });
+      reply = entriesJson([{ kind: 'conclusion', text: '云栖计划由苏晚晴负责', quote: text, anchors: [event.eventId] }]);
+      const rules = await ruleKernel.sedimentCompiler.run({ projectId: 'p1', eventIds: [event.eventId], now: 2 });
+      expect(registry.calls).toBe(0);
+      expect(rules).toMatchObject({ mode: 'rules', distilled: 0 });
+      expect(ruleKernel.sedimentStore.listByScope('node', 'p1')[0].text).toContain(text);
+      const forced = await ruleKernel.sedimentCompiler.run({ projectId: 'p1', eventIds: [event.eventId], now: 3, mode: 'model' });
+      expect(registry.calls).toBe(1);
+      expect(forced).toMatchObject({ mode: 'model', distilled: 1 });
+    } finally {
+      ruleKernel.close();
+    }
+    const modelKernel = createMemoryKernel({ dbPath: join(dir, 'model.db'), modelRegistry: registry, sedimentDistillation: true });
+    try {
+      const event = modelKernel.eventStore.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text } });
+      reply = entriesJson([{ kind: 'conclusion', text: '云栖计划由苏晚晴负责', quote: text, anchors: [event.eventId] }]);
+      const model = await modelKernel.sedimentCompiler.run({ projectId: 'p1', eventIds: [event.eventId], now: 2 });
+      expect(registry.calls).toBe(2);
+      expect(model).toMatchObject({ mode: 'model', distilled: 1 });
+      expect(modelKernel.sedimentStore.listByScope('node', 'p1')[0].text).toBe('云栖计划由苏晚晴负责');
+    } finally {
+      modelKernel.close();
+    }
+  });
+
   it('keeps #609 merge, supersede, decay, caps, and corrected values on distilled rows', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);
@@ -1023,7 +1075,7 @@ describe('SedimentCompiler distillation', () => {
     const day = 24 * 60 * 60 * 1000;
     const now = Date.now();
     let reply = entriesJson([{ kind: 'conclusion', text: '云栖计划由周予安负责', quote: '云栖计划由周予安负责推进', anchors: [oldFact.eventId] }]);
-    const c = new SedimentCompiler(es, ss, { generateText: () => async () => reply });
+    const c = new SedimentCompiler(es, ss, { distillationEnabled: true, generateText: () => async () => reply });
     await c.run({ projectId: 'p1', eventIds: [oldFact.eventId], now });
     const oldRecord = ss.listByScope('node', 'p1', { kind: 'conclusion' })[0]!;
     const fix = append(es, '不对，云栖计划的负责人不是周予安，是苏晚晴', 2);
@@ -1069,6 +1121,7 @@ describe('SedimentCompiler distillation', () => {
     append(es, `接口密钥是 ${['sk', 'abcdefghijklmnopqrstuvwx'].join('-')}`, 3);
     const prompts: string[] = [];
     const c = new SedimentCompiler(es, ss, {
+      distillationEnabled: true,
       generateText: () => async (_system, user) => {
         prompts.push(user);
         return entriesJson([{ kind: 'conclusion', text: `我的原则是${'甲'.repeat(400)}`, quote: `我的原则是${'甲'.repeat(20)}`, anchors: [cue.eventId] }]);

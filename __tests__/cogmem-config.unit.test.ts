@@ -37,6 +37,9 @@ test('loadCogmemConfig parses TOML and resolves paths relative to the config fil
     'pii_redact_phone = false',
     'pii_redact_ssn = true',
     'encryption = false',
+    '',
+    '[dream]',
+    'sediment_distillation = true',
   ].join('\n'));
 
   const loaded = loadCogmemConfig({
@@ -48,6 +51,7 @@ test('loadCogmemConfig parses TOML and resolves paths relative to the config fil
   expect(loaded.homeDir).toBe(join(root, '.cogmem'));
   expect(loaded.options.dbPath).toBe(join(root, '.cogmem', 'memory.db'));
   expect(loaded.options.redactionPolicy).toEqual({ email: true, phone: false, ssn: true });
+  expect(loaded.options.sedimentDistillation).toBe(true);
   expect(loaded.paths.snapshotsDir).toBe(join(root, '.cogmem', 'snapshots'));
   expect(loaded.modelRegistry.getRoleConfig('memory').apiKey).toBe('test-secret');
   expect(loaded.diagnostics).toEqual([]);

@@ -852,6 +852,7 @@ async function main(): Promise<void> {
   const kernel = createMemoryKernel({
     dbPath: join(dataDir, 'brain.db'),
     projectTimeZone: 'UTC',
+    sedimentDistillation: arm === 'distill',
     ...(provider ? { embeddingProvider: provider } : {}),
     ...(distillRegistry ? { modelRegistry: distillRegistry } : {}),
   });

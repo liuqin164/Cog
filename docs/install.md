@@ -126,6 +126,20 @@ in the environment instead of the file. Valid providers are `deterministic_local
 reports `rule_only` or `unreachable` on `/health`, `cogmem doctor` reports the WARN; setting a real
 provider and restarting the resident turns the gate back to `OK`.
 
+Dream builds sediments from deterministic rules by default and makes no model calls. The #611
+distillation path is opt-in:
+
+```toml
+[dream]
+sediment_distillation = true
+```
+
+With it on, sediment compilation sends bounded event batches to the `memory_model` route and accepts
+an entry only when every anchor is in the batch and its verbatim quote matches the anchored event;
+a failed batch, an unparseable reply or the 10-minute budget falling over discards the model rows and
+falls back to the rule path for the whole compile. Leaving the key unset, or setting it to `false`,
+keeps the rule path.
+
 ### Config sources and precedence
 
 There are three source kinds: a kernel `config.toml`, the companion's `cogmem-cli.toml`, and the

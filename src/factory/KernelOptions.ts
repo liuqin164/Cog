@@ -19,6 +19,7 @@ export interface MemoryKernelOptions {
   taxonomy?: TaxonomyResolution;
   language?: string;
   phaseProjectionEnabled?: boolean;
+  sedimentDistillation?: boolean;
   dbPath?: string;
   vectorBackend?: string;
   vectorDimension?: number;

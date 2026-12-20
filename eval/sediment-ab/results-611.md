@@ -45,6 +45,7 @@
 - 蒸馏条目 87 条、拒绝 3 条（含短于 8 字符的引文）；写入 28 行（node/global/topic 通道，保留 #609 上限）。
 - 任一蒸馏批次失败/超时、总预算超过 10 分钟、或事件数超过 800（40×20）时，整次编译回退规则拼接并记录 `fallbackReason`；模型全部输出为空/不可解析时同样回退，dream 入口不抛错。
 - 模型调用前沿用事件过滤：`memoryExcluded` 与含密钥/凭证的事件不进入 prompt（单测覆盖）。
+- 生产默认关闭：dream 编译默认走 #611 前的规则路径，不调用模型；在内核配置写 `[dream] sediment_distillation = true` 才启用蒸馏。复跑本页 A/B 时，`--arm distill` 以内核选项启用蒸馏并显式传 `mode: 'model'`，`--arm rules` 仍强制规则臂。
 
 ## 残余
 

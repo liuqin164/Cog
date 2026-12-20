@@ -2,6 +2,13 @@
 
 ## 5.0.0 (unreleased)
 
+- **Dream sediment distillation is opt-in (#611).** The anchored model distillation added in #611
+  stays in the tree but is off by default: dream compilation uses the deterministic rule path and
+  makes no model calls. `[dream] sediment_distillation = true` in the kernel config enables the
+  distillation path with its anchor and quote gates, budget and rule fallback; `eval/sediment-ab`
+  still runs each arm. User-visible effect, in one line: sediments are rule-built unless the
+  operator opts in.
+
 - **Owner-facing commitments and goals grew an explicit control surface.** Open commitments now
   surface in the prompt only while relevant, owners can reschedule, correct, hold, cancel and close
   them in natural language, receipts quote the owner's words, recurring items roll to the next

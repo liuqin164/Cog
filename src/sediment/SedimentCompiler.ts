@@ -27,6 +27,7 @@ export interface SedimentCompileResult {
 }
 
 export interface SedimentCompilerDeps {
+  distillationEnabled?: boolean;
   generateText?: () => TextGenerateFn | undefined;
 }
 
@@ -236,7 +237,9 @@ export class SedimentCompiler {
       return { projectId, processedEvents: 0, created, superseded, dirtyMarked, mode: 'rules', distilled: 0, rejected: 0 };
     }
     const textOf = (e: MemoryEvent) => redactSecretText(eventTextForMemory(e)).text.trim();
-    const generate = input.mode === 'rules' ? undefined : this.deps.generateText?.();
+    const generate = input.mode === 'rules' || (!this.deps.distillationEnabled && input.mode !== 'model')
+      ? undefined
+      : this.deps.generateText?.();
     let distillation: { entries: DistilledEntry[]; rejected: number; failures: number } | undefined;
     let rejected = 0;
     let fallbackReason: string | undefined = undefined;

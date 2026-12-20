@@ -583,6 +583,7 @@ export abstract class KernelServices {
     this.summaryStore = new SummaryStore(db);
     this.sedimentStore = new SedimentStore(db);
     this.sedimentCompiler = new SedimentCompiler(this.eventStore, this.sedimentStore, {
+      distillationEnabled: options.sedimentDistillation === true,
       generateText: () => this.modelRegistry.isRuleOnly('memory') ? undefined : this.modelRegistry.getTextGenerator('memory'),
     });
     this.eventEmbeddingStore = new EventEmbeddingStore(db, options.semanticRelativeThreshold);
