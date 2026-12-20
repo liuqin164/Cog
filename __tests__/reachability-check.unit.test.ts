@@ -70,6 +70,7 @@ test('the binary entry set is explicit rather than every file under src/bin', ()
     'src/bin/memory.ts',
     'src/bin/normalize-transcript.ts',
     'src/bin/observatory.ts',
+    'src/bin/pair.ts',
     'src/bin/prospective.ts',
     'src/bin/repair.ts',
     'src/bin/snapshot.ts',
