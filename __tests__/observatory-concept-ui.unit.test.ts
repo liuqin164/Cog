@@ -69,10 +69,11 @@ describe('the approved concept values are the shell values', () => {
     expect(observatory).toContain('grid-template-columns: 268px minmax(0, 1fr) 330px');
     expect(observatory).toContain('@media (max-width: 1180px)');
     expect(observatory).toContain('@media (max-width: 760px)');
-    expect(observatory).toContain('class="tabbar"');
+    expect(observatory).not.toContain('class="tabbar"');
+    expect(observatory).toContain('id="nav-toggle"');
+    expect(observatory).toContain('.side.open');
     for (const group of ['chat', 'memory', 'settings']) {
       expect(observatory).toContain(`<!--ui:tabs:${group}-->`);
-      expect(observatory).toContain(`<!--ui:tabbar:${group}-->`);
     }
     expect(observatory).toContain('>记忆</span>');
     expect(observatory).toContain('>设置</span>');
@@ -153,7 +154,7 @@ describe('observatory deep views carry three-language chrome', () => {
   });
   test('static aria labels are driven by the three-language dictionary', () => {
     expect(observatory).not.toMatch(/aria-label="[^"]*[\u4e00-\u9fff]/u);
-    for (const key of ['navMain', 'navDiagnostics', 'openInspector', 'mapAria', 'navMobile', 'inspectorAria', 'closeInspector', 'openFullMap']) {
+    for (const key of ['navMain', 'navDiagnostics', 'openInspector', 'mapAria', 'openNav', 'closeNav', 'inspectorAria', 'closeInspector', 'openFullMap']) {
       expect(observatory).toContain(`data-i18n-aria="${key}"`);
       expect(observatoryApp).toContain(`${key}:`);
     }

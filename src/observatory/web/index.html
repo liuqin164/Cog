@@ -182,7 +182,7 @@ td, th, .num { font-variant-numeric: tabular-nums; }
 .topbar .spacer { flex: 1; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--panel); border: 1px solid var(--line-soft); color: var(--ink-2); border-radius: 9px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .icon-btn:hover { color: var(--ink); border-color: var(--line); }
-.only-mobile { display: none; }
+.only-mobile, .nav-toggle, .side-close { display: none; }
 .view { display: none; flex: 1; min-height: 0; flex-direction: column; }
 .view.on { display: flex; }
 
@@ -340,9 +340,6 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
 .role-tag i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 20px); background: var(--panel-2); color: var(--ink); border: 1px solid var(--gold); padding: 11px 20px; border-radius: 999px; font-size: 14px; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 60; max-width: calc(100vw - 32px); text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
-.tabbar { display: none; }
-.tabbar-main, .tabbar-sub { display: flex; }
-.tabbar-sub[hidden] { display: none; }
 .insp.open { display: flex; }
 
 @media (max-width: 1180px) {
@@ -354,9 +351,16 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
 }
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); }
-  .side { display: none; }
-  .topbar { padding: 10px 14px; }
+  .side { position: fixed; top: 65px; left: 0; bottom: 0; z-index: 55; width: min(300px, 86vw); visibility: hidden; transform: translateX(-100%); transition: transform .22s ease, visibility .22s; }
+  .side.open { visibility: visible; transform: none; box-shadow: var(--shadow); }
+  .side .nav-item { min-height: 2.75rem; }
+  .books button { min-height: 2.75rem; }
+  .side-backdrop { position: fixed; inset: 65px 0 0; z-index: 54; background: rgba(4, 7, 12, .55); }
+  .topbar { padding: 10px 14px; position: relative; z-index: 56; }
   .topbar .view-note { display: none; }
+  .nav-toggle, .side-close { display: inline-flex; align-items: center; justify-content: center; }
+  .nav-toggle { width: 44px; height: 44px; padding: 0; font-size: 18px; }
+  .side-close { position: absolute; top: 14px; right: 14px; z-index: 2; width: 44px; height: 44px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); color: var(--ink-2); font-size: 18px; cursor: pointer; }
   .map-tools { padding: 10px 12px 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .map-tools::-webkit-scrollbar { display: none; }
   .map-tools ul { flex-wrap: nowrap; gap: 4px; }
@@ -368,19 +372,16 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
   .map-card p { font-size: 12px; }
   .audit { padding: 12px; }
   .round-grid, .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  .tabbar { display: flex; flex-direction: column; background: var(--bg-soft); border-top: 1px solid var(--line-soft); padding-bottom: env(safe-area-inset-bottom); }
-  .tabbar button { flex: 1; background: none; border: 0; color: var(--ink-3); font: inherit; font-size: 11.5px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0 7px; cursor: pointer; min-height: 3.2rem; }
-  .tabbar button[aria-selected="true"] { color: var(--gold); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .insp, .toast { transition: none; }
+  .side, .insp, .toast { transition: none; }
 }
 </style>
 </head>
 <body>
 <div class="app">
-  <aside class="side">
-    <div class="brand"><h1 data-i18n="brand">星海</h1><div class="sub">OBSERVATORY</div></div>
+  <aside class="side" id="sidebar">
+    <div class="brand"><h1 data-i18n="brand">星海</h1><div class="sub">OBSERVATORY</div><button class="side-close" id="side-close" type="button" aria-label="Close navigation" data-i18n-aria="closeNav">×</button></div>
     <div class="companion">
       <span class="avatar" data-companion-avatar>C</span>
       <div><b data-companion-name>Cog</b><span data-i18n="companionResident">同伴 · 常驻</span></div>
@@ -426,8 +427,10 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
       <span data-i18n="localHost">本机 · v5.0</span>
     </div>
   </aside>
+  <div class="side-backdrop" id="side-backdrop" hidden></div>
   <div class="main">
     <header class="topbar">
+      <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation" data-i18n-aria="openNav">☰</button>
       <div><div class="view-title" id="view-title">星海</div></div>
       <span class="view-note" id="view-note" data-i18n="viewNote">对话、星图、审计与灵魂，在一个外壳里切换</span>
       <div class="spacer"></div>
@@ -466,11 +469,6 @@ pre.json { margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.
     <section class="view" id="view-round" role="tabpanel" aria-labelledby="tab-round"></section>
     <section class="view" id="view-credentials" role="tabpanel" aria-labelledby="tab-credentials"></section>
     <section class="view" id="view-health" role="tabpanel" aria-labelledby="tab-health"></section>
-    <nav class="tabbar" aria-label="Mobile navigation" data-i18n-aria="navMobile">
-      <div class="tabbar-main"><!--ui:tabbar:chat--><button class="tabbar-group" data-group="memory" data-i18n="memory">记忆</button><button class="tabbar-group" data-group="settings" data-i18n="settings">设置</button></div>
-      <div class="tabbar-sub" data-group-panel="memory" hidden><!--ui:tabbar:memory--><button data-view="starmap" data-i18n="starmapTitle">星图</button><button data-view="classification" data-i18n="classification">审计</button></div>
-      <div class="tabbar-sub" data-group-panel="settings" hidden><!--ui:tabbar:settings--><button data-view="soul" data-i18n="soul">灵魂</button></div>
-    </nav>
   </div>
   <aside class="insp" id="inspector" aria-label="This-turn memory panel" data-i18n-aria="inspectorAria">
     <button class="insp-close" id="insp-close" aria-label="Close this-turn memory panel" data-i18n-aria="closeInspector">×</button>

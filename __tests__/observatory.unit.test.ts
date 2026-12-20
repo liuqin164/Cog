@@ -241,15 +241,12 @@ describe('the page is served from beside the route module', () => {
     expect(navGroups.chat).toContain('id="tab-chat"');
     expect(navGroups.memory).toContain('id="tab-starmap"');
     expect(navGroups.settings).toContain('id="tab-extra"');
-    const barGroups = Object.fromEntries([...html.matchAll(/<div class="tabbar-sub" data-group-panel="([^"]+)" hidden>([\s\S]*?)<\/div>/gu)]
-      .map((match) => [match[1], match[2]]));
-    expect(barGroups.memory).toContain('data-view="starmap"');
-    expect(barGroups.settings).toContain('data-view="extra"');
+    expect(html).toContain('id="nav-toggle"');
+    expect(html).not.toContain('class="tabbar"');
 
     const bare = createObservatoryRoutes(observatory);
     const bareHtml = await (await bare(new Request('http://127.0.0.1/observatory/'), '127.0.0.1'))!.text();
     expect(bareHtml).not.toContain('id="tab-chat"');
-    expect(bareHtml).not.toContain('data-view="chat"');
     expect(bareHtml).toContain('id="tab-starmap"');
     readDb.close();
   });
