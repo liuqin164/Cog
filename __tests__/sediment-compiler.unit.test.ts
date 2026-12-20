@@ -185,6 +185,48 @@ describe('SedimentCompiler', () => {
     }
     db.close();
   });
+  it('keeps corrections of different attributes in the active text', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const original = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划由周予安负责' } });
+    await c.run({ projectId: 'p1', eventIds: [original.eventId], now: 1 });
+    const ownerFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，云栖计划的负责人不是周予安，是苏晚晴' } });
+    await c.run({ projectId: 'p1', eventIds: [ownerFix.eventId], now: 2 });
+    const budgetFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 3, payload: { text: '不对，云栖计划的预算不是三十万，是五十万' } });
+    await c.run({ projectId: 'p1', eventIds: [budgetFix.eventId], now: 3 });
+    const node = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')!;
+    expect(node.text).toContain('苏晚晴');
+    expect(node.text).toContain('五十万');
+    expect(node.text).not.toContain('由周予安负责');
+    expect(node.anchors.map((anchor) => anchor.eventId)).toEqual(expect.arrayContaining([ownerFix.eventId, budgetFix.eventId]));
+    db.close();
+  });
+  it('keeps the newest same-attribute correction beside a different attribute', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const original = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划由周予安负责' } });
+    await c.run({ projectId: 'p1', eventIds: [original.eventId], now: 1 });
+    const oldId = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')!.sedimentId;
+    const firstFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，云栖计划的负责人不是周予安，是苏晚晴' } });
+    await c.run({ projectId: 'p1', eventIds: [firstFix.eventId], now: 2 });
+    const secondFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 3, payload: { text: '不对，云栖计划的负责人不是苏晚晴，是林知远' } });
+    await c.run({ projectId: 'p1', eventIds: [secondFix.eventId], now: 3 });
+    const budgetFix = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 4, payload: { text: '不对，云栖计划的预算不是二十万，是三十万' } });
+    await c.run({ projectId: 'p1', eventIds: [budgetFix.eventId], now: 4 });
+    const node = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')!;
+    expect(node.text).toContain('林知远');
+    expect(node.text).toContain('三十万');
+    expect(node.text.split('不对，云栖计划的负责人不是周予安，是苏晚晴').length - 1).toBe(0);
+    const chain = ss.supersedeChain(oldId);
+    expect(chain.map((record) => record.status)).toEqual(['superseded', 'superseded', 'superseded', 'active']);
+    expect(chain.at(-1)?.sedimentId).toBe(node.sedimentId);
+    for (const record of chain) for (const anchor of record.anchors) expect(es.getEvent(anchor.eventId)).not.toBeNull();
+    db.close();
+  });
   it('merges restated sentences once across incremental recompiles', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);
