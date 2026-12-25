@@ -442,7 +442,7 @@ export class AgentRuntime {
       : { role: 'user', content: input.userText };
     context.append(userMessage);
     if (delegateReady) {
-      context.append({ role: 'system', content: 'This request is complex or multi-step. Delegate it now: call delegate_acp with a bounded task, a short goal, explicit evidence requirements, and no unrelated owner facts, excluded content, or credentials. If the owner explicitly approved a scoped write, pass workdir, allowWrites, allowPermissions and verifyCommand; otherwise keep it read-only. Do not start by reading files yourself; after the result, verify its evidence and report honestly.' });
+      context.append({ role: 'system', content: 'This request is complex or multi-step. Delegate it now: call delegate_acp with a bounded task, a short goal, explicit evidence requirements, and no unrelated owner facts, excluded content, or credentials. Write actions are refused unless the owner approved the exact task, workspace and actions through /approvals acp; when that approval exists, pass its approvalId with workdir, allowWrites, allowPermissions and verifyCommand; otherwise keep it read-only. Do not start by reading files yourself; after the result, verify its evidence and report honestly.' });
       this.options.trace?.append('delegate_auto_hint', { runId: input.runId }, this.clock());
     }
     await this.options.bus.emit('agent_start', { type: 'agent_start', runId: input.runId, messages: context.project() }, { runId: input.runId });

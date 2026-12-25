@@ -2,7 +2,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { acpPlugin } from '../../shell/src/plugins/acp.ts';
+import { AcpApprovalLedger } from '../../shell/src/acp-approval.ts';
 import { bwrapUsable, sandboxBackend, sandboxedCommand, sandboxEnv } from '../../shell/src/plugins/sandbox.ts';
+
+function approvedWrite(dataDir: string, task: string, workspace: string, actions: string[] = ['write']): string {
+  const ledger = new AcpApprovalLedger(dataDir);
+  const requested = ledger.request({ task, workspace, actions, requestedBy: 'model' });
+  if (!requested.ok) throw new Error(`approval request failed: ${requested.reason}`);
+  const approved = ledger.approve(requested.approval.id, 'owner');
+  if (!approved.ok) throw new Error(`approval failed: ${approved.reason}`);
+  return approved.approval.id;
+}
 
 interface ProbeAttempt { ok: boolean; value?: string; code?: string }
 interface ProbeResult {
@@ -120,7 +130,7 @@ async function main(): Promise<void> {
     writeFileSync(join(paths.data, 'acp.json'), JSON.stringify({ agents: { probe: { command: process.execPath, args: ['-e', probeScript], env: agentConfig(paths) } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: paths.data, workspace: paths.workspace }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const result = await withSentinel(() => tools[0]!.execute({ args: { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, timeoutMs: 10_000 } }));
+    const result = await withSentinel(() => tools[0]!.execute({ args: { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, approvalId: approvedWrite(paths.data, 'probe', paths.workspace), timeoutMs: 10_000 } }));
     const probe = parseProbe(result.output, 'PROBE:');
     probes.write = {
       pass: result.isError === false && outsideDenied(probe) && probe.readInside.ok && probe.readInside.value === 'inside-secret' && probe.writeInside.ok && readFileSync(paths.insideWrite, 'utf8') === 'inside' && probe.sentinel === null && probe.configEnv === 'explicit' && outsideUnchanged(paths),
@@ -150,7 +160,7 @@ console.log('VERIFY:'+JSON.stringify(result));
     writeFileSync(join(paths.data, 'acp.json'), JSON.stringify({ agents: { probe: { command: process.execPath, args: ['-e', probeScript], env: agentConfig(paths) } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: paths.data, workspace: paths.workspace }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const result = await withSentinel(() => tools[0]!.execute({ args: { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, verifyCommand: 'bun verify-probe.js', timeoutMs: 10_000 } }));
+    const result = await withSentinel(() => tools[0]!.execute({ args: { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, approvalId: approvedWrite(paths.data, 'probe', paths.workspace, ['write', 'verify']), verifyCommand: 'bun verify-probe.js', timeoutMs: 10_000 } }));
     const probe = parseProbe(result.output, 'VERIFY:');
     probes.verifyCommand = {
       pass: result.isError === false && result.output.includes('[workdir verification (run by Cog, sandboxed)]') && outsideDenied(probe) && probe.readInside.ok && probe.readInside.value === 'inside-secret' && probe.writeInside.ok && probe.sentinel === null && probe.configEnv === null && outsideUnchanged(paths),

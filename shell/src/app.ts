@@ -41,6 +41,7 @@ import { terminalPlugin, TerminalChannel, type ShellControl } from './channels/t
 import { webChannelPlugin } from './channels/web.ts';
 import { browserPlugin, readBrowserConfig, writeBrowserConfig, BROWSER_BACKENDS } from './plugins/browser.ts';
 import { acpPlugin, readAcpConfig } from './plugins/acp.ts';
+import { AcpApprovalLedger } from './acp-approval.ts';
 import { telegramChannelPlugin } from './channels/telegram.ts';
 import { ChannelRegistry } from './channels/registry.ts';
 import { isOfficialPluginSpec } from './plugins/registry.ts';
@@ -105,7 +106,7 @@ export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[
     { plugin: soulEditPlugin() },
     { plugin: selfInstallPlugin(config.selfInstall) },
     ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? ''), now: (config as { now?: () => number }).now ?? (() => Date.now()) }) }]),
-    ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? ''), workspace: config.workspace, kernel: config.builtin.kernel, projectId: config.builtin.projectId }) }]),
+    ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? ''), workspace: config.workspace, kernel: config.builtin.kernel, projectId: config.builtin.projectId, now: config.now }) }]),
   ];
 }
 class ShellModelRegistry extends ModelRegistry {
@@ -145,6 +146,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   readonly proposalsHandlers: ProposalsHandlers;
   readonly pluginsAdmin: PluginsAdmin;
   readonly pluginProposals: PluginProposals;
+  readonly acpApprovals: AcpApprovalLedger;
   readonly upgradeAdmin: UpgradeAdmin;
   readonly statusFace: StatusFace;
   readonly selfCare: SelfCare;
@@ -368,6 +370,7 @@ export class CompanionShell implements ShellControl, AttachShell {
       serviceExists: (name) => this.host.hasService(name) || [...this.host.plugins.values()].some((record) => record.provided.includes(name)),
       onChange: (proposal) => void this.host.bus.emit('companion_command_proposal', { proposal }),
     });
+    this.acpApprovals = new AcpApprovalLedger(this.config.dataDir, this.now);
     this.upgradeAdmin = new UpgradeAdmin(this);
     this.selfCare = new SelfCare(this);
     this.emotion = new EmotionStore(this.config.dataDir);
@@ -1751,6 +1754,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     contextStatus: () => this.contextLanes.contextStatus(),
     approvalMode: () => this.approvalMode(),
     setApprovalMode: (mode: ApprovalMode) => this.setApprovalMode(mode),
+    acpApprovalCommand: (action, id) => this.acpApprovalCommand(action, id),
     whyReport: () => this.whyReport(),
     capturePaused: () => this.capturePaused,
     setCapturePaused: (paused: boolean) => {
@@ -1787,6 +1791,25 @@ export class CompanionShell implements ShellControl, AttachShell {
   };
   approvalMode(): ApprovalMode {
     return this.config.approvalMode;
+  }
+  private acpApprovalCommand(action: 'list' | 'approve' | 'deny', id?: string): CommandReply {
+    if (action === 'list') {
+      const { approvals, decisions } = this.acpApprovals.list();
+      const lines = ['ACP 委托审批账本：'];
+      if (approvals.length === 0) lines.push('没有审批记录。');
+      for (const entry of approvals.slice(-10)) lines.push(`${entry.id} · ${entry.status} · 动作 ${entry.actions.join(',')} · 工作区 ${entry.workspace} · 任务 ${entry.taskPreview} · 到期 ${new Date(entry.expiresAt).toISOString()}${entry.approvedBy ? ` · 批准人 ${entry.approvedBy}` : ''}${entry.deniedBy ? ` · 拒绝人 ${entry.deniedBy}` : ''}`);
+      for (const entry of decisions.slice(-10)) lines.push(`决定 ${entry.decision} · ${entry.who} · ${new Date(entry.at).toISOString()} · ${entry.workspace} · 动作 ${entry.actions.join(',') || '无'} · 任务 ${entry.taskPreview}${entry.reason ? ` · ${entry.reason}` : ''}`);
+      return { text: lines.join('\n'), receipt: true, data: { approvals, decisions } };
+    }
+    const result = action === 'approve' ? this.acpApprovals.approve(id ?? '', 'owner') : this.acpApprovals.deny(id ?? '', 'owner');
+    if (!result.ok) return { text: `未${action === 'approve' ? '批准' : '拒绝'} ${id ?? ''}：${result.reason}`, receipt: true };
+    return {
+      text: action === 'approve'
+        ? `已批准 ACP 委托 ${result.approval.id}：动作 ${result.approval.actions.join(',')} · 工作区 ${result.approval.workspace} · 任务 ${result.approval.taskPreview}。让模型带 approvalId 重试；一次性，过期或使用后失效。`
+        : `已拒绝 ACP 委托 ${result.approval.id}。`,
+      receipt: true,
+      data: { approval: result.approval },
+    };
   }
   setApprovalMode(mode: ApprovalMode): CommandReply {
     this.config.approvalMode = mode;

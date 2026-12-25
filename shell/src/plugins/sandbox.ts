@@ -5,6 +5,7 @@ import { dlopen, FFIType, ptr, type Pointer } from 'bun:ffi';
 
 export type SandboxMode = 'ro' | 'rw';
 export type SandboxBackend = 'bwrap' | 'sandbox-exec' | 'landlock';
+export type SandboxNetwork = 'allow' | 'deny';
 export const SANDBOX_SYSTEM_DIRS = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc'];
 export const BASH_ENV_ALLOWLIST = [
   'LANG',
@@ -88,6 +89,8 @@ const LL_MAKE_FIFO = 1n << 10n;
 const LL_MAKE_SYM = 1n << 12n;
 const LL_REFER = 1n << 13n;
 const LL_TRUNCATE = 1n << 14n;
+const LL_NET_BIND_TCP = 1n << 0n;
+const LL_NET_CONNECT_TCP = 1n << 1n;
 interface Libc {
   symbols: {
     syscall: (a: number, b: number, c: number, d: number, e: number) => bigint;
@@ -157,10 +160,11 @@ function isSystemPath(path: string): boolean {
 }
 export function sandboxedCommand(
   command: string[],
-  options: { workspace: string; mode: SandboxMode; env: NodeJS.ProcessEnv; dataDir?: string; backend?: SandboxBackend | null },
+  options: { workspace: string; mode: SandboxMode; env: NodeJS.ProcessEnv; dataDir?: string; backend?: SandboxBackend | null; network?: SandboxNetwork },
 ): { cmd: string[]; env: NodeJS.ProcessEnv } {
   const backend = options.backend === undefined ? sandboxBackend() : options.backend;
   if (!backend) throw new Error('os_sandbox_unavailable: no usable OS sandbox (bwrap, sandbox-exec, or Landlock)');
+  const network = options.network ?? 'allow';
   if (!existsSync(options.workspace) || !statSync(options.workspace).isDirectory()) throw new Error(`os_sandbox_workspace_invalid: ${options.workspace}`);
   const workspace = realpathSync(options.workspace);
   if (workspace === '/') throw new Error('os_sandbox_workspace_invalid: /');
@@ -172,6 +176,7 @@ export function sandboxedCommand(
   const args = command.slice(1);
   if (backend === 'bwrap') {
     const bargs = ['--die-with-parent'];
+    if (network === 'deny') bargs.push('--unshare-net');
     for (const dir of SANDBOX_SYSTEM_DIRS) if (existsSync(dir)) bargs.push('--ro-bind', dir, dir);
     bargs.push('--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--remount-ro', '/tmp', '--tmpfs', '/var/tmp', '--remount-ro', '/var/tmp');
     const ownBin = runtimeBin();
@@ -189,28 +194,30 @@ export function sandboxedCommand(
     const readRules = readPaths.map((path) => `(subpath ${JSON.stringify(path)})`).join(' ');
     const writeRules = options.mode === 'rw' ? `(subpath ${JSON.stringify(workspace)}) (literal "/dev/null")` : '(literal "/dev/null")';
     const deny = dataInside && dataDir ? `(deny file-read* (subpath ${JSON.stringify(dataDir)}))(deny file-write* (subpath ${JSON.stringify(dataDir)}))` : '';
-    const profile = `(version 1)(deny default)(allow process*)(allow file-read* ${readRules} (literal ${JSON.stringify(executable)}))(allow file-write* ${writeRules})(allow network*)${deny}`;
+    const profile = `(version 1)(deny default)(allow process*)(allow file-read* ${readRules} (literal ${JSON.stringify(executable)}))(allow file-write* ${writeRules})${network === 'deny' ? '(deny network*)' : '(allow network*)'}${deny}`;
     return { cmd: ['/usr/bin/sandbox-exec', '-p', profile, '--', executable, ...args], env: options.env };
   }
   const wrapper = join(import.meta.dir, `sandbox${extname(import.meta.path)}`);
-  return { cmd: [process.execPath, wrapper, workspace, options.mode, executable, ...args], env: options.env };
+  return { cmd: [process.execPath, wrapper, workspace, options.mode, network, executable, ...args], env: options.env };
 }
 if (import.meta.main) {
-  const [workspaceArg, modeArg, command, ...args] = process.argv.slice(2);
+  const [workspaceArg, modeArg, networkArg, command, ...args] = process.argv.slice(2);
   const fail = (message: string): never => {
     process.stderr.write(`${message}\n`);
     process.exit(126);
   };
-  if (!workspaceArg || (modeArg !== 'ro' && modeArg !== 'rw') || !command) fail('os_sandbox_landlock_invalid_args');
+  if (!workspaceArg || (modeArg !== 'ro' && modeArg !== 'rw') || (networkArg !== 'allow' && networkArg !== 'deny') || !command) fail('os_sandbox_landlock_invalid_args');
   const abi = landlockAbi();
   if (abi < 1) fail('os_sandbox_unavailable: landlock');
+  if (networkArg === 'deny' && abi < 4) fail('os_sandbox_network_unavailable: landlock');
   const workspace = realpathSync(workspaceArg);
   process.chdir(workspace);
   const lib = libc();
   const handled = LL_EXECUTE | LL_WRITE_FILE | LL_READ_FILE | LL_READ_DIR | LL_REMOVE_DIR | LL_REMOVE_FILE | LL_MAKE_DIR | LL_MAKE_REG | LL_MAKE_SOCK | LL_MAKE_FIFO | LL_MAKE_SYM | (abi >= 2 ? LL_REFER : 0n) | (abi >= 3 ? LL_TRUNCATE : 0n);
-  const attr = new BigUint64Array(1);
+  const attr = new BigUint64Array(abi >= 4 ? 2 : 1);
   attr[0] = handled;
-  const ruleset = Number(lib.symbols.syscall(444, ptr(attr), 8, 0, 0));
+  if (abi >= 4) attr[1] = networkArg === 'deny' ? LL_NET_BIND_TCP | LL_NET_CONNECT_TCP : 0n;
+  const ruleset = Number(lib.symbols.syscall(444, ptr(attr), attr.byteLength, 0, 0));
   if (ruleset < 0) fail('os_sandbox_landlock_ruleset_failed');
   const allow = (path: string, access: bigint, required = false): void => {
     const fd = Number(lib.symbols.open(ptr(Buffer.from(`${path}\0`)), O_PATH | O_CLOEXEC, 0));

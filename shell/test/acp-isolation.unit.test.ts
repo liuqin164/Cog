@@ -3,7 +3,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acpPlugin } from '../src/plugins/acp.ts';
+import { AcpApprovalLedger } from '../src/acp-approval.ts';
 import { sandboxedCommand, sandboxEnv } from '../src/plugins/sandbox.ts';
+
+function approvedWrite(dataDir: string, task: string, workspace: string, actions: string[] = ['write']): string {
+  const ledger = new AcpApprovalLedger(dataDir);
+  const requested = ledger.request({ task, workspace, actions, requestedBy: 'model' });
+  if (!requested.ok) throw new Error(`approval request failed: ${requested.reason}`);
+  const approved = ledger.approve(requested.approval.id, 'owner');
+  if (!approved.ok) throw new Error(`approval failed: ${approved.reason}`);
+  return approved.approval.id;
+}
 
 interface ProbeAttempt { ok: boolean; value?: string; code?: string }
 interface ProbeResult {
@@ -14,6 +24,7 @@ interface ProbeResult {
   writeInside: ProbeAttempt;
   sentinel: string | null;
   configEnv: string | null;
+  network?: { ok: boolean; code?: string };
 }
 
 const probeScript = `
@@ -105,7 +116,7 @@ describe('acp OS isolation (#624)', () => {
     writeFileSync(join(paths.data, 'acp.json'), JSON.stringify({ agents: { probe: { command: process.execPath, args: ['-e', probeScript], env: agentConfig(paths) } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: paths.data, workspace: paths.workspace }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const result = await withSentinel(() => tools[0]!.execute({ args: { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, timeoutMs: 10_000 } }));
+    const result = await withSentinel(() => tools[0]!.execute({ args: { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, approvalId: approvedWrite(paths.data, 'probe', paths.workspace), timeoutMs: 10_000 } }));
     expect(result.isError).toBe(false);
     const probe = parseProbe(result.output, 'PROBE:');
     expect(probe.readOutside.ok).toBe(false);
@@ -121,10 +132,13 @@ describe('acp OS isolation (#624)', () => {
     expect(existsSync(paths.outsideDelete)).toBe(true);
   });
 
-  test('verifyCommand runs in the same OS sandbox with a minimal environment', async () => {
+  test('verifyCommand runs in the same OS sandbox with a minimal environment and no network', async () => {
     const paths = setup();
-    const verifyScript = `
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('ok') });
+    try {
+      const verifyScript = `
 const fs=require('node:fs');
+const net=require('node:net');
 const result={};
 const attempt=(name,fn)=>{try{result[name]={ok:true,value:fn()};}catch(error){result[name]={ok:false,code:error.code??String(error)};}};
 attempt('readOutside',()=>fs.readFileSync(${JSON.stringify(paths.outsideRead)},'utf8'));
@@ -132,29 +146,34 @@ attempt('writeOutside',()=>{fs.writeFileSync(${JSON.stringify(paths.outsideWrite
 attempt('deleteOutside',()=>{fs.unlinkSync(${JSON.stringify(paths.outsideDelete)});return 'deleted';});
 attempt('readInside',()=>fs.readFileSync(${JSON.stringify(paths.insideRead)},'utf8'));
 attempt('writeInside',()=>{fs.writeFileSync(${JSON.stringify(paths.insideWrite)},'inside');return 'wrote';});
+const netProbe=Promise.withResolvers();const socket=net.connect(${server.port},'127.0.0.1');socket.on('connect',()=>{socket.destroy();netProbe.resolve({ok:true});});socket.on('error',(error)=>{netProbe.resolve({ok:false,code:error.code??String(error)});});result.network=await netProbe.promise;
 result.sentinel=process.env.COGMEM_ISOLATION_SENTINEL??null;
 result.configEnv=process.env.CONFIG_ENV??null;
 console.log('VERIFY:'+JSON.stringify(result));
 `;
-    writeFileSync(join(paths.workspace, 'verify-probe.js'), verifyScript);
-    gitInit(paths.workspace);
-    writeFileSync(join(paths.data, 'acp.json'), JSON.stringify({ agents: { probe: { command: process.execPath, args: ['-e', probeScript], env: agentConfig(paths) } } }));
-    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
-    acpPlugin({ dataDir: paths.data, workspace: paths.workspace }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const result = await withSentinel(() => tools[0]!.execute({ args: { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, verifyCommand: 'bun verify-probe.js', timeoutMs: 10_000 } }));
-    expect(result.isError).toBe(false);
-    expect(result.output).toContain('[workdir verification (run by Cog, sandboxed)]');
-    const probe = parseProbe(result.output, 'VERIFY:');
-    expect(probe.readOutside.ok).toBe(false);
-    expect(probe.writeOutside.ok).toBe(false);
-    expect(probe.deleteOutside.ok).toBe(false);
-    expect(probe.readInside).toEqual({ ok: true, value: 'inside-secret' });
-    expect(probe.writeInside.ok).toBe(true);
-    expect(probe.sentinel).toBeNull();
-    expect(probe.configEnv).toBeNull();
-    expect(readFileSync(paths.outsideRead, 'utf8')).toBe('outside-secret');
-    expect(existsSync(paths.outsideWrite)).toBe(false);
-    expect(existsSync(paths.outsideDelete)).toBe(true);
+      writeFileSync(join(paths.workspace, 'verify-probe.js'), verifyScript);
+      gitInit(paths.workspace);
+      writeFileSync(join(paths.data, 'acp.json'), JSON.stringify({ agents: { probe: { command: process.execPath, args: ['-e', probeScript], env: agentConfig(paths) } } }));
+      const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+      acpPlugin({ dataDir: paths.data, workspace: paths.workspace }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+      const result = await withSentinel(() => tools[0]!.execute({ args: { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, approvalId: approvedWrite(paths.data, 'probe', paths.workspace, ['write', 'verify']), verifyCommand: 'bun verify-probe.js', timeoutMs: 10_000 } }));
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('[workdir verification (run by Cog, sandboxed)]');
+      const probe = parseProbe(result.output, 'VERIFY:');
+      expect(probe.readOutside.ok).toBe(false);
+      expect(probe.writeOutside.ok).toBe(false);
+      expect(probe.deleteOutside.ok).toBe(false);
+      expect(probe.readInside).toEqual({ ok: true, value: 'inside-secret' });
+      expect(probe.writeInside.ok).toBe(true);
+      expect(probe.network).toEqual({ ok: false, code: expect.any(String) });
+      expect(probe.sentinel).toBeNull();
+      expect(probe.configEnv).toBeNull();
+      expect(readFileSync(paths.outsideRead, 'utf8')).toBe('outside-secret');
+      expect(existsSync(paths.outsideWrite)).toBe(false);
+      expect(existsSync(paths.outsideDelete)).toBe(true);
+    } finally {
+      server.stop(true);
+    }
   });
 
   test('sandboxedCommand fails closed without a backend and refuses an unexcludable data dir', () => {
@@ -179,5 +198,7 @@ console.log('VERIFY:'+JSON.stringify(result));
     expect(ro.env).toBe(env);
     const rw = sandboxedCommand(['/bin/true'], { workspace, mode: 'rw', env, backend: 'bwrap' });
     expect(rw.cmd.join(' ')).toContain(`--bind ${workspace} ${workspace}`);
+    const denyNet = sandboxedCommand(['/bin/true'], { workspace, mode: 'ro', env, backend: 'bwrap', network: 'deny' });
+    expect(denyNet.cmd.join(' ')).toContain('--unshare-net');
   });
 });
