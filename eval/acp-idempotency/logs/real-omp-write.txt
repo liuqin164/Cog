@@ -1,0 +1,19 @@
+我修复了 `src/calc.mjs` 中的计算错误：把 `add(a, b)` 中的 `a - b` 改成了 `a + b`。
+
+验证结果：
+- 运行 `bun test/calc.test.mjs`，输出 `tests passed: 2`。
+
+[delegate_acp omp: 28203ms, stop=end_turn, verification=accepted, tokens=1115/682, cost=0.000697 USD, task=acp-task-7f6d2978192f0517]
+
+[workdir /tmp/acp-idempotency-eval-lohom9/real-omp/write-repo git status]
+M src/calc.mjs
+[workdir git diff --stat]
+src/calc.mjs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+[workdir verification (run by Cog, sandboxed)]
+command: bun test/calc.test.mjs
+exit: 0
+tests passed: 2
+
+[workdir evidence scope] only git changes inside /tmp/acp-idempotency-eval-lohom9/real-omp/write-repo are visible; the executor and verification run in an OS sandbox with workspace-only access.

@@ -1,0 +1,201 @@
+{
+  "generatedAt": "2026-12-25T16:11:45.533Z",
+  "gitHead": "80303c653aa328c605b63b3548fa6b9022839e1b",
+  "platform": "linux-arm64",
+  "probes": {
+    "concurrentSameKey": {
+      "pass": true,
+      "taskId": "acp-task-8dc2fecadcd72718",
+      "ticks": 1,
+      "tasks": 1,
+      "taskStatus": "succeeded",
+      "ledgerMode": "600",
+      "allOutputsSame": true,
+      "cachedMarker": "re visible; the executor and verification run in an OS sandbox with workspace-only access.\n\n[delegate_acp cached: eval-concurrent, task=acp-task-8dc2fecadcd72718, status=succeeded]"
+    },
+    "requestBinding": {
+      "pass": true,
+      "firstError": false,
+      "formatConflict": "delegate_acp_rejected: acp_idempotency_conflict; task=acp-task-f3bfa5ed3f44b6f5 key already bound to a different normalized request",
+      "deadlineConflict": "delegate_acp_rejected: acp_idempotency_conflict; task=acp-task-f3bfa5ed3f44b6f5 key already bound to a different normalized request",
+      "invalidDeadline": "delegate_acp_rejected: invalid_deadline_at",
+      "readTaskCount": 1,
+      "readTaskScope": {
+        "resultFormat": "focused",
+        "deadlineAt": "2026-12-30T00:00:00.000Z"
+      },
+      "approvalScope": {
+        "resultFormat": "focused",
+        "deadlineAt": "2026-12-30T00:00:00.000Z"
+      },
+      "writeChangedFormat": "delegate_acp_rejected: approval_request_mismatch",
+      "writeChangedDeadline": "delegate_acp_rejected: approval_request_mismatch",
+      "writeTicks": 1,
+      "writeApprovalStatus": "consumed"
+    },
+    "partialWriteReview": {
+      "pass": true,
+      "taskId": "acp-task-fe5744ded1711e44",
+      "taskStatus": "needs_review",
+      "partialWrite": true,
+      "ticks": 1,
+      "crashedOutput": "delegate_acp_needs_review: task=acp-task-fe5744ded1711e44 status=needs_review partialWrite=true reason=acp_exited_7: \n\n[acp task acp-task-fe5744ded1711e44 status=needs_review partialWrite=true; inspect git status/diff in /tmp/acp-idempotency-eval-lohom9/partial/work and run /approvals acp reviewed acp-task-fe5744ded1711e44; no automatic replay]",
+      "retryOutput": "delegate_acp_needs_review: task=acp-task-fe5744ded1711e44 status=needs_review partialWrite=true reason=acp_exited_7: \n\n[acp task acp-task-fe5744ded1711e44 status=needs_review partialWrite=true; inspect git status/diff in /tmp/acp-idempotency-eval-lohom9/partial/work and run /approvals acp reviewed acp-task-fe5744ded1711e44; no automatic replay]\n\n[delegate_acp cached: eval-partial, task=acp-task-fe5744ded1711e44, status=needs_review]",
+      "reviewedStatus": "reviewed",
+      "afterReviewOutput": "delegate_acp_needs_review: task=acp-task-fe5744ded1711e44 status=needs_review partialWrite=true reason=acp_exited_7: \n\n[acp task acp-task-fe5744ded1711e44 status=needs_review partialWrite=true; inspect git status/diff in /tmp/acp-idempotency-eval-lohom9/partial/work and run /approvals acp reviewed acp-task-fe5744ded1711e44; no automatic replay]\n\n[delegate_acp cached: eval-partial, task=acp-task-fe",
+      "presented": "acp-task-fe5744ded1711e44 · needs_review · partialWrite=true · acp_exited_7:  · 动作 write · 工作区 /tmp/acp-idempotency-eval-lohom9/partial/work · 任务 append tick · key eval-partial · 人工核对：/approvals acp reviewed acp-task-fe5744ded1711e44"
+    },
+    "orphanCleanupNormalEnd": {
+      "pass": true,
+      "resultError": false,
+      "pids": [
+        523294,
+        523301
+      ],
+      "liveness": {
+        "523294": false,
+        "523301": false
+      },
+      "psAfter": "PID    PPID    PGID STAT CMD",
+      "ticks": 1,
+      "output": "done with child\n\n[delegate_acp fake: 252ms, stop=end_turn, verification=accepted, task=acp-task-168ea5e2251e91d4]\n\n[workdir /tmp/acp-idempotency-eval-lohom9/orphans/work git status]\nM log.txt\n?? pids.txt\n[workdir git diff --stat]\nlog.txt | 1 +\n 1 file changed, 1 insertion(+)\n\n[workdir evidence scope] only git changes inside /tmp/acp-idempotency-eval-lohom9/orphans/work are visible; the executor an"
+    },
+    "restartNoReplayAndOrphans": {
+      "pass": true,
+      "hostPid": 523309,
+      "pids": [
+        523330,
+        523337
+      ],
+      "liveness": {
+        "523330": false,
+        "523337": false
+      },
+      "runningBeforeKill": "running",
+      "beforePs": "PID    PPID    PGID STAT CMD\n 523330  523323  523323 SNl  /home/liuqin164/.bun/bin/bun -e const fs=require('node:fs');const {spawn}=require('node:child_process');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'tick\\n');const child=spawn('sleep',['30'],{stdio:'ignore'});fs.writeFileSync(process.env.PIDS,process.pid+' '+child.pid+'\\n');}});\n 523337  523330  523323 SN   sleep 30",
+      "afterPs": "PID    PPID    PGID STAT CMD",
+      "reconciled": {
+        "id": "acp-task-f2de3de3a1a1d75a",
+        "status": "needs_review",
+        "reason": "host_restarted_mid_task",
+        "partialWrite": true,
+        "runtimeExists": false
+      },
+      "retryOutput": "delegate_acp_needs_review: task=acp-task-f2de3de3a1a1d75a status=needs_review reason=host_restarted_mid_task partialWrite=true workspace=/tmp/acp-idempotency-eval-lohom9/restart/work; inspect the workspace (git status/diff) and mark reviewed with /approvals acp reviewed acp-task-f2de3de3a1a1d75a; no automatic replay.",
+      "reviewedStatus": "reviewed",
+      "afterReviewOutput": "delegate_acp_task_reviewed: task=acp-task-f2de3de3a1a1d75a status=reviewed reason=host_restarted_mid_task partialWrite=true workspace=/tmp/acp-idempotency-eval-lohom9/restart/work; human review recorded; use a new idempotencyKey to submit a new request.",
+      "ticks": 1,
+      "logs": [
+        "BEFORE KILL ps:",
+        "PID    PPID    PGID STAT CMD\n 523330  523323  523323 SNl  /home/liuqin164/.bun/bin/bun -e const fs=require('node:fs');const {spawn}=require('node:child_process');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'tick\\n');const child=spawn('sleep',['30'],{stdio:'ignore'});fs.writeFileSync(process.env.PIDS,process.pid+' '+child.pid+'\\n');}});\n 523337  523330  523323 SN   sleep 30",
+        "ledger status: running",
+        "",
+        "AFTER SIGKILL ps:",
+        "PID    PPID    PGID STAT CMD",
+        "",
+        "RETRY after restart:",
+        "delegate_acp_needs_review: task=acp-task-f2de3de3a1a1d75a status=needs_review reason=host_restarted_mid_task partialWrite=true workspace=/tmp/acp-idempotency-eval-lohom9/restart/work; inspect the workspace (git status/diff) and mark reviewed with /approvals acp reviewed acp-task-f2de3de3a1a1d75a; no automatic replay.",
+        "",
+        "REVIEWED status:",
+        "reviewed",
+        "",
+        "RETRY after review:",
+        "delegate_acp_task_reviewed: task=acp-task-f2de3de3a1a1d75a status=reviewed reason=host_restarted_mid_task partialWrite=true workspace=/tmp/acp-idempotency-eval-lohom9/restart/work; human review recorded; use a new idempotencyKey to submit a new request.",
+        ""
+      ]
+    },
+    "landlockBeyondTcp": {
+      "pass": true,
+      "resultError": false,
+      "probe": {
+        "tcp": {
+          "ok": false,
+          "code": "ECONNREFUSED"
+        },
+        "udp": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "raw": {
+          "ok": false
+        },
+        "packet": {
+          "ok": false
+        },
+        "netlink": {
+          "ok": false
+        },
+        "inet6": {
+          "ok": false
+        },
+        "unix": {
+          "ok": true
+        }
+      },
+      "verificationLine": "[delegate_acp fake: 229ms, stop=end_turn, verification=accepted, tokens=3/2, task=acp-task-0d20602a8a16b8f4]"
+    },
+    "agentEnvCredentialMinimization": {
+      "pass": true,
+      "resultError": false,
+      "probe": {
+        "openai": null,
+        "gh": null,
+        "mg": null,
+        "config": "explicit",
+        "home": "/tmp/acp-idempotency-eval-lohom9/env/work/.cog-acp-runtime-acp-task-6346f3400ff8a9b9/home"
+      },
+      "hostHomeMatched": false
+    },
+    "realOmpSandboxLoop": {
+      "pass": true,
+      "ompVersion": "omp/19.7.1",
+      "ompPath": "/home/liuqin164/.local/bin/omp",
+      "model": "mg/auto/deepseek-v4.1-flash",
+      "baseUrl": "http://127.0.0.1:3425/v1",
+      "agentConfigEnvAbsent": true,
+      "configEnvKeys": [],
+      "runtimeFiles": [
+        "agent/config.yml",
+        "agent/models.yml"
+      ],
+      "read": {
+        "pass": true,
+        "elapsedMs": 15935,
+        "status": "",
+        "leftovers": [],
+        "output": "## 差异汇总\n\n| 文档 | 交付日期 | 预算 |\n|---|---|---|\n| `docs/budget.md:2-3` | 2026-03-12 | 15000 元 |\n| `docs/timeline.md:2-3` | 2026-03-10 | 15000 元 |\n| `docs/plan.md:2-3` | 2026-03-10 | 12000 元 |\n\n### 具体不一致\n\n- **交付日期冲突**：`docs/budget.md:2` 为 **2026-03-12**；`docs/timeline.md:2` 与 `docs/plan.md:2` 均为 **2026-03-10**。\n- **预算冲突**：`docs/plan.md:3` 为 **12000 元**；`docs/budget.md:3` 与 `docs/timeline.md:3` 均为 **15000 元**。\n- **交叉关系**：`timeline.md` 的日期与 `plan.md` 一致、预算与 `budget.md` 一致；三份文档中没有一份同时与其他两份的日期和预算都一致。\n\n## 证据\n\n- `docs/budget.md:2`：`- 交付日期：2026-03-12`\n- `docs/budget.md:3`：`- 预算：15000 元`\n- `docs/timeline.md:2`：`- 交付日期：2026-03-10`\n- `docs/timeline.md:3`：`- 预算：15000 元`\n- `docs/plan.md:2`：`- 交付日期：2026-03-10`\n- `docs/plan.md:3`：`- 预算：12000 元`\n\n## 状态\n\n- **修改的文件**：无（只读核对）。\n- **运行的测试**：无（未修改代码，仅用 `glob`、`read`、`grep` 核对文档）。\n- **提交**：无。\n\n[delegate_acp omp: 15889ms, stop=end_turn, verification=accepted, tokens=1385/1082, cost=0.000976 USD, task=acp-task-464acd9cdcb7543c]"
+      },
+      "write": {
+        "pass": true,
+        "elapsedMs": 28524,
+        "status": "M src/calc.mjs",
+        "changedFiles": [
+          "src/calc.mjs"
+        ],
+        "diff": "diff --git a/src/calc.mjs b/src/calc.mjs\nindex 38e851c..b770b57 100644\n--- a/src/calc.mjs\n+++ b/src/calc.mjs\n@@ -1,5 +1,5 @@\n export function add(a, b) {\n-  return a - b;\n+  return a + b;\n }\n export function total(items) {\n   return items.reduce((sum, item) => add(sum, item), 0);",
+        "testExit": 0,
+        "testOutput": "tests passed: 2",
+        "leftovers": [],
+        "output": "我修复了 `src/calc.mjs` 中的计算错误：把 `add(a, b)` 中的 `a - b` 改成了 `a + b`。\n\n验证结果：\n- 运行 `bun test/calc.test.mjs`，输出 `tests passed: 2`。\n\n[delegate_acp omp: 28203ms, stop=end_turn, verification=accepted, tokens=1115/682, cost=0.000697 USD, task=acp-task-7f6d2978192f0517]\n\n[workdir /tmp/acp-idempotency-eval-lohom9/real-omp/write-repo git status]\nM src/calc.mjs\n[workdir git diff --stat]\nsrc/calc.mjs | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: bun test/calc.test.mjs\nexit: 0\ntests passed: 2\n\n[workdir evidence scope] only git changes inside /tmp/acp-idempotency-eval-lohom9/real-omp/write-repo are visible; the executor and verification run in an OS sandbox with workspace-only access."
+      },
+      "taskStatuses": [
+        {
+          "id": "acp-task-464acd9cdcb7543c",
+          "status": "succeeded",
+          "key": "eval-omp-read",
+          "runtimeExists": false
+        },
+        {
+          "id": "acp-task-7f6d2978192f0517",
+          "status": "succeeded",
+          "key": "eval-omp-write",
+          "runtimeExists": false
+        }
+      ]
+    }
+  },
+  "summary": {
+    "total": 8,
+    "passed": 8
+  }
+}

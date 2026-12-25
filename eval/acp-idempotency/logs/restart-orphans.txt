@@ -1,0 +1,18 @@
+BEFORE KILL ps:
+PID    PPID    PGID STAT CMD
+ 523330  523323  523323 SNl  /home/liuqin164/.bun/bin/bun -e const fs=require('node:fs');const {spawn}=require('node:child_process');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'tick\n');const child=spawn('sleep',['30'],{stdio:'ignore'});fs.writeFileSync(process.env.PIDS,process.pid+' '+child.pid+'\n');}});
+ 523337  523330  523323 SN   sleep 30
+ledger status: running
+
+AFTER SIGKILL ps:
+PID    PPID    PGID STAT CMD
+
+RETRY after restart:
+delegate_acp_needs_review: task=acp-task-f2de3de3a1a1d75a status=needs_review reason=host_restarted_mid_task partialWrite=true workspace=/tmp/acp-idempotency-eval-lohom9/restart/work; inspect the workspace (git status/diff) and mark reviewed with /approvals acp reviewed acp-task-f2de3de3a1a1d75a; no automatic replay.
+
+REVIEWED status:
+reviewed
+
+RETRY after review:
+delegate_acp_task_reviewed: task=acp-task-f2de3de3a1a1d75a status=reviewed reason=host_restarted_mid_task partialWrite=true workspace=/tmp/acp-idempotency-eval-lohom9/restart/work; human review recorded; use a new idempotencyKey to submit a new request.
+

@@ -1,0 +1,30 @@
+## 差异汇总
+
+| 文档 | 交付日期 | 预算 |
+|---|---|---|
+| `docs/budget.md:2-3` | 2026-03-12 | 15000 元 |
+| `docs/timeline.md:2-3` | 2026-03-10 | 15000 元 |
+| `docs/plan.md:2-3` | 2026-03-10 | 12000 元 |
+
+### 具体不一致
+
+- **交付日期冲突**：`docs/budget.md:2` 为 **2026-03-12**；`docs/timeline.md:2` 与 `docs/plan.md:2` 均为 **2026-03-10**。
+- **预算冲突**：`docs/plan.md:3` 为 **12000 元**；`docs/budget.md:3` 与 `docs/timeline.md:3` 均为 **15000 元**。
+- **交叉关系**：`timeline.md` 的日期与 `plan.md` 一致、预算与 `budget.md` 一致；三份文档中没有一份同时与其他两份的日期和预算都一致。
+
+## 证据
+
+- `docs/budget.md:2`：`- 交付日期：2026-03-12`
+- `docs/budget.md:3`：`- 预算：15000 元`
+- `docs/timeline.md:2`：`- 交付日期：2026-03-10`
+- `docs/timeline.md:3`：`- 预算：15000 元`
+- `docs/plan.md:2`：`- 交付日期：2026-03-10`
+- `docs/plan.md:3`：`- 预算：12000 元`
+
+## 状态
+
+- **修改的文件**：无（只读核对）。
+- **运行的测试**：无（未修改代码，仅用 `glob`、`read`、`grep` 核对文档）。
+- **提交**：无。
+
+[delegate_acp omp: 15889ms, stop=end_turn, verification=accepted, tokens=1385/1082, cost=0.000976 USD, task=acp-task-464acd9cdcb7543c]
