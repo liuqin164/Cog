@@ -41,7 +41,7 @@ import { terminalPlugin, TerminalChannel, type ShellControl } from './channels/t
 import { webChannelPlugin } from './channels/web.ts';
 import { browserPlugin, readBrowserConfig, writeBrowserConfig, BROWSER_BACKENDS } from './plugins/browser.ts';
 import { acpPlugin, readAcpConfig } from './plugins/acp.ts';
-import { AcpApprovalLedger } from './acp-approval.ts';
+import { AcpApprovalLedger, formatAcpExecutionScope } from './acp-approval.ts';
 import { telegramChannelPlugin } from './channels/telegram.ts';
 import { ChannelRegistry } from './channels/registry.ts';
 import { isOfficialPluginSpec } from './plugins/registry.ts';
@@ -1797,15 +1797,15 @@ export class CompanionShell implements ShellControl, AttachShell {
       const { approvals, decisions } = this.acpApprovals.list();
       const lines = ['ACP 委托审批账本：'];
       if (approvals.length === 0) lines.push('没有审批记录。');
-      for (const entry of approvals.slice(-10)) lines.push(`${entry.id} · ${entry.status} · 动作 ${entry.actions.join(',')} · 工作区 ${entry.workspace} · 任务 ${entry.taskPreview} · 到期 ${new Date(entry.expiresAt).toISOString()}${entry.approvedBy ? ` · 批准人 ${entry.approvedBy}` : ''}${entry.deniedBy ? ` · 拒绝人 ${entry.deniedBy}` : ''}`);
-      for (const entry of decisions.slice(-10)) lines.push(`决定 ${entry.decision} · ${entry.who} · ${new Date(entry.at).toISOString()} · ${entry.workspace} · 动作 ${entry.actions.join(',') || '无'} · 任务 ${entry.taskPreview}${entry.reason ? ` · ${entry.reason}` : ''}`);
+      for (const entry of approvals.slice(-10)) lines.push(`${entry.id} · ${entry.status} · ${entry.scope ? formatAcpExecutionScope(entry.scope) : `动作 ${entry.actions.join(',')} · 工作区 ${entry.workspace} · 任务 ${entry.taskPreview}`} · 到期 ${new Date(entry.expiresAt).toISOString()}${entry.approvedBy ? ` · 批准人 ${entry.approvedBy}` : ''}${entry.deniedBy ? ` · 拒绝人 ${entry.deniedBy}` : ''}`);
+      for (const entry of decisions.slice(-10)) lines.push(`决定 ${entry.decision} · ${entry.who} · ${new Date(entry.at).toISOString()} · ${entry.scope ? formatAcpExecutionScope(entry.scope) : `${entry.workspace} · 动作 ${entry.actions.join(',') || '无'} · 任务 ${entry.taskPreview}`}${entry.reason ? ` · ${entry.reason}` : ''}`);
       return { text: lines.join('\n'), receipt: true, data: { approvals, decisions } };
     }
     const result = action === 'approve' ? this.acpApprovals.approve(id ?? '', 'owner') : this.acpApprovals.deny(id ?? '', 'owner');
     if (!result.ok) return { text: `未${action === 'approve' ? '批准' : '拒绝'} ${id ?? ''}：${result.reason}`, receipt: true };
     return {
       text: action === 'approve'
-        ? `已批准 ACP 委托 ${result.approval.id}：动作 ${result.approval.actions.join(',')} · 工作区 ${result.approval.workspace} · 任务 ${result.approval.taskPreview}。让模型带 approvalId 重试；一次性，过期或使用后失效。`
+        ? `已批准 ACP 委托 ${result.approval.id}：${result.approval.scope ? formatAcpExecutionScope(result.approval.scope) : `动作 ${result.approval.actions.join(',')} · 工作区 ${result.approval.workspace} · 任务 ${result.approval.taskPreview}`}。让模型带 approvalId 并按原参数重试；任何参数变化需重新审批；一次性，过期或使用后失效。`
         : `已拒绝 ACP 委托 ${result.approval.id}。`,
       receipt: true,
       data: { approval: result.approval },

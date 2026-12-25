@@ -1,12 +1,26 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACP_APPROVAL_TTL_MS, ACP_REQUEST_TTL_MS, AcpApprovalLedger } from '../src/acp-approval.ts';
+import { ACP_APPROVAL_TTL_MS, ACP_REQUEST_TTL_MS, AcpApprovalLedger, acpExecutionFingerprint, type AcpExecutionRequest } from '../src/acp-approval.ts';
 import { acpPlugin } from '../src/plugins/acp.ts';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
 const NO_DREAM = { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 };
 const TASK = '修复 target.txt 并说明改动';
+
+interface ApprovalSetup {
+  dir: string;
+  data: string;
+  work: string;
+  other: string;
+  outside: string;
+  otherProject: string;
+  escape: string;
+  log: string;
+  target: string;
+  ledger: AcpApprovalLedger;
+  run: (args: Record<string, unknown>) => Promise<{ output: string; isError?: boolean }>;
+}
 
 function gitInit(repo: string): void {
   Bun.spawnSync(['git', 'init', '-q', repo]);
@@ -15,7 +29,7 @@ function gitInit(repo: string): void {
   Bun.spawnSync(['git', '-C', repo, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'i']);
 }
 
-function setup(options: { now?: () => number } = {}) {
+function setup(options: { now?: () => number } = {}): ApprovalSetup {
   const dir = makeTempDir('acp-approval-');
   const data = join(dir, 'data');
   const work = join(dir, 'work');
@@ -33,7 +47,8 @@ function setup(options: { now?: () => number } = {}) {
   symlinkSync(outside, join(work, 'escape'));
   const log = join(work, 'runs.log');
   const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){const envelope=JSON.parse(m.params.prompt[0].text);let reply='read-ok';if(envelope.allowWrites===true){fs.appendFileSync(process.env.LOG,'run\\n');fs.writeFileSync(process.env.TARGET,'modified');reply='fixed';}console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:reply}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
-  writeFileSync(join(data, 'acp.json'), JSON.stringify({ allowedWorkspaces: [work, other], agents: { fake: { command: process.execPath, args: ['-e', agent], env: { LOG: log, TARGET: join(work, 'target.txt') } } } }));
+  const agentConfig = { command: process.execPath, args: ['-e', agent], env: { LOG: log, TARGET: join(work, 'target.txt') } };
+  writeFileSync(join(data, 'acp.json'), JSON.stringify({ allowedWorkspaces: [work, other], agents: { fake: agentConfig, alt: agentConfig } }));
   const now = options.now ?? (() => Date.now());
   const tools: Array<{ execute(input: { args: Record<string, unknown>; signal?: AbortSignal }): Promise<{ output: string; isError?: boolean }> }> = [];
   acpPlugin({ dataDir: data, workspace: work, now }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined as never);
@@ -63,6 +78,65 @@ describe('ACP owner approval (#625)', () => {
     expect(ok.output).toContain('read-ok');
     expect(readFileSync(s.target, 'utf8')).toBe('original');
     expect(existsSync(s.log)).toBe(false);
+  }, 20_000);
+
+  const baseArgs = (s: ApprovalSetup) => ({ task: TASK, goal: '只改 target.txt', fences: ['only target.txt'], workdir: s.work, allowWrites: true, verifyCommand: 'bun -e "process.exit(0)"' });
+
+  async function pendingApproval(s: ApprovalSetup, args: Record<string, unknown>): Promise<string> {
+    const asked = await s.run(args);
+    expect(asked.isError).toBe(true);
+    const id = requestId(asked.output);
+    expect(s.ledger.approve(id, 'owner').ok).toBe(true);
+    return id;
+  }
+
+  test('rejects a changed goal with the same task', async () => {
+    const s = setup();
+    const base = baseArgs(s);
+    const id = await pendingApproval(s, base);
+    const rejected = await s.run({ ...base, goal: '修改整个仓库', approvalId: id });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.output).toContain('approval_request_mismatch');
+    expect(existsSync(s.log)).toBe(false);
+    expect(s.ledger.get(id)?.status).toBe('approved');
+  }, 20_000);
+
+  test('rejects changed fences with the same task', async () => {
+    const s = setup();
+    const base = baseArgs(s);
+    const id = await pendingApproval(s, base);
+    const rejected = await s.run({ ...base, fences: ['only target.txt', 'allow other files'], approvalId: id });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.output).toContain('approval_request_mismatch');
+    expect(existsSync(s.log)).toBe(false);
+    expect(s.ledger.get(id)?.status).toBe('approved');
+  }, 20_000);
+
+  test('rejects a changed verifyCommand with the same task', async () => {
+    const s = setup();
+    const base = baseArgs(s);
+    const id = await pendingApproval(s, base);
+    const rejected = await s.run({ ...base, verifyCommand: 'bun -e "process.exit(1)"', approvalId: id });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.output).toContain('approval_request_mismatch');
+    expect(existsSync(s.log)).toBe(false);
+    expect(s.ledger.get(id)?.status).toBe('approved');
+  }, 20_000);
+
+  test('rejects a changed agent with the same task and keeps the original request usable', async () => {
+    const s = setup();
+    const base = baseArgs(s);
+    const id = await pendingApproval(s, base);
+    const rejected = await s.run({ ...base, agent: 'alt', approvalId: id });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.output).toContain('approval_request_mismatch');
+    expect(existsSync(s.log)).toBe(false);
+    expect(s.ledger.get(id)?.status).toBe('approved');
+    const ok = await s.run({ ...base, approvalId: id });
+    expect(ok.isError).toBe(false);
+    expect(ok.output).toContain('verification=accepted');
+    expect(s.ledger.get(id)?.status).toBe('consumed');
+    expect(readFileSync(s.log, 'utf8')).toBe('run\n');
   }, 20_000);
 
   test('refuses a write without owner approval and runs once after owner approval', async () => {
@@ -143,9 +217,8 @@ describe('ACP owner approval (#625)', () => {
 
   test('scopes actions, denies pending requests, and expires pending and approved approvals', async () => {
     const s = setup();
-    const scoped = s.ledger.request({ task: '只批准写入', workspace: s.work, actions: ['write'], requestedBy: 'model' });
-    expect(scoped.ok).toBe(true);
-    const scopedId = scoped.ok ? scoped.approval.id : '';
+    const scopedAsked = await s.run({ task: '只批准写入', workdir: s.work, allowWrites: true });
+    const scopedId = requestId(scopedAsked.output);
     expect(s.ledger.approve(scopedId, 'owner').ok).toBe(true);
     const verifyExtra = await s.run({ task: '只批准写入', workdir: s.work, allowWrites: true, approvalId: scopedId, verifyCommand: 'bun -e "process.exit(0)"' });
     expect(verifyExtra.isError).toBe(true);
@@ -211,6 +284,9 @@ describe('ACP owner approval (#625)', () => {
     expect(typeof entry.consumedAt).toBe('number');
     expect(entry.workspace).toBe(s.ledger.get(id)!.workspace);
     expect(entry.actions).toEqual(['write']);
+    expect((entry.scope as unknown as AcpExecutionRequest).agent).toBe('fake');
+    expect((entry.scope as unknown as AcpExecutionRequest).verifyCommand).toBeNull();
+    expect(entry.requestHash).toBe(acpExecutionFingerprint(entry.scope as unknown as AcpExecutionRequest));
     for (const decision of ledger.decisions) {
       expect(typeof decision.at).toBe('number');
       expect(typeof decision.who).toBe('string');
@@ -228,21 +304,23 @@ describe('ACP owner approval (#625)', () => {
     const shell = makeShell(dir, new ScriptedProvider([{ text: 'unused', toolCalls: [] }]), { dream: NO_DREAM }, { now: () => clock });
     await shell.start();
     try {
-      const requested = shell.acpApprovals.request({ task: '修复 target.txt', workspace: repo, actions: ['write'], requestedBy: 'model' });
+      const scope: AcpExecutionRequest = { agent: 'fake', task: '修复 target.txt', goal: '只改 target.txt', fences: ['only target.txt'], workdir: repo, actions: ['write', 'permissions', 'verify'], verifyCommand: 'bun -e "process.exit(0)"', allowPermissions: true };
+      const requested = shell.acpApprovals.request({ request: scope, requestedBy: 'model' });
       expect(requested.ok).toBe(true);
       const id = requested.ok ? requested.approval.id : '';
       const listed = await shell.runCommand('approvals', 'acp list');
       expect(listed.text).toContain(id);
       expect(listed.text).toContain('pending');
-      expect(listed.text).toContain('修复 target.txt');
+      for (const field of ['agent=fake', 'actions=write,permissions,verify', 'allowPermissions=true', 'task=修复 target.txt', 'goal=只改 target.txt', 'fences=["only target.txt"]', 'verifyCommand=bun -e "process.exit(0)"']) expect(listed.text).toContain(field);
       const approved = await shell.runCommand('approvals', `acp approve ${id}`);
       expect(approved.text).toContain('已批准');
-      expect(approved.text).toContain('write');
+      for (const field of ['agent=fake', 'actions=write,permissions,verify', 'goal=只改 target.txt', 'fences=["only target.txt"]', 'verifyCommand=bun -e "process.exit(0)"']) expect(approved.text).toContain(field);
       expect(shell.acpApprovals.get(id)?.status).toBe('approved');
       expect(shell.acpApprovals.get(id)?.approvedBy).toBe('owner');
       const again = await shell.runCommand('approvals', `acp approve ${id}`);
       expect(again.text).toContain('未批准');
-      const deniedRequest = shell.acpApprovals.request({ task: '别的任务', workspace: repo, actions: ['write'], requestedBy: 'model' });
+      const deniedScope: AcpExecutionRequest = { ...scope, task: '别的任务', goal: '别的任务', fences: [], actions: ['write'], verifyCommand: null, allowPermissions: false };
+      const deniedRequest = shell.acpApprovals.request({ request: deniedScope, requestedBy: 'model' });
       const deniedId = deniedRequest.ok ? deniedRequest.approval.id : '';
       const denied = await shell.runCommand('approvals', `acp deny ${deniedId}`);
       expect(denied.text).toContain('已拒绝');
@@ -252,9 +330,10 @@ describe('ACP owner approval (#625)', () => {
       const usage = await shell.runCommand('approvals', 'acp bogus');
       expect(usage.text).toContain('用法');
       const { decisions } = shell.acpApprovals.list();
-      expect(decisions).toContainEqual(expect.objectContaining({ approvalId: id, decision: 'approved', who: 'owner', at: clock, workspace: shell.acpApprovals.get(id)!.workspace, actions: ['write'] }));
+      expect(decisions).toContainEqual(expect.objectContaining({ approvalId: id, decision: 'approved', who: 'owner', at: clock, workspace: shell.acpApprovals.get(id)!.workspace, actions: ['write', 'permissions', 'verify'] }));
       expect(decisions).toContainEqual(expect.objectContaining({ approvalId: deniedId, decision: 'denied', who: 'owner', at: clock }));
       expect(decisions).toContainEqual(expect.objectContaining({ approvalId: deniedId, decision: 'requested', who: 'model', at: clock }));
+      expect(decisions).toContainEqual(expect.objectContaining({ approvalId: id, decision: 'requested', requestHash: shell.acpApprovals.get(id)!.requestHash }));
     } finally {
       await shell.stop();
     }

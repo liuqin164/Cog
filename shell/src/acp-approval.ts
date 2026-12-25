@@ -6,6 +6,16 @@ import { redactCredentialText } from './plugins/credential-vault.ts';
 
 export type AcpApprovalAction = 'write' | 'permissions' | 'verify';
 export type AcpApprovalStatus = 'pending' | 'approved' | 'consumed' | 'denied' | 'expired';
+export interface AcpExecutionRequest {
+  agent: string;
+  task: string;
+  goal: string;
+  fences: string[];
+  workdir: string;
+  actions: AcpApprovalAction[];
+  verifyCommand: string | null;
+  allowPermissions: boolean;
+}
 export const ACP_APPROVAL_ACTIONS: readonly AcpApprovalAction[] = ['write', 'permissions', 'verify'];
 export const ACP_REQUEST_TTL_MS = 10 * 60 * 1000;
 export const ACP_APPROVAL_TTL_MS = 10 * 60 * 1000;
@@ -14,6 +24,8 @@ const MAX_DECISIONS = 500;
 
 export interface AcpApprovalRecord {
   id: string;
+  requestHash: string;
+  scope: AcpExecutionRequest;
   taskHash: string;
   taskPreview: string;
   workspace: string;
@@ -38,6 +50,9 @@ export interface AcpApprovalDecision {
   taskPreview: string;
   workspace: string;
   actions: string[];
+  taskHash?: string;
+  requestHash?: string;
+  scope?: AcpExecutionRequest;
   reason?: string;
 }
 
@@ -52,6 +67,27 @@ export function acpTaskBinding(task: string): { taskHash: string; taskPreview: s
     taskHash: createHash('sha256').update(clean).digest('hex'),
     taskPreview: clean.replace(/\s+/gu, ' ').slice(0, 160),
   };
+}
+
+export function normalizeAcpExecutionRequest(input: AcpExecutionRequest): AcpExecutionRequest {
+  return {
+    agent: input.agent.trim(),
+    task: input.task.trim(),
+    goal: input.goal.trim(),
+    fences: input.fences.map((fence) => fence.trim()),
+    workdir: input.workdir.trim(),
+    actions: ACP_APPROVAL_ACTIONS.filter((action) => input.actions.includes(action)),
+    verifyCommand: typeof input.verifyCommand === 'string' && input.verifyCommand.trim() !== '' ? input.verifyCommand.trim() : null,
+    allowPermissions: input.allowPermissions === true,
+  };
+}
+
+export function acpExecutionFingerprint(input: AcpExecutionRequest): string {
+  return createHash('sha256').update(JSON.stringify(normalizeAcpExecutionRequest(input))).digest('hex');
+}
+
+export function formatAcpExecutionScope(scope: AcpExecutionRequest): string {
+  return `agent=${scope.agent} · actions=${scope.actions.join(',')} · allowPermissions=${scope.allowPermissions ? 'true' : 'false'} · workdir=${scope.workdir} · task=${scope.task} · goal=${scope.goal} · fences=${JSON.stringify(scope.fences)} · verifyCommand=${scope.verifyCommand ?? '(none)'}`;
 }
 
 function normalizeActions(input: unknown): AcpApprovalAction[] | undefined {
@@ -70,6 +106,19 @@ function canonicalWorkspace(workspace: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function prepareExecutionRequest(input: AcpExecutionRequest): { scope: AcpExecutionRequest; requestHash: string; taskHash: string; taskPreview: string } | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  if (typeof input.agent !== 'string' || typeof input.task !== 'string' || typeof input.goal !== 'string' || typeof input.workdir !== 'string' || !Array.isArray(input.fences) || input.fences.some((fence) => typeof fence !== 'string') || (input.verifyCommand !== null && typeof input.verifyCommand !== 'string') || typeof input.allowPermissions !== 'boolean') return undefined;
+  const actions = normalizeActions(input.actions);
+  if (!actions) return undefined;
+  const workdir = canonicalWorkspace(input.workdir);
+  if (!workdir) return undefined;
+  const scope = normalizeAcpExecutionRequest({ ...input, workdir, actions });
+  if (scope.agent === '' || scope.task === '') return undefined;
+  const { taskHash, taskPreview } = acpTaskBinding(scope.task);
+  return { scope, requestHash: acpExecutionFingerprint(scope), taskHash, taskPreview };
 }
 
 export class AcpApprovalLedger {
@@ -116,46 +165,37 @@ export class AcpApprovalLedger {
       taskPreview: approval.taskPreview,
       workspace: approval.workspace,
       actions: approval.actions,
+      taskHash: approval.taskHash,
+      requestHash: approval.requestHash,
+      scope: approval.scope,
       reason: 'approval_expired',
     });
     return true;
   }
 
-  request(input: {
-    task: string;
-    workspace: string;
-    actions: unknown;
-    requestedBy?: string;
-  }): { ok: true; approval: AcpApprovalRecord; created: boolean } | { ok: false; reason: string } {
-    const task = typeof input.task === 'string' ? input.task.trim() : '';
-    if (task === '') return { ok: false, reason: 'invalid_task' };
-    const actions = normalizeActions(input.actions);
-    if (!actions) return { ok: false, reason: 'invalid_actions' };
-    const workspace = canonicalWorkspace(input.workspace);
-    if (!workspace) return { ok: false, reason: 'workspace_not_directory' };
+  request(input: { request: AcpExecutionRequest; requestedBy?: string }): { ok: true; approval: AcpApprovalRecord; created: boolean } | { ok: false; reason: string } {
+    const prepared = prepareExecutionRequest(input.request);
+    if (!prepared) return { ok: false, reason: 'invalid_request' };
+    const { scope, requestHash, taskHash, taskPreview } = prepared;
     const at = this.now();
-    const { taskHash, taskPreview } = acpTaskBinding(task);
     const data = this.read();
     let expired = false;
     for (const approval of data.approvals) {
       if (this.expire(data, approval, input.requestedBy ?? 'model')) expired = true;
     }
-    const existing = data.approvals.find((approval) =>
-      approval.status === 'pending'
-      && approval.taskHash === taskHash
-      && approval.workspace === workspace
-      && approval.actions.length === actions.length
-      && approval.actions.every((action) => actions.includes(action)));
+    const existing = data.approvals.find((approval) => approval.status === 'pending' && approval.requestHash === requestHash);
     if (existing) {
       if (expired) this.write(data);
       return { ok: true, approval: existing, created: false };
     }
     const approval: AcpApprovalRecord = {
       id: `acp-${randomBytes(8).toString('hex')}`,
+      requestHash,
+      scope,
       taskHash,
       taskPreview,
-      workspace,
-      actions,
+      workspace: scope.workdir,
+      actions: scope.actions,
       status: 'pending',
       requestedAt: at,
       requestedBy: input.requestedBy ?? 'model',
@@ -168,8 +208,11 @@ export class AcpApprovalLedger {
       decision: 'requested',
       who: approval.requestedBy,
       taskPreview,
-      workspace,
-      actions,
+      workspace: scope.workdir,
+      actions: scope.actions,
+      taskHash,
+      requestHash,
+      scope,
     });
     this.write(data);
     return { ok: true, approval, created: true };
@@ -197,6 +240,9 @@ export class AcpApprovalLedger {
       taskPreview: approval.taskPreview,
       workspace: approval.workspace,
       actions: approval.actions,
+      taskHash: approval.taskHash,
+      requestHash: approval.requestHash,
+      scope: approval.scope,
     });
     this.write(data);
     return { ok: true, approval };
@@ -224,6 +270,9 @@ export class AcpApprovalLedger {
       taskPreview: approval.taskPreview,
       workspace: approval.workspace,
       actions: approval.actions,
+      taskHash: approval.taskHash,
+      requestHash: approval.requestHash,
+      scope: approval.scope,
       reason: 'owner_denied',
     });
     this.write(data);
@@ -232,16 +281,11 @@ export class AcpApprovalLedger {
 
   authorize(input: {
     approvalId?: string;
-    task: string;
-    workspace: string;
-    actions: unknown;
+    request: AcpExecutionRequest;
     actor?: string;
   }): { ok: true; approval: AcpApprovalRecord } | { ok: false; reason: string } {
     const actor = input.actor ?? 'model';
-    const actions = normalizeActions(input.actions) ?? [];
-    const task = typeof input.task === 'string' ? input.task.trim() : '';
-    const { taskHash, taskPreview } = acpTaskBinding(task);
-    const workspace = canonicalWorkspace(input.workspace) ?? '';
+    const prepared = prepareExecutionRequest(input.request);
     const rawId = typeof input.approvalId === 'string' ? input.approvalId.trim() : '';
     const data = this.read();
     const at = this.now();
@@ -251,14 +295,17 @@ export class AcpApprovalLedger {
         approvalId: redactCredentialText(redactSecretText(rawId).text).text.slice(0, 64),
         decision: 'rejected',
         who: actor,
-        taskPreview,
-        workspace,
-        actions,
+        taskPreview: prepared?.taskPreview ?? '',
+        workspace: prepared?.scope.workdir ?? '',
+        actions: prepared?.scope.actions ?? [],
+        ...(prepared ? { taskHash: prepared.taskHash, requestHash: prepared.requestHash, scope: prepared.scope } : {}),
         reason,
       });
       this.write(data);
       return { ok: false, reason };
     };
+    if (!prepared) return reject('invalid_request');
+    const { scope, requestHash, taskHash, taskPreview } = prepared;
     if (rawId === '') return reject('owner_approval_required');
     const approval = data.approvals.find((entry) => entry.id === rawId);
     if (!approval) return reject('owner_approval_unknown');
@@ -270,10 +317,11 @@ export class AcpApprovalLedger {
     if (approval.status === 'denied') return reject('approval_denied');
     if (approval.status === 'consumed') return reject('approval_already_used');
     if (approval.status === 'expired') return reject('approval_expired');
-    if (actions.length === 0) return reject('approval_actions_mismatch');
-    if (approval.taskHash !== taskHash) return reject('approval_task_mismatch');
-    if (approval.workspace !== workspace) return reject('approval_workspace_mismatch');
-    if (actions.some((action) => !approval.actions.includes(action))) return reject('approval_actions_mismatch');
+    if (!approval.scope || !approval.requestHash) return reject('approval_request_mismatch');
+    if (approval.scope.task !== scope.task) return reject('approval_task_mismatch');
+    if (approval.scope.workdir !== scope.workdir) return reject('approval_workspace_mismatch');
+    if (approval.scope.actions.length !== scope.actions.length || approval.scope.actions.some((action, index) => action !== scope.actions[index])) return reject('approval_actions_mismatch');
+    if (approval.requestHash !== requestHash) return reject('approval_request_mismatch');
     approval.status = 'consumed';
     approval.consumedAt = at;
     data.decisions.push({
@@ -281,9 +329,12 @@ export class AcpApprovalLedger {
       approvalId: approval.id,
       decision: 'consumed',
       who: actor,
-      taskPreview: approval.taskPreview,
-      workspace: approval.workspace,
-      actions,
+      taskPreview,
+      workspace: scope.workdir,
+      actions: scope.actions,
+      taskHash,
+      requestHash,
+      scope,
     });
     this.write(data);
     return { ok: true, approval };

@@ -6,13 +6,13 @@ import { acpPlugin } from '../src/plugins/acp.ts';
 import { AcpApprovalLedger } from '../src/acp-approval.ts';
 import { sandboxedCommand, sandboxEnv } from '../src/plugins/sandbox.ts';
 
-function approvedWrite(dataDir: string, task: string, workspace: string, actions: string[] = ['write']): string {
-  const ledger = new AcpApprovalLedger(dataDir);
-  const requested = ledger.request({ task, workspace, actions, requestedBy: 'model' });
-  if (!requested.ok) throw new Error(`approval request failed: ${requested.reason}`);
-  const approved = ledger.approve(requested.approval.id, 'owner');
+async function approvedWrite(tool: { execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }, dataDir: string, args: Record<string, unknown>): Promise<string> {
+  const asked = await tool.execute({ args });
+  const match = /request (acp-[a-f0-9]+)/u.exec(asked.output);
+  if (!match) throw new Error(`missing approval request in ${asked.output}`);
+  const approved = new AcpApprovalLedger(dataDir).approve(match[1]!, 'owner');
   if (!approved.ok) throw new Error(`approval failed: ${approved.reason}`);
-  return approved.approval.id;
+  return match[1]!;
 }
 
 interface ProbeAttempt { ok: boolean; value?: string; code?: string }
@@ -116,7 +116,9 @@ describe('acp OS isolation (#624)', () => {
     writeFileSync(join(paths.data, 'acp.json'), JSON.stringify({ agents: { probe: { command: process.execPath, args: ['-e', probeScript], env: agentConfig(paths) } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: paths.data, workspace: paths.workspace }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const result = await withSentinel(() => tools[0]!.execute({ args: { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, approvalId: approvedWrite(paths.data, 'probe', paths.workspace), timeoutMs: 10_000 } }));
+    const args = { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, timeoutMs: 10_000 };
+    const approvalId = await approvedWrite(tools[0]!, paths.data, args);
+    const result = await withSentinel(() => tools[0]!.execute({ args: { ...args, approvalId } }));
     expect(result.isError).toBe(false);
     const probe = parseProbe(result.output, 'PROBE:');
     expect(probe.readOutside.ok).toBe(false);
@@ -156,7 +158,9 @@ console.log('VERIFY:'+JSON.stringify(result));
       writeFileSync(join(paths.data, 'acp.json'), JSON.stringify({ agents: { probe: { command: process.execPath, args: ['-e', probeScript], env: agentConfig(paths) } } }));
       const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
       acpPlugin({ dataDir: paths.data, workspace: paths.workspace }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-      const result = await withSentinel(() => tools[0]!.execute({ args: { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, approvalId: approvedWrite(paths.data, 'probe', paths.workspace, ['write', 'verify']), verifyCommand: 'bun verify-probe.js', timeoutMs: 10_000 } }));
+      const args = { agent: 'probe', task: 'probe', workdir: paths.workspace, allowWrites: true, verifyCommand: 'bun verify-probe.js', timeoutMs: 10_000 };
+      const approvalId = await approvedWrite(tools[0]!, paths.data, args);
+      const result = await withSentinel(() => tools[0]!.execute({ args: { ...args, approvalId } }));
       expect(result.isError).toBe(false);
       expect(result.output).toContain('[workdir verification (run by Cog, sandboxed)]');
       const probe = parseProbe(result.output, 'VERIFY:');

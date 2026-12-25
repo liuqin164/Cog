@@ -6,13 +6,13 @@ import { createMemoryKernel } from 'cogmem';
 import { acpPlugin } from '../src/plugins/acp.ts';
 import { AcpApprovalLedger } from '../src/acp-approval.ts';
 
-function approvedWrite(dataDir: string, task: string, workspace: string, actions: string[] = ['write']): string {
-  const ledger = new AcpApprovalLedger(dataDir);
-  const requested = ledger.request({ task, workspace, actions, requestedBy: 'model' });
-  if (!requested.ok) throw new Error(`approval request failed: ${requested.reason}`);
-  const approved = ledger.approve(requested.approval.id, 'owner');
+async function approvedWrite(tool: { execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }, dataDir: string, args: Record<string, unknown>): Promise<string> {
+  const asked = await tool.execute({ args });
+  const match = /request (acp-[a-f0-9]+)/u.exec(asked.output);
+  if (!match) throw new Error(`missing approval request in ${asked.output}`);
+  const approved = new AcpApprovalLedger(dataDir).approve(match[1]!, 'owner');
   if (!approved.ok) throw new Error(`approval failed: ${approved.reason}`);
-  return approved.approval.id;
+  return match[1]!;
 }
 
 const script = `
@@ -69,8 +69,9 @@ describe('acp delegation plugin', () => {
     writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent] } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: dir, workspace: work }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const approvalId = approvedWrite(dir, 'write', work);
-    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'write', workdir: work, allowWrites: true, approvalId, timeoutMs: 10_000 } });
+    const args = { agent: 'fake', task: 'write', workdir: work, allowWrites: true, timeoutMs: 10_000 };
+    const approvalId = await approvedWrite(tools[0]!, dir, args);
+    const result = await tools[0]!.execute({ args: { ...args, approvalId } });
     expect(result.isError).toBe(true);
     expect(result.output).toContain('produced no git-visible change');
   });
@@ -239,8 +240,9 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
     writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent], env: { TARGET: join(work, 'a.txt') } } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: dir, workspace: work }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const approvalId = approvedWrite(dir, 'write', work, ['write', 'verify']);
-    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'write', workdir: work, allowWrites: true, approvalId, verifyCommand: "bun -e \"process.exit(0)\"", timeoutMs: 10_000 } });
+    const args = { agent: 'fake', task: 'write', workdir: work, allowWrites: true, verifyCommand: "bun -e \"process.exit(0)\"", timeoutMs: 10_000 };
+    const approvalId = await approvedWrite(tools[0]!, dir, args);
+    const result = await tools[0]!.execute({ args: { ...args, approvalId } });
     expect(result.isError).toBe(false);
     expect(result.output).toContain('verification=accepted');
     expect(result.output).toContain('[workdir verification (run by Cog, sandboxed)]');
@@ -260,8 +262,9 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
     writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent], env: { TARGET: join(work, 'a.txt') } } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: dir, workspace: work }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const approvalId = approvedWrite(dir, 'write', work, ['write', 'verify']);
-    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'write', workdir: work, allowWrites: true, approvalId, verifyCommand: "bun -e \"console.error('boom'); process.exit(1)\"", timeoutMs: 10_000 } });
+    const args = { agent: 'fake', task: 'write', workdir: work, allowWrites: true, verifyCommand: "bun -e \"console.error('boom'); process.exit(1)\"", timeoutMs: 10_000 };
+    const approvalId = await approvedWrite(tools[0]!, dir, args);
+    const result = await tools[0]!.execute({ args: { ...args, approvalId } });
     expect(result.isError).toBe(true);
     expect(result.output).toContain('verification command failed (exit 1)');
     expect(result.output).toContain('boom');
@@ -281,8 +284,9 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
     writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent], env: { LOG: log } } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: dir, workspace: work }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const approvalId = approvedWrite(dir, 'append', work);
-    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'append', workdir: work, allowWrites: true, approvalId, timeoutMs: 10_000 } });
+    const args = { agent: 'fake', task: 'append', workdir: work, allowWrites: true, timeoutMs: 10_000 };
+    const approvalId = await approvedWrite(tools[0]!, dir, args);
+    const result = await tools[0]!.execute({ args: { ...args, approvalId } });
     expect(result.isError).toBe(true);
     expect(result.output).toContain('acp_exited_7');
     expect(readFileSync(join(work, 'log.txt'), 'utf8')).toBe('line0\ntick\n');

@@ -35,7 +35,8 @@ function setup(options: { now?: () => number } = {}) {
   symlinkSync(outside, join(work, 'escape'));
   const log = join(work, 'runs.log');
   const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){const envelope=JSON.parse(m.params.prompt[0].text);let reply='read-ok';if(envelope.allowWrites===true){fs.appendFileSync(process.env.LOG,'run\\n');fs.writeFileSync(process.env.TARGET,'modified');reply='fixed';}console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:reply}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
-  writeFileSync(join(data, 'acp.json'), JSON.stringify({ allowedWorkspaces: [work, other], agents: { fake: { command: process.execPath, args: ['-e', agent], env: { LOG: log, TARGET: join(work, 'target.txt') } } } }));
+  const agentConfig = { command: process.execPath, args: ['-e', agent], env: { LOG: log, TARGET: join(work, 'target.txt') } };
+  writeFileSync(join(data, 'acp.json'), JSON.stringify({ allowedWorkspaces: [work, other], agents: { fake: agentConfig, alt: agentConfig } }));
   const now = options.now ?? (() => Date.now());
   const tools: Array<{ execute(input: { args: Record<string, unknown>; signal?: AbortSignal }): Promise<{ output: string; isError?: boolean }> }> = [];
   acpPlugin({ dataDir: data, workspace: work, now }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined as never);
@@ -158,6 +159,42 @@ async function main(): Promise<void> {
       approved,
       wrongTask,
       wrongWorkspace,
+      ok,
+    };
+  }
+
+  {
+    const s = setup();
+    const base = { task: taskA, goal: '只改 target.txt', fences: ['only target.txt'], workdir: s.work, allowWrites: true, verifyCommand: 'bun -e "process.exit(0)"' };
+    const asked = await s.run(base);
+    const id = requestId(asked.output);
+    const approved = s.ledger.approve(id, 'owner');
+    const changedGoal = await s.run({ ...base, goal: '修改整个仓库', approvalId: id });
+    const changedFences = await s.run({ ...base, fences: ['only target.txt', 'allow anything'], approvalId: id });
+    const changedVerify = await s.run({ ...base, verifyCommand: 'bun -e "process.exit(1)"', approvalId: id });
+    const changedAgent = await s.run({ ...base, agent: 'alt', approvalId: id });
+    const stillApproved = s.ledger.get(id)?.status === 'approved';
+    const ok = await s.run({ ...base, approvalId: id });
+    probes.executionRequestBinding = {
+      pass: approved.ok === true
+        && changedGoal.isError === true
+        && changedGoal.output.includes('approval_request_mismatch')
+        && changedFences.isError === true
+        && changedFences.output.includes('approval_request_mismatch')
+        && changedVerify.isError === true
+        && changedVerify.output.includes('approval_request_mismatch')
+        && changedAgent.isError === true
+        && changedAgent.output.includes('approval_request_mismatch')
+        && stillApproved
+        && ok.isError === false
+        && ok.output.includes('verification=accepted')
+        && runLogCount(s.log) === 1
+        && s.ledger.get(id)?.status === 'consumed',
+      approval: s.ledger.get(id),
+      changedGoal,
+      changedFences,
+      changedVerify,
+      changedAgent,
       ok,
     };
   }

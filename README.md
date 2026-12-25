@@ -70,7 +70,7 @@
 
 ### 可委托外部智能体（只读优先 + 证据验收）
 - 配置 `<dataDir>/acp.json` 后可用 `delegate_acp` 经 ACP 委托外部智能体；默认只读，权限请求默认拒绝；读写任务的工作区都必须落在主人配置的 `allowedWorkspaces` 白名单内（canonical realpath；白名单外、符号链接越界与跨项目目录拒绝）。
-- 写任务必须给 `workdir`、`allowWrites`，并由主人在 `/approvals acp approve <编号>` 批准绑定该任务、工作区与动作范围的一次性审批（过期或用后失效）；执行后用 git status / diff 验收，`verifyCommand` 在禁网沙箱内运行；没有可见改动或与声明矛盾的写任务会被拒绝，缺少可核验证据的结果标 `delegate_acp_unverified`。
+- 写任务必须给 `workdir`、`allowWrites`，并由主人在 `/approvals acp approve <编号>` 批准绑定完整规范化执行请求（agent、task/goal、fences、canonical workdir、动作、具体 verifyCommand 与 allowPermissions）的一次性审批（过期或用后失效；任一参数变化需重新审批）；审批界面与账本展示脱敏后的完整范围。执行后用 git status / diff 验收，`verifyCommand` 在禁网沙箱内运行；没有可见改动或与声明矛盾的写任务会被拒绝，缺少可核验证据的结果标 `delegate_acp_unverified`。
 - 委托信封先做凭据与排除内容脱敏；支持并发队列、超时、取消与幂等缓存。
 
 ### 本地 embedding
@@ -245,7 +245,7 @@ bun src/bin/cogmem.ts install
 | `<dataDir>/plugins.json`（0600） | 插件注册表；默认预装 `builtin:web-channel`、`builtin:telegram-channel`。 |
 | `<dataDir>/routes.json` | 模型路线；`/model` 切换，安装器写入自定义路线。 |
 | `<dataDir>/acp.json` | 外部 ACP 智能体、并发上限与主人准许的工作区白名单：`{"agents":{"<name>":{"command":"...","args":["acp"]}},"maxConcurrent":2,"allowedWorkspaces":["/canonical/project"]}`。 |
-| `<dataDir>/acp-approvals.json`（0600） | ACP 委托审批账本：待批/已批/已用/过期记录与决定（谁、何时、绑定任务摘要、工作区、动作），任务先脱敏，不存凭据；`/approvals acp list|approve <编号>|deny <编号>`。 |
+| `<dataDir>/acp-approvals.json`（0600） | ACP 委托审批账本：待批/已批/已用/过期记录与决定（谁、何时、绑定规范化执行请求摘要与脱敏后的 agent/task/goal/fences/workdir/actions/verifyCommand/allowPermissions），不存凭据；`/approvals acp list|approve <编号>|deny <编号>`。 |
 | `<dataDir>/browser.json` | 只读浏览器插件后端（`/browser` 或 `COG_BROWSER_BACKEND` 也可设置；默认 `none`，`stealth` 固定关闭）。 |
 | `<dataDir>/pet.json`（0600） | 宠物模式开关与状态：精力/饱食/亲近、作息、喂食/送礼日期；`/pet on|off|feed|gift`，默认机器人模式（关闭时状态冻结保留）。 |
 | `<dataDir>/telegram-channel.json` | Telegram 凭据引用与已绑定主人 id，不存明文 token。 |
