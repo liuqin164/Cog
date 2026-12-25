@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ACP_DEFAULT_RESULT_FORMAT, AcpApprovalLedger } from '../src/acp-approval.ts';
+import { ACP_DEFAULT_RESULT_FORMAT, AcpApprovalLedger, type AcpApprovalAction, type AcpExecutionRequest } from '../src/acp-approval.ts';
 import { AcpTaskLedger } from '../src/acp-tasks.ts';
 import { acpPlugin } from '../src/plugins/acp.ts';
 import { makeTempDir } from './helpers.ts';
@@ -16,16 +16,18 @@ function git(repo: string, args: string[]): string {
   return result.stdout.toString().trim();
 }
 
-function setup(agentSource: string, options: { env?: Record<string, string>; runtimeFiles?: Record<string, string> } = {}) {
+function setup(agentSource: string, options: { env?: Record<string, string>; runtimeFiles?: Record<string, string>; gitRepo?: boolean } = {}) {
   const dir = makeTempDir('acp-idempotency-');
   const data = join(dir, 'data');
   const work = join(dir, 'workspace');
   mkdirSync(data, { recursive: true });
   mkdirSync(work, { recursive: true });
-  git(work, ['init', '-q']);
   writeFileSync(join(work, 'log.txt'), 'line0\n');
-  git(work, ['add', '.']);
-  git(work, ['-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'init']);
+  if (options.gitRepo !== false) {
+    git(work, ['init', '-q']);
+    git(work, ['add', '.']);
+    git(work, ['-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'init']);
+  }
   const log = join(work, 'log.txt');
   const pids = join(work, 'pids.txt');
   writeFileSync(join(data, 'acp.json'), JSON.stringify({
@@ -79,6 +81,14 @@ const SUCCESS_WRITE_AGENT = `const fs=require('node:fs');const rl=require('node:
 const CRASH_WRITE_AGENT = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'tick\\n');process.exit(7);}});`;
 
 const HANG_AGENT = `const fs=require('node:fs');const {spawn}=require('node:child_process');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'tick\\n');const child=spawn('sleep',['30'],{stdio:'ignore'});fs.writeFileSync(process.env.PIDS,process.pid+' '+child.pid+'\\n');}});`;
+
+const COMMIT_CRASH_AGENT = `const fs=require('node:fs');const {execFileSync}=require('node:child_process');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync('log.txt','tick\\n');execFileSync('git',['-c','user.email=a@b','-c','user.name=a','commit','-qam','task commit'],{stdio:'ignore'});process.exit(7);}});`;
+
+const CRASH_IGNORED_AGENT = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync('ignored.txt','tick\\n');process.exit(7);}});`;
+
+const COUNT_AGENT = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'tick\\n');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'done from fake'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+
+const EXIT_WRITE_AGENT = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt')process.exit(7);});`;
 
 describe('ACP idempotency and task ledger (#626)', () => {
   test('concurrent submissions with one key and one approval execute once and share the result', async () => {
@@ -270,4 +280,163 @@ describe('ACP idempotency and task ledger (#626)', () => {
     expect(task.status).toBe('failed');
     expect(existsSync(task.runtimeDir)).toBe(false);
   }, 20_000);
+
+  test('fails closed on a corrupt or unreadable task ledger without overwriting it', async () => {
+    const s = setup(SUCCESS_WRITE_AGENT);
+    const ledgerPath = join(s.data, 'acp-tasks.json');
+    writeFileSync(ledgerPath, '{"tasks":[');
+    const invalidJson = await s.run({ task: 'read report', idempotencyKey: 'corrupt-key' });
+    expect(invalidJson.isError).toBe(true);
+    expect(invalidJson.output).toContain('acp_task_ledger_corrupt');
+    expect(readFileSync(ledgerPath, 'utf8')).toBe('{"tasks":[');
+    const invalidShapeText = JSON.stringify({ tasks: 'not-an-array' });
+    writeFileSync(ledgerPath, invalidShapeText);
+    const invalidShape = await s.run({ task: 'read report', idempotencyKey: 'corrupt-key' });
+    expect(invalidShape.isError).toBe(true);
+    expect(invalidShape.output).toContain('acp_task_ledger_corrupt');
+    expect(readFileSync(ledgerPath, 'utf8')).toBe(invalidShapeText);
+    rmSync(ledgerPath, { force: true });
+    mkdirSync(ledgerPath);
+    const unreadable = await s.run({ task: 'read report', idempotencyKey: 'corrupt-key' });
+    expect(unreadable.isError).toBe(true);
+    expect(unreadable.output).toContain('acp_task_ledger_unreadable');
+    expect(statSync(ledgerPath).isDirectory()).toBe(true);
+    expect(ticks(s.log)).toBe(0);
+    expect(s.approvals.list().approvals).toHaveLength(0);
+    expect(() => acpPlugin({ dataDir: s.data, workspace: s.work })).not.toThrow();
+  }, 20_000);
+
+  test('keeps protected tasks past the 200 cap and blocks replay through a tombstone', async () => {
+    const s = setup(COUNT_AGENT);
+    const oldArgs = { task: 'count run', workdir: s.work, allowWrites: true, idempotencyKey: 'old-key' };
+    const approvalId = await approvedWrite(s, oldArgs);
+    const first = await s.run({ ...oldArgs, approvalId });
+    expect(first.isError).toBe(false);
+    expect(ticks(s.log)).toBe(1);
+    const ledger = new AcpTaskLedger(s.data);
+    const oldTask = ledger.list().tasks[0]!;
+    const scope: AcpExecutionRequest = { agent: 'fake', task: 'seed', goal: 'seed', fences: [], workdir: s.work, actions: [], verifyCommand: null, allowPermissions: false, resultFormat: ACP_DEFAULT_RESULT_FORMAT, deadlineAt: null };
+    for (let index = 0; index < 205; index += 1) {
+      const seed = ledger.begin({ keyHash: null, keyLabel: null, scope, taskPreview: `seed ${index}` });
+      ledger.complete(seed.id, { status: 'succeeded' });
+    }
+    const running = ledger.begin({ keyHash: null, keyLabel: null, scope, taskPreview: 'kept running' });
+    const needsReview = ledger.begin({ keyHash: null, keyLabel: null, scope: { ...scope, actions: ['write'] }, taskPreview: 'kept review' });
+    ledger.markNeedsReview(needsReview.id, 'probe');
+    const listed = ledger.list();
+    expect(listed.tasks).toHaveLength(200);
+    expect(listed.tasks.some((task) => task.id === oldTask.id)).toBe(false);
+    expect(listed.tasks.some((task) => task.id === running.id)).toBe(true);
+    expect(listed.tasks.some((task) => task.id === needsReview.id && task.status === 'needs_review')).toBe(true);
+    expect(listed.tombstones).toContainEqual(expect.objectContaining({ id: oldTask.id, idempotencyKeyHash: oldTask.idempotencyKeyHash, requestHash: oldTask.requestHash, status: 'succeeded' }));
+    const replay = await s.run(oldArgs);
+    expect(replay.isError).toBe(true);
+    expect(replay.output).toContain('acp_idempotency_expired');
+    expect(replay.output).toContain(oldTask.id);
+    expect(ticks(s.log)).toBe(1);
+    const conflict = await s.run({ ...oldArgs, task: 'count different' });
+    expect(conflict.isError).toBe(true);
+    expect(conflict.output).toContain('acp_idempotency_conflict');
+    for (let index = 0; index < 30; index += 1) {
+      const seed = ledger.begin({ keyHash: null, keyLabel: null, scope, taskPreview: `more ${index}` });
+      ledger.complete(seed.id, { status: 'succeeded' });
+    }
+    const replayAgain = await s.run(oldArgs);
+    expect(replayAgain.isError).toBe(true);
+    expect(replayAgain.output).toContain('acp_idempotency_expired');
+    expect(ticks(s.log)).toBe(1);
+    expect(s.approvals.list().approvals).toHaveLength(1);
+  }, 20_000);
+
+  test('marks a write task that committed before crashing as needs_review', async () => {
+    const s = setup(COMMIT_CRASH_AGENT);
+    const args = { task: 'commit tick', workdir: s.work, allowWrites: true, idempotencyKey: 'commit-key' };
+    const approvalId = await approvedWrite(s, args);
+    const beforeHead = git(s.work, ['rev-parse', 'HEAD']);
+    const crashed = await s.run({ ...args, approvalId });
+    expect(crashed.isError).toBe(true);
+    expect(crashed.output).toContain('delegate_acp_needs_review');
+    expect(crashed.output).toContain('partialWrite=true');
+    expect(git(s.work, ['status', '--porcelain'])).toBe('');
+    expect(git(s.work, ['rev-parse', 'HEAD'])).not.toBe(beforeHead);
+    const task = new AcpTaskLedger(s.data).list().tasks[0]!;
+    expect(task.status).toBe('needs_review');
+    expect(task.partialWrite).toBe(true);
+    expect(ticks(s.log)).toBe(1);
+    const retry = await s.run(args);
+    expect(retry.isError).toBe(true);
+    expect(retry.output).toContain('delegate_acp_needs_review');
+    expect(ticks(s.log)).toBe(1);
+  }, 20_000);
+
+  test('marks a failed write task in a non-git directory as needs_review', async () => {
+    const s = setup(CRASH_WRITE_AGENT, { gitRepo: false });
+    const args = { task: 'crash write', workdir: s.work, allowWrites: true, idempotencyKey: 'nongit-key' };
+    const approvalId = await approvedWrite(s, args);
+    const crashed = await s.run({ ...args, approvalId });
+    expect(crashed.isError).toBe(true);
+    expect(crashed.output).toContain('delegate_acp_needs_review');
+    expect(crashed.output).toContain('partialWrite=true');
+    const task = new AcpTaskLedger(s.data).list().tasks[0]!;
+    expect(task.status).toBe('needs_review');
+    expect(task.partialWrite).toBe(true);
+    expect(ticks(s.log)).toBe(1);
+  }, 20_000);
+
+  test('marks a failed write task touching ignored files as needs_review', async () => {
+    const s = setup(CRASH_IGNORED_AGENT);
+    writeFileSync(join(s.work, '.gitignore'), 'ignored.txt\n');
+    git(s.work, ['add', '.gitignore']);
+    git(s.work, ['-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'ignore']);
+    writeFileSync(join(s.work, 'ignored.txt'), 'line0\n');
+    const beforeHead = git(s.work, ['rev-parse', 'HEAD']);
+    const args = { task: 'touch ignored', workdir: s.work, allowWrites: true, idempotencyKey: 'ignored-key' };
+    const approvalId = await approvedWrite(s, args);
+    const crashed = await s.run({ ...args, approvalId });
+    expect(crashed.isError).toBe(true);
+    expect(crashed.output).toContain('delegate_acp_needs_review');
+    expect(crashed.output).toContain('partialWrite=true');
+    expect(git(s.work, ['status', '--porcelain'])).toBe('');
+    expect(git(s.work, ['rev-parse', 'HEAD'])).toBe(beforeHead);
+    const task = new AcpTaskLedger(s.data).list().tasks[0]!;
+    expect(task.status).toBe('needs_review');
+    expect(task.partialWrite).toBe(true);
+    expect(ticks(join(s.work, 'ignored.txt'))).toBe(1);
+  }, 20_000);
+
+  test('marks a clean failed write task as failed and reconcile flags committed or non-git orphans', async () => {
+    const s = setup(EXIT_WRITE_AGENT);
+    const args = { task: 'exit clean', workdir: s.work, allowWrites: true, idempotencyKey: 'clean-exit-key' };
+    const approvalId = await approvedWrite(s, args);
+    const failed = await s.run({ ...args, approvalId });
+    expect(failed.isError).toBe(true);
+    expect(failed.output).toContain('delegate_acp_failed');
+    const failedTask = new AcpTaskLedger(s.data).list().tasks[0]!;
+    expect(failedTask.status).toBe('failed');
+    expect(failedTask.partialWrite).toBe(false);
+    const repo = setup(SUCCESS_WRITE_AGENT);
+    const scope = (workdir: string): AcpExecutionRequest => ({ agent: 'fake', task: 'orphan', goal: 'orphan', fences: [], workdir, actions: ['write'] as AcpApprovalAction[], verifyCommand: null, allowPermissions: false, resultFormat: ACP_DEFAULT_RESULT_FORMAT, deadlineAt: null });
+    const ledger = new AcpTaskLedger(repo.data);
+    const orphan = ledger.begin({ keyHash: null, keyLabel: null, scope: scope(repo.work), taskPreview: 'orphan' });
+    writeFileSync(join(repo.work, 'log.txt'), 'line0\ncommitted\n');
+    git(repo.work, ['-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qam', 'orphan commit']);
+    const file = join(repo.data, 'acp-tasks.json');
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as { tasks: Array<{ hostId: string }> };
+    raw.tasks[0]!.hostId = 'other-host';
+    writeFileSync(file, `${JSON.stringify(raw, null, 2)}\n`);
+    const reconciled = new AcpTaskLedger(repo.data).reconcile().find((task) => task.id === orphan.id)!;
+    expect(reconciled.status).toBe('needs_review');
+    expect(reconciled.reason).toBe('host_restarted_mid_task');
+    expect(reconciled.partialWrite).toBe(true);
+    const plain = setup(SUCCESS_WRITE_AGENT, { gitRepo: false });
+    const plainLedger = new AcpTaskLedger(plain.data);
+    const plainOrphan = plainLedger.begin({ keyHash: null, keyLabel: null, scope: scope(plain.work), taskPreview: 'orphan' });
+    const plainFile = join(plain.data, 'acp-tasks.json');
+    const plainRaw = JSON.parse(readFileSync(plainFile, 'utf8')) as { tasks: Array<{ hostId: string }> };
+    plainRaw.tasks[0]!.hostId = 'other-host';
+    writeFileSync(plainFile, `${JSON.stringify(plainRaw, null, 2)}\n`);
+    const plainReconciled = new AcpTaskLedger(plain.data).reconcile().find((task) => task.id === plainOrphan.id)!;
+    expect(plainReconciled.status).toBe('needs_review');
+    expect(plainReconciled.partialWrite).toBe(true);
+  }, 30_000);
 });

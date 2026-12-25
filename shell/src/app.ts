@@ -374,7 +374,7 @@ export class CompanionShell implements ShellControl, AttachShell {
     });
     this.acpApprovals = new AcpApprovalLedger(this.config.dataDir, this.now);
     this.acpTasks = new AcpTaskLedger(this.config.dataDir, this.now);
-    this.acpTasks.reconcile();
+    try { this.acpTasks.reconcile(); } catch {}
     this.upgradeAdmin = new UpgradeAdmin(this);
     this.selfCare = new SelfCare(this);
     this.emotion = new EmotionStore(this.config.dataDir);

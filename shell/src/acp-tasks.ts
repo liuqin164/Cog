@@ -4,10 +4,17 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import { acpExecutionFingerprint, type AcpApprovalAction, type AcpExecutionRequest } from './acp-approval.ts';
 
 export type AcpTaskStatus = 'running' | 'succeeded' | 'failed' | 'needs_review' | 'reviewed';
+const TASK_STATUSES: readonly AcpTaskStatus[] = ['running', 'succeeded', 'failed', 'needs_review', 'reviewed'];
 
 export interface AcpTaskResult {
   output: string;
   isError: boolean;
+}
+
+export interface AcpWorkspaceSnapshot {
+  head: string;
+  status: string;
+  ignored: boolean;
 }
 
 export interface AcpTaskRecord {
@@ -30,10 +37,20 @@ export interface AcpTaskRecord {
   partialWrite?: boolean;
   reviewedAt?: number;
   reviewedBy?: string;
+  workspaceStart?: AcpWorkspaceSnapshot | null;
+}
+
+export interface AcpTaskTombstone {
+  id: string;
+  idempotencyKeyHash: string;
+  requestHash: string;
+  status: AcpTaskStatus;
+  finishedAt?: number;
 }
 
 interface AcpTaskLedgerFile {
   tasks: AcpTaskRecord[];
+  tombstones: AcpTaskTombstone[];
 }
 
 export const ACP_TASK_HOST_ID = randomBytes(8).toString('hex');
@@ -64,13 +81,49 @@ export function formatAcpTaskRecord(task: AcpTaskRecord): string {
   return `${task.id} · ${task.status}${task.partialWrite ? ' · partialWrite=true' : ''}${task.reason ? ` · ${task.reason}` : ''} · 动作 ${task.actions.join(',') || '无'} · 工作区 ${task.workspace} · 任务 ${task.taskPreview}${task.idempotencyKey ? ` · key ${task.idempotencyKey}` : ''}${task.status === 'needs_review' ? ` · 人工核对：/approvals acp reviewed ${task.id}` : ''}`;
 }
 
-export function acpWorkspaceDirty(workspace: string): boolean {
+export function acpWorkspaceSnapshot(workspace: string): AcpWorkspaceSnapshot | null {
   try {
-    const status = Bun.spawnSync(['git', '-C', workspace, 'status', '--porcelain'], { stdout: 'pipe', stderr: 'pipe' });
-    return status.exitCode === 0 && status.stdout.toString().trim() !== '';
+    const head = Bun.spawnSync(['git', '-C', workspace, 'rev-parse', 'HEAD'], { stdout: 'pipe', stderr: 'pipe' });
+    const status = Bun.spawnSync(['git', '-C', workspace, 'status', '--porcelain', '--untracked-files=all'], { stdout: 'pipe', stderr: 'pipe' });
+    const ignored = Bun.spawnSync(['git', '-C', workspace, 'status', '--porcelain', '--ignored', '--untracked-files=all'], { stdout: 'pipe', stderr: 'pipe' });
+    if (head.exitCode !== 0 || status.exitCode !== 0 || ignored.exitCode !== 0) return null;
+    return {
+      head: head.stdout.toString().trim(),
+      status: status.stdout.toString(),
+      ignored: ignored.stdout.toString().split('\n').some((line) => line.startsWith('!! ')),
+    };
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function acpWorkspaceCleanUnchanged(before: AcpWorkspaceSnapshot | null | undefined, after: AcpWorkspaceSnapshot | null): boolean {
+  return before !== undefined && before !== null && after !== null && !before.ignored && !after.ignored && before.head === after.head && before.status === '' && after.status === '';
+}
+
+function isWorkspaceSnapshot(value: unknown): value is AcpWorkspaceSnapshot {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const snapshot = value as Record<string, unknown>;
+  return typeof snapshot.head === 'string' && typeof snapshot.status === 'string' && typeof snapshot.ignored === 'boolean';
+}
+
+function isTaskRecord(value: unknown): value is AcpTaskRecord {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const task = value as Record<string, unknown>;
+  if (typeof task.id !== 'string' || task.id === '') return false;
+  if (typeof task.status !== 'string' || !TASK_STATUSES.includes(task.status as AcpTaskStatus)) return false;
+  if (task.idempotencyKeyHash !== null && typeof task.idempotencyKeyHash !== 'string') return false;
+  if (typeof task.requestHash !== 'string' || typeof task.workspace !== 'string' || typeof task.startedAt !== 'number') return false;
+  if (!Array.isArray(task.actions)) return false;
+  if (!task.scope || typeof task.scope !== 'object' || Array.isArray(task.scope)) return false;
+  if (task.workspaceStart !== undefined && task.workspaceStart !== null && !isWorkspaceSnapshot(task.workspaceStart)) return false;
+  return true;
+}
+
+function isTombstone(value: unknown): value is AcpTaskTombstone {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const tombstone = value as Record<string, unknown>;
+  return typeof tombstone.id === 'string' && typeof tombstone.idempotencyKeyHash === 'string' && typeof tombstone.requestHash === 'string' && typeof tombstone.status === 'string' && TASK_STATUSES.includes(tombstone.status as AcpTaskStatus);
 }
 
 export class AcpTaskLedger {
@@ -81,18 +134,66 @@ export class AcpTaskLedger {
   }
 
   private read(): AcpTaskLedgerFile {
+    let raw: string;
     try {
-      const parsed = JSON.parse(readFileSync(this.path, 'utf8')) as Partial<AcpTaskLedgerFile>;
-      return { tasks: Array.isArray(parsed.tasks) ? parsed.tasks as AcpTaskRecord[] : [] };
-    } catch {
-      return { tasks: [] };
+      raw = readFileSync(this.path, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return { tasks: [], tombstones: [] };
+      throw new Error(`acp_task_ledger_unreadable: ${error instanceof Error ? error.message : String(error)}`);
     }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new Error('acp_task_ledger_corrupt: invalid_json');
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('acp_task_ledger_corrupt: invalid_structure');
+    const data = parsed as { tasks?: unknown; tombstones?: unknown };
+    if (!Array.isArray(data.tasks)) throw new Error('acp_task_ledger_corrupt: invalid_tasks');
+    if (!data.tasks.every(isTaskRecord)) throw new Error('acp_task_ledger_corrupt: invalid_task_record');
+    const tombstones: unknown = data.tombstones ?? [];
+    if (!Array.isArray(tombstones)) throw new Error('acp_task_ledger_corrupt: invalid_tombstones');
+    if (!tombstones.every(isTombstone)) throw new Error('acp_task_ledger_corrupt: invalid_tombstone');
+    return { tasks: data.tasks as AcpTaskRecord[], tombstones: tombstones as AcpTaskTombstone[] };
+  }
+
+  private prune(tasks: AcpTaskRecord[], tombstones: AcpTaskTombstone[]): AcpTaskLedgerFile {
+    const protectedCount = tasks.filter((task) => task.status === 'running' || task.status === 'needs_review').length;
+    const terminalSlots = Math.max(0, MAX_TASKS - protectedCount);
+    let terminalKept = 0;
+    const keptReversed: AcpTaskRecord[] = [];
+    const nextTombstones = [...tombstones];
+    const tombstoned = new Set(tombstones.map((entry) => entry.idempotencyKeyHash));
+    for (let index = tasks.length - 1; index >= 0; index -= 1) {
+      const task = tasks[index]!;
+      if (task.status === 'running' || task.status === 'needs_review') {
+        keptReversed.push(task);
+        continue;
+      }
+      if (terminalKept < terminalSlots) {
+        terminalKept += 1;
+        keptReversed.push(task);
+        continue;
+      }
+      if (task.idempotencyKeyHash && !tombstoned.has(task.idempotencyKeyHash)) {
+        tombstoned.add(task.idempotencyKeyHash);
+        nextTombstones.push({
+          id: task.id,
+          idempotencyKeyHash: task.idempotencyKeyHash,
+          requestHash: task.requestHash,
+          status: task.status,
+          ...(task.finishedAt !== undefined ? { finishedAt: task.finishedAt } : {}),
+        });
+      }
+    }
+    return { tasks: keptReversed.reverse(), tombstones: nextTombstones };
   }
 
   private write(data: AcpTaskLedgerFile): void {
     mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
+    const pruned = this.prune(data.tasks, data.tombstones);
     const temp = `${this.path}.tmp`;
-    writeFileSync(temp, `${JSON.stringify({ tasks: data.tasks.slice(-MAX_TASKS) }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    writeFileSync(temp, `${JSON.stringify({ tasks: pruned.tasks, tombstones: pruned.tombstones }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
     chmodSync(temp, 0o600);
     renameSync(temp, this.path);
   }
@@ -101,7 +202,9 @@ export class AcpTaskLedger {
     removeAcpRuntimeDir(task.workspace, task.runtimeDir);
     task.status = 'needs_review';
     task.reason = reason;
-    task.partialWrite = acpWorkspaceDirty(task.workspace);
+    task.partialWrite = task.actions.includes('write')
+      ? !acpWorkspaceCleanUnchanged(task.workspaceStart, acpWorkspaceSnapshot(task.workspace))
+      : false;
     task.finishedAt = at;
     task.updatedAt = at;
   }
@@ -123,6 +226,7 @@ export class AcpTaskLedger {
     const data = this.read();
     const at = this.now();
     const id = `acp-task-${randomBytes(8).toString('hex')}`;
+    const workspaceStart = input.scope.actions.includes('write') ? acpWorkspaceSnapshot(input.scope.workdir) : undefined;
     const task: AcpTaskRecord = {
       id,
       idempotencyKeyHash: input.keyHash,
@@ -137,6 +241,7 @@ export class AcpTaskLedger {
       runtimeDir: acpRuntimeDir(input.scope.workdir, id),
       startedAt: at,
       updatedAt: at,
+      ...(workspaceStart !== undefined ? { workspaceStart } : {}),
     };
     data.tasks.push(task);
     this.write(data);
@@ -188,6 +293,10 @@ export class AcpTaskLedger {
 
   findByKeyHash(keyHash: string): AcpTaskRecord | undefined {
     return this.read().tasks.find((entry) => entry.idempotencyKeyHash === keyHash);
+  }
+
+  findTombstoneByKeyHash(keyHash: string): AcpTaskTombstone | undefined {
+    return this.read().tombstones.find((entry) => entry.idempotencyKeyHash === keyHash);
   }
 
   list(): AcpTaskLedgerFile {

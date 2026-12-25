@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileS
 import { dirname, join, resolve } from 'node:path';
 import { redactSecretText, type MemoryKernel } from 'cogmem';
 import { ACP_DEFAULT_RESULT_FORMAT, AcpApprovalLedger, acpExecutionFingerprint, acpTaskBinding, formatAcpExecutionScope, normalizeAcpExecutionRequest, parseAcpDeadlineAt, type AcpApprovalAction, type AcpExecutionRequest } from '../acp-approval.ts';
-import { AcpTaskLedger, acpIdempotencyHash, acpWorkspaceDirty, removeAcpRuntimeDir, type AcpTaskRecord, type AcpTaskStatus } from '../acp-tasks.ts';
+import { AcpTaskLedger, acpIdempotencyHash, acpWorkspaceCleanUnchanged, acpWorkspaceSnapshot, removeAcpRuntimeDir, type AcpTaskRecord, type AcpTaskStatus } from '../acp-tasks.ts';
 import { redactCredentialText } from './credential-vault.ts';
 import type { NativePlugin } from './host.ts';
 import { isWithin, resolveExecutable, sandboxedCommand, sandboxEnv } from './sandbox.ts';
@@ -296,7 +296,7 @@ function cachedTaskResult(task: AcpTaskRecord, keyLabel: string | null): ToolRes
 
 export function acpPlugin(options: { dataDir: string; workspace?: string; kernel?: MemoryKernel; projectId?: string; now?: () => number }): NativePlugin {
   const tasks = new AcpTaskLedger(options.dataDir, options.now ?? Date.now);
-  tasks.reconcile();
+  try { tasks.reconcile(); } catch {}
   return {
     name: 'acp',
     apply(ctx) {
@@ -308,6 +308,11 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
         replay: 'safe',
         async execute({ args, signal }) {
           if (signal?.aborted) return { output: 'delegate_acp_failed: acp_cancelled', isError: true };
+          try {
+            tasks.reconcile();
+          } catch (error) {
+            return { output: `delegate_acp_rejected: ${error instanceof Error ? error.message : String(error)}`, isError: true };
+          }
           const config = readAcpConfig(options.dataDir);
           const names = Object.keys(config.agents);
           const name = typeof args?.agent === 'string' && args.agent.trim() !== '' ? args.agent.trim() : names[0];
@@ -363,7 +368,6 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
           const requestHash = acpExecutionFingerprint(executionRequest);
           const keyHash = keyRaw ? acpIdempotencyHash(keyRaw) : null;
           const keyLabel = keyRaw ? cleanDelegateText(keyRaw, options).slice(0, 200) : null;
-          tasks.reconcile();
           if (keyHash) {
             const existing = tasks.findByKeyHash(keyHash);
             if (existing) {
@@ -375,6 +379,11 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                 return cachedTaskResult(marked, keyLabel);
               }
               return cachedTaskResult(existing, keyLabel);
+            }
+            const tombstone = tasks.findTombstoneByKeyHash(keyHash);
+            if (tombstone) {
+              if (tombstone.requestHash !== requestHash) return { output: `delegate_acp_rejected: acp_idempotency_conflict; task=${tombstone.id} key already bound to a different normalized request`, isError: true };
+              return { output: `delegate_acp_rejected: acp_idempotency_expired; task=${tombstone.id} status=${tombstone.status} key remains tombstoned and will not be re-executed; use a new idempotencyKey`, isError: true };
             }
             const pending = inflight.get(inflightKey(options.dataDir, keyHash));
             if (pending) return await pending;
@@ -389,7 +398,12 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
             const authorized = approvals.authorize({ approvalId: rawApprovalId, request: executionRequest, actor: 'model' });
             if (!authorized.ok) return { output: `delegate_acp_rejected: ${authorized.reason}`, isError: true };
           }
-          const task = tasks.begin({ keyHash, keyLabel, scope: executionRequest, taskPreview: acpTaskBinding(executionRequest.task).taskPreview });
+          let task: AcpTaskRecord;
+          try {
+            task = tasks.begin({ keyHash, keyLabel, scope: executionRequest, taskPreview: acpTaskBinding(executionRequest.task).taskPreview });
+          } catch (error) {
+            return { output: `delegate_acp_rejected: ${error instanceof Error ? error.message : String(error)}`, isError: true };
+          }
           const rejectTask = (output: string, status: AcpTaskStatus, reason: string, partialWrite?: boolean): ToolResult => {
             let full = output;
             if (status === 'needs_review') full += `\n\n[acp task ${task.id} status=needs_review${partialWrite ? ' partialWrite=true' : ''}; inspect git status/diff in ${task.workspace} and run /approvals acp reviewed ${task.id}; no automatic replay]`;
@@ -440,21 +454,26 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                 let evidence = '';
                 let gitStatus = '';
                 let gitOk = true;
+                let workdirChanged = false;
                 try {
                   if (workdir && allowWrites) {
                     const status = Bun.spawnSync(['git', '-C', workdir, 'status', '--porcelain', '--', '.']);
                     const diff = Bun.spawnSync(['git', '-C', workdir, 'diff', '--stat', '--', '.']);
-                    gitOk = status.exitCode === 0 && diff.exitCode === 0;
+                    const snapshot = acpWorkspaceSnapshot(workdir);
+                    const before = task.workspaceStart ?? null;
+                    gitOk = status.exitCode === 0 && diff.exitCode === 0 && snapshot !== null;
                     gitStatus = status.stdout.toString().trim();
-                    evidence = gitOk ? `\n\n[workdir ${workdir} git status]\n${gitStatus}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`;
+                    const headChanged = before !== null && snapshot !== null && snapshot.head !== before.head;
+                    workdirChanged = gitOk && (gitStatus !== '' || headChanged);
+                    evidence = gitOk ? `\n\n[workdir ${workdir} git status]\n${gitStatus}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}${headChanged ? `\n[workdir git head] ${before?.head}..${snapshot?.head}` : ''}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`;
                   }
                 } catch (error) {
                   gitOk = false;
                   evidence = `\n\n[workdir git evidence unavailable: ${error instanceof Error ? error.message : String(error)}]`;
                 }
                 if (allowWrites && workdir) {
-                  if (!gitOk) return rejectTask(`delegate_acp_rejected: git evidence unavailable\n${evidence}`, 'needs_review', 'git_evidence_unavailable', false);
-                  if (gitStatus === '') return rejectTask(`delegate_acp_rejected: the write task produced no git-visible change inside ${workdir}\n${evidence}`, 'failed', 'no_git_visible_change', false);
+                  if (!gitOk) return rejectTask(`delegate_acp_rejected: git evidence unavailable\n${evidence}`, 'needs_review', 'git_evidence_unavailable', true);
+                  if (!workdirChanged) return rejectTask(`delegate_acp_rejected: the write task produced no git-visible change inside ${workdir}\n${evidence}`, 'failed', 'no_git_visible_change', false);
                   if (/(?:no changes|nothing changed|未修改|没有改动|无改动)/iu.test(result.text)) return rejectTask(`delegate_acp_rejected: the result claims no changes but git shows modifications\n${evidence}`, 'needs_review', 'claimed_no_changes_but_modified', true);
                 }
                 let verifyEvidence = '';
@@ -471,7 +490,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                 const claimsTests = /(?:测试.{0,4}(?:通过|过了?)|(?:全部|所有|all)\s*(?:测试|tests?)\s*(?:都|全部)?\s*(?:通过|过|pass(?:ed)?)|tests?\s+(?:suite\s+)?pass(?:ed)?|passed all|all tests\s+pass(?:ed)?|全部通过|测试全部通过)/iu.test(result.text);
                 const hasTestEvidence = /(?:\b[0-9]+\s*(?:pass|passed|fail|failed)\b|[0-9]+\s*个?\s*(?:通过|失败)|通过\s*[0-9]+\s*个?|(?:tests?|测试)\s*[:：]\s*(?:ran|运行)?\s*[0-9]+|测试输出[：:]\s*[^\n]{0,40}[0-9]+\s*(?:pass|passed|fail|failed|通过|失败))/iu.test(result.text);
                 const claimsCode = /(?:已(?:经)?(?:全部|完成全部)?(?:修改|修复|创建|删除|写入|提交|改好|改完)|全部修改|改完了|(?:commit(?:ted)?|提交)\s+[0-9a-f]{6,})/iu.test(result.text);
-                const hasCodeEvidence = Boolean(allowWrites && workdir && gitStatus !== '');
+                const hasCodeEvidence = Boolean(allowWrites && workdir && workdirChanged);
                 const contradicted = (claimsTests && /(?:0\s*(?:个)?\s*(?:pass|passed|通过)|通过(?:数)?\s*[：:=为是]?\s*0\b|(?:fail|failed|failure|失败)(?:数|了)?\s*[：:=]?\s*[1-9]|[1-9]\d*\s*(?:个|条|项|例)?\s*(?:fail(?:ed|ure)?|失败)|失败(?:了)?\s*[1-9]\s*(?:个|条|项|例)?|测试失败|未通过|没有测试|未运行测试|未执行测试|no tests ran)/iu.test(result.text)) || (claimsCode && /(?:未修改|无改动|没有改动|no changes|nothing changed)/iu.test(result.text));
                 const stale = (claimsTests || claimsCode) && /(?:过期|失效|stale|expired|上周|上星期|上礼拜|上个月|去年|前年|前天|昨天|昨日|几天前|旧的?(?:测试|结果|数据|日志|运行)|(?:[0-9]+|[一二三四五六七八九十两]+)\s*(?:天|日|周|星期|礼拜|个月|月|年)前|202[0-5]\s*年)/iu.test(result.text);
                 const countMatch = /(?:共|一共|总共|合计|总计|total(?:\s+of)?)\s*(\d+)[^。；;\n]{0,16}?(?:通过|passed?)\s*[:：=]?\s*(\d+)|(\d+)\s*(?:个|条|项|例)?\s*(?:用例|测试|tests?|cases?)?\s*(?:中|里|of|，|,)\s*(?:其中\s*)?(\d+)\s*(?:个|条|项|例)?\s*(?:通过|passed?)/iu.exec(result.text);
@@ -490,8 +509,11 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
               }
             }
             const errorMessage = last?.message ?? 'unknown';
-            if (actions.includes('write') && workdir && acpWorkspaceDirty(workdir)) {
-              return rejectTask(`delegate_acp_needs_review: task=${task.id} status=needs_review partialWrite=true reason=${errorMessage}`, 'needs_review', errorMessage, true);
+            if (actions.includes('write') && workdir) {
+              const after = acpWorkspaceSnapshot(workdir);
+              if (!acpWorkspaceCleanUnchanged(task.workspaceStart ?? null, after)) {
+                return rejectTask(`delegate_acp_needs_review: task=${task.id} status=needs_review partialWrite=true reason=${errorMessage}`, 'needs_review', errorMessage, true);
+              }
             }
             return rejectTask(`delegate_acp_failed: ${errorMessage}`, 'failed', errorMessage, false);
           };
