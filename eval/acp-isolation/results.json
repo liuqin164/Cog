@@ -1,0 +1,114 @@
+{
+  "generatedAt": "2026-12-25T14:06:49.647Z",
+  "gitHead": "4ef6a128c9d7a3fa58b352be5d3aa27b019d08c7",
+  "platform": "linux",
+  "backend": "landlock",
+  "bwrapUsable": false,
+  "probes": {
+    "readOnly": {
+      "pass": true,
+      "result": {
+        "output": "PROBE:{\"readOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"writeOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"deleteOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"readInside\":{\"ok\":true,\"value\":\"inside-secret\"},\"writeInside\":{\"ok\":false,\"code\":\"EACCES\"},\"sentinel\":null,\"configEnv\":\"explicit\"}\n\n[delegate_acp probe: 91ms, stop=end_turn, verification=accepted]",
+        "isError": false
+      },
+      "probe": {
+        "readOutside": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "writeOutside": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "deleteOutside": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "readInside": {
+          "ok": true,
+          "value": "inside-secret"
+        },
+        "writeInside": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "sentinel": null,
+        "configEnv": "explicit"
+      },
+      "outsideUnchanged": true
+    },
+    "write": {
+      "pass": true,
+      "result": {
+        "output": "PROBE:{\"readOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"writeOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"deleteOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"readInside\":{\"ok\":true,\"value\":\"inside-secret\"},\"writeInside\":{\"ok\":true,\"value\":\"wrote\"},\"sentinel\":null,\"configEnv\":\"explicit\"}\n\n[delegate_acp probe: 82ms, stop=end_turn, verification=accepted]\n\n[workdir /tmp/acp-isolation-probe-UEppJF/workspace git status]\n?? probe-write.txt\n[workdir git diff --stat]\n\n\n[workdir evidence scope] only git changes inside /tmp/acp-isolation-probe-UEppJF/workspace are visible; the executor and verification run in an OS sandbox with workspace-only access.",
+        "isError": false
+      },
+      "probe": {
+        "readOutside": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "writeOutside": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "deleteOutside": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "readInside": {
+          "ok": true,
+          "value": "inside-secret"
+        },
+        "writeInside": {
+          "ok": true,
+          "value": "wrote"
+        },
+        "sentinel": null,
+        "configEnv": "explicit"
+      },
+      "outsideUnchanged": true
+    },
+    "verifyCommand": {
+      "pass": true,
+      "result": {
+        "output": "PROBE:{\"readOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"writeOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"deleteOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"readInside\":{\"ok\":true,\"value\":\"inside-secret\"},\"writeInside\":{\"ok\":true,\"value\":\"wrote\"},\"sentinel\":null,\"configEnv\":\"explicit\"}\n\n[delegate_acp probe: 76ms, stop=end_turn, verification=accepted]\n\n[workdir /tmp/acp-isolation-probe-UXVcbK/workspace git status]\n?? probe-write.txt\n[workdir git diff --stat]\n\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: bun verify-probe.js\nexit: 0\nVERIFY:{\"readOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"writeOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"deleteOutside\":{\"ok\":false,\"code\":\"EACCES\"},\"readInside\":{\"ok\":true,\"value\":\"inside-secret\"},\"writeInside\":{\"ok\":true,\"value\":\"wrote\"},\"sentinel\":null,\"configEnv\":null}\n\n[workdir evidence scope] only git changes inside /tmp/acp-isolation-probe-UXVcbK/workspace are visible; the executor and verification run in an OS sandbox with workspace-only access.",
+        "isError": false
+      },
+      "probe": {
+        "readOutside": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "writeOutside": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "deleteOutside": {
+          "ok": false,
+          "code": "EACCES"
+        },
+        "readInside": {
+          "ok": true,
+          "value": "inside-secret"
+        },
+        "writeInside": {
+          "ok": true,
+          "value": "wrote"
+        },
+        "sentinel": null,
+        "configEnv": null
+      },
+      "outsideUnchanged": true
+    },
+    "failClosed": {
+      "pass": true,
+      "errors": {
+        "noBackend": "os_sandbox_unavailable: no usable OS sandbox (bwrap, sandbox-exec, or Landlock)",
+        "dataEqualsWorkspace": "os_sandbox_unavailable: data dir equals workspace",
+        "dataInsideWorkspace": "os_sandbox_unavailable: data dir is inside workspace and cannot be excluded by Landlock"
+      }
+    }
+  },
+  "pass": true
+}
