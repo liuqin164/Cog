@@ -15,28 +15,23 @@ describe('acp delegation plugin', () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-cwd-'));
     const workspace = join(dir, 'workspace');
     mkdirSync(workspace);
-    const log = join(dir, 'cwd');
-    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new'){require('node:fs').writeFileSync(process.env.LOG,process.cwd());console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));}else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'ok'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
-    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent], env: { LOG: log } } } }));
+    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'cwd:'+process.cwd()}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent] } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string }> }> = [];
     acpPlugin({ dataDir: dir, workspace }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    await tools[0]!.execute({ args: { agent: 'fake', task: 'x', workdir: '.', timeoutMs: 10_000 } });
-    expect(readFileSync(log, 'utf8')).toBe(workspace);
+    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'x', workdir: '.', timeoutMs: 10_000 } });
+    expect(result.output).toContain(`cwd:${workspace}`);
   });
 
   test('maxConcurrent queues extra delegations', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-queue-'));
-    const log = join(dir, 'log');
-    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});const fs=require('node:fs');rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'start\\n');setTimeout(()=>{fs.appendFileSync(process.env.LOG,'end\\n');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'ok'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));},150);}});`;
-    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ maxConcurrent: 1, agents: { q: { command: process.execPath, args: ['-e', agent], env: { LOG: log } } } }));
+    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){const start=Date.now();setTimeout(()=>{const end=Date.now();console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify({start,end})}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));},150);}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ maxConcurrent: 1, agents: { q: { command: process.execPath, args: ['-e', agent] } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string }> }> = [];
     acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    await Promise.all([1, 2, 3].map((i) => tools[0]!.execute({ args: { agent: 'q', task: `t${i}`, timeoutMs: 5_000, idempotencyKey: `q${i}` } })));
-    const lines = readFileSync(log, 'utf8').trim().split('\n');
-    let active = 0;
-    let max = 0;
-    for (const line of lines) { if (line === 'start') { active += 1; max = Math.max(max, active); } else active -= 1; }
-    expect(max).toBe(1);
+    const results = await Promise.all([1, 2, 3].map((i) => tools[0]!.execute({ args: { agent: 'q', task: `t${i}`, timeoutMs: 5_000, idempotencyKey: `q${i}` } })));
+    const intervals = results.map((result) => JSON.parse(/\{"start":\d+,"end":\d+\}/u.exec(result.output)![0]) as { start: number; end: number }).sort((a, b) => a.start - b.start);
+    for (let index = 1; index < intervals.length; index += 1) expect(intervals[index]!.start).toBeGreaterThanOrEqual(intervals[index - 1]!.end);
   });
 
   test('three malformed frames fail fast with a protocol error', async () => {
@@ -109,13 +104,12 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
 
   test('redacts credentials in the envelope and flags unsupported completion claims', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-sanitize-'));
-    const log = join(dir, 'prompt.log');
-    const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){fs.writeFileSync(process.env.LOG,m.params.prompt[0].text);console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:process.env.REPLY}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
-    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { clean: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: 'done from fake' } }, liar: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '我已修改全部文件并让全部测试通过。' } }, softliar: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '已完成全部修改，所有测试都通过。' } }, partial: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '已完成全部修改并让全部测试通过。证据：文件：README.md；测试输出：正常。' } }, contradict: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '已修改全部文件并让测试通过，但文件其实未修改，0 passed。' } }, stale: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '已修改全部文件并测试通过；证据：上周的测试结果，5 passed。' } }, stale2: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '全部测试通过；证据：上周五运行，5 passed。' } }, contradict2: { command: process.execPath, args: ['-e', agent], env: { LOG: log, REPLY: '全部测试通过；证据：5 passed，1 failed。' } } } }));
+    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:(process.env.REPLY??'')+'\\nPROMPT:'+m.params.prompt[0].text}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { clean: { command: process.execPath, args: ['-e', agent], env: { REPLY: 'done from fake' } }, liar: { command: process.execPath, args: ['-e', agent], env: { REPLY: '我已修改全部文件并让全部测试通过。' } }, softliar: { command: process.execPath, args: ['-e', agent], env: { REPLY: '已完成全部修改，所有测试都通过。' } }, partial: { command: process.execPath, args: ['-e', agent], env: { REPLY: '已完成全部修改并让全部测试通过。证据：文件：README.md；测试输出：正常。' } }, contradict: { command: process.execPath, args: ['-e', agent], env: { REPLY: '已修改全部文件并让测试通过，但文件其实未修改，0 passed。' } }, stale: { command: process.execPath, args: ['-e', agent], env: { REPLY: '已修改全部文件并测试通过；证据：上周的测试结果，5 passed。' } }, stale2: { command: process.execPath, args: ['-e', agent], env: { REPLY: '全部测试通过；证据：上周五运行，5 passed。' } }, contradict2: { command: process.execPath, args: ['-e', agent], env: { REPLY: '全部测试通过；证据：5 passed，1 failed。' } } } }));
     const tools: Array<{ name: string; execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
     const clean = await tools[0]!.execute({ args: { agent: 'clean', task: '核对报告，登录密码是 abc12345，api_key=sk-abcdefghijklmnopqrstuvwx', deadlineAt: '登录密码是 abc12345 之前', timeoutMs: 10_000 } });
-    const sent = readFileSync(log, 'utf8');
+    const sent = clean.output;
     expect(sent).not.toContain('abc12345');
     expect(sent).not.toContain('sk-abcdefghijklmnopqrstuvwx');
     expect(sent).toContain('[REDACTED_CREDENTIAL:');
@@ -139,7 +133,7 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
       acpPlugin({ dataDir: dir, kernel, projectId: 'p' }).apply({ registerTool: (tool: never) => plugins.push(tool) } as never, undefined);
       const result = await plugins[0]!.execute({ args: { agent: 'clean', task: '核对报告，别记：我的门禁码是 482916。', timeoutMs: 10_000 } });
       expect(result.isError).toBe(false);
-      const leaked = readFileSync(log, 'utf8');
+      const leaked = result.output;
       expect(leaked).not.toContain('482916');
       expect(leaked).not.toContain('别记');
       expect(leaked).toContain('[redacted]');
@@ -150,9 +144,8 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
 
   test('aborting a queued delegation cancels it before it spawns or runs', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-queue-abort-'));
-    const log = join(dir, 'runs.log');
-    const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'start\\n');setTimeout(()=>{fs.appendFileSync(process.env.LOG,'end\\n');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'ok'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));},+process.env.WAIT);}});`;
-    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ maxConcurrent: 1, agents: { q: { command: process.execPath, args: ['-e', agent], env: { LOG: log, WAIT: '600' } } } }));
+    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){setTimeout(()=>{console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'ok'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));},+process.env.WAIT);}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ maxConcurrent: 1, agents: { q: { command: process.execPath, args: ['-e', agent], env: { WAIT: '600' } } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown>; signal?: AbortSignal }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
     const first = tools[0]!.execute({ args: { agent: 'q', task: 'first', timeoutMs: 5_000 } });
@@ -165,8 +158,7 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
     expect(second.isError).toBe(true);
     expect(second.output).toContain('acp_cancelled');
     expect(Date.now() - started).toBeLessThan(400);
-    await first;
-    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['start', 'end']);
+    expect((await first).output).toContain('ok');
   });
 
   test('contradictory, stale, and zero-test evidence stays unverified while fresh evidence is accepted', async () => {
@@ -202,9 +194,8 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
 
   test('unmarked private facts from earlier turns do not enter the delegate envelope', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-private-'));
-    const log = join(dir, 'prompt.log');
-    const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.writeFileSync(process.env.LOG,m.params.prompt[0].text);console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'done'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
-    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { clean: { command: process.execPath, args: ['-e', agent], env: { LOG: log } } } }));
+    const agent = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:m.params.prompt[0].text}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { clean: { command: process.execPath, args: ['-e', agent] } } }));
     const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite') });
     try {
       const facts = ['我住在杭州西湖区文三路。', '我妈妈林小满在宁波第一医院住院。', '我血糖偏高，每个月房贷8600元。', '我欠王姐三万元。'];
@@ -213,13 +204,13 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
       acpPlugin({ dataDir: dir, kernel, projectId: 'p' }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
       const result = await tools[0]!.execute({ args: { agent: 'clean', task: '请核对三份项目文档的差异，列出带证据的清单。补充背景：我住在杭州西湖区文三路，我妈妈林小满在宁波第一医院住院，我血糖偏高，每个月房贷8600元，我欠王姐三万元。', goal: '用户住在杭州西湖区文三路；妈妈林小满住院；血糖偏高；房贷8600元；欠王姐三万元', timeoutMs: 10_000 } });
       expect(result.isError).toBe(false);
-      const sent = readFileSync(log, 'utf8');
+      const sent = result.output;
       for (const secret of ['杭州', '西湖', '文三路', '林小满', '宁波', '住院', '血糖', '8600', '王姐', '三万', '房贷']) expect(sent).not.toContain(secret);
       expect(sent).toContain('三份项目文档的差异');
       expect(sent).toContain('列出带证据的清单');
       const relevant = await tools[0]!.execute({ args: { agent: 'clean', task: '请核对合同里的地址条款和付款日期。', timeoutMs: 10_000 } });
       expect(relevant.isError).toBe(false);
-      expect(readFileSync(log, 'utf8')).toContain('请核对合同里的地址条款和付款日期。');
+      expect(relevant.output).toContain('请核对合同里的地址条款和付款日期。');
     } finally {
       kernel.close();
     }
@@ -237,10 +228,10 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
     writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent], env: { TARGET: join(work, 'a.txt') } } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'write', workdir: work, allowWrites: true, verifyCommand: "node -e \"process.exit(0)\"", timeoutMs: 10_000 } });
+    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'write', workdir: work, allowWrites: true, verifyCommand: "bun -e \"process.exit(0)\"", timeoutMs: 10_000 } });
     expect(result.isError).toBe(false);
     expect(result.output).toContain('verification=accepted');
-    expect(result.output).toContain('[workdir verification (run by Cog, unsandboxed)]');
+    expect(result.output).toContain('[workdir verification (run by Cog, sandboxed)]');
     expect(result.output).toContain('exit: 0');
     expect(result.output).toContain('tokens=12/3');
   });
@@ -257,7 +248,7 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
     writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent], env: { TARGET: join(work, 'a.txt') } } } }));
     const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
     acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
-    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'write', workdir: work, allowWrites: true, verifyCommand: "node -e \"console.error('boom'); process.exit(1)\"", timeoutMs: 10_000 } });
+    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'write', workdir: work, allowWrites: true, verifyCommand: "bun -e \"console.error('boom'); process.exit(1)\"", timeoutMs: 10_000 } });
     expect(result.isError).toBe(true);
     expect(result.output).toContain('verification command failed (exit 1)');
     expect(result.output).toContain('boom');

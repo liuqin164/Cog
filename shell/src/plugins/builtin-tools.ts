@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -8,6 +8,7 @@ import { maskCredentialValues, type CredentialMask } from '../credentials.ts';
 import type { TraceLog } from '../trace.ts';
 import { ensureWorkspaceDirectory } from '../workspace.ts';
 import type { NativePlugin, ToolDefinition, ToolOutcome } from './host.ts';
+import { bashEnv, bashSandboxUsable, isWithin, runtimeBin, SANDBOX_SYSTEM_DIRS } from './sandbox.ts';
 import { fetchPinned, validateRemoteUrl, type LookupAddress } from './web.ts';
 const MAX_READ_BYTES = 256 * 1024;
 const MAX_HTTP_BYTES = 1024 * 1024;
@@ -95,60 +96,6 @@ function refuseMemoryWrite(path: string, tool: 'write' | 'edit', trace?: TraceLo
   if (!path.startsWith(MEMORY_PATH_PREFIX)) return;
   trace?.append('memory_path_write_refused', { tool, path });
   throw new Error(`read_only_memory_path: ${path} is a ledger event; read it with read mem:<eventId>`);
-}
-let bwrapProbe: boolean | undefined;
-let sandboxExecProbe: boolean | undefined;
-function sandboxExecUsable(): boolean { if (sandboxExecProbe !== undefined) return sandboxExecProbe; sandboxExecProbe = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec'); return sandboxExecProbe; }
-export function bashSandboxUsable(): boolean { return process.platform === 'darwin' ? sandboxExecUsable() : bwrapUsable(); }
-export function bwrapUsable(): boolean {
-  if (bwrapProbe !== undefined) return bwrapProbe;
-  const probe = spawnSync('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-net', '--', '/bin/true'], {
-    timeout: 2_000,
-    stdio: 'ignore',
-  });
-  bwrapProbe = probe.status === 0;
-  return bwrapProbe;
-}
-const SANDBOX_SYSTEM_DIRS = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc'];
-const BASH_ENV_ALLOWLIST = [
-  'LANG',
-  'LANGUAGE',
-  'LC_ALL',
-  'LC_CTYPE',
-  'LC_MESSAGES',
-  'LC_NUMERIC',
-  'LC_TIME',
-  'LC_COLLATE',
-  'LC_MONETARY',
-  'TZ',
-  'TERM',
-  'COLORTERM',
-  'NO_COLOR',
-  'FORCE_COLOR',
-];
-const SANDBOX_PATH = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
-function isWithin(root: string, candidate: string): boolean {
-  const resolved = resolve(root);
-  const child = resolve(candidate);
-  return child === resolved || child.startsWith(resolved + sep);
-}
-function runtimeBin(): string | undefined {
-  const dir = dirname(realpathSync(process.execPath));
-  return SANDBOX_SYSTEM_DIRS.some((system) => isWithin(system, dir)) ? undefined : dir;
-}
-function bashEnv(sandboxed: boolean, cliConfigPath?: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of BASH_ENV_ALLOWLIST) {
-    const value = process.env[key];
-    if (value !== undefined) env[key] = value;
-  }
-  const ownBin = sandboxed ? runtimeBin() : undefined;
-  env.PATH = sandboxed ? (ownBin ? `${ownBin}:${SANDBOX_PATH}` : SANDBOX_PATH) : process.env.PATH ?? SANDBOX_PATH;
-  env.HOME = sandboxed ? '/tmp' : process.env.HOME ?? '/tmp';
-  env.TMPDIR = sandboxed ? '/tmp' : process.env.TMPDIR ?? '/tmp';
-  env.SHELL = '/bin/bash';
-  if (cliConfigPath) env.COGMEM_CONFIG = cliConfigPath;
-  return env;
 }
 function sandboxArgs(workspaceRoot: string, dataDir: string, command: string): string[] {
   if (process.platform === 'darwin') { const workspace = realpathSync(workspaceRoot); const data = realpathSync(dataDir); const profile = `(version 1)(deny default)(allow process*)(allow file-read*)(allow file-write* (subpath "${workspace}") (subpath "${data}") (subpath "/tmp") (subpath "/private/tmp"))(allow network*)`; return ['-p', profile, '--', '/bin/bash', '-lc', command]; }

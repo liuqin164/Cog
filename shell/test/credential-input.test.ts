@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { CredentialService, maskCredentialValues } from '../src/credentials.ts';
-import { bwrapUsable } from '../src/plugins/builtin-tools.ts';
+import { bwrapUsable } from '../src/plugins/sandbox.ts';
 import { TraceLog } from '../src/trace.ts';
 import { ScriptedProvider, makeShell, makeTempDir, waitUntil } from './helpers.ts';
 

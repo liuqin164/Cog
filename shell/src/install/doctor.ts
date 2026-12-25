@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { bashSandboxUsable } from '../plugins/builtin-tools.ts';
+import { bashSandboxUsable } from '../plugins/sandbox.ts';
 import { formatBytes } from '../memory.ts';
 import { embeddingRuntimePresent } from '../embedding/model.ts';
 import { serviceStatus, type Platform, type Runner, type ServiceSpec } from './service.ts';

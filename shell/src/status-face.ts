@@ -1,6 +1,6 @@
 import type { CompanionShell } from './app.ts';
 import { redactUrl } from './model/routes.ts';
-import { bwrapUsable } from './plugins/builtin-tools.ts';
+import { bwrapUsable } from './plugins/sandbox.ts';
 import { buildAwayReport } from './presence.ts';
 import type { Suspension } from './state/checkpoint.ts';
 import { laneAssemblyView } from './state/session-lanes.ts';
