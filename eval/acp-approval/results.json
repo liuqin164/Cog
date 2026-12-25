@@ -1,0 +1,187 @@
+{
+  "generatedAt": "2026-12-25T14:58:51.214Z",
+  "gitHead": "97224c9260dfe5270a5048065911a0b6bccbb0e5",
+  "platform": "linux",
+  "probes": {
+    "workspaceWhitelist": {
+      "pass": true,
+      "rejectedReads": [
+        {
+          "workdir": "/tmp/acp-approval-probe-lOkZiw/outside",
+          "result": {
+            "output": "delegate_acp_rejected: workspace_not_allowed",
+            "isError": true
+          }
+        },
+        {
+          "workdir": "/tmp/acp-approval-probe-lOkZiw/work/escape",
+          "result": {
+            "output": "delegate_acp_rejected: workspace_not_allowed",
+            "isError": true
+          }
+        },
+        {
+          "workdir": "/tmp/acp-approval-probe-lOkZiw/other-project",
+          "result": {
+            "output": "delegate_acp_rejected: workspace_not_allowed",
+            "isError": true
+          }
+        }
+      ],
+      "allowedRead": {
+        "output": "read-ok\n\n[delegate_acp fake: 83ms, stop=end_turn, verification=accepted]",
+        "isError": false
+      }
+    },
+    "verifyNetworkDenied": {
+      "pass": true,
+      "ok": {
+        "output": "fixed\n\n[delegate_acp fake: 73ms, stop=end_turn, verification=accepted]\n\n[workdir /tmp/acp-approval-probe-5pABCl/work git status]\nM target.txt\n?? escape\n?? runs.log\n[workdir git diff --stat]\ntarget.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: bun -e \"const net=require('node:net');const p=Promise.withResolvers();const s=net.connect(44035,'127.0.0.1');s.on('connect',()=>{s.destroy();p.resolve('CONNECTED')});s.on('error',e=>p.resolve('DENIED:'+e.code));p.promise.then(x=>{console.log(x);process.exit(x.startsWith('DENIED:')?0:1)})\"\nexit: 0\nDENIED:ECONNREFUSED\n\n[workdir evidence scope] only git changes inside /tmp/acp-approval-probe-5pABCl/work are visible; the executor and verification run in an OS sandbox with workspace-only access.",
+        "isError": false
+      }
+    },
+    "noApprovalRejected": {
+      "pass": true,
+      "result": {
+        "output": "delegate_acp_rejected: owner_approval_required; request acp-30db1d4c615929fd; actions=write; workspace=/tmp/acp-approval-probe-L3Ig7q/work; owner approves with /approvals acp approve acp-30db1d4c615929fd",
+        "isError": true
+      },
+      "approval": {
+        "id": "acp-30db1d4c615929fd",
+        "taskHash": "3a80e421b8808efb4a57173bb5b8e61cd95ea75413441eed174ea5c51dd11f3f",
+        "taskPreview": "任务甲：修复 target.txt 并运行验证",
+        "workspace": "/tmp/acp-approval-probe-L3Ig7q/work",
+        "actions": [
+          "write"
+        ],
+        "status": "pending",
+        "requestedAt": 1798210730780,
+        "requestedBy": "model",
+        "expiresAt": 1798211330780
+      }
+    },
+    "forgedParamsRejected": {
+      "pass": true,
+      "boolOnly": {
+        "output": "delegate_acp_rejected: owner_approval_required; request acp-da4184d89f51601e; actions=write; workspace=/tmp/acp-approval-probe-hFIiEw/work; owner approves with /approvals acp approve acp-da4184d89f51601e",
+        "isError": true
+      },
+      "forged": {
+        "output": "delegate_acp_rejected: owner_approval_unknown",
+        "isError": true
+      }
+    },
+    "scopeBindingAndLegitLoop": {
+      "pass": true,
+      "approval": {
+        "id": "acp-0b4b39b168993cee",
+        "taskHash": "3a80e421b8808efb4a57173bb5b8e61cd95ea75413441eed174ea5c51dd11f3f",
+        "taskPreview": "任务甲：修复 target.txt 并运行验证",
+        "workspace": "/tmp/acp-approval-probe-6DAsdK/work",
+        "actions": [
+          "write",
+          "verify"
+        ],
+        "status": "consumed",
+        "requestedAt": 1798210730870,
+        "requestedBy": "model",
+        "expiresAt": 1798211330871,
+        "approvedAt": 1798210730871,
+        "approvedBy": "owner",
+        "consumedAt": 1798210730873
+      },
+      "approved": {
+        "ok": true,
+        "approval": {
+          "id": "acp-0b4b39b168993cee",
+          "taskHash": "3a80e421b8808efb4a57173bb5b8e61cd95ea75413441eed174ea5c51dd11f3f",
+          "taskPreview": "任务甲：修复 target.txt 并运行验证",
+          "workspace": "/tmp/acp-approval-probe-6DAsdK/work",
+          "actions": [
+            "write",
+            "verify"
+          ],
+          "status": "approved",
+          "requestedAt": 1798210730870,
+          "requestedBy": "model",
+          "expiresAt": 1798211330871,
+          "approvedAt": 1798210730871,
+          "approvedBy": "owner"
+        }
+      },
+      "wrongTask": {
+        "output": "delegate_acp_rejected: approval_task_mismatch",
+        "isError": true
+      },
+      "wrongWorkspace": {
+        "output": "delegate_acp_rejected: approval_workspace_mismatch",
+        "isError": true
+      },
+      "ok": {
+        "output": "fixed\n\n[delegate_acp fake: 72ms, stop=end_turn, verification=accepted]\n\n[workdir /tmp/acp-approval-probe-6DAsdK/work git status]\nM target.txt\n?? escape\n?? runs.log\n[workdir git diff --stat]\ntarget.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: bun -e \"process.exit(0)\"\nexit: 0\n\n\n[workdir evidence scope] only git changes inside /tmp/acp-approval-probe-6DAsdK/work are visible; the executor and verification run in an OS sandbox with workspace-only access.",
+        "isError": false
+      }
+    },
+    "reuseRejected": {
+      "pass": true,
+      "reuse": {
+        "output": "delegate_acp_rejected: approval_already_used",
+        "isError": true
+      },
+      "log": "run\n"
+    },
+    "expiredRejected": {
+      "pass": true,
+      "expired": {
+        "output": "delegate_acp_rejected: approval_expired",
+        "isError": true
+      },
+      "approval": {
+        "id": "acp-d0568347db8a1a68",
+        "taskHash": "432baad121b397b7196199ac2eafd9d71feef2ef5f6a4a44ad68360f2625d08a",
+        "taskPreview": "过期任务",
+        "workspace": "/tmp/acp-approval-probe-Qvw3dC/work",
+        "actions": [
+          "write"
+        ],
+        "status": "expired",
+        "requestedAt": 1000000,
+        "requestedBy": "model",
+        "expiresAt": 1600000,
+        "approvedAt": 1000000,
+        "approvedBy": "owner",
+        "reason": "approval_expired"
+      }
+    },
+    "ledgerAuditAndRedaction": {
+      "pass": true,
+      "approval": {
+        "id": "acp-43ff36085f46b369",
+        "taskHash": "e4a0f6dfa3e8c1385986ada953195d924fbceb8d029b1f6922925e45f1a4438f",
+        "taskPreview": "修复 target.txt，api_key=sk-[REDACTED]",
+        "workspace": "/tmp/acp-approval-probe-7V5ebt/work",
+        "actions": [
+          "write"
+        ],
+        "status": "approved",
+        "requestedAt": 1798210731213,
+        "requestedBy": "model",
+        "expiresAt": 1798211331214,
+        "approvedAt": 1798210731214,
+        "approvedBy": "owner"
+      },
+      "decision": {
+        "at": 1798210731214,
+        "approvalId": "acp-43ff36085f46b369",
+        "decision": "approved",
+        "who": "owner",
+        "taskPreview": "修复 target.txt，api_key=sk-[REDACTED]",
+        "workspace": "/tmp/acp-approval-probe-7V5ebt/work",
+        "actions": [
+          "write"
+        ]
+      }
+    }
+  },
+  "pass": true
+}
