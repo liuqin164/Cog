@@ -207,6 +207,8 @@ console.log('VERIFY:'+JSON.stringify(result));
     expect(ro.env).toBe(env);
     const rw = sandboxedCommand(['/bin/true'], { workspace, mode: 'rw', env, backend: 'bwrap' });
     expect(rw.cmd.join(' ')).toContain(`--bind ${workspace} ${workspace}`);
+    expect(ro.cmd.indexOf('--remount-ro')).toBeGreaterThan(ro.cmd.indexOf(workspace));
+    expect(rw.cmd.indexOf('--remount-ro')).toBeGreaterThan(rw.cmd.indexOf(workspace));
     const denyNet = sandboxedCommand(['/bin/true'], { workspace, mode: 'ro', env, backend: 'bwrap', network: 'deny' });
     expect(denyNet.cmd.join(' ')).toContain('--unshare-net');
   });

@@ -184,7 +184,7 @@ export function sandboxedCommand(
     const bargs = ['--die-with-parent'];
     if (network === 'deny') bargs.push('--unshare-net');
     for (const dir of SANDBOX_SYSTEM_DIRS) if (existsSync(dir)) bargs.push('--ro-bind', dir, dir);
-    bargs.push('--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--remount-ro', '/tmp', '--tmpfs', '/var/tmp', '--remount-ro', '/var/tmp');
+    bargs.push('--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/var/tmp');
     const ownBin = runtimeBin();
     if (ownBin) bargs.push('--ro-bind', ownBin, ownBin);
     if (!isSystemPath(executable) && !(ownBin && isWithin(ownBin, executable))) bargs.push('--ro-bind', executable, executable);
@@ -192,7 +192,7 @@ export function sandboxedCommand(
     else bargs.push('--ro-bind', workspace, workspace);
     if (runtimeDir) bargs.push('--bind', runtimeDir, runtimeDir);
     if (dataInside && dataDir) bargs.push('--tmpfs', dataDir, '--remount-ro', dataDir);
-    bargs.push('--chdir', workspace, '--', executable, ...args);
+    bargs.push('--remount-ro', '/tmp', '--remount-ro', '/var/tmp', '--chdir', workspace, '--', executable, ...args);
     return { cmd: ['bwrap', ...bargs], env: options.env };
   }
   if (backend === 'sandbox-exec') {
