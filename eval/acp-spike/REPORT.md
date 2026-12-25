@@ -85,8 +85,8 @@ PATH="$HOME/.bun/bin:$PATH" bun run eval/acp-spike/run.ts --trials=2
 - `shell/src/plugins/acp.ts`（131 行，行数不变，15+/15-）：`delegate_acp` 新增 `verifyCommand`（Cog 本地无沙箱执行，退出码非 0 直接 `delegate_acp_rejected`，退出 0 覆盖文本 unverified 并写入证据与缓存）；采集 ACP `usage_update`/`session/prompt` usage 与 cost 到结果 footer/缓存；写/权限任务失败不再自动重试；缓存 footer 标 `verification=accepted|unverified` 与 tokens。
 - `shell/src/state/agent-loop.ts`（1+/1-）：委托提示从“bounded read-only task”改为允许主人明确批准写时传 `workdir/allowWrites/allowPermissions/verifyCommand`，否则只读。
 - `shell/test/acp-plugin.unit.test.ts`（+58）：新增 `verifyCommand` 成功（含 usage/cost 输出）、虚报测试失败拒绝、写代理崩溃不重试 3 条确定性单测。
-- `eval/acp-spike/`：可复现脚本 `run.ts`（663 行）、`results.json`（1157 行）、脱敏日志 `logs/*.txt`（17 个，1820 行）、本报告。
-- 净行数：产品源 `acp.ts` +0（15/15）、`agent-loop.ts` +0（1/1）→ 产品源净 0 行；测试 +58；代码+测试总 +74/-16（净 +58）。含 eval 脚本/结果/日志另计（脚本 +663，结果 +1157，日志 +1820，报告另计）。
+- `eval/acp-spike/`：可复现脚本 `run.ts`（663 行）、`results.json`（1157 行）、脱敏日志 `logs/*.txt`（17 个，1157 行）、本报告（131 行）。
+- 净行数：产品源 `acp.ts` +0（15/15）、`agent-loop.ts` +0（1/1）→ 产品源净 0 行；测试 +58；代码+测试总 +74/-16（净 +58）。含 eval 脚本/结果/日志/报告另计：脚本 +663、结果 +1157、日志 +1157、报告 +131，合计提交 +3182/-16（净 +3166）。
 
 ## 模块清单：保留 / 可替换 / 可删除
 
