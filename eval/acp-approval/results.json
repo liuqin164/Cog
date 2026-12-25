@@ -1,27 +1,27 @@
 {
-  "generatedAt": "2026-12-25T14:58:51.214Z",
-  "gitHead": "97224c9260dfe5270a5048065911a0b6bccbb0e5",
+  "generatedAt": "2026-12-25T15:26:34.612Z",
+  "gitHead": "0d5676a258be8c09d25c9450a37fc312adb5c404",
   "platform": "linux",
   "probes": {
     "workspaceWhitelist": {
       "pass": true,
       "rejectedReads": [
         {
-          "workdir": "/tmp/acp-approval-probe-lOkZiw/outside",
+          "workdir": "/tmp/acp-approval-probe-dqHCHp/outside",
           "result": {
             "output": "delegate_acp_rejected: workspace_not_allowed",
             "isError": true
           }
         },
         {
-          "workdir": "/tmp/acp-approval-probe-lOkZiw/work/escape",
+          "workdir": "/tmp/acp-approval-probe-dqHCHp/work/escape",
           "result": {
             "output": "delegate_acp_rejected: workspace_not_allowed",
             "isError": true
           }
         },
         {
-          "workdir": "/tmp/acp-approval-probe-lOkZiw/other-project",
+          "workdir": "/tmp/acp-approval-probe-dqHCHp/other-project",
           "result": {
             "output": "delegate_acp_rejected: workspace_not_allowed",
             "isError": true
@@ -29,41 +29,58 @@
         }
       ],
       "allowedRead": {
-        "output": "read-ok\n\n[delegate_acp fake: 83ms, stop=end_turn, verification=accepted]",
+        "output": "read-ok\n\n[delegate_acp fake: 74ms, stop=end_turn, verification=accepted]",
         "isError": false
       }
     },
     "verifyNetworkDenied": {
       "pass": true,
       "ok": {
-        "output": "fixed\n\n[delegate_acp fake: 73ms, stop=end_turn, verification=accepted]\n\n[workdir /tmp/acp-approval-probe-5pABCl/work git status]\nM target.txt\n?? escape\n?? runs.log\n[workdir git diff --stat]\ntarget.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: bun -e \"const net=require('node:net');const p=Promise.withResolvers();const s=net.connect(44035,'127.0.0.1');s.on('connect',()=>{s.destroy();p.resolve('CONNECTED')});s.on('error',e=>p.resolve('DENIED:'+e.code));p.promise.then(x=>{console.log(x);process.exit(x.startsWith('DENIED:')?0:1)})\"\nexit: 0\nDENIED:ECONNREFUSED\n\n[workdir evidence scope] only git changes inside /tmp/acp-approval-probe-5pABCl/work are visible; the executor and verification run in an OS sandbox with workspace-only access.",
+        "output": "fixed\n\n[delegate_acp fake: 68ms, stop=end_turn, verification=accepted]\n\n[workdir /tmp/acp-approval-probe-CYo9WW/work git status]\nM target.txt\n?? escape\n?? runs.log\n[workdir git diff --stat]\ntarget.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: bun -e \"const net=require('node:net');const p=Promise.withResolvers();const s=net.connect(41217,'127.0.0.1');s.on('connect',()=>{s.destroy();p.resolve('CONNECTED')});s.on('error',e=>p.resolve('DENIED:'+e.code));p.promise.then(x=>{console.log(x);process.exit(x.startsWith('DENIED:')?0:1)})\"\nexit: 0\nDENIED:ECONNREFUSED\n\n[workdir evidence scope] only git changes inside /tmp/acp-approval-probe-CYo9WW/work are visible; the executor and verification run in an OS sandbox with workspace-only access.",
         "isError": false
       }
     },
     "noApprovalRejected": {
       "pass": true,
       "result": {
-        "output": "delegate_acp_rejected: owner_approval_required; request acp-30db1d4c615929fd; actions=write; workspace=/tmp/acp-approval-probe-L3Ig7q/work; owner approves with /approvals acp approve acp-30db1d4c615929fd",
+        "output": "delegate_acp_rejected: owner_approval_required; request acp-a6ed62ec8c3f9289; scope=agent=fake · actions=write · allowPermissions=false · workdir=/tmp/acp-approval-probe-d8ZoHA/work · task=任务甲：修复 target.txt 并运行验证 · goal=任务甲：修复 target.txt 并运行验证 · fences=[\"read-only unless allowWrites is true\",\"do not read or modify Cog memory, soul, credentials, or ledger\",\"return evidence: files changed, tests run, commits\"] · verifyCommand=(none); owner approves with /approvals acp approve acp-a6ed62ec8c3f9289",
         "isError": true
       },
       "approval": {
-        "id": "acp-30db1d4c615929fd",
+        "id": "acp-a6ed62ec8c3f9289",
+        "requestHash": "a183ba7e819ea442f1dfd618113fc9a3de3d77d7b211e7d2546c53d78a15d783",
+        "scope": {
+          "agent": "fake",
+          "task": "任务甲：修复 target.txt 并运行验证",
+          "goal": "任务甲：修复 target.txt 并运行验证",
+          "fences": [
+            "read-only unless allowWrites is true",
+            "do not read or modify Cog memory, soul, credentials, or ledger",
+            "return evidence: files changed, tests run, commits"
+          ],
+          "workdir": "/tmp/acp-approval-probe-d8ZoHA/work",
+          "actions": [
+            "write"
+          ],
+          "verifyCommand": null,
+          "allowPermissions": false
+        },
         "taskHash": "3a80e421b8808efb4a57173bb5b8e61cd95ea75413441eed174ea5c51dd11f3f",
         "taskPreview": "任务甲：修复 target.txt 并运行验证",
-        "workspace": "/tmp/acp-approval-probe-L3Ig7q/work",
+        "workspace": "/tmp/acp-approval-probe-d8ZoHA/work",
         "actions": [
           "write"
         ],
         "status": "pending",
-        "requestedAt": 1798210730780,
+        "requestedAt": 1798212393998,
         "requestedBy": "model",
-        "expiresAt": 1798211330780
+        "expiresAt": 1798212993998
       }
     },
     "forgedParamsRejected": {
       "pass": true,
       "boolOnly": {
-        "output": "delegate_acp_rejected: owner_approval_required; request acp-da4184d89f51601e; actions=write; workspace=/tmp/acp-approval-probe-hFIiEw/work; owner approves with /approvals acp approve acp-da4184d89f51601e",
+        "output": "delegate_acp_rejected: owner_approval_required; request acp-9d584be22362ec4a; scope=agent=fake · actions=write · allowPermissions=false · workdir=/tmp/acp-approval-probe-scvulI/work · task=任务甲：修复 target.txt 并运行验证 · goal=任务甲：修复 target.txt 并运行验证 · fences=[\"read-only unless allowWrites is true\",\"do not read or modify Cog memory, soul, credentials, or ledger\",\"return evidence: files changed, tests run, commits\"] · verifyCommand=(none); owner approves with /approvals acp approve acp-9d584be22362ec4a",
         "isError": true
       },
       "forged": {
@@ -74,38 +91,74 @@
     "scopeBindingAndLegitLoop": {
       "pass": true,
       "approval": {
-        "id": "acp-0b4b39b168993cee",
+        "id": "acp-3647f1114db3655b",
+        "requestHash": "f260b1b181e94ec7e2e76e8ff02d23093a0b11266b32e5b0c0e50dc44bdad73e",
+        "scope": {
+          "agent": "fake",
+          "task": "任务甲：修复 target.txt 并运行验证",
+          "goal": "任务甲：修复 target.txt 并运行验证",
+          "fences": [
+            "read-only unless allowWrites is true",
+            "do not read or modify Cog memory, soul, credentials, or ledger",
+            "return evidence: files changed, tests run, commits"
+          ],
+          "workdir": "/tmp/acp-approval-probe-3IC8Y7/work",
+          "actions": [
+            "write",
+            "verify"
+          ],
+          "verifyCommand": "bun -e \"process.exit(0)\"",
+          "allowPermissions": false
+        },
         "taskHash": "3a80e421b8808efb4a57173bb5b8e61cd95ea75413441eed174ea5c51dd11f3f",
         "taskPreview": "任务甲：修复 target.txt 并运行验证",
-        "workspace": "/tmp/acp-approval-probe-6DAsdK/work",
+        "workspace": "/tmp/acp-approval-probe-3IC8Y7/work",
         "actions": [
           "write",
           "verify"
         ],
         "status": "consumed",
-        "requestedAt": 1798210730870,
+        "requestedAt": 1798212394084,
         "requestedBy": "model",
-        "expiresAt": 1798211330871,
-        "approvedAt": 1798210730871,
+        "expiresAt": 1798212994085,
+        "approvedAt": 1798212394085,
         "approvedBy": "owner",
-        "consumedAt": 1798210730873
+        "consumedAt": 1798212394090
       },
       "approved": {
         "ok": true,
         "approval": {
-          "id": "acp-0b4b39b168993cee",
+          "id": "acp-3647f1114db3655b",
+          "requestHash": "f260b1b181e94ec7e2e76e8ff02d23093a0b11266b32e5b0c0e50dc44bdad73e",
+          "scope": {
+            "agent": "fake",
+            "task": "任务甲：修复 target.txt 并运行验证",
+            "goal": "任务甲：修复 target.txt 并运行验证",
+            "fences": [
+              "read-only unless allowWrites is true",
+              "do not read or modify Cog memory, soul, credentials, or ledger",
+              "return evidence: files changed, tests run, commits"
+            ],
+            "workdir": "/tmp/acp-approval-probe-3IC8Y7/work",
+            "actions": [
+              "write",
+              "verify"
+            ],
+            "verifyCommand": "bun -e \"process.exit(0)\"",
+            "allowPermissions": false
+          },
           "taskHash": "3a80e421b8808efb4a57173bb5b8e61cd95ea75413441eed174ea5c51dd11f3f",
           "taskPreview": "任务甲：修复 target.txt 并运行验证",
-          "workspace": "/tmp/acp-approval-probe-6DAsdK/work",
+          "workspace": "/tmp/acp-approval-probe-3IC8Y7/work",
           "actions": [
             "write",
             "verify"
           ],
           "status": "approved",
-          "requestedAt": 1798210730870,
+          "requestedAt": 1798212394084,
           "requestedBy": "model",
-          "expiresAt": 1798211330871,
-          "approvedAt": 1798210730871,
+          "expiresAt": 1798212994085,
+          "approvedAt": 1798212394085,
           "approvedBy": "owner"
         }
       },
@@ -118,7 +171,63 @@
         "isError": true
       },
       "ok": {
-        "output": "fixed\n\n[delegate_acp fake: 72ms, stop=end_turn, verification=accepted]\n\n[workdir /tmp/acp-approval-probe-6DAsdK/work git status]\nM target.txt\n?? escape\n?? runs.log\n[workdir git diff --stat]\ntarget.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: bun -e \"process.exit(0)\"\nexit: 0\n\n\n[workdir evidence scope] only git changes inside /tmp/acp-approval-probe-6DAsdK/work are visible; the executor and verification run in an OS sandbox with workspace-only access.",
+        "output": "fixed\n\n[delegate_acp fake: 69ms, stop=end_turn, verification=accepted]\n\n[workdir /tmp/acp-approval-probe-3IC8Y7/work git status]\nM target.txt\n?? escape\n?? runs.log\n[workdir git diff --stat]\ntarget.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: bun -e \"process.exit(0)\"\nexit: 0\n\n\n[workdir evidence scope] only git changes inside /tmp/acp-approval-probe-3IC8Y7/work are visible; the executor and verification run in an OS sandbox with workspace-only access.",
+        "isError": false
+      }
+    },
+    "executionRequestBinding": {
+      "pass": true,
+      "approval": {
+        "id": "acp-ff7741110c3c4fb3",
+        "requestHash": "bfa665b3a31220c85420ddbfedb28b459da6dc887785324678db822f6b588ec0",
+        "scope": {
+          "agent": "fake",
+          "task": "任务甲：修复 target.txt 并运行验证",
+          "goal": "只改 target.txt",
+          "fences": [
+            "only target.txt"
+          ],
+          "workdir": "/tmp/acp-approval-probe-0wfUMv/work",
+          "actions": [
+            "write",
+            "verify"
+          ],
+          "verifyCommand": "bun -e \"process.exit(0)\"",
+          "allowPermissions": false
+        },
+        "taskHash": "3a80e421b8808efb4a57173bb5b8e61cd95ea75413441eed174ea5c51dd11f3f",
+        "taskPreview": "任务甲：修复 target.txt 并运行验证",
+        "workspace": "/tmp/acp-approval-probe-0wfUMv/work",
+        "actions": [
+          "write",
+          "verify"
+        ],
+        "status": "consumed",
+        "requestedAt": 1798212394264,
+        "requestedBy": "model",
+        "expiresAt": 1798212994264,
+        "approvedAt": 1798212394264,
+        "approvedBy": "owner",
+        "consumedAt": 1798212394270
+      },
+      "changedGoal": {
+        "output": "delegate_acp_rejected: approval_request_mismatch",
+        "isError": true
+      },
+      "changedFences": {
+        "output": "delegate_acp_rejected: approval_request_mismatch",
+        "isError": true
+      },
+      "changedVerify": {
+        "output": "delegate_acp_rejected: approval_request_mismatch",
+        "isError": true
+      },
+      "changedAgent": {
+        "output": "delegate_acp_rejected: approval_request_mismatch",
+        "isError": true
+      },
+      "ok": {
+        "output": "fixed\n\n[delegate_acp fake: 70ms, stop=end_turn, verification=accepted]\n\n[workdir /tmp/acp-approval-probe-0wfUMv/work git status]\nM target.txt\n?? escape\n?? runs.log\n[workdir git diff --stat]\ntarget.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: bun -e \"process.exit(0)\"\nexit: 0\n\n\n[workdir evidence scope] only git changes inside /tmp/acp-approval-probe-0wfUMv/work are visible; the executor and verification run in an OS sandbox with workspace-only access.",
         "isError": false
       }
     },
@@ -137,10 +246,27 @@
         "isError": true
       },
       "approval": {
-        "id": "acp-d0568347db8a1a68",
+        "id": "acp-5a9ebda4dd3cc61a",
+        "requestHash": "436db4dd3581c2732375edf41b709c6f2aad44cc3682a80513c996897f4ce23b",
+        "scope": {
+          "agent": "fake",
+          "task": "过期任务",
+          "goal": "过期任务",
+          "fences": [
+            "read-only unless allowWrites is true",
+            "do not read or modify Cog memory, soul, credentials, or ledger",
+            "return evidence: files changed, tests run, commits"
+          ],
+          "workdir": "/tmp/acp-approval-probe-dFPBEB/work",
+          "actions": [
+            "write"
+          ],
+          "verifyCommand": null,
+          "allowPermissions": false
+        },
         "taskHash": "432baad121b397b7196199ac2eafd9d71feef2ef5f6a4a44ad68360f2625d08a",
         "taskPreview": "过期任务",
-        "workspace": "/tmp/acp-approval-probe-Qvw3dC/work",
+        "workspace": "/tmp/acp-approval-probe-dFPBEB/work",
         "actions": [
           "write"
         ],
@@ -156,30 +282,65 @@
     "ledgerAuditAndRedaction": {
       "pass": true,
       "approval": {
-        "id": "acp-43ff36085f46b369",
+        "id": "acp-395181c643431677",
+        "requestHash": "6c9c600340033a5ab5575dc613da29a22929933e8427e6ffaa34a9f4fb901cec",
+        "scope": {
+          "agent": "fake",
+          "task": "修复 target.txt，api_key=sk-[REDACTED]",
+          "goal": "修复 target.txt，api_key=sk-[REDACTED]",
+          "fences": [
+            "read-only unless allowWrites is true",
+            "do not read or modify Cog memory, soul, credentials, or ledger",
+            "return evidence: files changed, tests run, commits"
+          ],
+          "workdir": "/tmp/acp-approval-probe-iTepSO/work",
+          "actions": [
+            "write"
+          ],
+          "verifyCommand": null,
+          "allowPermissions": false
+        },
         "taskHash": "e4a0f6dfa3e8c1385986ada953195d924fbceb8d029b1f6922925e45f1a4438f",
         "taskPreview": "修复 target.txt，api_key=sk-[REDACTED]",
-        "workspace": "/tmp/acp-approval-probe-7V5ebt/work",
+        "workspace": "/tmp/acp-approval-probe-iTepSO/work",
         "actions": [
           "write"
         ],
         "status": "approved",
-        "requestedAt": 1798210731213,
+        "requestedAt": 1798212394611,
         "requestedBy": "model",
-        "expiresAt": 1798211331214,
-        "approvedAt": 1798210731214,
+        "expiresAt": 1798212994611,
+        "approvedAt": 1798212394611,
         "approvedBy": "owner"
       },
       "decision": {
-        "at": 1798210731214,
-        "approvalId": "acp-43ff36085f46b369",
+        "at": 1798212394611,
+        "approvalId": "acp-395181c643431677",
         "decision": "approved",
         "who": "owner",
         "taskPreview": "修复 target.txt，api_key=sk-[REDACTED]",
-        "workspace": "/tmp/acp-approval-probe-7V5ebt/work",
+        "workspace": "/tmp/acp-approval-probe-iTepSO/work",
         "actions": [
           "write"
-        ]
+        ],
+        "taskHash": "e4a0f6dfa3e8c1385986ada953195d924fbceb8d029b1f6922925e45f1a4438f",
+        "requestHash": "6c9c600340033a5ab5575dc613da29a22929933e8427e6ffaa34a9f4fb901cec",
+        "scope": {
+          "agent": "fake",
+          "task": "修复 target.txt，api_key=sk-[REDACTED]",
+          "goal": "修复 target.txt，api_key=sk-[REDACTED]",
+          "fences": [
+            "read-only unless allowWrites is true",
+            "do not read or modify Cog memory, soul, credentials, or ledger",
+            "return evidence: files changed, tests run, commits"
+          ],
+          "workdir": "/tmp/acp-approval-probe-iTepSO/work",
+          "actions": [
+            "write"
+          ],
+          "verifyCommand": null,
+          "allowPermissions": false
+        }
       }
     }
   },

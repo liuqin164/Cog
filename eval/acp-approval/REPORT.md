@@ -1,17 +1,17 @@
 # Cog #625 ACP owner 审批与工作区白名单报告
 
-日期：2026-12-25
+日期：2026-12-25（返工 2026-12-26）
 分支：`feat/625-acp-owner-approval`
 基线：`feat/624-acp-os-isolation` @ `68d0f1ee`
-代码提交：`97224c92`
+代码提交：初轮 `97224c92` · 返工 `0d5676a2`（堆叠 `97220cba`）
 探针脚本：`eval/acp-approval/run.ts`
 探针结果：`eval/acp-approval/results.json`
 
 ## 实现
 
 - 新增 `shell/src/acp-approval.ts`：owner 审批账本（`<dataDir>/acp-approvals.json`，0600，原子写）。
-  - 审批记录绑定具体 `taskHash`/脱敏任务预览、canonical `workspace`、动作范围（`write`、`permissions`、`verify`）、`requestedBy`/`approvedBy`/`deniedBy`、时间戳、到期时间与状态。
-  - 状态机：`pending → approved → consumed`，或 `pending → denied`、待批/已批超时 `expired`；已批 10 分钟过期，待批 10 分钟过期；消费一次即失效，任务/工作区/动作任一不匹配或伪造编号均拒绝并记决定。
+  - 审批记录绑定完整规范化执行请求摘要 `requestHash` 与脱敏 `scope`（`agent`、`task`、`goal`、`fences`、canonical `workdir`、`actions`、具体 `verifyCommand`、`allowPermissions`），并保留 `taskHash`/`taskPreview`/`workspace`/`actions` 兼容视图及 `requestedBy`/`approvedBy`/`deniedBy`、时间戳、到期时间与状态。
+  - 状态机：`pending → approved → consumed`，或 `pending → denied`、待批/已批超时 `expired`；已批 10 分钟过期，待批 10 分钟过期；消费一次即失效，完整请求任一关键参数、任务/工作区/动作不匹配或伪造编号均拒绝并记决定。
   - 每次 request/approve/deny/consume/expire/reject 都追加决定账本条目（谁、何时、任务预览、工作区、动作、原因）；任务文本先经凭据/秘密脱敏再写预览与摘要，账本不含原始凭据。
 - `shell/src/plugins/acp.ts`：
   - `delegate_acp` 新增 `approvalId` 参数；模型传入的 `allowWrites`、`approved`、`ownerApproved` 等布尔值不再是授权。
@@ -57,6 +57,27 @@
   - 探针脚本（`eval/acp-approval/run.ts`、`eval/acp-isolation/run.ts`）：+254/-2，净 **+252**
   - README 与冻结线：+6/-5，净 **+1**
 - 另计 `eval/acp-approval/results.json`、`eval/acp-isolation/results.json` 与本报告。
+
+## 返工：完整规范化执行请求绑定（2026-12-26）
+
+针对 Dot/Susan 00:00 复核缺口，返工提交 `0d5676a2` 完成：
+
+- `AcpExecutionRequest` 规范化摘要统一覆盖 `agent`、`task`、`goal`、`fences`、`canonical workdir`、`actions`、`verifyCommand`、`allowPermissions`；审批账本记录 `requestHash` 与完整 `scope`，请求/批准/拒绝/消费/过期决定均带 `requestHash` 与脱敏后的 `scope`。
+- 导出 `normalizeAcpExecutionRequest`、`acpExecutionFingerprint`、`formatAcpExecutionScope` 作为唯一摘要协议；审批账本与后续 #626 幂等任务指纹复用同一函数，不另造协议。
+- 工具请求参数（goal、fences、具体 verifyCommand、agent）任一变更后，同一 `approvalId` 均以 `approval_request_mismatch` fail-closed 拒绝，不启动执行器；原参数按原样重试仍可用一次。
+- `/approvals acp list`、`approve` 输出与账本均展示脱敏后的完整范围（agent/actions/allowPermissions/workdir/task/goal/fences/verifyCommand），verifyCommand 原样展示并绑定，不存在只换验证命令仍过审批的路径。
+- 新增 4 条拒绝测试：同 task 改 goal、改 fences、改 verifyCommand、改 agent 各一条；第 4 条同时验证原参数闭环仍可用。`shell/test` 三个 ACP 套件 **30 pass / 0 fail**。
+- 探针新增 `executionRequestBinding`（同 task 改 goal/fences/verifyCommand/agent 均被拒且原请求闭环成功），`eval/acp-approval` 由 8 项增至 **9/9**。
+
+返工后全套验证：
+
+- 根测试：`~/bin/bot-test-run bun test __tests__` → **1921 pass / 0 fail**（273 文件，394.74s）
+- Shell 全套：`~/bin/bot-test-run bun test test` → **1046 pass / 10 skip / 5 fail**（151 文件，346.27s；4 条为既有 bwrap 环境失败；第 5 条 `soak-memory` 并发 flake 单跑通过 **1 pass / 0 fail**，heap slope 12973 < 65536，与基线已知 flake 一致）
+- 定向 ACP 单测：**30 pass / 0 fail**（293 expect；`acp-approval`+`acp-plugin`+`acp-isolation`）
+- `eval/acp-approval`：**9/9**；`eval/acp-isolation`：**4/4**（Landlock）
+- typecheck（根+shell）、budget-check（101847 lines / 74 areas）、reachability、lint:test-timing、leak:check、build、`git diff --check` 全通过；冻结线 `shell/src` 9257→9308、`shell/src/plugins` 5609→5621
+- 返工净行数：11 文件 **+293/-102（净 +191）**；其中产品源 +119/-56（净 +63）、测试 +120/-33（净 +87）、探针脚本 +50/-9（净 +41）、README/冻结线 +4/-4（净 0）
+- 真实 OMP 沙箱闭环与 Landlock TCP 之外禁网残留维持原留痕，按 Susan 要求在三门收尾实证，本轮不重复催。
 
 ## 残留与边界
 
