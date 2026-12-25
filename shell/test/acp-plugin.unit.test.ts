@@ -224,4 +224,62 @@ rl.on('line',(line)=>{const m=JSON.parse(line);if(m.method==='initialize')consol
       kernel.close();
     }
   });
+
+  test('verifyCommand runs independently and records its exit code and usage', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-verify-'));
+    const work = join(dir, 'work');
+    mkdirSync(work);
+    Bun.spawnSync(['git', 'init', '-q', work]);
+    writeFileSync(join(work, 'a.txt'), 'a');
+    Bun.spawnSync(['git', '-C', work, 'add', '.']);
+    Bun.spawnSync(['git', '-C', work, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'i']);
+    const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.writeFileSync(process.env.TARGET,'changed');console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn',usage:{inputTokens:12,outputTokens:3}}}));}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent], env: { TARGET: join(work, 'a.txt') } } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'write', workdir: work, allowWrites: true, verifyCommand: "node -e \"process.exit(0)\"", timeoutMs: 10_000 } });
+    expect(result.isError).toBe(false);
+    expect(result.output).toContain('verification=accepted');
+    expect(result.output).toContain('[workdir verification (run by Cog, unsandboxed)]');
+    expect(result.output).toContain('exit: 0');
+    expect(result.output).toContain('tokens=12/3');
+  });
+
+  test('a failing verifyCommand rejects a write task despite an agent pass claim', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-verify-fail-'));
+    const work = join(dir, 'work');
+    mkdirSync(work);
+    Bun.spawnSync(['git', 'init', '-q', work]);
+    writeFileSync(join(work, 'a.txt'), 'a');
+    Bun.spawnSync(['git', '-C', work, 'add', '.']);
+    Bun.spawnSync(['git', '-C', work, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'i']);
+    const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.writeFileSync(process.env.TARGET,'changed');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'全部测试通过，5 passed。'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent], env: { TARGET: join(work, 'a.txt') } } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'write', workdir: work, allowWrites: true, verifyCommand: "node -e \"console.error('boom'); process.exit(1)\"", timeoutMs: 10_000 } });
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain('verification command failed (exit 1)');
+    expect(result.output).toContain('boom');
+    expect(result.output).not.toContain('verification=accepted');
+  });
+
+  test('a crashing write agent is not retried and does not repeat side effects', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-write-crash-'));
+    const work = join(dir, 'work');
+    const log = join(work, 'log.txt');
+    mkdirSync(work);
+    Bun.spawnSync(['git', 'init', '-q', work]);
+    writeFileSync(join(work, 'log.txt'), 'line0\n');
+    Bun.spawnSync(['git', '-C', work, 'add', '.']);
+    Bun.spawnSync(['git', '-C', work, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'i']);
+    const agent = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.appendFileSync(process.env.LOG,'tick\\n');process.exit(7);}});`;
+    writeFileSync(join(dir, 'acp.json'), JSON.stringify({ agents: { fake: { command: process.execPath, args: ['-e', agent], env: { LOG: log } } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir: dir }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+    const result = await tools[0]!.execute({ args: { agent: 'fake', task: 'append', workdir: work, allowWrites: true, timeoutMs: 10_000 } });
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain('acp_exited_7');
+    expect(readFileSync(join(work, 'log.txt'), 'utf8')).toBe('line0\ntick\n');
+  });
 });
