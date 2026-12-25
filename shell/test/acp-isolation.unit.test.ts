@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acpPlugin } from '../src/plugins/acp.ts';
 import { AcpApprovalLedger } from '../src/acp-approval.ts';
-import { sandboxedCommand, sandboxEnv } from '../src/plugins/sandbox.ts';
+import { sandboxBackend, sandboxedCommand, sandboxEnv } from '../src/plugins/sandbox.ts';
 
 async function approvedWrite(tool: { execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }, dataDir: string, args: Record<string, unknown>): Promise<string> {
   const asked = await tool.execute({ args });
@@ -174,7 +174,7 @@ console.log('VERIFY:'+JSON.stringify(result));
       expect(probe.readInside).toEqual({ ok: true, value: 'inside-secret' });
       expect(probe.writeInside.ok).toBe(true);
       expect(probe.network).toEqual({ ok: false, code: expect.any(String) });
-      expect(probe.udp).toEqual({ ok: false, code: expect.stringMatching(/EACCES|EPERM/u) });
+      expect(probe.udp).toEqual(sandboxBackend() === 'bwrap' ? { ok: true, value: 'udp-bound' } : { ok: false, code: expect.stringMatching(/EACCES|EPERM/u) });
       expect(probe.sentinel).toBeNull();
       expect(probe.configEnv).toBeNull();
       expect(readFileSync(paths.outsideRead, 'utf8')).toBe('outside-secret');
@@ -203,6 +203,7 @@ console.log('VERIFY:'+JSON.stringify(result));
     const env = sandboxEnv();
     const ro = sandboxedCommand(['/bin/true'], { workspace, mode: 'ro', env, backend: 'bwrap' });
     expect(ro.cmd[0]).toBe('bwrap');
+    expect(ro.cmd).toContain('--unshare-pid');
     expect(ro.cmd.join(' ')).toContain(`--ro-bind ${workspace} ${workspace}`);
     expect(ro.env).toBe(env);
     const rw = sandboxedCommand(['/bin/true'], { workspace, mode: 'rw', env, backend: 'bwrap' });

@@ -64,7 +64,7 @@ export function bashSandboxUsable(): boolean {
 }
 export function bwrapUsable(): boolean {
   if (bwrapProbe !== undefined) return bwrapProbe;
-  const probe = spawnSync('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-net', '--', '/bin/true'], {
+  const probe = spawnSync('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-net', '--unshare-pid', '--', '/bin/true'], {
     timeout: 2_000,
     stdio: 'ignore',
   });
@@ -181,7 +181,7 @@ export function sandboxedCommand(
   const executable = resolveExecutable(command[0]!, options.env.PATH, workspace);
   const args = command.slice(1);
   if (backend === 'bwrap') {
-    const bargs = ['--die-with-parent'];
+    const bargs = ['--die-with-parent', '--unshare-pid'];
     if (network === 'deny') bargs.push('--unshare-net');
     for (const dir of SANDBOX_SYSTEM_DIRS) if (existsSync(dir)) bargs.push('--ro-bind', dir, dir);
     bargs.push('--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/var/tmp');

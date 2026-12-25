@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ACP_DEFAULT_RESULT_FORMAT, AcpApprovalLedger, type AcpApprovalAction, type AcpExecutionRequest } from '../src/acp-approval.ts';
 import { AcpTaskLedger } from '../src/acp-tasks.ts';
@@ -66,6 +66,21 @@ function live(pid: number): boolean {
   } catch {
     return false;
   }
+}
+
+function descendants(root: number): number[] {
+  const parents = new Map<number, number>();
+  for (const entry of readdirSync('/proc')) {
+    if (!/^\d+$/u.test(entry)) continue;
+    try {
+      const stat = readFileSync(`/proc/${entry}/stat`, 'utf8');
+      parents.set(Number(entry), Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]));
+    } catch {}
+  }
+  return [...parents.keys()].filter((pid) => {
+    for (let parent = parents.get(pid); parent && parent > 1; parent = parents.get(parent)) if (parent === root) return true;
+    return false;
+  });
 }
 
 async function waitFor(check: () => boolean, timeoutMs = 5_000): Promise<void> {
@@ -208,8 +223,8 @@ describe('ACP idempotency and task ledger (#626)', () => {
     let pids: number[] = [];
     try {
       await waitFor(() => existsSync(s.pids) && ticks(s.log) === 1);
-      pids = readFileSync(s.pids, 'utf8').trim().split(/\s+/u).map(Number).filter((pid) => Number.isInteger(pid) && pid > 0);
-      expect(pids.length).toBe(2);
+      pids = descendants(host.pid);
+      expect(pids.length).toBeGreaterThanOrEqual(3);
       expect(pids.every((pid) => live(pid))).toBe(true);
       process.kill(host.pid, 'SIGKILL');
       await host.exited;
