@@ -1,0 +1,13 @@
+{
+  "sequential": {
+    "cachedSecond": true,
+    "ticks": 1,
+    "content": "line0\ntick\n"
+  },
+  "concurrent": {
+    "firstError": false,
+    "secondError": false,
+    "ticks": 2,
+    "content": "line0\ntick\ntick\n"
+  }
+}

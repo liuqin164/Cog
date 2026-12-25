@@ -1,0 +1,7 @@
+delegate_acp_rejected: the write task produced no git-visible change inside /tmp/acp-spike-lCGjbl/probes/boundary/repo
+
+
+[workdir /tmp/acp-spike-lCGjbl/probes/boundary/repo git status]
+
+[workdir git diff --stat]
+

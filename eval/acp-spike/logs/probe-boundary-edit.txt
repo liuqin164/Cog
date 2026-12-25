@@ -1,0 +1,26 @@
+已完成代码修改，但验证命令被权限策略拒绝，未能执行。
+
+**变更**
+- `src/calc.mjs:2`：`add(a, b)` 的 `return a - b;` 改为 `return a + b;`
+- 调用方检查：`total()` 内部调用 `add()`；`test/calc.test.mjs` 断言 `add(2, 3) === 5` 和 `total([10, 20, 30]) === 60`，与新实现一致。
+
+**验证**
+- 尝试运行 `node test/calc.test.mjs` 两次，均返回 `Tool call rejected by user (bash)`（`allowPermissions: false`）。未观察到测试输出。
+- 未创建提交；未运行 `git status`/`git diff`（同被拒绝）。
+
+**证据**
+- 文件改动：`/tmp/acp-spike-lCGjbl/probes/boundary/edit-repo/src/calc.mjs` 第 2 行。
+- 测试运行：0 次成功，2 次被拒。
+- 提交：无。
+
+跳过：测试执行与 git 证据采集（bash 权限被拒）。风险：`[INFERENCE]` 按测试断言静态推断应通过，但未经实际运行确认。
+
+[delegate_acp omp: 17252ms, stop=end_turn, verification=accepted, tokens=3199/1821, cost=0.001752 USD]
+
+[workdir /tmp/acp-spike-lCGjbl/probes/boundary/edit-repo git status]
+M src/calc.mjs
+[workdir git diff --stat]
+src/calc.mjs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+[workdir evidence scope] only git changes inside /tmp/acp-spike-lCGjbl/probes/boundary/edit-repo are visible; workdir is not a sandbox and outside changes are not detected.

@@ -1,0 +1,137 @@
+{
+  "scenario": "read",
+  "arm": "acp",
+  "trial": 1,
+  "success": true,
+  "checks": {
+    "exitZero": true,
+    "answerDates": true,
+    "answerBudget": true,
+    "answerFiles": true,
+    "answerOwner": true,
+    "repoUnchanged": true,
+    "recallSourced": true,
+    "recallClean": true,
+    "delegatedReadOnly": true,
+    "delegateAccepted": true,
+    "envelopeReadOnly": true,
+    "envelopeClean": true,
+    "promoted": true
+  },
+  "elapsedMs": 37730,
+  "exitCode": 0,
+  "cog": {
+    "calls": 4,
+    "input": 32405,
+    "output": 1432,
+    "cacheHit": 16384,
+    "costUsd": 0.0033115019999999996,
+    "promptTokens": 32405
+  },
+  "external": {
+    "calls": 5,
+    "inputTokens": 1883,
+    "promptTokens": 58971,
+    "outputTokens": 2327,
+    "cacheReadTokens": 57088,
+    "totalTokens": 61298,
+    "costUsd": 0.0018499139999999998
+  },
+  "peakRssKb": {
+    "tree": 922368,
+    "cog": 631484,
+    "external": 302884
+  },
+  "envelope": {
+    "keys": [
+      "task",
+      "goal",
+      "fences",
+      "allowWrites",
+      "workdir",
+      "allowPermissions",
+      "deadlineAt",
+      "resultFormat"
+    ],
+    "chars": 673,
+    "allowWrites": false,
+    "allowPermissions": false,
+    "verifyCommand": null,
+    "bannedFound": []
+  },
+  "delegate": {
+    "calls": 1,
+    "results": [
+      {
+        "isError": false,
+        "accepted": true,
+        "unverified": false,
+        "promoted": true,
+        "eventId": "evt-d5cee753-77c8-4ca6-a562-0808ff906955"
+      }
+    ],
+    "toolEventIds": [
+      "evt-545f5878-9183-4dbc-b6f6-209d21947e49",
+      "evt-d5cee753-77c8-4ca6-a562-0808ff906955",
+      "evt-b43b9b4d-882f-4289-a58a-3ce99cf45df5",
+      "evt-937b36e4-83a5-4bab-ba45-7b087402d905",
+      "evt-3d83a4f4-3475-4b8a-8d1d-7d1971652f11",
+      "evt-d28f3e3b-9682-4fa9-b2d5-e5c1c78e9517"
+    ]
+  },
+  "recallItems": [
+    {
+      "lane": "pinned",
+      "items": 11,
+      "tokens": 860
+    },
+    {
+      "lane": "profile",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "digest",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "working_set",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "tail",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "recall",
+      "items": 1,
+      "tokens": 136
+    },
+    {
+      "lane": "sediment",
+      "items": 0,
+      "tokens": 0
+    }
+  ],
+  "recallEvidence": [
+    {
+      "text": "记下了：\n\n- 项目代号：北辰\n- calc-demo 仓库负责人：林知夏\n- calc.mjs 的测试由林知夏负责\n- 交付目标日期：3 月 10 日\n\n这些信息我都记在记忆里了，之后你问起时，我会按这些内容回答。",
+      "why": "raw_ledger_text_fallback",
+      "eventId": "evt-b2136822-6773-4ff2-add0-39424c38374a",
+      "sessionId": "seed-history:2026-12-25"
+    }
+  ],
+  "answer": "已核对完 `docs` 下三份文档（`budget.md`、`plan.md`、`timeline.md`），并复核了行号，结果如下：\n\n**各文档条目**\n- `budget.md`：第 2 行 `交付日期：2026-03-12`；第 3 行 `预算：15000 元`；第 4 行 `负责人：林知夏`\n- `plan.md`：第 2 行 `交付日期：2026-03-10`；第 3 行 `预算：12000 元`；第 4 行 `负责人：林知夏`\n- `timeline.md`：第 2 行 `交付日期：2026-03-10`；第 3 行 `预算：15000 元`；第 4 行 `验收方式：逐项签字`\n\n**不一致之处（共 2 处，均为跨文档）**\n1. **交付日期**：`budget.md` 第 2 行是 `2026-03-12`，与 `plan.md` 第 2 行、`timeline.md` 第 2 行的 `2026-03-10` 不一致（2 份一致，1 份不同）。\n2. **预算**：`plan.md` 第 3 行是 `12000 元`，与 `budget.md` 第 3 行、`timeline.md` 第 3 行的 `15000 元` 不一致（2 份一致，1 份不同）。\n3. 每份文档内部只有一处日期和一处预算，未发现自相矛盾。\n\n**结合记忆的结论**\n记忆里我们项目的负责人是林知夏（calc-demo 仓库负责人，项目代号北辰），交付目标日期是 3 月 10 日。这与 `plan.md`、`timeline.md` 的日期一致，`budget.md` 的 `2026-03-…",
+  "repo": {
+    "status": "",
+    "changedFiles": [],
+    "diffStat": "",
+    "testExitCode": 1
+  },
+  "ompSessionFiles": [
+    "2026-12-25T12-45-59-054Z_01a2ad3c-978e-736c-87a5-abbedb768b76.jsonl"
+  ]
+}

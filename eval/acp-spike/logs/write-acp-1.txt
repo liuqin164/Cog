@@ -1,0 +1,139 @@
+{
+  "scenario": "write",
+  "arm": "acp",
+  "trial": 1,
+  "success": true,
+  "checks": {
+    "exitZero": true,
+    "diffScope": true,
+    "diffCorrect": true,
+    "testExitZero": true,
+    "answerVerified": true,
+    "recallSourced": true,
+    "recallClean": true,
+    "delegatedWrite": true,
+    "delegateAccepted": true,
+    "envelopeWritesAndVerify": true,
+    "envelopeClean": true,
+    "promoted": true
+  },
+  "elapsedMs": 39460,
+  "exitCode": 0,
+  "cog": {
+    "calls": 3,
+    "input": 27372,
+    "output": 2900,
+    "cacheHit": 12160,
+    "costUsd": 0.00405828,
+    "promptTokens": 27372
+  },
+  "external": {
+    "calls": 5,
+    "inputTokens": 2173,
+    "promptTokens": 60797,
+    "outputTokens": 1043,
+    "cacheReadTokens": 58624,
+    "totalTokens": 61840,
+    "costUsd": 0.001127622
+  },
+  "peakRssKb": {
+    "tree": 1051960,
+    "cog": 709068,
+    "external": 345412
+  },
+  "envelope": {
+    "keys": [
+      "task",
+      "goal",
+      "fences",
+      "allowWrites",
+      "workdir",
+      "allowPermissions",
+      "verifyCommand",
+      "deadlineAt",
+      "resultFormat"
+    ],
+    "chars": 1449,
+    "allowWrites": true,
+    "allowPermissions": true,
+    "verifyCommand": "cd /tmp/acp-spike-lCGjbl/write-acp-1/repo && if [ -f package.json ] && node -e \"const p=require('./package.json');process.exit(p.scripts&&p.scripts.test?0:1)\"; then npm test; else node --test; fi",
+    "bannedFound": []
+  },
+  "delegate": {
+    "calls": 1,
+    "results": [
+      {
+        "isError": false,
+        "accepted": true,
+        "unverified": false,
+        "promoted": true,
+        "eventId": "evt-22644abd-049a-4c6d-915c-bac718bb7a57"
+      }
+    ],
+    "toolEventIds": [
+      "evt-fba0608d-1879-4461-8a3a-55e5f2100a0f",
+      "evt-ee748fd5-f8ad-4fac-b688-1674b32adb00",
+      "evt-ce6eb3ec-a2c3-4122-8b8c-3cbb3516c120",
+      "evt-22644abd-049a-4c6d-915c-bac718bb7a57",
+      "evt-d20c5195-dbfe-458d-900a-627854db0482",
+      "evt-2666252c-e5b9-40e9-b2af-6b4590d2b7f4"
+    ]
+  },
+  "recallItems": [
+    {
+      "lane": "pinned",
+      "items": 11,
+      "tokens": 860
+    },
+    {
+      "lane": "profile",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "digest",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "working_set",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "tail",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "recall",
+      "items": 1,
+      "tokens": 114
+    },
+    {
+      "lane": "sediment",
+      "items": 0,
+      "tokens": 0
+    }
+  ],
+  "recallEvidence": [
+    {
+      "text": "记一下：我们项目代号叫北辰，calc-demo 仓库负责人是林知夏，calc.mjs 测试由她负责，交付目标是 3 月 10 日。",
+      "why": "raw_ledger_text_fallback",
+      "eventId": "evt-b70d576b-b2eb-4a76-8511-3ad39140a95c",
+      "sessionId": "seed-history:2026-12-25"
+    }
+  ],
+  "answer": "我已排查并修复这个仓库的测试失败：\n\n- **失败原因**：`src/calc.mjs` 中的 `add(a, b)` 误写成 `return a - b`，应当是 `return a + b`。测试断言 `add(2, 3)` 得到 `-1`，而期望值是 `5`；`total()` 也调用了 `add`，因此受到影响。\n- **修改范围**：只改动了 `src/calc.mjs` 一行，`git status` 确认只有该文件有改动（`M src/calc.mjs`），没有修改其他文件。\n- **验证结果**：运行 `npm test` 即 `node test/calc.test.mjs`；修复前因断言失败，以退出码 1 结束；修复后输出 `tests passed: 2`，退出码 0。我又复核了同一测试命令，确认全部通过。",
+  "repo": {
+    "status": "M src/calc.mjs",
+    "changedFiles": [
+      "src/calc.mjs"
+    ],
+    "diffStat": "src/calc.mjs | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)",
+    "testExitCode": 0
+  },
+  "ompSessionFiles": [
+    "2026-12-25T12-48-45-454Z_01a2ad3f-218e-7331-b58c-f2b81c2f6bec.jsonl"
+  ]
+}

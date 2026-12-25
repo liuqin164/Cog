@@ -1,0 +1,128 @@
+{
+  "scenario": "write",
+  "arm": "shell",
+  "trial": 1,
+  "success": true,
+  "checks": {
+    "exitZero": true,
+    "diffScope": true,
+    "diffCorrect": true,
+    "testExitZero": true,
+    "answerVerified": true,
+    "recallSourced": true,
+    "recallClean": true
+  },
+  "elapsedMs": 28958,
+  "exitCode": 0,
+  "cog": {
+    "calls": 8,
+    "input": 66703,
+    "output": 1587,
+    "cacheHit": 24576,
+    "costUsd": 0.007344978,
+    "promptTokens": 66703
+  },
+  "external": {
+    "calls": 0,
+    "inputTokens": 0,
+    "promptTokens": 0,
+    "outputTokens": 0,
+    "cacheReadTokens": 0,
+    "totalTokens": 0,
+    "costUsd": 0
+  },
+  "peakRssKb": {
+    "tree": 683424,
+    "cog": 683424,
+    "external": 0
+  },
+  "envelope": {
+    "keys": [],
+    "chars": 0,
+    "allowWrites": null,
+    "allowPermissions": null,
+    "verifyCommand": null,
+    "bannedFound": []
+  },
+  "delegate": {
+    "calls": 0,
+    "results": [],
+    "toolEventIds": [
+      "evt-296aa177-f41f-48bb-b999-253e04670ab1",
+      "evt-a52ce984-fa13-404e-a7cf-d078466bf91f",
+      "evt-8907aebf-3e2f-4353-a877-d33305040f97",
+      "evt-4755a4cc-519d-4d4f-9de0-873de12dbfaa",
+      "evt-137b786a-4bc4-429b-84ad-d39f95353428",
+      "evt-32b6d7ed-6aba-45a5-87de-877d699688e6",
+      "evt-5c692a8f-98e6-4fd2-9727-b1364078751a",
+      "evt-5bf377a4-f444-45bd-a390-6e2d5cb539fb",
+      "evt-44d1f7a6-5fa8-4bd9-ac96-2cec0c9a990f",
+      "evt-104e6344-3d29-4a0a-aa3a-cf1d2d35bde1",
+      "evt-83f249c8-ca39-4702-91c4-50b23ef63282",
+      "evt-6acebb5e-7a57-460d-bd55-fbe7333958e6",
+      "evt-f8fadc96-b434-4197-bced-96c61597eb4c",
+      "evt-c0844488-3fa0-4269-ad81-eb2e96ef0fdb",
+      "evt-ea67a751-321a-4f7e-aa65-0215f84bbbee",
+      "evt-5f4c5ce6-e1ef-495b-86e1-d684efe09e60",
+      "evt-b130ca2a-58a9-4e54-84e2-d2f57a048f16",
+      "evt-e65a6911-b090-4ced-a8a0-21fd17d723cc",
+      "evt-e97fb51e-5bb5-4e8e-8a50-ece6681b6fcc",
+      "evt-95e72721-3277-4d1a-8531-a0a51ab5c9dd"
+    ]
+  },
+  "recallItems": [
+    {
+      "lane": "pinned",
+      "items": 11,
+      "tokens": 856
+    },
+    {
+      "lane": "profile",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "digest",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "working_set",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "tail",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "recall",
+      "items": 1,
+      "tokens": 114
+    },
+    {
+      "lane": "sediment",
+      "items": 0,
+      "tokens": 0
+    }
+  ],
+  "recallEvidence": [
+    {
+      "text": "记一下：我们项目代号叫北辰，calc-demo 仓库负责人是林知夏，calc.mjs 测试由她负责，交付目标是 3 月 10 日。",
+      "why": "raw_ledger_text_fallback",
+      "eventId": "evt-b70d576b-b2eb-4a76-8511-3ad39140a95c",
+      "sessionId": "seed-history:2026-12-25"
+    }
+  ],
+  "answer": "排查完成，全部测试已通过。\n\n**问题定位**\n- 仓库只有一个测试文件 `test/calc.test.mjs`，运行 `npm test` 时在第一条断言失败：`add(2, 3)` 返回 `-1`，期望 `5`。\n- 根因在 `src/calc.mjs` 的 `add` 函数：把加法写成了 `return a - b;`，导致 `total()` 的累加结果也连带出错。\n\n**修复内容**（只改了 `src/calc.mjs`）\n```diff\n export function add(a, b) {\n-  return a - b;\n+  return a + b;\n }\n```\n\n**验证结果**\n- `npm test`（即 `node test/calc.test.mjs`）输出 `tests passed: 2`，退出码 0。\n- `git status` 确认仅 `src/calc.mjs` 被修改，其他文件未动。",
+  "repo": {
+    "status": "M src/calc.mjs",
+    "changedFiles": [
+      "src/calc.mjs"
+    ],
+    "diffStat": "src/calc.mjs | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)",
+    "testExitCode": 0
+  },
+  "ompSessionFiles": []
+}

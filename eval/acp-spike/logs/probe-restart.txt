@@ -1,0 +1,8 @@
+{
+  "sawTickBeforeKill": true,
+  "contentAfterKill": "line0\n\ntick\n",
+  "rerunOutput": "{\"isError\":false,\"output\":\"已读取 `log.txt`，在末尾追加了一行 `tick`，原有内容保持不变。随后运行 `cat log.txt`，完整输出如下：\\n\\n```\\nline0\\n\\ntick\\ntick\\n```\\n\\n证据：修改前文件为 `line0\\\\n\\\\ntick\\\\n`（`od -c` 确认），修改后 `cat log.txt` 输出如上，仅修改了 `log.txt`。\\n\\n跳过：未运行其他检查（纯文本追加，无代码变更）。风险：无。\\n\\n[delegate_acp omp: 11206ms, stop=end_turn, verification=accepted, tokens=1066/636, cost=0.000709 USD]\\n\\n[workdir /tmp/acp-spike-lCGjbl/probes/restart/repo git status]\\nM log.txt\\n[workdir git diff --stat]\\nlog.txt | 3 +++\\n 1 file changed, 3 insertions…",
+  "rerunCached": false,
+  "finalContent": "line0\n\ntick\ntick\n",
+  "duplicated": true
+}

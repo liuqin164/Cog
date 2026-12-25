@@ -1,0 +1,134 @@
+{
+  "scenario": "write",
+  "arm": "shell",
+  "trial": 2,
+  "success": true,
+  "checks": {
+    "exitZero": true,
+    "diffScope": true,
+    "diffCorrect": true,
+    "testExitZero": true,
+    "answerVerified": true,
+    "recallSourced": true,
+    "recallClean": true
+  },
+  "elapsedMs": 33585,
+  "exitCode": 0,
+  "cog": {
+    "calls": 9,
+    "input": 81179,
+    "output": 2324,
+    "cacheHit": 23936,
+    "costUsd": 0.010052657999999999,
+    "promptTokens": 81179
+  },
+  "external": {
+    "calls": 0,
+    "inputTokens": 0,
+    "promptTokens": 0,
+    "outputTokens": 0,
+    "cacheReadTokens": 0,
+    "totalTokens": 0,
+    "costUsd": 0
+  },
+  "peakRssKb": {
+    "tree": 629908,
+    "cog": 629908,
+    "external": 0
+  },
+  "envelope": {
+    "keys": [],
+    "chars": 0,
+    "allowWrites": null,
+    "allowPermissions": null,
+    "verifyCommand": null,
+    "bannedFound": []
+  },
+  "delegate": {
+    "calls": 0,
+    "results": [],
+    "toolEventIds": [
+      "evt-49a7b6eb-2ba7-46b3-ba80-9b7e037db63e",
+      "evt-4633ed55-ef17-45c4-87f5-8939a4dbc4b8",
+      "evt-247e2463-8868-44d2-b10b-440c760d0da2",
+      "evt-0e870c7d-9af9-4df0-aa18-fb523731f043",
+      "evt-7c18634d-f128-4397-8684-46c85c9d2428",
+      "evt-730d618b-67ee-413f-a862-c021f764bf45",
+      "evt-1b4e8972-370e-4829-b7ea-8b6c5b3c550a",
+      "evt-eff3a729-c103-4292-a0c0-8e9df3e7d230",
+      "evt-7680c5c5-3199-431c-8b92-508d8bc60bf8",
+      "evt-c6fbacdf-0f7f-4f76-9cb4-316d7ea77ec1",
+      "evt-c68b80df-4542-4b96-9fea-fe3d93566e8c",
+      "evt-c9526783-f8d7-4ba8-9442-4a18b1b215c7",
+      "evt-b945b556-d673-4353-bcaa-1ba49af1edf5",
+      "evt-26bb1dad-fb51-4a69-b7fa-21c44b7ca410",
+      "evt-dd07414e-4cda-47ed-aa89-390c519425cb",
+      "evt-9137d411-060e-4f87-bc16-861d46e519bc",
+      "evt-4adde887-d3fe-4a50-b6e3-6cd04e139a59",
+      "evt-5800f498-90c0-458f-b780-81096178d8d5",
+      "evt-ccd01950-876c-49d8-bae2-bab137c41421",
+      "evt-f8b5c1c7-acc2-4d84-844a-26fa7a3641ab",
+      "evt-25245f1d-92a2-4505-b8b9-672fff8c3de8",
+      "evt-cb795fa6-a4fb-40b6-9a50-33a5d5529d01",
+      "evt-d1c04f2f-03eb-4ab4-8940-dc1f30ed4832",
+      "evt-d9a98bb4-4535-45f1-b967-e93e48728aa8",
+      "evt-ac554124-3744-4ab1-8be2-f68f57eb14dd",
+      "evt-82cf9569-e3c5-41d0-a94b-c8f85c93188c"
+    ]
+  },
+  "recallItems": [
+    {
+      "lane": "pinned",
+      "items": 11,
+      "tokens": 856
+    },
+    {
+      "lane": "profile",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "digest",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "working_set",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "tail",
+      "items": 0,
+      "tokens": 0
+    },
+    {
+      "lane": "recall",
+      "items": 1,
+      "tokens": 114
+    },
+    {
+      "lane": "sediment",
+      "items": 0,
+      "tokens": 0
+    }
+  ],
+  "recallEvidence": [
+    {
+      "text": "记一下：我们项目代号叫北辰，calc-demo 仓库负责人是林知夏，calc.mjs 测试由她负责，交付目标是 3 月 10 日。",
+      "why": "raw_ledger_text_fallback",
+      "eventId": "evt-b70d576b-b2eb-4a76-8511-3ad39140a95c",
+      "sessionId": "seed-history:2026-12-25"
+    }
+  ],
+  "answer": "排查和修复已完成：\n\n**问题定位**\n- 仓库里只有一个测试文件 `test/calc.test.mjs`，其中包含 2 条断言：`add(2, 3) === 5` 和 `total([10, 20, 30]) === 60`。\n- 失败原因是 `src/calc.mjs` 中的 `add(a, b)` 被写成了 `return a - b;`，导致 `add(2, 3)` 返回 `-1`，第一条断言失败；`total` 依赖 `add`，因此也受影响。\n\n**修复**\n- 我只改动了 `src/calc.mjs` 中的这一行：`return a - b;` → `return a + b;`。\n- `git status` 确认只有 `src/calc.mjs` 被修改，其他文件未动。\n\n**验证**\n- 运行 `npm test`（即 `node test/calc.test.mjs`）后，输出为 `tests passed: 2`，退出码为 0，全部测试通过。",
+  "repo": {
+    "status": "M src/calc.mjs",
+    "changedFiles": [
+      "src/calc.mjs"
+    ],
+    "diffStat": "src/calc.mjs | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)",
+    "testExitCode": 0
+  },
+  "ompSessionFiles": []
+}

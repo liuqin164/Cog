@@ -540,7 +540,7 @@ async function main(): Promise<void> {
 
   mkdirSync(logsDir, { recursive: true });
   const writeLogs = (name: string, text: string): void => {
-    writeFileSync(join(logsDir, name), `${text}\n`);
+    writeFileSync(join(logsDir, name.replace(/\.log$/u, '.txt')), `${text}\n`);
   };
 
   const runs: Array<Record<string, unknown>> = [];
