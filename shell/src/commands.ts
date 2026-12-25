@@ -85,7 +85,7 @@ export interface CommandHost {
   petEvent?(kind: PetEventKind): CommandReply;
   approvalMode?(): ApprovalMode;
   setApprovalMode?(mode: ApprovalMode): CommandReply;
-  acpApprovalCommand?(action: 'list' | 'approve' | 'deny', id?: string): CommandReply;
+  acpApprovalCommand?(action: 'list' | 'approve' | 'deny' | 'tasks' | 'reviewed', id?: string): CommandReply;
   whyReport(): string;
   capturePaused(): boolean;
   setCapturePaused(paused: boolean): void;
@@ -323,26 +323,26 @@ export const CORE_COMMANDS: readonly CoreCommand[] = [
   },
   {
     name: 'approvals',
-    description: '批准策略与 ACP 委托审批：/approvals off|on；/approvals acp list；/approvals acp approve|deny <编号>',
-    argumentHint: 'off | on | acp list | acp approve|deny <编号>',
+    description: '批准策略与 ACP 委托审批：/approvals off|on；/approvals acp list|tasks；/approvals acp approve|deny|reviewed <编号>',
+    argumentHint: 'off | on | acp list|tasks | acp approve|deny|reviewed <编号>',
     surfaces: ['palette', 'resident', 'tui'],
     run(host, args) {
       const raw = args.trim();
       if (raw === 'acp' || raw.startsWith('acp ')) {
         if (!host.acpApprovalCommand) return { text: '本进程没有接上 ACP 审批账本。', receipt: true };
         const [action = 'list', id = '', extra] = raw.split(/\s+/u).slice(1);
-        if (action === 'list' && id === '' && extra === undefined) return host.acpApprovalCommand('list');
-        if ((action === 'approve' || action === 'deny') && id !== '' && extra === undefined) return host.acpApprovalCommand(action, id);
-        return { text: '用法：/approvals acp list；/approvals acp approve <编号>；/approvals acp deny <编号>', receipt: true };
+        if ((action === 'list' || action === 'tasks') && id === '' && extra === undefined) return host.acpApprovalCommand(action);
+        if ((action === 'approve' || action === 'deny' || action === 'reviewed') && id !== '' && extra === undefined) return host.acpApprovalCommand(action, id);
+        return { text: '用法：/approvals acp list|tasks；/approvals acp approve|deny|reviewed <编号>', receipt: true };
       }
       const verb = raw.toLowerCase();
       if (verb === 'off' || verb === 'on') {
         if (!host.setApprovalMode) return { text: '本进程没有接上批准策略开关。', receipt: true };
         return host.setApprovalMode(verb === 'on' ? 'ask' : 'free');
       }
-      if (verb !== '') return { text: '用法：/approvals off（自由执行）| /approvals on（非只读命令先询问）| /approvals acp list|approve <编号>|deny <编号>', receipt: true };
+      if (verb !== '') return { text: '用法：/approvals off（自由执行）| /approvals on（非只读命令先询问）| /approvals acp list|tasks|approve|deny|reviewed <编号>', receipt: true };
       const mode = host.approvalMode?.() ?? 'free';
-      return { text: mode === 'ask' ? '批准策略：非只读命令先询问；只读查询直接执行；/approvals off 关闭额外批准；/approvals acp list 查看 ACP 委托审批。' : '批准策略：自由执行（默认）；红线操作仍会确认；/approvals on 改为非只读命令先询问；/approvals acp list 查看 ACP 委托审批。', receipt: true };
+      return { text: mode === 'ask' ? '批准策略：非只读命令先询问；只读查询直接执行；/approvals off 关闭额外批准；/approvals acp list|tasks 查看 ACP 委托审批与任务。' : '批准策略：自由执行（默认）；红线操作仍会确认；/approvals on 改为非只读命令先询问；/approvals acp list|tasks 查看 ACP 委托审批与任务。', receipt: true };
     },
   },
   {

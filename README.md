@@ -70,8 +70,9 @@
 
 ### 可委托外部智能体（只读优先 + 证据验收）
 - 配置 `<dataDir>/acp.json` 后可用 `delegate_acp` 经 ACP 委托外部智能体；默认只读，权限请求默认拒绝；读写任务的工作区都必须落在主人配置的 `allowedWorkspaces` 白名单内（canonical realpath；白名单外、符号链接越界与跨项目目录拒绝）。
-- 写任务必须给 `workdir`、`allowWrites`，并由主人在 `/approvals acp approve <编号>` 批准绑定完整规范化执行请求（agent、task/goal、fences、canonical workdir、动作、具体 verifyCommand 与 allowPermissions）的一次性审批（过期或用后失效；任一参数变化需重新审批）；审批界面与账本展示脱敏后的完整范围。执行后用 git status / diff 验收，`verifyCommand` 在禁网沙箱内运行；没有可见改动或与声明矛盾的写任务会被拒绝，缺少可核验证据的结果标 `delegate_acp_unverified`。
-- 委托信封先做凭据与排除内容脱敏；支持并发队列、超时、取消与幂等缓存。
+- 写任务必须给 `workdir`、`allowWrites`，并由主人在 `/approvals acp approve <编号>` 批准绑定完整规范化执行请求（agent、task/goal、fences、canonical workdir、动作、具体 verifyCommand、allowPermissions、resultFormat 与解析后的 deadlineAt）的一次性审批（过期或用后失效；任一参数变化需重新审批）；审批界面与账本展示脱敏后的完整范围。执行后用 git status / diff 验收，`verifyCommand` 在禁网沙箱内运行（bwrap/sandbox-exec 全禁网；Linux Landlock 以 TCP 规则加 seccomp 拒绝非 AF_UNIX 的 socket/socketpair，覆盖 UDP/raw/netlink）；没有可见改动或与声明矛盾的写任务会被拒绝，缺少可核验证据的结果标 `delegate_acp_unverified`。
+- 委托信封先做凭据与排除内容脱敏；支持并发队列、超时、取消与持久化任务幂等：同 `idempotencyKey` 并发提交只执行一次，后到者拿到同一任务状态/结果；同 key 换规范化请求拒绝冲突（`acp_idempotency_conflict`）；宿主重启后已开始任务标 `needs_review` 待人工核对、不自动重放写动作；异常部分写显示 `partialWrite=true`，用 `/approvals acp tasks` 查看、`/approvals acp reviewed <编号>` 标记人工核对；任务终态与宿主退出回收执行器进程组与工作区内临时缓存（`.cog-acp-runtime-*` 自动清理）。
+- 执行器在工作区内获得隔离的 HOME/XDG/PI_CODING_AGENT_DIR 可写缓存目录，可通过 `acp.json` agent 的 `runtimeFiles` 注入非敏感 provider 配置（相对运行时目录，拒绝越界路径），不复制宿主 `~/.omp` 凭据；宿主凭据环境变量不进沙箱，`verifyCommand` 不继承 agent 显式 env。
 
 ### 本地 embedding
 - 默认用随包运行时加载本地 bge-base-zh 嵌入模型（768 维），向量不离开本机；安装时也可切 Ollama 或 OpenAI 兼容 `/embeddings`。
@@ -244,8 +245,9 @@ bun src/bin/cogmem.ts install
 | `<dataDir>/approvals.json` | 批准策略：`/approvals on|off`（默认自由执行；凭据、soul、插件等红线操作仍会确认）。`/settings` 只读列出当前值、默认值与说明书；经对话改设置会先弹确认卡。 |
 | `<dataDir>/plugins.json`（0600） | 插件注册表；默认预装 `builtin:web-channel`、`builtin:telegram-channel`。 |
 | `<dataDir>/routes.json` | 模型路线；`/model` 切换，安装器写入自定义路线。 |
-| `<dataDir>/acp.json` | 外部 ACP 智能体、并发上限与主人准许的工作区白名单：`{"agents":{"<name>":{"command":"...","args":["acp"]}},"maxConcurrent":2,"allowedWorkspaces":["/canonical/project"]}`。 |
-| `<dataDir>/acp-approvals.json`（0600） | ACP 委托审批账本：待批/已批/已用/过期记录与决定（谁、何时、绑定规范化执行请求摘要与脱敏后的 agent/task/goal/fences/workdir/actions/verifyCommand/allowPermissions），不存凭据；`/approvals acp list|approve <编号>|deny <编号>`。 |
+| `<dataDir>/acp.json` | 外部 ACP 智能体、并发上限与主人准许的工作区白名单：`{"agents":{"<name>":{"command":"...","args":["acp"],"runtimeFiles":{"agent/models.yml":"..."}}},"maxConcurrent":2,"allowedWorkspaces":["/canonical/project"]}`；`runtimeFiles` 仅注入非敏感配置，不复制宿主凭据。 |
+| `<dataDir>/acp-approvals.json`（0600） | ACP 委托审批账本：待批/已批/已用/过期记录与决定（谁、何时、绑定规范化执行请求摘要与脱敏后的 agent/task/goal/fences/workdir/actions/verifyCommand/allowPermissions/resultFormat/deadlineAt），不存凭据；`/approvals acp list|approve <编号>|deny <编号>`。 |
+| `<dataDir>/acp-tasks.json`（0600） | ACP 委托任务账本：持久任务 ID、幂等 key 摘要、规范化请求范围、执行状态（running/succeeded/failed/needs_review/reviewed）、部分写标记、结果与人工核对记录；`/approvals acp tasks`、`/approvals acp reviewed <编号>`；同 key 并发/重启去重与待核对入口。 |
 | `<dataDir>/browser.json` | 只读浏览器插件后端（`/browser` 或 `COG_BROWSER_BACKEND` 也可设置；默认 `none`，`stealth` 固定关闭）。 |
 | `<dataDir>/pet.json`（0600） | 宠物模式开关与状态：精力/饱食/亲近、作息、喂食/送礼日期；`/pet on|off|feed|gift`，默认机器人模式（关闭时状态冻结保留）。 |
 | `<dataDir>/telegram-channel.json` | Telegram 凭据引用与已绑定主人 id，不存明文 token。 |

@@ -15,8 +15,11 @@ export interface AcpExecutionRequest {
   actions: AcpApprovalAction[];
   verifyCommand: string | null;
   allowPermissions: boolean;
+  resultFormat?: string;
+  deadlineAt?: string | null;
 }
 export const ACP_APPROVAL_ACTIONS: readonly AcpApprovalAction[] = ['write', 'permissions', 'verify'];
+export const ACP_DEFAULT_RESULT_FORMAT = 'summary plus evidence';
 export const ACP_REQUEST_TTL_MS = 10 * 60 * 1000;
 export const ACP_APPROVAL_TTL_MS = 10 * 60 * 1000;
 const MAX_APPROVALS = 200;
@@ -69,6 +72,35 @@ export function acpTaskBinding(task: string): { taskHash: string; taskPreview: s
   };
 }
 
+const ISO_DEADLINE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})?)?$/u;
+
+export function parseAcpDeadlineAt(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  const match = ISO_DEADLINE.exec(raw);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return null;
+  if (match[4] !== undefined) {
+    if (Number(match[4]) > 23 || Number(match[5]) > 59 || Number(match[6] ?? 0) > 59) return null;
+    const zone = match[8];
+    if (zone && zone !== 'Z') {
+      const digits = zone.slice(1).replace(':', '');
+      const hours = Number(digits.slice(0, 2));
+      const minutes = Number(digits.slice(2));
+      if (hours > 14 || minutes > 59 || (hours === 14 && minutes !== 0)) return null;
+    }
+  }
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? new Date(at).toISOString() : null;
+}
+
+function normalizeDeadlineAt(value: unknown): string | null {
+  return parseAcpDeadlineAt(value);
+}
+
 export function normalizeAcpExecutionRequest(input: AcpExecutionRequest): AcpExecutionRequest {
   return {
     agent: input.agent.trim(),
@@ -79,6 +111,8 @@ export function normalizeAcpExecutionRequest(input: AcpExecutionRequest): AcpExe
     actions: ACP_APPROVAL_ACTIONS.filter((action) => input.actions.includes(action)),
     verifyCommand: typeof input.verifyCommand === 'string' && input.verifyCommand.trim() !== '' ? input.verifyCommand.trim() : null,
     allowPermissions: input.allowPermissions === true,
+    resultFormat: typeof input.resultFormat === 'string' && input.resultFormat.trim() !== '' ? input.resultFormat.trim() : ACP_DEFAULT_RESULT_FORMAT,
+    deadlineAt: normalizeDeadlineAt(input.deadlineAt),
   };
 }
 
@@ -87,7 +121,7 @@ export function acpExecutionFingerprint(input: AcpExecutionRequest): string {
 }
 
 export function formatAcpExecutionScope(scope: AcpExecutionRequest): string {
-  return `agent=${scope.agent} · actions=${scope.actions.join(',')} · allowPermissions=${scope.allowPermissions ? 'true' : 'false'} · workdir=${scope.workdir} · task=${scope.task} · goal=${scope.goal} · fences=${JSON.stringify(scope.fences)} · verifyCommand=${scope.verifyCommand ?? '(none)'}`;
+  return `agent=${scope.agent} · actions=${scope.actions.join(',')} · allowPermissions=${scope.allowPermissions ? 'true' : 'false'} · workdir=${scope.workdir} · task=${scope.task} · goal=${scope.goal} · fences=${JSON.stringify(scope.fences)} · verifyCommand=${scope.verifyCommand ?? '(none)'} · resultFormat=${scope.resultFormat ?? ACP_DEFAULT_RESULT_FORMAT} · deadlineAt=${scope.deadlineAt ?? '(none)'}`;
 }
 
 function normalizeActions(input: unknown): AcpApprovalAction[] | undefined {
@@ -111,6 +145,9 @@ function canonicalWorkspace(workspace: string): string | undefined {
 function prepareExecutionRequest(input: AcpExecutionRequest): { scope: AcpExecutionRequest; requestHash: string; taskHash: string; taskPreview: string } | undefined {
   if (!input || typeof input !== 'object') return undefined;
   if (typeof input.agent !== 'string' || typeof input.task !== 'string' || typeof input.goal !== 'string' || typeof input.workdir !== 'string' || !Array.isArray(input.fences) || input.fences.some((fence) => typeof fence !== 'string') || (input.verifyCommand !== null && typeof input.verifyCommand !== 'string') || typeof input.allowPermissions !== 'boolean') return undefined;
+  if (input.resultFormat !== undefined && typeof input.resultFormat !== 'string') return undefined;
+  if (input.deadlineAt !== undefined && input.deadlineAt !== null && typeof input.deadlineAt !== 'string') return undefined;
+  if (typeof input.deadlineAt === 'string' && input.deadlineAt.trim() !== '' && parseAcpDeadlineAt(input.deadlineAt) === null) return undefined;
   const actions = normalizeActions(input.actions);
   if (!actions) return undefined;
   const workdir = canonicalWorkspace(input.workdir);

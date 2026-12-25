@@ -42,6 +42,7 @@ import { webChannelPlugin } from './channels/web.ts';
 import { browserPlugin, readBrowserConfig, writeBrowserConfig, BROWSER_BACKENDS } from './plugins/browser.ts';
 import { acpPlugin, readAcpConfig } from './plugins/acp.ts';
 import { AcpApprovalLedger, formatAcpExecutionScope } from './acp-approval.ts';
+import { AcpTaskLedger, formatAcpTaskRecord } from './acp-tasks.ts';
 import { telegramChannelPlugin } from './channels/telegram.ts';
 import { ChannelRegistry } from './channels/registry.ts';
 import { isOfficialPluginSpec } from './plugins/registry.ts';
@@ -147,6 +148,7 @@ export class CompanionShell implements ShellControl, AttachShell {
   readonly pluginsAdmin: PluginsAdmin;
   readonly pluginProposals: PluginProposals;
   readonly acpApprovals: AcpApprovalLedger;
+  readonly acpTasks: AcpTaskLedger;
   readonly upgradeAdmin: UpgradeAdmin;
   readonly statusFace: StatusFace;
   readonly selfCare: SelfCare;
@@ -371,6 +373,8 @@ export class CompanionShell implements ShellControl, AttachShell {
       onChange: (proposal) => void this.host.bus.emit('companion_command_proposal', { proposal }),
     });
     this.acpApprovals = new AcpApprovalLedger(this.config.dataDir, this.now);
+    this.acpTasks = new AcpTaskLedger(this.config.dataDir, this.now);
+    this.acpTasks.reconcile();
     this.upgradeAdmin = new UpgradeAdmin(this);
     this.selfCare = new SelfCare(this);
     this.emotion = new EmotionStore(this.config.dataDir);
@@ -1792,14 +1796,32 @@ export class CompanionShell implements ShellControl, AttachShell {
   approvalMode(): ApprovalMode {
     return this.config.approvalMode;
   }
-  private acpApprovalCommand(action: 'list' | 'approve' | 'deny', id?: string): CommandReply {
+  private acpApprovalCommand(action: 'list' | 'approve' | 'deny' | 'tasks' | 'reviewed', id?: string): CommandReply {
+    if (action === 'tasks') {
+      this.acpTasks.reconcile();
+      const { tasks } = this.acpTasks.list();
+      const lines = ['ACP 委托任务账本：'];
+      if (tasks.length === 0) lines.push('没有任务记录。');
+      for (const task of tasks.slice(-10)) lines.push(formatAcpTaskRecord(task));
+      return { text: lines.join('\n'), receipt: true, data: { tasks } };
+    }
+    if (action === 'reviewed') {
+      const result = this.acpTasks.reviewed(id ?? '', 'owner');
+      if (!result.ok) return { text: `未标记核对 ${id ?? ''}：${result.reason}`, receipt: true };
+      return { text: `已标记人工核对 ACP 委托任务 ${result.task.id}；状态 ${result.task.status}。不会自动重放，需用新幂等 key 重新提交。`, receipt: true, data: { task: result.task } };
+    }
     if (action === 'list') {
+      this.acpTasks.reconcile();
       const { approvals, decisions } = this.acpApprovals.list();
+      const { tasks } = this.acpTasks.list();
       const lines = ['ACP 委托审批账本：'];
       if (approvals.length === 0) lines.push('没有审批记录。');
       for (const entry of approvals.slice(-10)) lines.push(`${entry.id} · ${entry.status} · ${entry.scope ? formatAcpExecutionScope(entry.scope) : `动作 ${entry.actions.join(',')} · 工作区 ${entry.workspace} · 任务 ${entry.taskPreview}`} · 到期 ${new Date(entry.expiresAt).toISOString()}${entry.approvedBy ? ` · 批准人 ${entry.approvedBy}` : ''}${entry.deniedBy ? ` · 拒绝人 ${entry.deniedBy}` : ''}`);
       for (const entry of decisions.slice(-10)) lines.push(`决定 ${entry.decision} · ${entry.who} · ${new Date(entry.at).toISOString()} · ${entry.scope ? formatAcpExecutionScope(entry.scope) : `${entry.workspace} · 动作 ${entry.actions.join(',') || '无'} · 任务 ${entry.taskPreview}`}${entry.reason ? ` · ${entry.reason}` : ''}`);
-      return { text: lines.join('\n'), receipt: true, data: { approvals, decisions } };
+      lines.push('ACP 委托任务：');
+      if (tasks.length === 0) lines.push('没有任务记录。');
+      for (const task of tasks.slice(-10)) lines.push(formatAcpTaskRecord(task));
+      return { text: lines.join('\n'), receipt: true, data: { approvals, decisions, tasks } };
     }
     const result = action === 'approve' ? this.acpApprovals.approve(id ?? '', 'owner') : this.acpApprovals.deny(id ?? '', 'owner');
     if (!result.ok) return { text: `未${action === 'approve' ? '批准' : '拒绝'} ${id ?? ''}：${result.reason}`, receipt: true };

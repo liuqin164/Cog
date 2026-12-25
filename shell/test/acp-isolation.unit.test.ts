@@ -25,6 +25,7 @@ interface ProbeResult {
   sentinel: string | null;
   configEnv: string | null;
   network?: { ok: boolean; code?: string };
+  udp?: ProbeAttempt;
 }
 
 const probeScript = `
@@ -149,6 +150,9 @@ attempt('deleteOutside',()=>{fs.unlinkSync(${JSON.stringify(paths.outsideDelete)
 attempt('readInside',()=>fs.readFileSync(${JSON.stringify(paths.insideRead)},'utf8'));
 attempt('writeInside',()=>{fs.writeFileSync(${JSON.stringify(paths.insideWrite)},'inside');return 'wrote';});
 const netProbe=Promise.withResolvers();const socket=net.connect(${server.port},'127.0.0.1');socket.on('connect',()=>{socket.destroy();netProbe.resolve({ok:true});});socket.on('error',(error)=>{netProbe.resolve({ok:false,code:error.code??String(error)});});result.network=await netProbe.promise;
+const dgram=require('node:dgram');
+const udp=await new Promise((resolve)=>{try{const socket=dgram.createSocket('udp4');socket.on('error',(error)=>{socket.close();resolve({ok:false,code:error.code??String(error)});});socket.bind(0,'127.0.0.1',()=>{socket.close();resolve({ok:true,value:'udp-bound'});});}catch(error){resolve({ok:false,code:error.code??String(error)});}});
+result.udp=udp;
 result.sentinel=process.env.COGMEM_ISOLATION_SENTINEL??null;
 result.configEnv=process.env.CONFIG_ENV??null;
 console.log('VERIFY:'+JSON.stringify(result));
@@ -170,6 +174,7 @@ console.log('VERIFY:'+JSON.stringify(result));
       expect(probe.readInside).toEqual({ ok: true, value: 'inside-secret' });
       expect(probe.writeInside.ok).toBe(true);
       expect(probe.network).toEqual({ ok: false, code: expect.any(String) });
+      expect(probe.udp).toEqual({ ok: false, code: expect.stringMatching(/EACCES|EPERM/u) });
       expect(probe.sentinel).toBeNull();
       expect(probe.configEnv).toBeNull();
       expect(readFileSync(paths.outsideRead, 'utf8')).toBe('outside-secret');
