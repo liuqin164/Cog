@@ -1,0 +1,18 @@
+已修复 `src/calc.mjs` 中 `add` 的实现：将错误的减法 `a - b` 改为加法 `a + b`。
+
+验证：运行 `bun test/calc.test.mjs`，输出 `tests passed: 2`。仅修改了 `src/calc.mjs`。
+
+[delegate_acp omp: 10228ms, stop=end_turn, verification=accepted, tokens=1005/445, cost=0.000538 USD, task=acp-task-ad99333cd7841748]
+
+[workdir /tmp/acp-602-gate-jLReCc/write-repo git status]
+M src/calc.mjs
+[workdir git diff --stat]
+src/calc.mjs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+[workdir verification (run by Cog, sandboxed)]
+command: bun test/calc.test.mjs
+exit: 0
+tests passed: 2
+
+[workdir evidence scope] only git changes inside /tmp/acp-602-gate-jLReCc/write-repo are visible; the executor and verification run in an OS sandbox with workspace-only access.
