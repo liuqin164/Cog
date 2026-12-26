@@ -8,6 +8,27 @@ export type SedimentStatus = 'active' | 'superseded' | 'dirty' | 'rejected' | 'a
 export type SedimentTier = 'hot' | 'warm' | 'archive';
 const WARM_MS = 7 * 24 * 60 * 60 * 1000;
 const ARCHIVE_MS = 30 * 24 * 60 * 60 * 1000;
+export function sedimentTextKey(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '').replace(/(?:目前|现在|已经|正在|的)/gu, '');
+}
+export function sedimentTextRelated(a: string, b: string): boolean {
+  const left = sedimentTextKey(a);
+  const right = sedimentTextKey(b);
+  return left.length > 0 && right.length > 0 && (left === right || (Math.min(left.length, right.length) >= 4 && (left.includes(right) || right.includes(left))));
+}
+export function sedimentTextScore(query: string, text: string): number {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return 0;
+  const lower = text.toLowerCase();
+  let score = 0;
+  for (const token of trimmed.split(/\s+/)) if (token && lower.includes(token)) score += 10;
+  const grams = new Set<string>();
+  for (const run of trimmed.match(/[\u4e00-\u9fff]{2,}/g) ?? []) {
+    for (let index = 0; index + 1 < run.length; index += 1) grams.add(run.slice(index, index + 2));
+  }
+  for (const gram of grams) if (lower.includes(gram)) score += 1;
+  return score;
+}
 
 export interface SedimentAnchor {
   eventId: string;
@@ -158,37 +179,42 @@ export class SedimentStore {
   }
   findRelevant(query: string, projectId?: string, limit: number = 5): SedimentRecord[] {
     const trimmed = query.trim();
-    if (!trimmed) return [];
-    const ftsQuery = trimmed.split(/\s+/).slice(0, 8).join(' OR ');
-    const params: any[] = [ftsQuery];
-    let sql = `SELECT s.* FROM sediments_fts f JOIN sediments s ON s.rowid=f.rowid WHERE sediments_fts MATCH ? AND s.status='active'`;
-    if (projectId) { sql += ` AND (s.project_id IS NULL OR s.project_id=?)`; params.push(projectId); }
-    sql += ` ORDER BY s.confidence DESC, s.updated_at DESC LIMIT ?`;
-    params.push(limit);
-    const fallback = (): SedimentRecord[] => {
+    if (!trimmed || limit <= 0) return [];
+    const loadAll = (): SedimentRow[] => {
       const params: string[] = [];
       let sql = `SELECT * FROM sediments WHERE status='active'`;
       if (projectId) { sql += ` AND (project_id IS NULL OR project_id=?)`; params.push(projectId); }
-      sql += ` LIMIT 100`;
-      const rows = this.db.prepare(sql).all(...params) as SedimentRow[];
-      const toks = trimmed.toLowerCase().split(/\s+/);
-      const grams = new Set<string>();
-      for (const run of trimmed.match(/[\u4e00-\u9fff]{2,}/g) ?? []) {
-        for (let i = 0; i + 1 < run.length; i += 1) grams.add(run.slice(i, i + 2));
-      }
-      return rows.map((r) => {
-        const lower = r.text.toLowerCase();
-        const direct = toks.filter((t) => lower.includes(t)).length;
-        const overlap = [...grams].filter((g) => lower.includes(g)).length;
-        return { r, score: direct * 10 + overlap };
-      }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map((x) => this.mapRow(x.r));
+      return this.db.prepare(sql).all(...params) as SedimentRow[];
     };
+    let rows: SedimentRow[] = [];
     try {
-      const rows = (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
-      return rows.length > 0 ? rows : fallback();
+      const ftsQuery = trimmed.split(/\s+/).slice(0, 8).join(' OR ');
+      const params: string[] = [ftsQuery];
+      let sql = `SELECT s.* FROM sediments_fts f JOIN sediments s ON s.rowid=f.rowid WHERE sediments_fts MATCH ? AND s.status='active'`;
+      if (projectId) { sql += ` AND (s.project_id IS NULL OR s.project_id=?)`; params.push(projectId); }
+      rows = this.db.prepare(sql).all(...params) as SedimentRow[];
     } catch {
-      return fallback();
+      rows = [];
     }
+    const candidates = (rows.length > 0 ? rows : loadAll())
+      .map((row) => ({ row, score: sedimentTextScore(trimmed, row.text) }))
+      .filter((item) => item.score >= 2)
+      .sort((a, b) => b.score - a.score || b.row.confidence - a.row.confidence || b.row.updated_at - a.row.updated_at || b.row.sediment_id.localeCompare(a.row.sediment_id));
+    const out: SedimentRecord[] = [];
+    for (const { row } of candidates) {
+      const record = this.mapRow(row);
+      const index = out.findIndex((kept) => kept.kind === record.kind && sedimentTextRelated(kept.text, record.text));
+      if (index < 0) {
+        out.push(record);
+        if (out.length >= limit) break;
+        continue;
+      }
+      const kept = out[index]!;
+      const survivor = record.text.length > kept.text.length ? record : kept;
+      survivor.anchors = [...new Map([...(kept.anchors ?? []), ...(record.anchors ?? [])].map((anchor) => [anchor.eventId, anchor])).values()];
+      if (survivor !== kept) out[index] = survivor;
+    }
+    return out.slice(0, limit);
   }
   touchRecalled(ids: string[]): void {
     if (ids.length === 0) return;
@@ -197,17 +223,52 @@ export class SedimentStore {
     for (const id of ids) update.run(now, id);
   }
   decay(now: number = Date.now()): { hot: number; warm: number; archived: number } {
-    const rows = this.db.prepare(`SELECT sediment_id, tier, created_at, last_recalled_at FROM sediments WHERE status='active'`).all() as Array<{ sediment_id: string; tier: SedimentTier; created_at: number; last_recalled_at: number | null }>;
+    const rows = (this.db.prepare(`SELECT * FROM sediments WHERE status='active'`).all() as SedimentRow[]).map((row) => this.mapRow(row));
     const counts = { hot: 0, warm: 0, archived: 0 };
     const update = this.db.prepare(`UPDATE sediments SET tier=?, status=? WHERE sediment_id=?`);
     for (const row of rows) {
-      const age = Math.max(0, now - (row.last_recalled_at ?? row.created_at));
+      const age = Math.max(0, now - (row.lastRecalledAt ?? row.createdAt));
       const tier: SedimentTier = age >= ARCHIVE_MS ? 'archive' : age >= WARM_MS ? 'warm' : 'hot';
       counts[tier === 'archive' ? 'archived' : tier] += 1;
       if (tier === row.tier && tier !== 'archive') continue;
-      update.run(tier, tier === 'archive' ? 'archived' : 'active', row.sediment_id);
+      update.run(tier, tier === 'archive' ? 'archived' : 'active', row.sedimentId);
     }
+    this.pruneArchived(now);
     return counts;
+  }
+  private pruneArchived(now: number): void {
+    const rows = this.db.prepare(`
+      SELECT p.sediment_id AS parent_id, p.text AS parent_text, a.text AS archived_text
+      FROM sediments p JOIN sediments a
+        ON a.status = 'archived' AND a.text != '' AND instr(p.text, a.text) > 0
+        AND (a.project_id IS NULL OR p.project_id IS NULL OR a.project_id = p.project_id)
+      WHERE p.status = 'active' AND p.layer IN ('node','global')
+    `).all() as Array<{ parent_id: string; parent_text: string; archived_text: string }>;
+    const parents = new Map<string, { text: string; archived: string[] }>();
+    for (const row of rows) {
+      const entry = parents.get(row.parent_id) ?? { text: row.parent_text, archived: [] };
+      if (!entry.archived.includes(row.archived_text)) entry.archived.push(row.archived_text);
+      parents.set(row.parent_id, entry);
+    }
+    const prune = this.db.prepare(`UPDATE sediments SET text=?, updated_at=? WHERE sediment_id=?`);
+    const archiveEmpty = this.db.prepare(`UPDATE sediments SET text=?, status='archived', tier='archive', updated_at=? WHERE sediment_id=?`);
+    for (const [id, entry] of parents) {
+      let remaining = entry.text;
+      for (const text of entry.archived.sort((a, b) => b.length - a.length)) remaining = remaining.split(text).join(' ');
+      remaining = remaining.replace(/\s+/gu, ' ').trim();
+      if (remaining) prune.run(remaining, now, id);
+      else archiveEmpty.run(remaining, now, id);
+    }
+  }
+  restore(id: string, now: number = Date.now()): SedimentRecord | null {
+    this.db.prepare(`UPDATE sediments SET status='active', tier='hot', last_recalled_at=?, updated_at=? WHERE sediment_id=? AND status='archived'`).run(now, now, id);
+    return this.getById(id);
+  }
+  updateContent(id: string, text: string, anchors: SedimentAnchor[], updatedAt: number): SedimentRecord | null {
+    this.db.prepare(`UPDATE sediments SET text=?, anchors_json=?, updated_at=? WHERE sediment_id=?`).run(text, JSON.stringify(anchors), updatedAt, id);
+    const record = this.getById(id);
+    if (record) registerDerivation(this.db, { kind: 'sediments', derivedId: record.sedimentId, sourceEventIds: anchors.map((anchor) => anchor.eventId), projectId: record.projectId, createdAt: record.createdAt });
+    return record;
   }
   supersede(id: string, byId?: string): SedimentRecord | null {
     this.db.prepare(`UPDATE sediments SET status='superseded', confidence=MIN(confidence, 0.3), superseded_by=COALESCE(?,superseded_by), updated_at=? WHERE sediment_id=?`).run(byId ?? null, Date.now(), id);

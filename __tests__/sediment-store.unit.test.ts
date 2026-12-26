@@ -87,6 +87,37 @@ describe('SedimentStore', () => {
     expect(s.findRelevant('云栖计划谁负责', 'p1', 5).map((record) => record.sedimentId)).toEqual([active.sedimentId]);
     db.close();
   });
+  it('searches beyond 100 active rows and dedups near duplicates before applying the limit', () => {
+    const db = new Database(':memory:');
+    const s = new SedimentStore(db);
+    for (let index = 0; index < 120; index += 1) {
+      s.insert({ layer: 'topic', kind: 'conclusion', scopeKey: `unrelated-${index}`, projectId: 'p1', text: `无关记录${index}`, confidence: 0.8, anchors: [{ eventId: `e-${index}`, at: index }], createdAt: index, updatedAt: index });
+    }
+    const target = s.insert({ layer: 'topic', kind: 'conclusion', scopeKey: 'target', projectId: 'p1', text: '隐藏目标由苏晚晴负责', confidence: 0.8, anchors: [{ eventId: 'e-target', at: 200 }], createdAt: 200, updatedAt: 200 });
+    expect(s.findRelevant('隐藏目标谁负责', 'p1', 3).map((record) => record.sedimentId)).toEqual([target.sedimentId]);
+    const first = s.insert({ layer: 'topic', kind: 'conclusion', scopeKey: 'a', projectId: 'p1', text: '云栖计划由苏晚晴负责', confidence: 0.8, anchors: [{ eventId: 'e-a', at: 1 }] });
+    const second = s.insert({ layer: 'topic', kind: 'conclusion', scopeKey: 'b', projectId: 'p1', text: '云栖计划目前由苏晚晴负责', confidence: 0.8, anchors: [{ eventId: 'e-b', at: 2 }] });
+    const found = s.findRelevant('云栖计划谁负责', 'p1', 5).filter((record) => record.sedimentId === first.sedimentId || record.sedimentId === second.sedimentId);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.anchors.map((anchor) => anchor.eventId).sort()).toEqual(['e-a', 'e-b']);
+    expect(s.findRelevant('云栖计划谁负责', 'p1', 1)).toHaveLength(1);
+    db.close();
+  });
+  it('prunes archived text from active node/global parents and restores archived records', () => {
+    const db = new Database(':memory:');
+    const s = new SedimentStore(db);
+    const now = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    const old = s.insert({ layer: 'topic', kind: 'conclusion', scopeKey: 'old', projectId: 'p1', text: '旧项目由陈默负责', confidence: 0.8, anchors: [{ eventId: 'e-old', at: 1 }], createdAt: now - 40 * day, updatedAt: now - 40 * day });
+    const parent = s.insert({ layer: 'node', kind: 'conclusion', scopeKey: 'p1', projectId: 'p1', text: '旧项目由陈默负责 新项目由苏晚晴负责', confidence: 0.8, anchors: [{ eventId: 'e-old', at: 1 }, { eventId: 'e-new', at: 2 }], createdAt: now, updatedAt: now });
+    expect(s.decay(now).archived).toBe(1);
+    expect(s.getById(old.sedimentId)).toMatchObject({ status: 'archived', tier: 'archive', text: '旧项目由陈默负责' });
+    expect(s.getById(parent.sedimentId)?.text).toBe('新项目由苏晚晴负责');
+    expect(s.restore(old.sedimentId, now)).toMatchObject({ status: 'active', tier: 'hot', text: '旧项目由陈默负责' });
+    expect(s.findRelevant('旧项目谁负责', 'p1', 5).map((record) => record.sedimentId)).toContain(old.sedimentId);
+    expect(s.decay(now + 1).archived).toBe(0);
+    db.close();
+  });
   it('global list and relevant search', () => {
     const db = new Database(':memory:');
     const s = new SedimentStore(db);

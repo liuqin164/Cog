@@ -65,6 +65,7 @@ import type {
   WakeTickResult,
 } from '../temporal/index.js';
 import { TraceStore } from '../observability/TraceStore.js';
+import { sedimentTextRelated, sedimentTextScore } from '../store/SedimentStore.js';
 import { AgentRecallEngine } from './AgentRecallEngine.js';
 import { AgentTurnMemoryWriter } from './AgentTurnMemoryWriter.js';
 import type {
@@ -121,6 +122,14 @@ function renderedSedimentItem(item: SessionContextItem): string {
   if (item.sourceLocator) keys.push('sourceLocator=' + serializeUntrustedMemory(item.sourceLocator, 200));
   if (item.sourceRefs?.length) keys.push('anchors=' + serializeUntrustedMemory(item.sourceRefs.join(','), 400));
   return `- ${serializeUntrustedLaneText(item.text)}${keys.length ? `\n  ${keys.join('; ')}` : ''}`;
+}
+function focusSedimentText(query: string, text: string): string {
+  const clauses = (/[\u4e00-\u9fff]/u.test(text) ? text.split(/(?<=[。！？；!?;\n])|\s+/u) : text.split(/(?<=[。！？；!?;\n])/u)).map((part) => part.trim()).filter(Boolean);
+  if (clauses.length <= 2) return text;
+  const scored = clauses.map((clause) => ({ text: clause, score: sedimentTextScore(query, clause) })).filter((item) => item.score > 0);
+  if (scored.length === 0) return text;
+  const top = Math.max(...scored.map((item) => item.score));
+  return scored.filter((item) => item.score === top).map((item) => item.text).join(' ');
 }
 
 export class KernelAgentMemoryBackend {
@@ -330,10 +339,17 @@ export class KernelAgentMemoryBackend {
     if (!store) return [];
     const limit = input.limit ?? 5;
     const globalRaw = store.listGlobal(input.projectId) as SedimentRecordLike[];
-    const relevantRaw = input.query ? (store.findRelevant(input.query, input.projectId, limit) as SedimentRecordLike[]) : [];
+    const relevantRaw = input.query
+      ? (store.findRelevant(input.query, input.projectId, limit) as SedimentRecordLike[]).map((record) => {
+          if (record.layer === 'global') return record;
+          const focused = focusSedimentText(input.query!, record.text);
+          return focused === record.text ? record : { ...record, text: focused };
+        })
+      : [];
     const merged: SedimentRecordLike[] = [];
     for (const record of [...globalRaw, ...relevantRaw]) {
-      const index = merged.findIndex((kept) => kept.text.includes(record.text) || record.text.includes(kept.text));
+      if (!record.text) continue;
+      const index = merged.findIndex((kept) => kept.kind === record.kind && sedimentTextRelated(kept.text, record.text));
       if (index < 0) { merged.push(record); continue; }
       const kept = merged[index]!;
       const survivor = record.text.length > kept.text.length ? record : kept;

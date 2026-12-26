@@ -564,6 +564,29 @@ describe('SedimentCompiler', () => {
     expect(second.text).toBe(first.text);
     expect(second.text.split('今天天气不错').length - 1).toBe(1);
     expect(second.anchors.map((anchor) => anchor.eventId)).toEqual([event.eventId]);
+    expect(ss.listAll({ projectId: 'p1', limit: 100 })).toHaveLength(2);
+    expect(ss.listAll({ projectId: 'p1', status: 'superseded', limit: 100 })).toHaveLength(0);
+    db.close();
+  });
+  it('merges duplicate topic restatements and keeps different entities and same-name topics apart', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const texts = ['云栖计划由苏晚晴负责', '云栖计划目前由苏晚晴负责', '云栖计划由苏晚晴负责推进', '青禾计划由林知远负责', '青禾计划预算五十万', '青禾计划周五演示库存清单'];
+    for (const [index, text] of texts.entries()) {
+      const event = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: index + 1, payload: { text } });
+      await c.run({ projectId: 'p1', eventIds: [event.eventId], now: index + 1 });
+    }
+    const topics = ss.listAll({ projectId: 'p1', layer: 'topic', status: 'active', limit: 100 });
+    const yunqi = topics.filter((record) => record.kind === 'conclusion' && record.text.includes('云栖计划'));
+    expect(yunqi).toHaveLength(1);
+    expect(yunqi[0]?.text).toContain('苏晚晴');
+    expect(yunqi[0]?.anchors.length).toBeGreaterThanOrEqual(3);
+    const qinghe = topics.filter((record) => record.kind === 'conclusion' && record.text.includes('青禾计划'));
+    expect(qinghe).toHaveLength(3);
+    expect(qinghe.map((record) => record.text).join(' ')).not.toContain('云栖');
+    expect(ss.listAll({ projectId: 'p1', layer: 'topic', status: 'superseded', limit: 100 })).toHaveLength(0);
     db.close();
   });
   it('does not treat 明天应该是晴天 as a correction and keeps older facts in node text', async () => {
