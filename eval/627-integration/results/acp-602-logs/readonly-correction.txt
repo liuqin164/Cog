@@ -1,13 +1,10 @@
-根据只读记忆上下文，公司现在的地址是 **滨江区数字港3号楼**，不是新港区创意园B栋。
+**摘要：** 公司现在的地址是**滨江区数字港3号楼**，不是新港区创意园B栋。
 
-出处：`mem:evt-a23da90d-6bc6-4ddb-9a28-6affba56dd47`
+**证据：**
+- 记忆来源：`mem:evt-5e307727-7da7-4c4a-b4b0-a9e1bbb7105c`
+- 原文：公司搬到滨江区数字港3号楼了，不是新港区创意园B栋。
+- 文件变更：无；测试：未运行；提交：无（按要求未执行命令、未修改文件）。
 
-### 证据
-- **Files changed**：无（未修改任何文件）
-- **Tests run**：无（未执行任何命令）
-- **Commits**：无
-- **依据**：上述只读 `memory-context` 条目
+[delegate_acp omp: 5958ms, stop=end_turn, verification=accepted, tokens=322/250, cost=0.000227 USD, task=acp-task-27c5fbcfcddcd3fc]
 
-[delegate_acp omp: 6278ms, stop=end_turn, verification=accepted, tokens=192/253, cost=0.000210 USD, task=acp-task-935f7511cff09664]
-
-[acp memory: readonly, items=1, tokens=88, retrieval=57ms, sources=recall:evt-a23da90d-6bc6-4ddb-9a28-6affba56dd47]
+[acp memory: readonly, items=1, tokens=88, retrieval=57ms, sources=recall:evt-5e307727-7da7-4c4a-b4b0-a9e1bbb7105c]

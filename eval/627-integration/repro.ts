@@ -150,6 +150,7 @@ async function main() {
       ninetyHistoricalTopicsFull: ninetyTopics.length === 24,
       ninetyCorrectionOnlyTopicsSkipped: ninetyTopics.every((record) => !correctionRuns.has(record.scopeKey)),
       ninetyProjectTopicCovered: ninetyTopics.some((record) => record.scopeKey.includes('云栖计划') || record.scopeKey.includes('云计划')),
+      ninetyTimelineCorrectionCovered: ninetyRecords.some((record) => record.status === 'active' && record.text.includes('报价单') && record.text.includes('周三') && record.text.includes('三点')),
     };
     const report = {
       at: new Date().toISOString(),

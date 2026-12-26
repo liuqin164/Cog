@@ -1,10 +1,13 @@
-已修复 `src/calc.mjs`：`add(a, b)` 原先返回 `a - b`，现已改为 `a + b`，因此 `total()` 的求和结果也正确。
+**Summary**
+- Fixed `add()` in `src/calc.mjs`: changed subtraction to addition. `total()` was already correct via `add`.
 
-验证：运行 `bun test/calc.test.mjs`，输出 `tests passed: 2`。仅修改了 `src/calc.mjs`。
+**Evidence**
+- `bun test/calc.test.mjs` → `tests passed: 2`
+- Only `src/calc.mjs` modified.
 
-[delegate_acp omp: 10445ms, stop=end_turn, verification=accepted, tokens=842/432, cost=0.000506 USD, task=acp-task-2a9a05e8dc962544]
+[delegate_acp omp: 14409ms, stop=end_turn, verification=accepted, tokens=1352/373, cost=0.000545 USD, task=acp-task-59519a521a7fd454]
 
-[workdir /tmp/acp-602-gate-Odr3XW/write-repo git status]
+[workdir /tmp/acp-602-gate-hgNcAb/write-repo git status]
 M src/calc.mjs
 [workdir git diff --stat]
 src/calc.mjs | 2 +-
@@ -15,4 +18,4 @@ command: bun test/calc.test.mjs
 exit: 0
 tests passed: 2
 
-[workdir evidence scope] only git changes inside /tmp/acp-602-gate-Odr3XW/write-repo are visible; the executor and verification run in an OS sandbox with workspace-only access.
+[workdir evidence scope] only git changes inside /tmp/acp-602-gate-hgNcAb/write-repo are visible; the executor and verification run in an OS sandbox with workspace-only access.
