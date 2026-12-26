@@ -1,8 +1,9 @@
-公司现在的地址是：杭州市滨江区数字港3号楼。
+公司现地址：**滨江区数字港3号楼**。公司已搬离原来的新港区创意园B栋。
 
-- 出处：`mem:evt-79058d78-9bb7-4142-9c01-b53e98a82706`（记忆记为“搬到滨江区数字港3号楼了，不是新港区创意园B栋”）。
-- 证据：没有改动文件，没有运行测试，也没有提交；按只读要求，我没有执行命令，也没有访问或修改文件。
+出处：`mem:evt-45cf8b36-b088-4ff3-99c1-b13d86935a16`
 
-[delegate_acp omp: 6693ms, stop=end_turn, verification=accepted, tokens=319/218, cost=0.000208 USD, task=acp-task-c6301bfb8fb06526]
+证据：未修改文件，未运行测试，未提交提交记录。
 
-[acp memory: readonly, items=1, tokens=88, retrieval=57ms, sources=recall:evt-79058d78-9bb7-4142-9c01-b53e98a82706]
+[delegate_acp omp: 6976ms, stop=end_turn, verification=accepted, tokens=189/276, cost=0.000224 USD, task=acp-task-bdf2b1135a1f0027]
+
+[acp memory: readonly, items=1, tokens=88, retrieval=60ms, sources=recall:evt-45cf8b36-b088-4ff3-99c1-b13d86935a16]

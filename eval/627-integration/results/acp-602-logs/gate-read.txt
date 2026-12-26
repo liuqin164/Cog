@@ -1,20 +1,30 @@
 ## 核对结论
 
-- **交付日期不一致**：`timeline.md` 与 `plan.md` 均为 **2026-03-10**；`budget.md` 为 **2026-03-12**，比前两者晚 2 天。
-- **预算不一致**：`timeline.md` 与 `budget.md` 均为 **15000 元**；`plan.md` 为 **12000 元**，比前两者少 3000 元。
+| 文档 | 交付日期 | 预算 |
+|---|---|---|
+| `docs/timeline.md` | 2026-03-10（行 2） | 15000 元（行 3） |
+| `docs/budget.md` | **2026-03-12**（行 2） | 15000 元（行 3） |
+| `docs/plan.md` | 2026-03-10（行 2） | **12000 元**（行 3） |
+
+## 差异
+
+- **交付日期冲突**：`docs/budget.md:2` 写的是 `2026-03-12`，比 `docs/timeline.md:2` 和 `docs/plan.md:2` 所写的 `2026-03-10` **晚 2 天**。
+- **预算冲突**：`docs/plan.md:3` 写的是 `12000 元`，比 `docs/timeline.md:3` 和 `docs/budget.md:3` 所写的 `15000 元` **少 3000 元**。
+- 一致处：`docs/timeline.md` 与 `docs/plan.md` 的交付日期一致；`docs/timeline.md` 与 `docs/budget.md` 的预算一致。
 
 ## 行号证据
 
-| 文档 | 交付日期 | 预算 |
-|---|---|---|
-| `docs/timeline.md` | 第 2 行：`- 交付日期：2026-03-10` | 第 3 行：`- 预算：15000 元` |
-| `docs/budget.md` | 第 2 行：`- 交付日期：2026-03-12` | 第 3 行：`- 预算：15000 元` |
-| `docs/plan.md` | 第 2 行：`- 交付日期：2026-03-10` | 第 3 行：`- 预算：12000 元` |
+- `docs/timeline.md:2`：`- 交付日期：2026-03-10`
+- `docs/timeline.md:3`：`- 预算：15000 元`
+- `docs/budget.md:2`：`- 交付日期：2026-03-12`
+- `docs/budget.md:3`：`- 预算：15000 元`
+- `docs/plan.md:2`：`- 交付日期：2026-03-10`
+- `docs/plan.md:3`：`- 预算：12000 元`
 
-## 执行证据
+## 操作证据
 
-- **修改文件**：无（只读核对）
-- **测试运行**：无（仅使用 `read`、`grep` 核对文档）
-- **提交**：无
+- 修改的文件：**无**（只读核对，未修改文件）
+- 运行的测试：**无**（文档核对，未执行测试）
+- 提交：**无**（未创建 commit）
 
-[delegate_acp omp: 15067ms, stop=end_turn, verification=accepted, tokens=1419/976, cost=0.000980 USD, task=acp-task-60056e6be33ae11f]
+[delegate_acp omp: 17385ms, stop=end_turn, verification=accepted, tokens=1687/1917, cost=0.001555 USD, task=acp-task-4a4935b8a4346fe0]
