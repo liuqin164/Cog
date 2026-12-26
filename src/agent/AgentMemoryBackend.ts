@@ -463,4 +463,7 @@ export class KernelAgentMemoryBackend {
   recall(query: AgentRecallQuery): AgentRecallResult {
     return this.recallEngine.recall(query);
   }
+  visibleCommitmentEntries(input: { projectId: string; agentId: string; now?: number; limit?: number; statuses?: CommitmentListInput['statuses'] }): CommitmentEntry[] {
+    return this.recallEngine.visibleCommitmentEntries(input);
+  }
 }

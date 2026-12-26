@@ -383,6 +383,7 @@ export {
   type UpdateSessionWorkingStateInput,
 } from './agent/index.js';
 export { serializeUntrustedLaneText, serializeUntrustedMemory } from './agent/UntrustedMemorySerializer.js';
+export { namedPeopleInText } from './commitment/index.js';
 export type {
   MemoryEvent,
   MemoryEventContext,
