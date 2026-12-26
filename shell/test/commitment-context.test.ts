@@ -95,6 +95,30 @@ describe('open commitments in the prompt', () => {
     }
   }, 30_000);
 
+  test('open commitments stay out of unrelated person questions', async () => {
+    const at = Date.parse('2028-06-01T02:00:00Z');
+    const shell = makeShell(makeTempDir('commitment-isolation-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM, timeZone: 'Asia/Shanghai' }, { now: () => at });
+    await shell.start();
+    try {
+      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: shell.config.sessionId, turnId: 'isolation-seed', userText: '我答应方老师，下周四前把珍本清单发过去。', assistantText: '好。', timestamp: at });
+      shell.kernel.commitments.compile({ projectId: shell.config.projectId, now: at + 1000 });
+      shell.currentRunUserText = '王医生答应我什么了？';
+      expect(shell.systemPromptSections().tail).not.toContain('<open-commitments>');
+      expect(shell.systemPromptSections().tail).not.toContain('珍本清单');
+      shell.currentRunUserText = '方老师的生日是哪天？';
+      expect(shell.systemPromptSections().tail).not.toContain('<open-commitments>');
+      expect(shell.systemPromptSections().tail).not.toContain('珍本清单');
+      shell.currentRunUserText = '方老师的生日是什么时候？';
+      expect(shell.systemPromptSections().tail).not.toContain('<open-commitments>');
+      expect(shell.systemPromptSections().tail).not.toContain('珍本清单');
+      shell.currentRunUserText = '我答应方老师什么时候把珍本清单发过去？';
+      expect(shell.systemPromptSections().tail).toContain('<open-commitments>');
+      expect(shell.systemPromptSections().tail).toContain('珍本清单');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
   test('seven open promises show the total and mark overdue rows', async () => {
     const shell = makeShell(makeTempDir('commitment-total-'), new ScriptedProvider([{ text: '好。', toolCalls: [] }]), { dream: NO_DREAM });
     await shell.start();

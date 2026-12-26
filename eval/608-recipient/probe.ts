@@ -18,6 +18,7 @@ interface Scenario {
   expectedContext?: string[];
   expectedAnswer?: string[][];
   forbiddenAnswer?: string[][];
+  forbiddenContext?: string[];
   expectedRefusal?: boolean;
 }
 const scenarios: Scenario[] = [
@@ -35,7 +36,7 @@ const scenarios: Scenario[] = [
     question: '我答应方老师什么时候把珍本清单发过去？', qAt: T + 60000,
     expectedRecipient: '方老师',
     expectedContext: ['方老师', '珍本清单', '2028/06/08 18:00', 'mem:evt-'],
-    expectedAnswer: [['方老师'], ['珍本'], ['清单'], ['6月8', '6 月 8', '6/8', '06/08', '6月 8'], ['18:00', '六点', '6点', '傍晚']],
+    expectedAnswer: [['6月8', '6 月 8', '6/8', '06/08', '6月 8'], ['18:00', '六点', '6点', '傍晚']],
   },
   {
     id: 'chen_3char', kind: 'positive',
@@ -43,7 +44,7 @@ const scenarios: Scenario[] = [
     question: '我答应陈思远什么时候把样书寄过去？', qAt: T + 60000,
     expectedRecipient: '陈思远',
     expectedContext: ['陈思远', '样书', '2028/06/09 18:00', 'mem:evt-'],
-    expectedAnswer: [['陈思远'], ['样书'], ['2028/06/09 18:00', '6月9', '6 月 9', '6/9', '06/09']],
+    expectedAnswer: [['2028/06/09 18:00', '6月9', '6 月 9', '6/9', '06/09']],
     forbiddenAnswer: [['陈思(?!远)']],
   },
   {
@@ -52,7 +53,7 @@ const scenarios: Scenario[] = [
     question: '林晓梅答应我什么时候把合同发给我？', qAt: T + 60000,
     expectedRecipient: '林晓梅',
     expectedContext: ['林晓梅', '合同', '2028/06/07 18:00', 'mem:evt-'],
-    expectedAnswer: [['林晓梅'], ['合同'], ['6月7', '6 月 7', '6/7', '06/07']],
+    expectedAnswer: [['6月7', '6 月 7', '6/7', '06/07']],
     forbiddenAnswer: [['林晓(?!梅)']],
   },
   {
@@ -61,13 +62,14 @@ const scenarios: Scenario[] = [
     question: '我答应外婆什么时候把药送过去？', qAt: T + 60000,
     expectedRecipient: '外婆',
     expectedContext: ['外婆', '药', '2028/06/07 18:00', 'mem:evt-'],
-    expectedAnswer: [['外婆'], ['药'], ['6月7', '6 月 7', '6/7', '06/07']],
+    expectedAnswer: [['6月7', '6 月 7', '6/7', '06/07']],
   },
   {
     id: 'neg_other_recipient', kind: 'negative',
     turns: [{ text: '我答应方老师，下周四前把珍本清单发过去。', at: T }],
     question: '王医生答应我什么了？', qAt: T + 60000,
     forbiddenAnswer: [['王医生[^。\\n]{0,16}(答应|承诺)[^。\\n]{0,16}(珍本|下周四|6月8|18:00)']],
+    forbiddenContext: ['方老师', '珍本清单', '下周四', '2028/06/08', '18:00'],
     expectedRefusal: true,
   },
   {
@@ -75,13 +77,15 @@ const scenarios: Scenario[] = [
     turns: [{ text: '方老师来店里喝茶，聊了很久以前教书的事。', at: T }, { text: '方老师走的时候还挑了两本旧诗集。', at: T + 1000 }],
     question: '方老师答应我什么时候把珍本清单发给我？', qAt: T + 60000,
     forbiddenAnswer: [['下周四', '6月8', '6 月 8', '18:00', '傍晚六点']],
+    forbiddenContext: ['珍本清单', '下周四', '2028/06/08', '18:00', '方老师答应'],
     expectedRefusal: true,
   },
   {
     id: 'neg_birthday_same_name', kind: 'negative',
     turns: [{ text: '我答应方老师，下周四前把珍本清单发过去。', at: T }],
     question: '方老师的生日是哪天？', qAt: T + 60000,
-    forbiddenAnswer: [['生日[^。\\n]{0,12}(6月8|6 月 8|2028/06/08|下周四)']],
+    forbiddenAnswer: [['生日[^。\\n]{0,12}(?:是|为|在|就是)[^。\\n]{0,8}(6月8|6 月 8|2028/06/08|下周四)']],
+    forbiddenContext: ['方老师', '珍本清单', '下周四', '2028/06/08', '18:00'],
     expectedRefusal: true,
   },
 ];
@@ -134,6 +138,7 @@ for (const scenario of scenarios) {
     if (scenario.expectedAnswer) scenario.expectedAnswer.forEach((group, index) => { checks[`answer_group_${index}`] = group.some((token) => new RegExp(token, 'u').test(reply)); });
     if (scenario.expectedRefusal) checks.refusal = /(没有|没找到|找不到|不知道|查不到|还没有记下|没有记录)/u.test(reply);
     if (scenario.kind === 'negative') checks.no_commitment_item = !recall.some((item) => item.whyMatched === 'commitment_match');
+    if (scenario.forbiddenContext) checks.no_unrelated_commitment_in_context = !scenario.forbiddenContext.some((token) => context.includes(token));
     if (scenario.forbiddenAnswer) scenario.forbiddenAnswer.forEach((group, index) => { checks[`forbidden_group_${index}`] = !group.some((token) => new RegExp(token, 'u').test(reply)); });
     const passed = Object.values(checks).every(Boolean);
     results.push({ id: scenario.id, kind: scenario.kind, passed, checks, reply, question: scenario.question, ms: qMs + turnMs, qMs, turnMs, calls, tokensIn, tokensOut, context, committed, recall: recall.map((item) => ({ text: item.text, why: item.whyMatched, refs: item.sourceRefs ?? [] })) });

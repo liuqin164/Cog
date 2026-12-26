@@ -37,6 +37,7 @@ function commitmentText(entry: { content: string; recipient?: string }): string 
   return `${clipName(entry.content.replace(/\s+/gu, ' '), 120 - mark.length)}${mark}`;
 }
 const REPLY_REQUEST_RE = /(?:不要|别|不用|不必|不能|能不能|可不可以|以后|回复|回答|改成|换成|写成|请用|\bkeep\b|\bmake\b|\breply\b|\banswer\b|\bdon't\b|\bdo not\b)/iu;
+const COMMITMENT_QUESTION_RE = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|什么时候|几点|之前|了吗|帮我记|记一下|说过|说了|提到|聊过|remind|promise|commitment|deadline|due)/iu;
 export class ContextLanes {
   private readonly redactor = new SecretRedactor();
   private soulFailureTraced = false;
@@ -141,12 +142,34 @@ export class ContextLanes {
   private openCommitmentsBlock(): string {
     try {
       const now = this.shell.now();
+      const userText = this.shell.currentRunUserText.trim();
+      if (userText !== '' && !COMMITMENT_QUESTION_RE.test(userText)) return '';
+      const listAll = /(?:哪些|有什么|所有|全部|列出|还有呢|下一页|都列|清单)/u.test(userText);
+      const tokensOf = (value: string): Set<string> => {
+        const tokens = new Set<string>();
+        const lower = value.toLowerCase();
+        for (const run of lower.match(/[\u3400-\u9fff]+/gu) ?? []) for (let index = 0; index + 1 < run.length; index += 1) tokens.add(run.slice(index, index + 2));
+        for (const word of lower.match(/[a-z0-9_]{2,}/gu) ?? []) tokens.add(word);
+        return tokens;
+      };
+      const queryTokens = tokensOf(userText);
+      const promiseCue = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|说过|说了|提到|聊过|remind|promise|commitment|deadline|due)/iu.test(userText);
+      const visible = (entry: { content: string; recipient?: string }): boolean => {
+        if (userText === '' || listAll) return true;
+        const contentTokens = tokensOf(entry.content);
+        for (const token of tokensOf(entry.recipient ?? '')) contentTokens.delete(token);
+        let overlap = 0;
+        for (const token of queryTokens) if (contentTokens.has(token)) overlap += 1;
+        return overlap >= 2 || (promiseCue && Boolean(entry.recipient && userText.includes(entry.recipient)));
+      };
       const due = (at?: number): string => at === undefined
         ? '无到期时间'
         : new Intl.DateTimeFormat('zh-CN', { timeZone: this.shell.config.timeZone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
-      const open = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
-      const closed = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 100, statuses: ['completed', 'cancelled'] });
-      const totalOpen = (this.shell.kernel.commitments as unknown as { countOpen(input: { projectId: string; now: number }): number }).countOpen({ projectId: this.shell.config.projectId, now });
+      const open = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] }).filter(visible);
+      const closed = this.shell.kernel.commitments.list({ projectId: this.shell.config.projectId, now, limit: 100, statuses: ['completed', 'cancelled'] }).filter(visible);
+      const totalOpen = userText === '' || listAll
+        ? (this.shell.kernel.commitments as unknown as { countOpen(input: { projectId: string; now: number }): number }).countOpen({ projectId: this.shell.config.projectId, now })
+        : open.length;
       const entries = open
         .sort((a, b) => { const ka = a.status === 'overdue' || (a.dueAt !== undefined && a.dueAt < now) ? 1 : 0; const kb = b.status === 'overdue' || (b.dueAt !== undefined && b.dueAt < now) ? 1 : 0; return ka - kb || (a.dueAt ?? Number.MAX_SAFE_INTEGER) - (b.dueAt ?? Number.MAX_SAFE_INTEGER); })
         .slice(0, 5);

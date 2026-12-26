@@ -35,6 +35,7 @@ import { digestAnchors } from '../session/SessionDigest.js';
 import { sessionTokens } from '../session/SessionContextAssembler.js';
 import { detectBackReference, type BackReferenceRewrite, type BackReferenceTopicAnchor } from './BackReference.js';
 import { namedPeopleInText } from '../commitment/CommitmentRecognition.js';
+import type { CommitmentEntry } from '../commitment/CommitmentBook.js';
 import type {
   AgentRecallDecisionTrace,
   AgentRecallItem,
@@ -145,6 +146,17 @@ function clipName(text: string, limit: number): string {
     if (start < limit && limit < end) return text.slice(0, end);
   }
   return text.slice(0, limit);
+}
+const COMMITMENT_PROMISE_CUE = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|remind|promise|commitment|deadline|due)/iu;
+const COMMITMENT_CONTEXT_CUE = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|说过|说了|提到|聊过|remind|promise|commitment|deadline|due)/iu;
+function commitmentTokensOf(value: string): Set<string> {
+  const tokens = new Set<string>();
+  const lower = value.toLowerCase();
+  for (const run of lower.match(/[\u3400-\u9fff]+/gu) ?? []) {
+    for (let index = 0; index + 1 < run.length; index += 1) tokens.add(run.slice(index, index + 2));
+  }
+  for (const word of lower.match(/[a-z0-9_]{2,}/gu) ?? []) tokens.add(word);
+  return tokens;
 }
 function commitmentDueText(dueAt: number | undefined, dueCondition: string | undefined, timeZone: string | undefined): string {
   if (typeof dueAt === 'number') {
@@ -327,16 +339,18 @@ export class AgentRecallEngine {
     try {
       for (const entry of this.kernel.commitments.list({ projectId, now, limit: 8 })) {
         if (entry.status === 'completed' || entry.status === 'cancelled') continue;
-        const eventId = entry.sourceRefs[0]?.eventId;
-        if (!inScope(eventId)) continue;
+        const events = this.commitmentSourceEvents(entry.sourceRefs, scopeQuery, query.intent);
+        if (!events) continue;
+        const eventId = events[0]!.eventId;
         const text = entry.recipient && !entry.content.includes(entry.recipient) ? `${entry.content}（收件人：${entry.recipient}）` : entry.content;
         live.push({ kind: 'commitment', text, cues: cuesOf(text), occurredAt: entry.openedAt, eventId });
       }
     } catch {  }
     try {
       for (const entry of this.kernel.intentions.list({ projectId, now, statuses: ['active'], limit: 8 })) {
-        const eventId = entry.sourceRefs[0]?.eventId;
-        if (!inScope(eventId)) continue;
+        const events = this.commitmentSourceEvents(entry.sourceRefs, scopeQuery, query.intent);
+        if (!events) continue;
+        const eventId = events[0]!.eventId;
         live.push({ kind: 'intention', text: entry.content, cues: cuesOf(entry.content), occurredAt: entry.openedAt, eventId });
       }
     } catch {  }
@@ -398,22 +412,23 @@ export class AgentRecallEngine {
       pending: '仍待办', due_soon: '快到期', overdue: '已逾期', completed: '已完成', cancelled: '已取消',
       active: '进行中', done: '已完成', abandoned: '已放弃', converted: '已转成承诺', stale: '已过期',
     };
+    const scope = { ...query, sessionId: undefined, excludeSessionId: undefined, excludeSessionTailTurns: undefined, excludeSessionBeforeTurnSeq: undefined, startTime: undefined, endTime: undefined };
     const lines: string[] = [];
     try {
       for (const entry of this.kernel.commitments.list({ projectId, now, limit: 50, statuses: ['pending', 'due_soon', 'overdue', 'completed', 'cancelled'] })) {
         if (!matches(entry.content)) continue;
-        const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
-        if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
+        const sources = this.commitmentSourceEvents(entry.sourceRefs, scope, query.intent);
+        if (!sources) continue;
         const mark = entry.recipient && !entry.content.includes(entry.recipient) ? `（收件人：${entry.recipient}）` : '';
-        const origin = entry.sourceRefs[0]?.eventId ? `；出处：mem:${entry.sourceRefs[0].eventId}` : '';
+        const origin = `；出处：mem:${sources[0]!.eventId}`;
         lines.push(`承诺「${clipName(entry.content.replace(/\s+/gu, ' '), 100 - mark.length)}${mark}」：${statusLabel[entry.status] ?? entry.status}；期限：${commitmentDueText(entry.dueAt, entry.dueCondition, this.kernel.eventStore.getProjectTimeZone())}${origin}`);
       }
     } catch {  }
     try {
       for (const entry of this.kernel.intentions.list({ projectId, now, limit: 50, statuses: ['active', 'done', 'abandoned', 'converted', 'stale'] })) {
         if (!matches(entry.content)) continue;
-        const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
-        if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
+        const sources = this.commitmentSourceEvents(entry.sourceRefs, scope, query.intent);
+        if (!sources) continue;
         lines.push(`打算「${entry.content.replace(/\s+/gu, ' ').slice(0, 100)}」：${statusLabel[entry.status] ?? entry.status}`);
       }
     } catch {  }
@@ -544,22 +559,65 @@ export class AgentRecallEngine {
     const latest = Math.max(...sequences);
     return { ...query, excludeSessionBeforeTurnSeq: latest - turns + 1 };
   }
+  private commitmentSourceEvents(refs: ReadonlyArray<{ eventId?: string }> | undefined, scope: AgentRecallQuery, intent?: AgentRecallIntent): MemoryEvent[] | null {
+    if (!Array.isArray(refs) || refs.length === 0) return null;
+    const events: MemoryEvent[] = [];
+    for (const ref of refs) {
+      const eventId = typeof ref?.eventId === 'string' ? ref.eventId.trim() : '';
+      if (!eventId) return null;
+      const event = this.kernel.eventStore.getEvent(eventId);
+      if (!event || eventMemoryExcluded(event) || eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event)) return null;
+      if (!this.isRawEventInRecallScope(event, scope, intent)) return null;
+      events.push(event);
+    }
+    return events;
+  }
+  private withoutUnrelatedCommitmentSources(query: AgentRecallQuery, items: readonly AgentRecallItem[]): AgentRecallItem[] {
+    if (!query.projectId || items.length === 0) return [...items];
+    const text = this.effectiveQueryText(query).trim();
+    const named = namedPeopleInText(text);
+    if (named.length === 0) return [...items];
+    const queryTokens = commitmentTokensOf(text);
+    const now = query.now ?? Date.now();
+    let entries: CommitmentEntry[];
+    try {
+      entries = this.kernel.commitments.list({ projectId: query.projectId, now, limit: 100 });
+    } catch {
+      return [...items];
+    }
+    const bySource = new Map<string, CommitmentEntry[]>();
+    for (const entry of entries) {
+      for (const ref of entry.sourceRefs) {
+        if (!ref.eventId) continue;
+        const list = bySource.get(ref.eventId) ?? [];
+        list.push(entry);
+        bySource.set(ref.eventId, list);
+      }
+    }
+    if (bySource.size === 0) return [...items];
+    return items.filter((item) => {
+      const raw = item.sourceType === 'raw_ledger' || item.tags.includes('raw_ledger');
+      if (!raw) return true;
+      const eventId = item.sourceAnchor?.eventId ?? item.id;
+      const related = bySource.get(eventId);
+      if (!related) return true;
+      return related.some((entry) => {
+        if (!named.some((name) => (entry.recipient ?? '').includes(name) || entry.content.includes(name))) return false;
+        if (COMMITMENT_CONTEXT_CUE.test(text)) return true;
+        const contentTokens = commitmentTokensOf(entry.content);
+        for (const token of commitmentTokensOf(entry.recipient ?? '')) contentTokens.delete(token);
+        let overlap = 0;
+        for (const token of queryTokens) if (contentTokens.has(token)) overlap += 1;
+        return overlap >= 2;
+      });
+    });
+  }
   private withCommitmentItems(query: AgentRecallQuery, result: RecallCoreResult, limit: number): RecallCoreResult {
     if (!query.projectId || query.intent === 'forensic_quote' || query.intent === 'previous_session_summary') return result;
     const text = this.effectiveQueryText(query).trim();
     if (!text) return result;
-    const tokensOf = (value: string): Set<string> => {
-      const tokens = new Set<string>();
-      const lower = value.toLowerCase();
-      for (const run of lower.match(/[\u3400-\u9fff]+/gu) ?? []) {
-        for (let index = 0; index + 1 < run.length; index += 1) tokens.add(run.slice(index, index + 2));
-      }
-      for (const word of lower.match(/[a-z0-9_]{2,}/gu) ?? []) tokens.add(word);
-      return tokens;
-    };
-    const queryTokens = tokensOf(text);
+    const queryTokens = commitmentTokensOf(text);
     const named = namedPeopleInText(text);
-    const cue = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|remind|promise|commitment|deadline|due)/iu;
     const timeZone = this.kernel.eventStore.getProjectTimeZone();
     const now = query.now ?? Date.now();
     const scope = { ...query, sessionId: undefined, excludeSessionId: undefined, excludeSessionTailTurns: undefined, excludeSessionBeforeTurnSeq: undefined };
@@ -570,14 +628,15 @@ export class AgentRecallEngine {
       if (!content) continue;
       const recipient = (entry.recipient ?? '').trim();
       if (named.length > 0 && !(named.length === 1 && named[0] === recipient)) continue;
-      const contentTokens = tokensOf(content);
-      for (const token of tokensOf(recipient)) contentTokens.delete(token);
+      const contentTokens = commitmentTokensOf(content);
+      for (const token of commitmentTokensOf(recipient)) contentTokens.delete(token);
       let score = 0;
       for (const token of queryTokens) if (contentTokens.has(token)) score += 1;
       const recipientHit = recipient !== '' && text.includes(recipient);
-      if (!(recipientHit ? cue.test(text) || score >= 2 : score >= 4)) continue;
-      const sourceEvent = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
-      if (!sourceEvent || !this.isRawEventInRecallScope(sourceEvent, scope, query.intent)) continue;
+      if (!(recipientHit ? COMMITMENT_PROMISE_CUE.test(text) || score >= 2 : score >= 4)) continue;
+      const sources = this.commitmentSourceEvents(entry.sourceRefs, scope, query.intent);
+      if (!sources) continue;
+      const sourceEvent = sources[0]!;
       const mark = recipient && !content.includes(recipient) ? `（收件人：${recipient}）` : '';
       matches.push({
         score: score + (recipientHit ? 2 : 0),
@@ -1292,8 +1351,9 @@ export class AgentRecallEngine {
         || this.itemVisibleToAgent(item, String(query.agentId)))
       : lifeKept;
     const phased = this.projectPhases(agentKept, query);
-    const zeroExplanation = phased.items.length === 0 ? this.explainZeroResult(query) : undefined;
-    const ordered = [...phased.items].sort((left, right) => (
+    const scopedItems = this.withoutUnrelatedCommitmentSources(query, phased.items);
+    const zeroExplanation = scopedItems.length === 0 ? this.explainZeroResult(query) : undefined;
+    const ordered = [...scopedItems].sort((left, right) => (
       Number(left.trust === TOOL_OBSERVATION_TRUST) - Number(right.trust === TOOL_OBSERVATION_TRUST)
     ));
     const suppressions = mergeSuppressions(

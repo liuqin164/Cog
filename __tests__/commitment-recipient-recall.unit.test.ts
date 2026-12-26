@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { createMemoryKernel, KernelAgentMemoryBackend } from '../src/public.js';
 import type { MemoryKernel } from '../src/factory.js';
 import type { AgentRecallResult } from '../src/agent/AgentMemoryTypes.js';
+import type { MemorySourceRef } from '../src/types/index.js';
+import { lifeSensitivityMetadata } from '../src/security/LifeSensitivity.js';
 import { recognizeCommitments } from '../src/commitment/CommitmentRecognition.js';
 
 const PROJECT = 'recipient-recall';
@@ -21,6 +23,31 @@ async function say(backend: KernelAgentMemoryBackend, text: string, at: number, 
 function commitmentItems(result: AgentRecallResult) {
   return result.items.filter((item) => item.tags.includes('commitment'));
 }
+
+function appendRawEvent(kernel: MemoryKernel, text: string, options: { projectId?: string; workspaceId?: string; sourceId?: string; metadata?: Record<string, unknown> } = {}): string {
+  return kernel.eventStore.append({
+    streamId: 's', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: options.projectId ?? PROJECT,
+    workspaceId: options.workspaceId ?? 'ws1', sourceId: options.sourceId ?? AGENT, role: 'user', occurredAt: T,
+    payload: { text, ...(options.metadata ? { metadata: options.metadata } : {}) },
+  }).eventId;
+}
+
+function emitCommitment(kernel: MemoryKernel, id: string, content: string, sourceRefs: MemorySourceRef[], recipient?: string): void {
+  kernel.eventStore.append({
+    streamId: `commitment:${id}`, streamType: 'system', eventType: 'COMMITMENT_OPENED', projectId: PROJECT, sourceId: 'commitment', occurredAt: T,
+    payload: { commitmentId: id, owner: 'user', content, ...(recipient ? { recipient } : {}), dueAt: T + 7 * 86_400_000, confidence: 'explicit', sourceRefs, openedAt: T, version: 1 },
+  });
+}
+
+const unsafeRefs: Array<{ name: string; make: (kernel: MemoryKernel) => MemorySourceRef }> = [
+  { name: 'missing second', make: () => ({ eventId: 'evt-missing' }) },
+  { name: 'secret second', make: (kernel) => ({ eventId: appendRawEvent(kernel, '秘密记录', { metadata: { secretFindings: { total: 1, byKind: {} } } }) }) },
+  { name: 'life second', make: (kernel) => ({ eventId: appendRawEvent(kernel, '体检报告', { metadata: lifeSensitivityMetadata('体检报告') }) }) },
+  { name: 'memoryExcluded second', make: (kernel) => ({ eventId: appendRawEvent(kernel, '别记这个', { projectId: 'other-project', metadata: { memoryExcluded: true } }) }) },
+  { name: 'other agent second', make: (kernel) => ({ eventId: appendRawEvent(kernel, '其他 agent 记录', { sourceId: 'other-agent' }) }) },
+  { name: 'other project second', make: (kernel) => ({ eventId: appendRawEvent(kernel, '其他项目记录', { projectId: 'other-project' }) }) },
+  { name: 'other workspace second', make: (kernel) => ({ eventId: appendRawEvent(kernel, '其他工作区记录', { workspaceId: 'ws2' }) }) },
+];
 
 describe('commitment recipient recall (#608)', () => {
   test('three-character names survive extraction as recipients', () => {
@@ -81,8 +108,15 @@ describe('commitment recipient recall (#608)', () => {
       expect(fang.length).toBe(1);
       expect(fang[0]!.text).toContain('方老师');
       expect(fang[0]!.text).not.toContain('陈思远');
-      expect(commitmentItems(backend.recall({ agentId: AGENT, projectId: PROJECT, query: '王医生答应我什么了？', limit: 8, now: T + 3000 }))).toHaveLength(0);
-      expect(commitmentItems(backend.recall({ agentId: AGENT, projectId: PROJECT, query: '方老师的生日是哪天？', limit: 8, now: T + 3000 }))).toHaveLength(0);
+      const otherRecipient = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '王医生答应我什么了？', limit: 8, now: T + 3000 });
+      expect(commitmentItems(otherRecipient)).toHaveLength(0);
+      expect(otherRecipient.items.some((item) => item.text.includes('方老师') || item.text.includes('珍本清单') || item.text.includes('样书'))).toBe(false);
+      const birthday = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '方老师的生日是哪天？', limit: 8, now: T + 3000 });
+      expect(commitmentItems(birthday)).toHaveLength(0);
+      expect(birthday.items.some((item) => item.text.includes('珍本清单') || item.text.includes('下周四'))).toBe(false);
+      const birthdayWhen = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '方老师的生日是什么时候？', limit: 8, now: T + 3000 });
+      expect(commitmentItems(birthdayWhen)).toHaveLength(0);
+      expect(birthdayWhen.items.some((item) => item.text.includes('珍本清单') || item.text.includes('下周四'))).toBe(false);
     } finally {
       kernel.close();
     }
@@ -95,6 +129,44 @@ describe('commitment recipient recall (#608)', () => {
       expect(commitmentItems(plain.backend.recall({ agentId: AGENT, projectId: PROJECT, query: '方老师答应我什么时候把珍本清单发给我？', limit: 8, now: T + 3000 }))).toHaveLength(0);
     } finally {
       plain.kernel.close();
+    }
+  });
+
+  test('commitment recall rejects missing, unverifiable and unsafe source references', async () => {
+    const cases: Array<{ name: string; refs: (kernel: MemoryKernel, openingId: string) => MemorySourceRef[] }> = [
+      { name: 'empty refs', refs: () => [] },
+      { name: 'missing first', refs: () => [{ eventId: '' }] },
+      ...unsafeRefs.map((variant) => ({ name: variant.name, refs: (kernel: MemoryKernel, openingId: string) => [{ eventId: openingId }, variant.make(kernel)] })),
+    ];
+    for (const entry of cases) {
+      const { kernel, backend } = setup();
+      try {
+        const openingId = appendRawEvent(kernel, '我答应方老师，下周四前把珍本清单发过去。');
+        emitCommitment(kernel, `commitment-${entry.name}`, '我答应方老师，下周四前把珍本清单发过去。', entry.refs(kernel, openingId), '方老师');
+        const result = backend.recall({ agentId: AGENT, projectId: PROJECT, workspaceId: 'ws1', query: '我答应方老师什么时候把珍本清单发过去？', limit: 8, now: T + 1000 });
+        expect(commitmentItems(result), entry.name).toHaveLength(0);
+      } finally {
+        kernel.close();
+      }
+    }
+  });
+
+  test('follow-up state changes fail closed when any source reference is missing or unsafe', async () => {
+    for (const variant of unsafeRefs) {
+      const { kernel, backend } = setup();
+      try {
+        const openingId = appendRawEvent(kernel, '我下周一之前把海象协议上线报告发你。');
+        emitCommitment(kernel, `valid-${variant.name}`, '我下周一之前把海象协议上线报告发你。', [{ eventId: openingId }]);
+        emitCommitment(kernel, `unsafe-${variant.name}`, '我下周一之前把海象协议上线报告发你。', [{ eventId: openingId }, variant.make(kernel)], '王医生');
+        const result = backend.recall({ agentId: AGENT, projectId: PROJECT, workspaceId: 'ws1', query: '那件事后来怎么样了？', limit: 5, now: T + 1000 });
+        const changes = result.items.find((item) => item.tags.includes('state_changes'));
+        expect(changes, variant.name).toBeDefined();
+        expect(changes!.text).toContain('海象协议上线报告');
+        expect(changes!.text, variant.name).not.toContain('王医生');
+        expect(changes!.text.split('承诺「').length - 1, variant.name).toBe(1);
+      } finally {
+        kernel.close();
+      }
     }
   });
 });
