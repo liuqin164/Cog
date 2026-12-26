@@ -35,7 +35,7 @@ import { digestAnchors } from '../session/SessionDigest.js';
 import { sessionTokens } from '../session/SessionContextAssembler.js';
 import { detectBackReference, type BackReferenceRewrite, type BackReferenceTopicAnchor } from './BackReference.js';
 import { namedPeopleInText } from '../commitment/CommitmentRecognition.js';
-import type { CommitmentEntry } from '../commitment/CommitmentBook.js';
+import type { CommitmentEntry, CommitmentStatus } from '../commitment/CommitmentBook.js';
 import type {
   AgentRecallDecisionTrace,
   AgentRecallItem,
@@ -559,6 +559,13 @@ export class AgentRecallEngine {
     const latest = Math.max(...sequences);
     return { ...query, excludeSessionBeforeTurnSeq: latest - turns + 1 };
   }
+  visibleCommitmentEntries(input: { projectId: string; agentId: string; now?: number; limit?: number; statuses?: CommitmentStatus[] }): CommitmentEntry[] {
+    const scope: AgentRecallQuery = { projectId: input.projectId, agentId: input.agentId, query: '' };
+    const now = input.now ?? Date.now();
+    return this.kernel.commitments.list({ projectId: input.projectId, now, limit: input.limit ?? 100, ...(input.statuses ? { statuses: input.statuses } : {}) })
+      .filter((entry) => !entry.agentId || entry.agentId === input.agentId)
+      .filter((entry) => this.commitmentSourceEvents(entry.sourceRefs, scope) !== null);
+  }
   private commitmentSourceEvents(refs: ReadonlyArray<{ eventId?: string }> | undefined, scope: AgentRecallQuery, intent?: AgentRecallIntent): MemoryEvent[] | null {
     if (!Array.isArray(refs) || refs.length === 0) return null;
     const events: MemoryEvent[] = [];
@@ -624,6 +631,7 @@ export class AgentRecallEngine {
     const statusLabel: Record<string, string> = { pending: '仍待办', due_soon: '快到期', overdue: '已逾期', completed: '已完成', cancelled: '已取消' };
     const matches: Array<{ score: number; item: AgentRecallItem }> = [];
     for (const entry of this.kernel.commitments.list({ projectId: query.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue', 'completed', 'cancelled'] })) {
+      if (entry.agentId && entry.agentId !== query.agentId) continue;
       const content = entry.content.replace(/\s+/gu, ' ').trim();
       if (!content) continue;
       const recipient = (entry.recipient ?? '').trim();
