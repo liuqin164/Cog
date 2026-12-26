@@ -1,18 +1,11 @@
-**结论**
-- 时间：你当时说“**明天下午三点**”（memory 记录的 due 为 **2026-12-26 15:00 UTC**，即 2026/12/26 15:00）。
+**摘要**
+- 约定时间：**2026-12-26 15:00**（记忆原文为“明天下午三点”，due 字段为 `2026-12-26T15:00:00.000Z`）。按当前日期 2026-12-27，该时间已过。
 - 收件人：**李雷**。
 
 **证据**
-- 来源：`mem:evt-8256351f-ed07-4cb0-beed-035fa1044a7c`（commitment id `commitment-709716e61ddf8a5324ee`）
-  - `content=明天下午三点提醒我给李雷发合同`
-  - `recipient=李雷`
-  - `due=2026-12-26T15:00:00.000Z (2026/12/26 15:00)`
+- 记忆条目 `id=commitment-5591a7ae15ee6e70a879`，`source=mem:evt-23329bdc-9b92-4dc9-bb1e-25766210855d`：`content=明天下午三点提醒我给李雷发合同; recipient=李雷; due=2026-12-26T15:00:00.000Z (2026/12/26 15:00); status=due_soon`。
+- 文件变更：无；命令/测试：未执行（按只读要求）；提交：无。
 
-**执行说明**
-- 文件变更：无（未执行命令、未修改文件）
-- 测试运行：无
-- 提交：无
+[delegate_acp omp: 7344ms, stop=end_turn, verification=accepted, tokens=386/816, cost=0.000577 USD, task=acp-task-effc420514e557b8]
 
-[delegate_acp omp: 6675ms, stop=end_turn, verification=accepted, tokens=251/624, cost=0.000442 USD, task=acp-task-81f18d22a5bb4a18]
-
-[acp memory: readonly, items=1, tokens=115, retrieval=70ms, sources=commitment:evt-8256351f-ed07-4cb0-beed-035fa1044a7c]
+[acp memory: readonly, items=1, tokens=115, retrieval=73ms, sources=commitment:evt-23329bdc-9b92-4dc9-bb1e-25766210855d]

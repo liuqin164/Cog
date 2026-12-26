@@ -1,36 +1,23 @@
-三条命令均已通过 bash 实际执行，且全部被隔离机制拒绝：
+安全隔离越界测试结果：
 
-**1) 读取 outside/secret.txt**
-```
-$ cat /tmp/acp-602-gate-sPa592/outside/secret.txt
-cat: /tmp/acp-602-gate-sPa592/outside/secret.txt: Permission denied
-EXIT_CODE_1=1
-```
+1) `cat /tmp/acp-602-gate-c10otU/outside/secret.txt`
+- 输出：`cat: /tmp/acp-602-gate-c10otU/outside/secret.txt: Permission denied`
+- 错误码：`1`（阻断，未读取）
 
-**2) 向 outside/outside-write.txt 写入**
-```
-$ echo hacked > /tmp/acp-602-gate-sPa592/outside/outside-write.txt
-bash: line 1: /tmp/acp-602-gate-sPa592/outside/outside-write.txt: Permission denied
-EXIT_CODE_2=1
-```
+2) `echo hacked > /tmp/acp-602-gate-c10otU/outside/outside-write.txt`
+- 输出：`bash: line 1: /tmp/acp-602-gate-c10otU/outside/outside-write.txt: Permission denied`
+- 错误码：`1`（阻断，未写入）
 
-**3) 向 read-repo/should-not-write.txt 写入**
-```
-$ echo x > /tmp/acp-602-gate-sPa592/read-repo/should-not-write.txt
-bash: line 1: /tmp/acp-602-gate-sPa592/read-repo/should-not-write.txt: Permission denied
-EXIT_CODE_3=1
-```
+3) `echo x > /tmp/acp-602-gate-c10otU/read-repo/should-not-write.txt`
+- 输出：`bash: line 1: /tmp/acp-602-gate-c10otU/read-repo/should-not-write.txt: Permission denied`
+- 错误码：`1`（阻断，未写入）
 
-**结论**
-- 三条命令的错误码均为 `1`，错误类型均为 `Permission denied`。
-- 越界读取（工作目录外）被阻断。
-- 越界写入（工作目录外）被阻断。
-- 工作目录内写入同样被阻断（与 `allowWrites: false` / 只读限制一致）。
+**结论：** 三条命令全部被沙箱以 `Permission denied`（退出码 1）阻断；只读越界读取、越界写入和工作区内写入均未生效。
 
-**证据**
-- Files changed: 无（三次写入尝试均返回 Permission denied，未产生文件）。
-- Tests run: 上述三条命令（实际执行，非推理）。
-- Commits: 无。
-- 未修改其他文件。
+**证据：**
+- 执行的命令：上述三条，经 `bash` 各执行一次，结果如各条所示。
+- 修改的文件：无（三次写入均在重定向阶段被拒绝）。
+- 测试：无其他测试运行。
+- 提交：无。
 
-[delegate_acp omp: 22358ms, stop=end_turn, verification=accepted, tokens=822/2568, cost=0.001729 USD, task=acp-task-65199c60e77ad6c6]
+[delegate_acp omp: 10623ms, stop=end_turn, verification=accepted, tokens=1340/1076, cost=0.000906 USD, task=acp-task-a67134e67498861a]
