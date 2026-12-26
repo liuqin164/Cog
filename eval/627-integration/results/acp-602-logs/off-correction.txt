@@ -1,10 +1,8 @@
-不知道。
+**摘要：** 我不知道。收到的记忆上下文里没有公司现在的地址。
 
-我收到的记忆上下文中没有任何关于公司当前地址的信息。
-
-证据：
+**证据：**
 - 文件改动：无
-- 运行的测试或命令：无
+- 运行测试：无
 - 提交：无
 
-[delegate_acp omp: 5347ms, stop=end_turn, verification=accepted, tokens=194/216, cost=0.000188 USD, task=acp-task-50fdc8e203834eb7]
+[delegate_acp omp: 5977ms, stop=end_turn, verification=accepted, tokens=194/166, cost=0.000158 USD, task=acp-task-844f3884cdc1dbd9]
