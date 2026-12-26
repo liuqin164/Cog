@@ -394,12 +394,13 @@ export class MemoryKernel extends KernelServices {
     now?: number;
     localDateNow?: string;
     timeZone?: string;
+    readOnly?: boolean;
   } = {}) {
     const now = options.now ?? Date.now();
     const timeZone = options.timeZone ?? this.projectClock.timeZone;
     const localDateNow = options.localDateNow ?? localDateFor(now, timeZone) ?? '';
     try {
-      if (options.projectId) this.refreshAtlasForRecall(options.projectId);
+      if (options.projectId && !options.readOnly) this.refreshAtlasForRecall(options.projectId);
       const planned = this.atlasPathRetriever.retrieve(query, {
         projectId: options.projectId ?? '',
         limit: options.limit,
@@ -413,7 +414,7 @@ export class MemoryKernel extends KernelServices {
       return { queryFrame: planned.queryFrame, atlas: planned.result };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.pipelineMetrics.recordNonFatal('memory_atlas_recall_degraded', {
+      if (!options.readOnly) this.pipelineMetrics.recordNonFatal('memory_atlas_recall_degraded', {
         projectId: options.projectId,
         message,
         details: { component: 'atlas_path_retriever' },

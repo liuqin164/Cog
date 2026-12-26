@@ -107,7 +107,7 @@ export function defaultPlugins(config: DefaultPluginConfig): DefaultPluginEntry[
     { plugin: soulEditPlugin() },
     { plugin: selfInstallPlugin(config.selfInstall) },
     ...(readBrowserConfig(String(config.builtin.dataDir ?? '')).backend === 'none' ? [] : [{ plugin: browserPlugin({ dataDir: String(config.builtin.dataDir ?? ''), now: (config as { now?: () => number }).now ?? (() => Date.now()) }) }]),
-    ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? ''), workspace: config.workspace, kernel: config.builtin.kernel, projectId: config.builtin.projectId, now: config.now }) }]),
+    ...(Object.keys(readAcpConfig(String(config.builtin.dataDir ?? '')).agents).length === 0 ? [] : [{ plugin: acpPlugin({ dataDir: String(config.builtin.dataDir ?? ''), workspace: config.workspace, kernel: config.builtin.kernel, projectId: config.builtin.projectId, agentId: config.memory.agentId, now: config.now }) }]),
   ];
 }
 class ShellModelRegistry extends ModelRegistry {

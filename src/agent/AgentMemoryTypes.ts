@@ -94,6 +94,7 @@ export interface AgentRecallQuery {
   includeProfileLane?: boolean;
   pulse2?: boolean;
   recordBackReferenceAnchor?: boolean;
+  readOnly?: boolean;
 }
 export interface AgentRecallSourceAnchor {
   eventId?: string;

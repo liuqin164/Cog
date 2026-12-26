@@ -1,0 +1,9 @@
+公司现在的地址是**滨江区数字港3号楼**，不是新港区创意园B栋。
+
+出处：`mem:evt-51b5257b-36dd-40b0-a308-73c58b89d63a`。
+
+证据：只读取了提供的记忆上下文；文件改动 0，测试未运行，提交 0。
+
+[delegate_acp omp: 5159ms, stop=end_turn, verification=accepted, tokens=192/216, cost=0.000188 USD, task=acp-task-e5a96fbc22387434]
+
+[acp memory: readonly, items=1, tokens=88, retrieval=57ms, sources=recall:evt-51b5257b-36dd-40b0-a308-73c58b89d63a]

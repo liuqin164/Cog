@@ -73,6 +73,7 @@
 - 写任务必须给 `workdir`、`allowWrites`，并由主人在 `/approvals acp approve <编号>` 批准绑定完整规范化执行请求（agent、task/goal、fences、canonical workdir、动作、具体 verifyCommand、allowPermissions、resultFormat 与解析后的 deadlineAt）的一次性审批（过期或用后失效；任一参数变化需重新审批）；审批界面与账本展示脱敏后的完整范围。执行后用 git status / diff 验收，`verifyCommand` 在禁网沙箱内运行（bwrap/sandbox-exec 全禁网；Linux Landlock 以 TCP 规则加 seccomp 拒绝非 AF_UNIX 的 socket/socketpair，覆盖 UDP/raw/netlink）；没有可见改动或与声明矛盾的写任务会被拒绝，缺少可核验证据的结果标 `delegate_acp_unverified`。
 - 委托信封先做凭据与排除内容脱敏；支持并发队列、超时、取消与持久化任务幂等：同 `idempotencyKey` 并发提交只执行一次，后到者拿到同一任务状态/结果；同 key 换规范化请求拒绝冲突（`acp_idempotency_conflict`），终态记录被容量淘汰后仍保留 tombstone，同 key 重放返回 `acp_idempotency_expired` 而不重新执行；任务账本损坏或不可读时拒绝委托且不覆盖原账本（`acp_task_ledger_corrupt` / `acp_task_ledger_unreadable`）；宿主重启后已开始任务标 `needs_review` 待人工核对、不自动重放写动作；写任务失败/超时/取消时比较起始/结束 HEAD、dirty 与 ignored 状态，无法证明无副作用（含 commit 后崩溃、非 Git、ignored）一律 `needs_review` 并显示 `partialWrite=true`，能证明干净无改动才标 `failed`，用 `/approvals acp tasks` 查看、`/approvals acp reviewed <编号>` 标记人工核对；任务终态与宿主退出回收执行器进程组与工作区内临时缓存（`.cog-acp-runtime-*` 自动清理）。
 - 执行器在工作区内获得隔离的 HOME/XDG/PI_CODING_AGENT_DIR 可写缓存目录，可通过 `acp.json` agent 的 `runtimeFiles` 注入非敏感 provider 配置（相对运行时目录，拒绝越界路径），不复制宿主 `~/.omp` 凭据；宿主凭据环境变量不进沙箱，`verifyCommand` 不继承 agent 显式 env。
+- `acp.json` 设 `"memoryInjection":"readonly"` 时，纯只读委托（无写/权限/验证动作）会在信封中获得最小只读记忆上下文（相关开放承诺与只读召回，预算复用 model-adaptive context），不写记忆账本（跳过召回 trace 与 Atlas 触达/刷新）；写与需审批任务不注入。开放承诺必须命中收件人且有承诺/待办线索或内容动作证据，或内容强匹配才注入，仅明确请求列出全部承诺/待办时才泛查，指定其他/未知收件人不注入；来源事件缺失、空引用或不可验证出处不注入；所有注入自由文本字段统一做凭据脱敏与转义序列化。工具结果附 `[acp memory: readonly, items=..., tokens=..., retrieval=...ms, sources=...]` 计量与出处；默认 `off`。
 
 ### 本地 embedding
 - 默认用随包运行时加载本地 bge-base-zh 嵌入模型（768 维），向量不离开本机；安装时也可切 Ollama 或 OpenAI 兼容 `/embeddings`。
@@ -245,7 +246,7 @@ bun src/bin/cogmem.ts install
 | `<dataDir>/approvals.json` | 批准策略：`/approvals on|off`（默认自由执行；凭据、soul、插件等红线操作仍会确认）。`/settings` 只读列出当前值、默认值与说明书；经对话改设置会先弹确认卡。 |
 | `<dataDir>/plugins.json`（0600） | 插件注册表；默认预装 `builtin:web-channel`、`builtin:telegram-channel`。 |
 | `<dataDir>/routes.json` | 模型路线；`/model` 切换，安装器写入自定义路线。 |
-| `<dataDir>/acp.json` | 外部 ACP 智能体、并发上限与主人准许的工作区白名单：`{"agents":{"<name>":{"command":"...","args":["acp"],"runtimeFiles":{"agent/models.yml":"..."}}},"maxConcurrent":2,"allowedWorkspaces":["/canonical/project"]}`；`runtimeFiles` 仅注入非敏感配置，不复制宿主凭据。 |
+| `<dataDir>/acp.json` | 外部 ACP 智能体、并发上限、主人准许的工作区白名单与只读记忆注入开关：`{"agents":{"<name>":{"command":"...","args":["acp"],"runtimeFiles":{"agent/models.yml":"..."}}},"maxConcurrent":2,"allowedWorkspaces":["/canonical/project"],"memoryInjection":"off" 或 "readonly"}`；`runtimeFiles` 仅注入非敏感配置，不复制宿主凭据；`memoryInjection` 默认 `off`，`readonly` 仅给纯只读委托注入最小记忆上下文且不写账本。 |
 | `<dataDir>/acp-approvals.json`（0600） | ACP 委托审批账本：待批/已批/已用/过期记录与决定（谁、何时、绑定规范化执行请求摘要与脱敏后的 agent/task/goal/fences/workdir/actions/verifyCommand/allowPermissions/resultFormat/deadlineAt），不存凭据；`/approvals acp list|approve <编号>|deny <编号>`。 |
 | `<dataDir>/acp-tasks.json`（0600） | ACP 委托任务账本：持久任务 ID、幂等 key 摘要、规范化请求范围、执行状态（running/succeeded/failed/needs_review/reviewed）、部分写标记、结果与人工核对记录；账本损坏/不可读 fail-closed（拒绝新委托、不覆盖原文件）；最多 200 条完整任务但 running/needs_review 永不淘汰，被淘汰终态任务的幂等 key 留 tombstone 拒绝重放；`/approvals acp tasks`、`/approvals acp reviewed <编号>`；同 key 并发/重启去重与待核对入口。 |
 | `<dataDir>/browser.json` | 只读浏览器插件后端（`/browser` 或 `COG_BROWSER_BACKEND` 也可设置；默认 `none`，`stealth` 固定关闭）。 |
