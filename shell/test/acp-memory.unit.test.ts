@@ -609,6 +609,15 @@ describe('ACP read-only memory injection (#602)', () => {
           ...nodeIds.flatMap((nodeId) => [`facet:${nodeId}`, `atlas-node:${nodeId}`]),
           `evt-episode-${hex64}`,
           `evt-turn-${hex64}`,
+          'evt-00000000-1111-2222-3333-444444444444',
+          'facet:raw_event:evt-00000000-1111-2222-3333-444444444444',
+          'atlas-node:episode:episode-00000000-1111-2222-3333-444444444444',
+          'facet:entity:entity-00000000-1111-2222-3333-444444444444',
+          'facet:session:p:00000000-1111-2222-3333-444444444444',
+          'atlas-node:session:p:32be6096-6917-4636-982f-ef2cbf007c66',
+          'facet:thread:p:00000000-1111-2222-3333-444444444444',
+          'facet:place:tokyo office',
+          'atlas-node:entity:p:facet:2f0042',
           'commitment-0123456789abcdef0123',
           'commitment:commitment-0123456789abcdef0123',
           'profile:profile-0123456789abcdef0123',
@@ -627,6 +636,9 @@ describe('ACP read-only memory injection (#602)', () => {
           'facet:action:4111-1111-1111-1111',
           'atlas-node:4111-1111-1111-1111',
           'facet:entity:p:facet:mixed-4111-1111-1111-1111',
+          'facet:entity:p:facet:room4111111111111111',
+          'facet:topic:p:room4111111111111111',
+          'atlas-node:session:p:user4111111111111111',
         ];
         for (const id of forgedIds) {
           recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id, text: '结构化来源内容。', tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
