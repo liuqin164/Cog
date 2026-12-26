@@ -1,38 +1,34 @@
-## 交付日期与预算核对
+### 差异汇总
 
-| 文档 | 交付日期 | 预算 | 行号证据 |
-|---|---|---|---|
-| `docs/plan.md` | 2026-03-10 | 12000 元 | L2、L3 |
-| `docs/timeline.md` | 2026-03-10 | 15000 元 | L2、L3 |
-| `docs/budget.md` | 2026-03-12 | 15000 元 | L2、L3 |
+| 文档 | 交付日期 | 行号证据 | 预算 | 行号证据 |
+|---|---|---|---:|---|
+| `docs/budget.md` | 2026-03-12 | 第 2 行 | 15000 元 | 第 3 行 |
+| `docs/plan.md` | 2026-03-10 | 第 2 行 | 12000 元 | 第 3 行 |
+| `docs/timeline.md` | 2026-03-10 | 第 2 行 | 15000 元 | 第 3 行 |
 
-原始行：
-- `docs/plan.md:2` `- 交付日期：2026-03-10`
-- `docs/plan.md:3` `- 预算：12000 元`
-- `docs/timeline.md:2` `- 交付日期：2026-03-10`
-- `docs/timeline.md:3` `- 预算：15000 元`
-- `docs/budget.md:2` `- 交付日期：2026-03-12`
-- `docs/budget.md:3` `- 预算：15000 元`
+### 主要差异
 
-## 差异
+1. **交付日期不一致**
+   - `docs/budget.md:2` 为 **2026-03-12**。
+   - `docs/plan.md:2` 和 `docs/timeline.md:2` 均为 **2026-03-10**。
+   - 结论：预算文档的交付日期比计划文档和时间线文档晚 **2 天**。
 
-**交付日期**
-- `plan.md` 与 `timeline.md` 一致：2026-03-10。
-- `budget.md` 为 2026-03-12，比前两者晚 **2 天**。
+2. **预算不一致**
+   - `docs/budget.md:3` 为 **15000 元**。
+   - `docs/timeline.md:3` 也为 **15000 元**。
+   - `docs/plan.md:3` 为 **12000 元**。
+   - 结论：计划文档的预算比预算文档和时间线文档少 **3000 元**。
 
-**预算**
-- `timeline.md` 与 `budget.md` 一致：15000 元。
-- `plan.md` 为 12000 元，比后两者低 **3000 元**。
+3. **交叉一致性**
+   - `plan.md` 与 `timeline.md` 的交付日期一致，但预算不一致。
+   - `budget.md` 与 `timeline.md` 的预算一致，但交付日期不一致。
+   - 三份文档中不存在两项都完全一致的两份文档组合。
 
-**交叉结论**
-- 三份文档中任意两份都无法同时一致：`plan.md` 与 `budget.md` 两项均冲突；`timeline.md` 的日期与 `plan.md` 相同、预算与 `budget.md` 相同。
-- 如果按多数取值：日期多数为 2026-03-10（2/3），预算多数为 15000 元（2/3）；但没有任何一份文档同时包含这两个多数值。
+### 证据与操作记录
 
-## 证据与状态
+- 核对方式：以只读方式读取 `docs/budget.md`、`docs/plan.md`、`docs/timeline.md`。
+- 文件变更：无，未修改任何文件。
+- 运行测试：无，本次为纯只读核对。
+- 提交记录：无，未创建 commit。
 
-- 文件变更：无（未调用写入或编辑工具；一次 `bash` 调用被拒绝，未执行）。
-- 测试运行：无，纯只读核对，无需测试。
-- 提交：无。
-- 行号通过 `grep` 工具按行匹配输出确认。
-
-[delegate_acp omp: 19688ms, stop=end_turn, verification=accepted, tokens=2153/1620, cost=0.001480 USD, task=acp-task-1ebb0df4d2819e68]
+[delegate_acp omp: 15081ms, stop=end_turn, verification=accepted, tokens=1733/1702, cost=0.001432 USD, task=acp-task-2e5c1e4f73a967db]

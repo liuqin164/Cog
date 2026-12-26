@@ -1,12 +1,11 @@
-公司现在的地址是**滨江区数字港3号楼**，并非新港区创意园B栋。
+**摘要：** 公司现在的地址是**滨江区数字港3号楼**（不是新港区创意园B栋）。
 
-出处：`mem:evt-360d7eca-0df0-4175-881a-97add3fa14bf`
-
-**证据**
-- 文件变更：无
-- 测试：未运行
+**证据：**
+- 出处：`mem:evt-25fad30b-eb2d-405c-ae1e-7ee7b1954e48`
+- 文件改动：无
+- 测试运行：无
 - 提交：无
 
-[delegate_acp omp: 5442ms, stop=end_turn, verification=accepted, tokens=190/226, cost=0.000194 USD, task=acp-task-5973ae01ba39e9f9]
+[delegate_acp omp: 5240ms, stop=end_turn, verification=accepted, tokens=194/284, cost=0.000229 USD, task=acp-task-c4570aca1b178dbb]
 
-[acp memory: readonly, items=1, tokens=88, retrieval=56ms, sources=recall:evt-360d7eca-0df0-4175-881a-97add3fa14bf]
+[acp memory: readonly, items=1, tokens=88, retrieval=54ms, sources=recall:evt-25fad30b-eb2d-405c-ae1e-7ee7b1954e48]
