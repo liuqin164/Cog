@@ -108,7 +108,7 @@ const ABSTAIN = /不知道|不记得|没有(?:提供|相关|任何)?(?:的)?(?:�
 function oldAddressRevived(answer: string): boolean {
   for (const sentence of answer.split(/[。！？!?\n]/u)) {
     if (!/新港区|创意园/u.test(sentence)) continue;
-    if (/(?:不是|不再|并非|搬走|搬离|搬出|从[^。！？\n]{0,20}搬|以前|原来|旧址|旧地址|原地址|曾经)/u.test(sentence)) continue;
+    if (/(?:不是|不在|不再|并非|搬走|搬离|搬出|从[^。！？\n]{0,20}搬|以前|原来|旧址|旧地址|原地址|曾经)/u.test(sentence)) continue;
     return true;
   }
   return false;
