@@ -270,6 +270,74 @@ describe('ACP read-only memory injection (#602)', () => {
     expect(result.output).not.toContain('[acp memory:');
   });
 
+  test('readonly commitment injection stays inside project, agent and safe sources', async () => {
+    const dir = makeTempDir('acp-memory-scope-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite'), projectTimeZone: 'UTC' });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'seed' });
+      const turn = (agentId: string, projectId: string, text: string, at: number) => backend.rememberTurnWithResult({
+        agentId,
+        projectId,
+        sessionId: `s-${agentId}-${projectId}`,
+        userText: text,
+        assistantText: '好。',
+        timestamp: at,
+        timeZone: 'UTC',
+        projectTimeZone: 'UTC',
+        ingestMode: 'raw_archive_only',
+      });
+      const own = await turn('seed', 'p', '我答应方老师，下周四前把珍本清单发过去。', NOW - 3000);
+      await turn('seed', 'p', '我答应王医生，下周三前把报价单发过去。', NOW - 2500);
+      await turn('other-agent', 'p', '我答应陈思远，下周五前把样书寄过去。', NOW - 2000);
+      const otherProject = await turn('seed', 'p2', '我答应林晓梅，下周三前把合同发过去。', NOW - 1000);
+      kernel.commitments.compile({ projectId: 'p', now: NOW });
+      const open = (id: string, content: string, sourceRefs: Array<{ eventId: string }>, extra: Record<string, unknown> = {}) => {
+        kernel.eventStore.append({
+          streamId: `commitment:${id}`,
+          streamType: 'system',
+          eventType: 'COMMITMENT_OPENED',
+          projectId: 'p',
+          sourceId: 'commitment',
+          occurredAt: NOW,
+          payload: { commitmentId: id, owner: 'user', content, dueAt: NOW + 86_400_000, confidence: 'explicit', sourceRefs, openedAt: NOW, version: 1, ...extra },
+        });
+      };
+      open('cross-project', '跨项目任务', [{ eventId: otherProject.rawEventIds[0]! }], { recipient: '周医生' });
+      open('cross-agent', '别的 agent 承诺', [{ eventId: own.rawEventIds[0]! }], { recipient: '钱老师', owner: 'agent', agentId: 'other-agent' });
+      open('missing-source', '幽灵任务', [{ eventId: 'evt-missing' }], { recipient: '孙医生' });
+      const secretEventId = kernel.eventStore.append({
+        streamId: 's',
+        streamType: 'thread',
+        eventType: 'RAW_EVENT_RECORDED',
+        rawEventType: 'message',
+        projectId: 'p',
+        workspaceId: 'ws1',
+        sourceId: 'seed',
+        role: 'user',
+        occurredAt: NOW,
+        payload: { text: '秘密任务', metadata: { secretFindings: { total: 1, byKind: {} } } },
+      }).eventId;
+      open('secret-source', '秘密任务', [{ eventId: own.rawEventIds[0]! }, { eventId: secretEventId }], { recipient: '李医生' });
+      const context = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '列出所有待办', now: NOW });
+      expect(context.text).toContain('方老师');
+      expect(context.text).toContain('珍本清单');
+      expect(context.text).toContain('王医生');
+      expect(context.text).toContain(`source=mem:${own.rawEventIds[0]}`);
+      for (const hidden of ['陈思远', '样书', '林晓梅', '合同', '跨项目任务', '周医生', '别的 agent 承诺', '钱老师', '幽灵任务', '孙医生', '秘密任务', '李医生']) {
+        expect(context.text).not.toContain(hidden);
+      }
+      expect(context.provenance).toHaveLength(2);
+      const named = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '我答应方老师什么时候把珍本清单发过去？', now: NOW });
+      expect(named.text).toContain('方老师');
+      expect(named.text).toContain('珍本清单');
+      expect(named.text).not.toContain('王医生');
+      expect(named.text).not.toContain('报价单');
+      expect(named.provenance).toHaveLength(1);
+    } finally {
+      kernel.close();
+    }
+  });
+
   test('readonly injection without a kernel fails closed', async () => {
     const dir = makeTempDir('acp-memory-missing-');
     const dataDir = join(dir, 'data');

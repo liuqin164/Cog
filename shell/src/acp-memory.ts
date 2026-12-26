@@ -1,4 +1,4 @@
-import { KernelAgentMemoryBackend, redactSecretText, serializeUntrustedMemory, sessionTokens, type MemoryKernel } from 'cogmem';
+import { KernelAgentMemoryBackend, namedPeopleInText, redactSecretText, serializeUntrustedMemory, sessionTokens, type MemoryKernel } from 'cogmem';
 import { planContextBudget, resolveModelCapability } from './model/capability.ts';
 import { redactCredentialText } from './plugins/credential-vault.ts';
 
@@ -133,7 +133,9 @@ export function buildReadOnlyMemoryContext(input: {
   const commitmentCue = COMMITMENT_CUE.test(query);
   const listAllCommitments = LIST_ALL_COMMITMENTS.test(query);
   const namedRecipient = namedRecipientInQuery(query);
-  const openCommitments = input.kernel.commitments.list({ projectId: input.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
+  const namedPeople = namedPeopleInText(query);
+  const backend = new KernelAgentMemoryBackend(input.kernel, { agentId });
+  const openCommitments = backend.visibleCommitmentEntries({ projectId: input.projectId, agentId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
   const ranked = openCommitments.map((entry) => {
     const contentText = typeof entry.content === 'string' ? entry.content : '';
     const recipient = typeof entry.recipient === 'string' ? entry.recipient.trim() : '';
@@ -142,7 +144,8 @@ export function buildReadOnlyMemoryContext(input: {
     let score = 0;
     for (const token of queryTokens) if (contentTokens.has(token)) score += 1;
     const recipientHit = recipient !== '' && query.includes(recipient);
-    const mismatch = recipient !== '' && namedRecipient !== undefined && namedRecipient !== recipient;
+    const namedMatch = namedPeople.length === 0 || namedPeople.some((name) => recipient.includes(name) || contentText.includes(name));
+    const mismatch = (recipient !== '' && namedRecipient !== undefined && namedRecipient !== recipient) || !namedMatch;
     return { entry, score, recipientHit, mismatch };
   }).filter((row) => {
     if (row.mismatch) return false;
@@ -180,7 +183,6 @@ export function buildReadOnlyMemoryContext(input: {
   }
 
   if (query !== '') {
-    const backend = new KernelAgentMemoryBackend(input.kernel, { agentId });
     const result = backend.recall({
       agentId,
       projectId: input.projectId,

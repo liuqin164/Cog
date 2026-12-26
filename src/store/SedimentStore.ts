@@ -8,7 +8,7 @@ export type SedimentStatus = 'active' | 'superseded' | 'dirty' | 'rejected' | 'a
 export type SedimentTier = 'hot' | 'warm' | 'archive';
 const WARM_MS = 7 * 24 * 60 * 60 * 1000;
 const ARCHIVE_MS = 30 * 24 * 60 * 60 * 1000;
-const RELATED_SUFFIX = /^(?:(?:推进|负责|进行|执行|落实|实施|运行|工作|完成|处理)(?:中|了)?|中|了)*$/u;
+const RELATED_SUFFIX = /^(?:(?:推进|负责|进行|执行|落实|实施|运行|工作|处理)(?:中|了)?|中|了)*$/u;
 export function sedimentTextKey(text: string): string {
   const normalized = text.normalize('NFKC').toLowerCase();
   const kept: string[] = [];
@@ -277,21 +277,32 @@ export class SedimentStore {
     const parents = (this.db.prepare(`SELECT * FROM sediments WHERE status='active' AND layer IN ('node','global')`).all() as SedimentRow[]).map((row) => this.mapRow(row));
     if (parents.length === 0) return;
     const archived = (this.db.prepare(`SELECT * FROM sediments WHERE status='archived' AND text != ''`).all() as SedimentRow[]).map((row) => this.mapRow(row));
-    const archivedKeys = new Map<string, Set<string>>();
+    const archivedKeys = new Map<string, Map<string, Set<string>>>();
     for (const record of archived) {
       if (!record.projectId) continue;
       const key = sedimentTextKey(record.text);
       if (!key) continue;
-      const keys = archivedKeys.get(record.projectId) ?? new Set<string>();
-      keys.add(key);
-      archivedKeys.set(record.projectId, keys);
+      const anchors = new Set(record.anchors.map((anchor) => anchor.eventId).filter(Boolean));
+      if (anchors.size === 0) continue;
+      const byKey = archivedKeys.get(record.projectId) ?? new Map<string, Set<string>>();
+      const keys = byKey.get(key) ?? new Set<string>();
+      for (const eventId of anchors) keys.add(eventId);
+      byKey.set(key, keys);
+      archivedKeys.set(record.projectId, byKey);
     }
     const prune = this.db.prepare(`UPDATE sediments SET text=?, updated_at=? WHERE sediment_id=?`);
     const archive = this.db.prepare(`UPDATE sediments SET status='archived', tier='archive', updated_at=? WHERE sediment_id=?`);
     for (const parent of parents) {
-      const keys = parent.projectId ? archivedKeys.get(parent.projectId) : undefined;
-      if (!keys || keys.size === 0) continue;
-      if (keys.has(sedimentTextKey(parent.text))) {
+      const byKey = parent.projectId ? archivedKeys.get(parent.projectId) : undefined;
+      if (!byKey || byKey.size === 0) continue;
+      const parentAnchors = new Set(parent.anchors.map((anchor) => anchor.eventId));
+      const archivedMatch = (text: string): boolean => {
+        const keys = byKey.get(sedimentTextKey(text));
+        if (!keys) return false;
+        for (const eventId of parentAnchors) if (keys.has(eventId)) return true;
+        return false;
+      };
+      if (archivedMatch(parent.text)) {
         archive.run(now, parent.sedimentId);
         continue;
       }
@@ -302,7 +313,7 @@ export class SedimentStore {
         const text = parts[index] ?? '';
         if (!text.trim()) continue;
         const after = parts[index + 1] ?? '';
-        if (keys.has(sedimentTextKey(text))) {
+        if (archivedMatch(text)) {
           dropped = true;
           continue;
         }
