@@ -72,12 +72,31 @@ function cleanMemoryText(value: unknown, limit = 700): string {
   return serializeUntrustedMemory(redacted, limit);
 }
 
-const STRUCTURED_ID_PATTERN = /^(?:evt-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|evt-(?:episode|turn)-[0-9a-f]{64}|commitment-[0-9a-f]{20}|commitment:commitment-[0-9a-f]{20}|profile:profile-[0-9a-f]{20})$/iu;
+const UUID_ID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const EVENT_ID_SOURCE = `evt-(?:${UUID_ID_SOURCE}|(?:episode|turn)-[0-9a-f]{64})`;
+const PROJECT_ID_SOURCE = '[A-Za-z0-9][A-Za-z0-9_.-]{0,63}';
+const HASH_ID_SOURCE = '(?:[0-9a-f]{32}|[0-9a-f]{64}|provisional:[0-9a-f]{64})';
+const LABEL_ID_SOURCE = '[\\p{L}][\\p{L}\\p{N}_.:-]{0,79}';
+const ATLAS_NODE_ID_SOURCE = [
+  `raw_event:${EVENT_ID_SOURCE}`,
+  `episode:episode-${UUID_ID_SOURCE}`,
+  'action:[0-9a-f]{24}',
+  `state:(?:${PROJECT_ID_SOURCE}:)?[0-9a-f]{32}`,
+  `entity:(?:entity-${UUID_ID_SOURCE}|${HASH_ID_SOURCE}|${PROJECT_ID_SOURCE}:facet:[\\p{L}][\\p{L}\\p{N}-]{0,79})`,
+  `project:${PROJECT_ID_SOURCE}`,
+  `(?:event|actor|task|object):${HASH_ID_SOURCE}`,
+  `time:${PROJECT_ID_SOURCE}:(?:\\d{4}(?:-\\d{2}(?:-\\d{2})?)?|${HASH_ID_SOURCE})`,
+  `(?:topic|issue|session|thread|memoryKind|actionKind):${PROJECT_ID_SOURCE}:(?:${HASH_ID_SOURCE}|${LABEL_ID_SOURCE}|PROJECT/${PROJECT_ID_SOURCE}/[\\p{L}][\\p{L}\\p{N}_.-]{0,119})`,
+  `(?:location|place):(?:${LABEL_ID_SOURCE}|${PROJECT_ID_SOURCE}:${LABEL_ID_SOURCE})`,
+].join('|');
+const STRUCTURED_ID_PATTERN = new RegExp(`^(?:evt-${UUID_ID_SOURCE}|evt-(?:episode|turn)-[0-9a-f]{64}|commitment-[0-9a-f]{20}|commitment:commitment-[0-9a-f]{20}|profile:profile-[0-9a-f]{20}|(?:facet|atlas-node):(?:${ATLAS_NODE_ID_SOURCE}))$`, 'iu');
+const CARD_ID_GROUPS = /\d{4}-\d{4}-\d{4}-\d{4}/u;
 
 function structuredId(value: unknown, limit = 160): string {
   const raw = String(value ?? '').trim();
-  if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/u.test(raw)) return '';
-  return STRUCTURED_ID_PATTERN.test(raw) ? serializeUntrustedMemory(raw, limit) : cleanMemoryText(raw, limit);
+  if (STRUCTURED_ID_PATTERN.test(raw) && !CARD_ID_GROUPS.test(raw)) return serializeUntrustedMemory(raw, limit);
+  if (/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/u.test(raw)) return cleanMemoryText(raw, limit);
+  return '';
 }
 
 const COMMITMENT_CUE = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|remind|promise|commitment|deadline|due)/iu;

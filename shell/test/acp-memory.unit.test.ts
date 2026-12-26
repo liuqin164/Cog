@@ -567,6 +567,81 @@ describe('ACP read-only memory injection (#602)', () => {
       kernel.close();
     }
   });
+  test('readonly provenance preserves structured facet and atlas-node identifiers', async () => {
+    const dir = makeTempDir('acp-memory-atlas-ids-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite'), projectTimeZone: 'UTC' });
+    try {
+      const sourceId = 'evt-32be6096-6917-4636-982f-ef2cbf007c66';
+      const uuid = '32be6096-6917-4636-982f-ef2cbf007c66';
+      const hex24 = '0123456789abcdef01234567';
+      const hex32 = '0123456789abcdef0123456789abcdef';
+      const hex64 = '0123456789abcdef'.repeat(4);
+      kernel.eventStore.append({ eventId: sourceId, streamId: 's-atlas', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p', role: 'user', occurredAt: NOW, payload: { text: '基础记录。', metadata: {} } });
+      const recallSpy = spyOn(KernelAgentMemoryBackend.prototype, 'recall');
+      try {
+        const nodeIds = [
+          `raw_event:evt-${uuid}`,
+          `raw_event:evt-episode-${hex64}`,
+          `raw_event:evt-turn-${hex64}`,
+          `episode:episode-${uuid}`,
+          `action:${hex24}`,
+          `state:${hex32}`,
+          `entity:entity-${uuid}`,
+          `entity:${hex32}`,
+          'entity:p:facet:方老师',
+          'project:proj',
+          `event:${hex32}`,
+          `actor:${hex32}`,
+          `task:${hex32}`,
+          `object:${hex32}`,
+          'time:p:2026-12-27',
+          `time:p:${hex32}`,
+          'issue:p:bug',
+          'session:p:sess-abc',
+          'thread:p:thread-abc',
+          'memoryKind:p:discussion',
+          'actionKind:p:started',
+          'topic:p:PROJECT/p/design-topic',
+          'location:p:滨江区',
+          'place:滨江区',
+        ];
+        const preservedIds = [
+          ...nodeIds.flatMap((nodeId) => [`facet:${nodeId}`, `atlas-node:${nodeId}`]),
+          `evt-episode-${hex64}`,
+          `evt-turn-${hex64}`,
+          'commitment-0123456789abcdef0123',
+          'commitment:commitment-0123456789abcdef0123',
+          'profile:profile-0123456789abcdef0123',
+        ];
+        for (const id of preservedIds) {
+          recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id, text: '结构化来源内容。', tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
+          const context = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '辨认结构化出处', now: NOW });
+          expect(context.text).toContain(`source=mem:${sourceId}`);
+          expect(context.provenance[0]).toMatchObject({ kind: 'recall', id, eventId: sourceId });
+        }
+        const forgedIds = [
+          'facet:evt-4111-1111-1111-1111',
+          'atlas-node:evt-4111-1111-1111-1111',
+          'facet:raw_event:evt-4111-1111-1111-1111',
+          'atlas-node:episode:episode-4111-1111-1111-1111',
+          'facet:action:4111-1111-1111-1111',
+          'atlas-node:4111-1111-1111-1111',
+          'facet:entity:p:facet:mixed-4111-1111-1111-1111',
+        ];
+        for (const id of forgedIds) {
+          recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id, text: '结构化来源内容。', tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
+          const context = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '辨认结构化出处', now: NOW });
+          expect(context.provenance[0]?.id).not.toBe(id);
+          expect(context.provenance[0]?.id).toMatch(/\[REDACTED[^\]]*\]/u);
+          expect(context.text).toContain(`source=mem:${sourceId}`);
+        }
+      } finally {
+        recallSpy.mockRestore();
+      }
+    } finally {
+      kernel.close();
+    }
+  });
   test('readonly injection without a kernel fails closed', async () => {
     const dir = makeTempDir('acp-memory-missing-');
     const dataDir = join(dir, 'data');
