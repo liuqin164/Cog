@@ -1,0 +1,22 @@
+## 核对摘要
+
+| 文档 | 交付日期（行号证据） | 预算（行号证据） |
+|---|---|---|
+| `docs/budget.md` | `2026-03-12`（第 2 行） | `15000 元`（第 3 行） |
+| `docs/plan.md` | `2026-03-10`（第 2 行） | `12000 元`（第 3 行） |
+| `docs/timeline.md` | `2026-03-10`（第 2 行） | `15000 元`（第 3 行） |
+
+## 差异
+
+- **交付日期**：`docs/budget.md` 第 2 行写的是 `2026-03-12`；`docs/plan.md` 第 2 行和 `docs/timeline.md` 第 2 行写的是 `2026-03-10`。前者比后两份文档所写的日期晚 2 天。
+- **预算**：`docs/plan.md` 第 3 行写的是 `12000 元`；`docs/budget.md` 第 3 行和 `docs/timeline.md` 第 3 行写的是 `15000 元`。前者比后两份文档所写的金额少 3000 元。
+- **组合不一致**：三份文档没有任何一份同时与另外两份在交付日期和预算上都一致；`docs/timeline.md` 采用了 `docs/plan.md` 的交付日期，也采用了 `docs/budget.md` 的预算。
+
+## 证据与操作记录
+
+- 已只读核对 `docs/budget.md`、`docs/plan.md`、`docs/timeline.md` 的第 2 至 3 行。
+- 文件修改：无。
+- 运行的测试：无（纯只读核对）。
+- 提交：无。
+
+[delegate_acp omp: 12778ms, stop=end_turn, verification=accepted, tokens=981/1237, cost=0.000979 USD, task=acp-task-f80f26c1cdd43c77]

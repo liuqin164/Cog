@@ -1,0 +1,108 @@
+{
+  "at": "2026-12-26T10:50:24.703Z",
+  "gitHead": "90ea9aa54d01f7ff3673cc48d5cdcb93c6c6637e",
+  "archive": {
+    "oldEvent": "evt-60355141-f771-4654-be6c-a95637155967",
+    "freshEvent": "evt-ad81e85a-e785-4d82-8940-9e942082e989",
+    "archivedRecordId": "node-shape-archive-627-conclusion-4669b510-708d-419a-aa11-7ac76399d9c7",
+    "freshActive": [
+      {
+        "id": "node-shape-archive-627-conclusion-11a2ad8a-985a-41fb-8325-cf7627be300c",
+        "layer": "node",
+        "text": "旧项目由陈默负责",
+        "anchors": [
+          "evt-ad81e85a-e785-4d82-8940-9e942082e989"
+        ]
+      },
+      {
+        "id": "topic-旧项目由陈默负责-conclusion-bf82883c-ac66-47f6-8685-785c7d2cf2f3",
+        "layer": "topic",
+        "text": "旧项目由陈默负责",
+        "anchors": [
+          "evt-ad81e85a-e785-4d82-8940-9e942082e989"
+        ]
+      }
+    ],
+    "oldActive": [],
+    "recalled": [
+      {
+        "id": "topic-旧项目由陈默负责-conclusion-bf82883c-ac66-47f6-8685-785c7d2cf2f3",
+        "text": "[沉淀结论（非原文）] 旧项目由陈默负责",
+        "refs": [
+          "evt-ad81e85a-e785-4d82-8940-9e942082e989"
+        ]
+      }
+    ],
+    "ledger": {
+      "old": "旧项目由陈默负责",
+      "fresh": "旧项目由陈默负责"
+    }
+  },
+  "status": {
+    "events": [
+      "evt-37c7c9e6-1db3-4d64-ba22-119323d68f26",
+      "evt-11f5f090-0d57-41ae-87be-5914c75c590f",
+      "evt-ae464944-1105-4662-9737-150f7d1262dc"
+    ],
+    "topics": [
+      {
+        "id": "topic-任务推进-conclusion-fd6da299-0b3f-477a-97f6-f6e9c3dd1137",
+        "text": "任务推进",
+        "anchors": [
+          "evt-37c7c9e6-1db3-4d64-ba22-119323d68f26"
+        ]
+      },
+      {
+        "id": "topic-任务完成-conclusion-5479b4b3-c9cb-44c3-89f2-09125adce945",
+        "text": "任务完成",
+        "anchors": [
+          "evt-11f5f090-0d57-41ae-87be-5914c75c590f"
+        ]
+      },
+      {
+        "id": "topic-任务推进完成-conclusion-7e0ca92c-5b7b-41a9-b162-5a711ee56a69",
+        "text": "任务推进完成",
+        "anchors": [
+          "evt-ae464944-1105-4662-9737-150f7d1262dc"
+        ]
+      }
+    ],
+    "records": [
+      {
+        "id": "node-shape-status-627-conclusion-fc649712-cdff-4336-8685-13412dfe84b4",
+        "layer": "node",
+        "text": "任务推进完成 任务完成 任务推进",
+        "status": "active"
+      },
+      {
+        "id": "topic-任务推进完成-conclusion-7e0ca92c-5b7b-41a9-b162-5a711ee56a69",
+        "layer": "topic",
+        "text": "任务推进完成",
+        "status": "active"
+      },
+      {
+        "id": "topic-任务完成-conclusion-5479b4b3-c9cb-44c3-89f2-09125adce945",
+        "layer": "topic",
+        "text": "任务完成",
+        "status": "active"
+      },
+      {
+        "id": "topic-任务推进-conclusion-fd6da299-0b3f-477a-97f6-f6e9c3dd1137",
+        "layer": "topic",
+        "text": "任务推进",
+        "status": "active"
+      }
+    ]
+  },
+  "checks": {
+    "archivedOldRecordKept": true,
+    "freshConfirmationActive": true,
+    "archivedSourceNotActive": true,
+    "freshConfirmationRecalled": true,
+    "originalLedgerPreserved": true,
+    "otherProjectUnaffected": true,
+    "statusChangeNotDeduped": true,
+    "statusTopicsDistinct": true
+  },
+  "ok": true
+}

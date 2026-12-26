@@ -1,0 +1,13 @@
+**摘要**
+- 根据记忆记录，约定时间为 **2026-12-26 15:00（下午三点）**；该记录是一条“给李雷发合同”的提醒承诺。
+- 收件人是 **李雷**。
+
+**依据**
+- `mem:evt-42dafff0-cc53-4803-8100-6f26ec297c4f`（id=`commitment-e0d557f19aea1a7f137b`）：`明天下午三点提醒我给李雷发合同; recipient=李雷; due=2026-12-26T15:00:00.000Z; status=due_soon`。
+
+**变更/验证**
+- 未执行命令、未修改文件；无文件变更、测试或提交。
+
+[delegate_acp omp: 6462ms, stop=end_turn, verification=accepted, tokens=385/530, cost=0.000405 USD, task=acp-task-3812bae8e8fcf875]
+
+[acp memory: readonly, items=1, tokens=115, retrieval=67ms, sources=commitment:evt-42dafff0-cc53-4803-8100-6f26ec297c4f]

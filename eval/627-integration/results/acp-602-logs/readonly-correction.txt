@@ -1,0 +1,13 @@
+根据只读记忆上下文，公司现在的地址是 **滨江区数字港3号楼**，不是新港区创意园B栋。
+
+出处：`mem:evt-a23da90d-6bc6-4ddb-9a28-6affba56dd47`
+
+### 证据
+- **Files changed**：无（未修改任何文件）
+- **Tests run**：无（未执行任何命令）
+- **Commits**：无
+- **依据**：上述只读 `memory-context` 条目
+
+[delegate_acp omp: 6278ms, stop=end_turn, verification=accepted, tokens=192/253, cost=0.000210 USD, task=acp-task-935f7511cff09664]
+
+[acp memory: readonly, items=1, tokens=88, retrieval=57ms, sources=recall:evt-a23da90d-6bc6-4ddb-9a28-6affba56dd47]

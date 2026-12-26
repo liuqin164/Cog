@@ -1,0 +1,189 @@
+{
+  "pool": {
+    "total": 22,
+    "byStatus": {
+      "active": 9,
+      "superseded": 12,
+      "archived": 1
+    },
+    "byLayer": {
+      "node:active": 1,
+      "topic:active": 8,
+      "node:superseded": 11,
+      "topic:superseded": 1,
+      "topic:archived": 1
+    },
+    "activeTopics": 8,
+    "duplicateTopicRows": 0
+  },
+  "recompileGrowth": 0,
+  "queries": {
+    "passed": 8,
+    "total": 8,
+    "duplicateInjected": 0,
+    "tokenTotal": 57,
+    "tokenMax": 14,
+    "avgTokens": 7.13,
+    "avgMs": 1.023,
+    "maxMs": 1.359,
+    "results": [
+      {
+        "id": "yunqi-owner",
+        "query": "云栖计划谁负责",
+        "items": 1,
+        "tokens": 8,
+        "ms": 1.359,
+        "dup": 0,
+        "expectOk": true,
+        "forbidHit": [],
+        "pass": true,
+        "texts": [
+          "云栖计划现在由苏晚晴负责"
+        ]
+      },
+      {
+        "id": "yunqi-budget",
+        "query": "云栖计划预算多少",
+        "items": 1,
+        "tokens": 6,
+        "ms": 1.184,
+        "dup": 0,
+        "expectOk": true,
+        "forbidHit": [],
+        "pass": true,
+        "texts": [
+          "云栖计划预算三十万"
+        ]
+      },
+      {
+        "id": "yunqi-demo",
+        "query": "云栖计划什么时候演示",
+        "items": 1,
+        "tokens": 8,
+        "ms": 0.966,
+        "dup": 0,
+        "expectOk": true,
+        "forbidHit": [],
+        "pass": true,
+        "texts": [
+          "云栖计划周五演示收银流程"
+        ]
+      },
+      {
+        "id": "qinghe-owner",
+        "query": "青禾计划谁负责",
+        "items": 1,
+        "tokens": 7,
+        "ms": 1.126,
+        "dup": 0,
+        "expectOk": true,
+        "forbidHit": [],
+        "pass": true,
+        "texts": [
+          "青禾计划由林知远负责"
+        ]
+      },
+      {
+        "id": "qinghe-budget",
+        "query": "青禾计划预算多少",
+        "items": 1,
+        "tokens": 6,
+        "ms": 1.185,
+        "dup": 0,
+        "expectOk": true,
+        "forbidHit": [],
+        "pass": true,
+        "texts": [
+          "青禾计划预算五十万"
+        ]
+      },
+      {
+        "id": "qinghe-demo",
+        "query": "青禾计划周五演示什么",
+        "items": 1,
+        "tokens": 8,
+        "ms": 0.894,
+        "dup": 0,
+        "expectOk": true,
+        "forbidHit": [],
+        "pass": true,
+        "texts": [
+          "青禾计划周五演示库存清单"
+        ]
+      },
+      {
+        "id": "xinghe-correction",
+        "query": "星河计划谁负责",
+        "items": 1,
+        "tokens": 14,
+        "ms": 0.931,
+        "dup": 0,
+        "expectOk": true,
+        "forbidHit": [],
+        "pass": true,
+        "texts": [
+          "不对，星河计划的负责人不是周予安，是苏晚晴"
+        ]
+      },
+      {
+        "id": "stale-archive",
+        "query": "旧项目谁负责",
+        "items": 0,
+        "tokens": 0,
+        "ms": 0.539,
+        "dup": 0,
+        "expectOk": true,
+        "forbidHit": [],
+        "pass": true,
+        "texts": []
+      }
+    ]
+  },
+  "correction": {
+    "oldStatus": "superseded",
+    "oldConfidence": 0.3,
+    "supersededByActive": true,
+    "oldAnchorsKept": true,
+    "terminalAnchors": [
+      "evt-b67a838f-e751-4eb6-8bad-9c0fd7322785",
+      "evt-1c1f6575-1ea5-468a-a555-064d9c8a940b"
+    ],
+    "chainLength": 2,
+    "oldRecordInjected": false
+  },
+  "archive": {
+    "archivedRecord": true,
+    "archivedStatus": "archived",
+    "archivedTier": "archive",
+    "ledgerIntact": true,
+    "ledgerEventExists": true,
+    "injectedWhileArchived": false,
+    "restore": {
+      "method": true,
+      "active": true,
+      "staysActive": true,
+      "recalledAfterRestore": true
+    }
+  },
+  "negatives": {
+    "differentEntitiesSeparate": true,
+    "sameNameDifferentTopicsKept": true
+  },
+  "scale": {
+    "activePool": 121,
+    "targetFound": true,
+    "latencyMs": 3.266
+  },
+  "checks": {
+    "recompileNoGrowth": true,
+    "duplicateTopicRowsCollapsed": true,
+    "duplicateInjectedZero": true,
+    "allQueriesPass": true,
+    "correctionDowngraded": true,
+    "archivedNotInjected": true,
+    "archiveRestorable": true,
+    "negativesKeptSeparate": true,
+    "scaleRecallFindsTarget": true
+  },
+  "ok": true
+}
