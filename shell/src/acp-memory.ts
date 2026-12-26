@@ -100,10 +100,12 @@ const LABEL_NODE_ID_SOURCE = [
 const SAFE_STRUCTURED_ID_PATTERN = new RegExp(`^(?:evt-${UUID_ID_SOURCE}|evt-(?:episode|turn)-[0-9a-f]{64}|commitment-[0-9a-f]{20}|commitment:commitment-[0-9a-f]{20}|profile:profile-[0-9a-f]{20}|(?:facet|atlas-node):(?:${SAFE_NODE_ID_SOURCE}))$`, 'iu');
 const LABEL_STRUCTURED_ID_PATTERN = new RegExp(`^(?:facet|atlas-node):(?:${LABEL_NODE_ID_SOURCE})$`, 'iu');
 
+const UUID_TOKEN = '\uE000';
+
 function maskUuidSegments(value: string): { masked: string; uuids: string[] } {
   const uuids: string[] = [];
   const masked = value.replace(UUID_SEGMENT_PATTERN, (match) => {
-    const token = `__CMUUID${uuids.length}__`;
+    const token = `${UUID_TOKEN}${uuids.length}\uE001`;
     uuids.push(match);
     return token;
   });
@@ -113,7 +115,7 @@ function maskUuidSegments(value: string): { masked: string; uuids: string[] } {
 function cleanIdentifierText(value: unknown, limit = 160): string {
   const { masked, uuids } = maskUuidSegments(String(value ?? ''));
   const redacted = redactCredentialText(redactSecretText(masked).text).text;
-  return serializeUntrustedMemory(redacted.replace(/__CMUUID(\d+)__/gu, (token, index) => uuids[Number(index)] ?? token), limit);
+  return serializeUntrustedMemory(redacted.replace(/\uE000(\d+)\uE001/gu, (token, index) => uuids[Number(index)] ?? token), limit);
 }
 
 function structuredId(value: unknown, limit = 160): string {

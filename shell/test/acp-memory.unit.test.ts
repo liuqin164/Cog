@@ -625,6 +625,7 @@ describe('ACP read-only memory injection (#602)', () => {
           'facet:thread:p:thread-00000000-1111-2222-3333-444444444444',
           'facet:place:tokyo office',
           `facet:place:tokyo office ${uuid}`,
+          `facet:place:tokyo __CMUUID0__ ${uuid}`,
           'atlas-node:entity:p:facet:2f0042',
           `atlas-node:entity:p:facet:2f0042-${uuid}`,
           'commitment-0123456789abcdef0123',
@@ -650,6 +651,7 @@ describe('ACP read-only memory injection (#602)', () => {
           'atlas-node:session:p:user4111111111111111',
           `facet:entity:p:facet:${uuid}-room4111111111111111`,
           `atlas-node:topic:p:${uuid}-4111-1111-1111-1111`,
+          `facet:entity:p:facet:__CMUUID0__-${uuid}-room4111111111111111`,
         ];
         for (const id of forgedIds) {
           recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id, text: '结构化来源内容。', tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
@@ -665,6 +667,13 @@ describe('ACP read-only memory injection (#602)', () => {
         expect(mixedCard.provenance[0]?.id).toContain(uuid);
         expect(mixedCard.provenance[0]?.id).not.toContain('4111111111111111');
         expect(mixedCard.provenance[0]?.id).toMatch(/\[REDACTED[^\]]*\]/u);
+        const literalTokenId = `facet:place:tokyo __CMUUID0__ ${uuid}-room4111111111111111`;
+        recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id: literalTokenId, text: '结构化来源内容。', tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
+        const literalToken = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '辨认结构化出处', now: NOW });
+        expect(literalToken.provenance[0]?.id).toContain('__CMUUID0__');
+        expect(literalToken.provenance[0]?.id).toContain(uuid);
+        expect(literalToken.provenance[0]?.id).not.toContain('4111111111111111');
+        expect(literalToken.provenance[0]?.id).toMatch(/\[REDACTED[^\]]*\]/u);
       } finally {
         recallSpy.mockRestore();
       }
