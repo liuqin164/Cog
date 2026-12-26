@@ -573,6 +573,7 @@ describe('ACP read-only memory injection (#602)', () => {
     try {
       const sourceId = 'evt-32be6096-6917-4636-982f-ef2cbf007c66';
       const uuid = '32be6096-6917-4636-982f-ef2cbf007c66';
+      const puaToken = `${String.fromCharCode(0xe000)}0${String.fromCharCode(0xe001)}`;
       const hex24 = '0123456789abcdef01234567';
       const hex32 = '0123456789abcdef0123456789abcdef';
       const hex64 = '0123456789abcdef'.repeat(4);
@@ -626,6 +627,7 @@ describe('ACP read-only memory injection (#602)', () => {
           'facet:place:tokyo office',
           `facet:place:tokyo office ${uuid}`,
           `facet:place:tokyo __CMUUID0__ ${uuid}`,
+          `facet:place:tokyo ${puaToken} ${uuid}`,
           'atlas-node:entity:p:facet:2f0042',
           `atlas-node:entity:p:facet:2f0042-${uuid}`,
           'commitment-0123456789abcdef0123',
@@ -652,6 +654,7 @@ describe('ACP read-only memory injection (#602)', () => {
           `facet:entity:p:facet:${uuid}-room4111111111111111`,
           `atlas-node:topic:p:${uuid}-4111-1111-1111-1111`,
           `facet:entity:p:facet:__CMUUID0__-${uuid}-room4111111111111111`,
+          `facet:entity:p:facet:${puaToken}-${uuid}-room4111111111111111`,
         ];
         for (const id of forgedIds) {
           recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id, text: '结构化来源内容。', tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
@@ -674,6 +677,14 @@ describe('ACP read-only memory injection (#602)', () => {
         expect(literalToken.provenance[0]?.id).toContain(uuid);
         expect(literalToken.provenance[0]?.id).not.toContain('4111111111111111');
         expect(literalToken.provenance[0]?.id).toMatch(/\[REDACTED[^\]]*\]/u);
+        const puaCardId = `facet:entity:p:facet:${puaToken}-${uuid}-room4111111111111111`;
+        recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id: puaCardId, text: '结构化来源内容。', tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
+        const puaCard = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '辨认结构化出处', now: NOW });
+        expect(puaCard.provenance[0]?.id).not.toBe(puaCardId);
+        expect(puaCard.provenance[0]?.id).toContain(puaToken);
+        expect(puaCard.provenance[0]?.id).toContain(uuid);
+        expect(puaCard.provenance[0]?.id).not.toContain('4111111111111111');
+        expect(puaCard.provenance[0]?.id).toMatch(/\[REDACTED[^\]]*\]/u);
       } finally {
         recallSpy.mockRestore();
       }

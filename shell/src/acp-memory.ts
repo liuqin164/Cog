@@ -113,9 +113,11 @@ function maskUuidSegments(value: string): { masked: string; uuids: string[] } {
 }
 
 function cleanIdentifierText(value: unknown, limit = 160): string {
-  const { masked, uuids } = maskUuidSegments(String(value ?? ''));
+  const escaped = String(value ?? '').replaceAll('\uE002', '\uE002\uE002').replaceAll('\uE001', '\uE002\uE001');
+  const { masked, uuids } = maskUuidSegments(escaped);
   const redacted = redactCredentialText(redactSecretText(masked).text).text;
-  return serializeUntrustedMemory(redacted.replace(/\uE000(\d+)\uE001/gu, (token, index) => uuids[Number(index)] ?? token), limit);
+  const restored = redacted.replace(/\uE000(\d+)\uE001/gu, (token, index) => uuids[Number(index)] ?? token);
+  return serializeUntrustedMemory(restored.replaceAll('\uE002\uE001', '\uE001').replaceAll('\uE002\uE002', '\uE002'), limit);
 }
 
 function structuredId(value: unknown, limit = 160): string {
