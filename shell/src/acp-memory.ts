@@ -72,7 +72,7 @@ function cleanMemoryText(value: unknown, limit = 700): string {
   return serializeUntrustedMemory(redacted, limit);
 }
 
-const COMMITMENT_CUE = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|何时|什么时候|几点|remind|promise|commitment|deadline|due)/iu;
+const COMMITMENT_CUE = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|remind|promise|commitment|deadline|due)/iu;
 const LIST_ALL_COMMITMENTS = /(?:所有|全部|哪些|列出|清单|都有什么|有什么)[^。\n]{0,20}(?:承诺|待办|约定|答应|提醒|安排)|(?:承诺|待办|提醒|答应|安排)[^。\n]{0,12}(?:所有|全部|哪些|列出|清单|有什么)/iu;
 const NAMED_RECIPIENT_PATTERNS = [
   /给\s*([\u3400-\u9fffA-Za-z0-9_]{1,8}?)(?:发|送|寄|交|转|做|写|买|订|还|付|打)/u,
