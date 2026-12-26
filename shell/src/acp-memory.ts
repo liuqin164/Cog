@@ -100,24 +100,30 @@ const LABEL_NODE_ID_SOURCE = [
 const SAFE_STRUCTURED_ID_PATTERN = new RegExp(`^(?:evt-${UUID_ID_SOURCE}|evt-(?:episode|turn)-[0-9a-f]{64}|commitment-[0-9a-f]{20}|commitment:commitment-[0-9a-f]{20}|profile:profile-[0-9a-f]{20}|(?:facet|atlas-node):(?:${SAFE_NODE_ID_SOURCE}))$`, 'iu');
 const LABEL_STRUCTURED_ID_PATTERN = new RegExp(`^(?:facet|atlas-node):(?:${LABEL_NODE_ID_SOURCE})$`, 'iu');
 
-const UUID_TOKEN = '\uE000';
+function uuidPlaceholder(index: number): string {
+  const head = `cmuuid${index}`;
+  return head + 'x'.repeat(36 - head.length);
+}
 
-function maskUuidSegments(value: string): { masked: string; uuids: string[] } {
-  const uuids: string[] = [];
+function maskUuidSegments(value: string): { masked: string; uuids: Map<number, string> } {
+  const used = new Set<number>();
+  for (const match of value.matchAll(/cmuuid(\d+)x+/gu)) if (match[0].length === 36) used.add(Number(match[1]));
+  const uuids = new Map<number, string>();
+  let next = 0;
   const masked = value.replace(UUID_SEGMENT_PATTERN, (match) => {
-    const token = `${UUID_TOKEN}${uuids.length}\uE001`;
-    uuids.push(match);
-    return token;
+    while (used.has(next)) next += 1;
+    const index = next;
+    next += 1;
+    uuids.set(index, match);
+    return uuidPlaceholder(index);
   });
   return { masked, uuids };
 }
 
 function cleanIdentifierText(value: unknown, limit = 160): string {
-  const escaped = String(value ?? '').replaceAll('\uE002', '\uE002\uE002').replaceAll('\uE001', '\uE002\uE001');
-  const { masked, uuids } = maskUuidSegments(escaped);
+  const { masked, uuids } = maskUuidSegments(String(value ?? ''));
   const redacted = redactCredentialText(redactSecretText(masked).text).text;
-  const restored = redacted.replace(/\uE000(\d+)\uE001/gu, (token, index) => uuids[Number(index)] ?? token);
-  return serializeUntrustedMemory(restored.replaceAll('\uE002\uE001', '\uE001').replaceAll('\uE002\uE002', '\uE002'), limit);
+  return serializeUntrustedMemory(redacted.replace(/cmuuid(\d+)x+/gu, (token, index) => token.length === 36 ? uuids.get(Number(index)) ?? token : token), limit);
 }
 
 function structuredId(value: unknown, limit = 160): string {
