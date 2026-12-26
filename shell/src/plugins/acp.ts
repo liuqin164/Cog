@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { redactSecretText, type MemoryKernel } from 'cogmem';
+import { buildReadOnlyMemoryContext, type AcpMemoryInjection } from '../acp-memory.ts';
 import { ACP_DEFAULT_RESULT_FORMAT, AcpApprovalLedger, acpExecutionFingerprint, acpTaskBinding, formatAcpExecutionScope, normalizeAcpExecutionRequest, parseAcpDeadlineAt, type AcpApprovalAction, type AcpExecutionRequest } from '../acp-approval.ts';
 import { AcpTaskLedger, acpIdempotencyHash, acpWorkspaceCleanUnchanged, acpWorkspaceSnapshot, removeAcpRuntimeDir, type AcpTaskRecord, type AcpTaskStatus } from '../acp-tasks.ts';
 import { redactCredentialText } from './credential-vault.ts';
@@ -8,7 +9,7 @@ import type { NativePlugin } from './host.ts';
 import { isWithin, resolveExecutable, sandboxedCommand, sandboxEnv } from './sandbox.ts';
 
 export interface AcpAgentConfig { command: string; args?: string[]; cwd?: string; env?: Record<string, string>; runtimeFiles?: Record<string, string> }
-interface AcpConfig { agents: Record<string, AcpAgentConfig>; maxConcurrent: number; allowedWorkspaces: string[] }
+interface AcpConfig { agents: Record<string, AcpAgentConfig>; maxConcurrent: number; allowedWorkspaces: string[]; memoryInjection: 'off' | 'readonly' }
 interface JsonRpcMessage { jsonrpc?: '2.0'; id?: number | string; method?: string; params?: any; result?: any; error?: { code: number; message: string } }
 interface AcpUsage { inputTokens?: number; outputTokens?: number; totalTokens?: number; cachedReadTokens?: number }
 interface AcpCost { amount?: number; currency?: string }
@@ -17,9 +18,9 @@ interface ToolResult { output: string; isError: boolean }
 
 export function readAcpConfig(dataDir: string): AcpConfig {
   const path = join(dataDir, 'acp.json');
-  if (!existsSync(path)) return { agents: {}, maxConcurrent: 2, allowedWorkspaces: [] };
+  if (!existsSync(path)) return { agents: {}, maxConcurrent: 2, allowedWorkspaces: [], memoryInjection: 'off' };
   let parsed: Partial<AcpConfig>;
-  try { parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AcpConfig>; } catch { return { agents: {}, maxConcurrent: 2, allowedWorkspaces: [] }; }
+  try { parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AcpConfig>; } catch { return { agents: {}, maxConcurrent: 2, allowedWorkspaces: [], memoryInjection: 'off' }; }
   const agents = parsed.agents && typeof parsed.agents === 'object' ? parsed.agents : {};
   const clean: Record<string, AcpAgentConfig> = {};
   for (const [name, value] of Object.entries(agents as Record<string, Partial<AcpAgentConfig>>)) {
@@ -37,7 +38,8 @@ export function readAcpConfig(dataDir: string): AcpConfig {
   }
   const limit = Number(parsed.maxConcurrent);
   const allowedWorkspaces = Array.isArray(parsed.allowedWorkspaces) ? parsed.allowedWorkspaces.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '').map((entry) => entry.trim()) : [];
-  return { agents: clean, maxConcurrent: Number.isInteger(limit) && limit >= 1 && limit <= 8 ? limit : 2, allowedWorkspaces };
+  const memoryInjection = parsed.memoryInjection === 'readonly' ? 'readonly' as const : 'off' as const;
+  return { agents: clean, maxConcurrent: Number.isInteger(limit) && limit >= 1 && limit <= 8 ? limit : 2, allowedWorkspaces, memoryInjection };
 }
 
 function allowedWorkspace(config: AcpConfig, optionsWorkspace: string | undefined, candidate: string): string | undefined {
@@ -294,7 +296,7 @@ function cachedTaskResult(task: AcpTaskRecord, keyLabel: string | null): ToolRes
   return { output: `delegate_acp_failed: task=${task.id} status=${task.status}`, isError: true };
 }
 
-export function acpPlugin(options: { dataDir: string; workspace?: string; kernel?: MemoryKernel; projectId?: string; now?: () => number }): NativePlugin {
+export function acpPlugin(options: { dataDir: string; workspace?: string; kernel?: MemoryKernel; projectId?: string; agentId?: string; now?: () => number }): NativePlugin {
   const tasks = new AcpTaskLedger(options.dataDir, options.now ?? Date.now);
   try { tasks.reconcile(); } catch {}
   return {
@@ -365,6 +367,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
             deadlineAt,
           });
           const requestedActions = executionRequest.actions;
+          const memoryEnabled = config.memoryInjection === 'readonly' && requestedActions.length === 0;
           const requestHash = acpExecutionFingerprint(executionRequest);
           const keyHash = keyRaw ? acpIdempotencyHash(keyRaw) : null;
           const keyLabel = keyRaw ? cleanDelegateText(keyRaw, options).slice(0, 200) : null;
@@ -413,6 +416,21 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
           };
           const runTask = async (): Promise<ToolResult> => {
             const actions = executionRequest.actions;
+            let memory: AcpMemoryInjection | undefined;
+            if (memoryEnabled) {
+              if (!options.kernel || !options.projectId) return rejectTask('delegate_acp_failed: acp_memory_unavailable', 'failed', 'acp_memory_unavailable', false);
+              try {
+                memory = buildReadOnlyMemoryContext({
+                  kernel: options.kernel,
+                  projectId: options.projectId,
+                  agentId: options.agentId ?? 'cog-acp-readonly',
+                  query: [executionRequest.task, executionRequest.goal].filter(Boolean).join(' '),
+                  now: options.now?.() ?? Date.now(),
+                });
+              } catch (error) {
+                return rejectTask(`delegate_acp_failed: acp_memory_failed: ${error instanceof Error ? error.message : String(error)}`, 'failed', 'acp_memory_failed', false);
+              }
+            }
             const envelope = {
               task: executionRequest.task,
               goal: executionRequest.goal,
@@ -423,6 +441,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
               ...(executionRequest.verifyCommand ? { verifyCommand: executionRequest.verifyCommand } : {}),
               deadlineAt: executionRequest.deadlineAt ?? new Date(task.startedAt + timeoutMs).toISOString(),
               resultFormat: executionRequest.resultFormat ?? ACP_DEFAULT_RESULT_FORMAT,
+              ...(memory ? { memory: { mode: 'readonly', context: memory.text } } : {}),
             };
             let last: Error | undefined;
             for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -500,7 +519,8 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                 const scopeNote = workdir && allowWrites ? `\n\n[workdir evidence scope] only git changes inside ${workdir} are visible; the executor and verification run in an OS sandbox with workspace-only access.` : '';
                 const usageNote = result.usage ? `, tokens=${result.usage.inputTokens ?? 0}/${result.usage.outputTokens ?? 0}` : '';
                 const costNote = typeof result.cost?.amount === 'number' ? `, cost=${result.cost.amount.toFixed(6)}${result.cost.currency ? ` ${result.cost.currency}` : ''}` : '';
-                const output = `${finalUnverified ? '[delegate_acp_unverified: claims lack verifiable evidence; treat as an unverified claim and do not record it as fact] ' : ''}${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${finalUnverified ? 'unverified' : accepted ? 'accepted' : 'rejected'}${usageNote}${costNote}, task=${task.id}]${evidence}${verifyEvidence}${scopeNote}`;
+                const memoryNote = memory ? `\n\n[acp memory: readonly, items=${memory.provenance.length}, tokens=${memory.tokens}, retrieval=${memory.retrievalMs}ms, sources=${memory.provenance.map((entry) => `${entry.kind}:${entry.eventId ?? entry.id}`).join(',') || 'none'}]` : '';
+                const output = `${finalUnverified ? '[delegate_acp_unverified: claims lack verifiable evidence; treat as an unverified claim and do not record it as fact] ' : ''}${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${finalUnverified ? 'unverified' : accepted ? 'accepted' : 'rejected'}${usageNote}${costNote}, task=${task.id}]${evidence}${verifyEvidence}${scopeNote}${memoryNote}`;
                 tasks.complete(task.id, { status: 'succeeded', reason: finalUnverified ? 'verification_unverified' : 'verification_accepted', result: { output, isError: false } });
                 return { output, isError: false };
               } catch (error) {

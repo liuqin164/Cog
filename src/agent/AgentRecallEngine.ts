@@ -472,7 +472,7 @@ export class AgentRecallEngine {
   }
   private rememberCanonicalIds(query: AgentRecallQuery, result: AgentRecallResult): void {
     const sessionId = query.excludeSessionId ?? query.sessionId;
-    if (!query.recordBackReferenceAnchor || !sessionId) return;
+    if (query.readOnly || !query.recordBackReferenceAnchor || !sessionId) return;
     const ids = result.items
       .map((item) => item.canonicalId)
       .filter((id): id is string => typeof id === 'string' && id.trim() !== '')
@@ -494,7 +494,7 @@ export class AgentRecallEngine {
       .join(' ');
   }
   private touchAtlasRecallHits(query: AgentRecallQuery, result: AgentRecallResult): void {
-    if (!query.projectId) return;
+    if (query.readOnly || !query.projectId) return;
     const nodeIds = new Set<string>();
     for (const item of result.items) {
       if (!item.canonicalId) continue;
@@ -766,6 +766,7 @@ export class AgentRecallEngine {
     suppressedIds: RecallTraceSuppression[],
     rewrite?: BackReferenceRewrite,
   ): void {
+    if (query.readOnly) return;
     try {
       const trace = this.recallTrace(query);
       if (!trace) return;
@@ -1656,6 +1657,7 @@ export class AgentRecallEngine {
         now: query.now,
         localDateNow: query.localDateNow,
         timeZone: query.timeZone,
+        readOnly: query.readOnly,
       });
       const atlas = recall.atlas;
       const plannedCards = atlas?.cards ?? [];
@@ -2031,6 +2033,7 @@ export class AgentRecallEngine {
       now: query.now,
       localDateNow: query.localDateNow,
       timeZone: query.timeZone,
+      readOnly: query.readOnly,
     });
     const cards = (recall.atlas?.cards ?? []).map((card) => this.toAgentRecallItemFromAtlasCard(card, query));
     const nodes = (recall.atlas?.nodes ?? [])
