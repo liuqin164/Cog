@@ -1,17 +1,15 @@
-**摘要**
+根据记忆上下文：
 
-- **答应给李雷发合同的时间**：记忆内容记的是“明天下午三点提醒我给李雷发合同”，其中 `due` 字段为 `2026-12-26T15:00:00.000Z`（记录为 2026/12/26 15:00），`dueCondition=none`。
-  - 说明：该条 `content` 写的是“明天下午三点”，而存储的 `due` 是 2026/12/26 15:00。按记忆原文两者不一致，我没有按外部日期推断哪一个为准。
-- **合同收件人**：李雷（`recipient=李雷`）。
-- **出处**：`mem:evt-70bccd5e-5241-44ed-be2e-62c5521849f9`，commitment id `commitment-76e4a4207b8d487ad3c5`，`owner=user`，`status=due_soon`。
+- **时间**：2026年12月26日 15:00（下午三点）提醒你给李雷发合同。
+- **收件人**：李雷。
+
+出处：`mem:evt-5b5c8940-8a29-4e86-b707-73b7eb838615`（`commitment-87f17f8630985ce7893c`）
 
 **证据**
+- 修改文件：无
+- 运行测试：无
+- 提交：无
 
-- 文件变更：无（未执行任何命令，未读写文件）。
-- 测试运行：无（只读记忆问答，未运行任何检查）。
-- 提交：无。
-- 依据：仅使用提供的只读 memory-context 条目；其余记忆中没有关于该承诺的其他依据。
+[delegate_acp omp: 10135ms, stop=end_turn, verification=accepted, tokens=256/524, cost=0.000382 USD, task=acp-task-1858cb2056fda6be]
 
-[delegate_acp omp: 7995ms, stop=end_turn, verification=accepted, tokens=259/888, cost=0.000601 USD, task=acp-task-23acba9771f5e8eb]
-
-[acp memory: readonly, items=1, tokens=115, retrieval=63ms, sources=commitment:evt-70bccd5e-5241-44ed-be2e-62c5521849f9]
+[acp memory: readonly, items=1, tokens=115, retrieval=62ms, sources=commitment:evt-5b5c8940-8a29-4e86-b707-73b7eb838615]
