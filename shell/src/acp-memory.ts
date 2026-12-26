@@ -72,6 +72,12 @@ function cleanMemoryText(value: unknown, limit = 700): string {
   return serializeUntrustedMemory(redacted, limit);
 }
 
+function structuredId(value: unknown, limit = 160): string {
+  const raw = String(value ?? '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/u.test(raw)) return '';
+  return serializeUntrustedMemory(raw, limit);
+}
+
 const COMMITMENT_CUE = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|remind|promise|commitment|deadline|due)/iu;
 const LIST_ALL_COMMITMENTS = /(?:所有|全部|哪些|列出|清单|都有什么|有什么)[^。\n]{0,20}(?:承诺|待办|约定|答应|提醒|安排)|(?:承诺|待办|提醒|答应|安排)[^。\n]{0,12}(?:所有|全部|哪些|列出|清单|有什么)/iu;
 const NAMED_RECIPIENT_PATTERNS = [
@@ -168,8 +174,8 @@ export function buildReadOnlyMemoryContext(input: {
     const content = cleanMemoryText(entry.content);
     if (!content || seenTexts.has(content)) continue;
     const source = sourceIds[0]!;
-    const sourceLabel = serializeUntrustedMemory(source, 160);
-    const commitmentId = serializeUntrustedMemory(entry.commitmentId, 160);
+    const sourceLabel = structuredId(source);
+    const commitmentId = structuredId(entry.commitmentId);
     if (!sourceLabel || !commitmentId) continue;
     const recipient = cleanMemoryText(entry.recipient ?? '', 160);
     const dueCondition = cleanMemoryText(entry.dueCondition ?? '', 300);
@@ -209,7 +215,7 @@ export function buildReadOnlyMemoryContext(input: {
       const source = typeof item.sourceAnchor?.eventId === 'string' && item.sourceAnchor.eventId.trim() !== '' ? item.sourceAnchor.eventId.trim() : refs[0]!;
       if (seenEvents.has(source)) continue;
       const text = cleanMemoryText(item.text);
-      const sourceLabel = serializeUntrustedMemory(source, 160);
+      const sourceLabel = structuredId(source);
       const why = cleanMemoryText(item.whyMatched ?? 'recall', 160) || 'recall';
       const itemId = cleanMemoryText(item.id ?? 'recall', 160) || 'recall';
       if (!text || !sourceLabel || seenTexts.has(text)) continue;

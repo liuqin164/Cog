@@ -434,10 +434,21 @@ describe('ACP read-only memory injection (#602)', () => {
         occurredAt: NOW,
         payload: { text: '我答应方老师，下周四前把珍本清单发过去。', metadata: {} },
       });
+      kernel.eventStore.append({
+        streamId: 'commitment:card-content',
+        streamType: 'system',
+        eventType: 'COMMITMENT_OPENED',
+        projectId: 'p',
+        sourceId: 'commitment',
+        occurredAt: NOW,
+        payload: { commitmentId: 'card-content', owner: 'user', content: '帮方老师带材料，卡号 4111 1111 1111 1111。', recipient: '方老师', dueAt: NOW + 86_400_000, confidence: 'explicit', sourceRefs: [{ eventId: cardLikeId }], openedAt: NOW, version: 1 },
+      });
       kernel.commitments.compile({ projectId: 'p', now: NOW });
       const context = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '列出方老师的待办', now: NOW });
       expect(context.text).toContain(`source=mem:${cardLikeId}`);
       expect(context.text).not.toContain('REDACTED_CREDENTIAL');
+      expect(context.text).not.toContain('4111 1111 1111 1111');
+      expect(context.text).toMatch(/\[REDACTED[^\]]*\]/u);
       expect(context.provenance[0]?.eventId).toBe(cardLikeId);
     } finally {
       kernel.close();
