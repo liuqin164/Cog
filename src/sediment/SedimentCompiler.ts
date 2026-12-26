@@ -399,7 +399,11 @@ export class SedimentCompiler {
       }
     }
     const joinRecent = (sourceEvents: MemoryEvent[], cap: number) => {
-      const sorted = [...sourceEvents].sort((a, b) => b.occurredAt - a.occurredAt);
+      const sorted = [...sourceEvents].sort((a, b) => {
+        const aCorrection = a.role === 'user' && isCorrection(textOf(a)) && keepCorrectionEvent(a) ? 1 : 0;
+        const bCorrection = b.role === 'user' && isCorrection(textOf(b)) && keepCorrectionEvent(b) ? 1 : 0;
+        return bCorrection - aCorrection || b.occurredAt - a.occurredAt;
+      });
       const parts: string[] = [];
       let length = 0;
       for (const event of sorted) {

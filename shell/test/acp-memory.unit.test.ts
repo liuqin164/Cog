@@ -382,6 +382,42 @@ describe('ACP read-only memory injection (#602)', () => {
       kernel.close();
     }
   });
+  test('readonly named-recipient filtering ignores content mentions for recipient-bound commitments', async () => {
+    const dir = makeTempDir('acp-memory-content-name-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite'), projectTimeZone: 'UTC' });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'seed' });
+      const own = await backend.rememberTurnWithResult({ agentId: 'seed', projectId: 'p', sessionId: 's-seed', userText: '我答应方老师，下周四前把珍本清单发过去。', assistantText: '好。', timestamp: NOW - 3000, timeZone: 'UTC', projectTimeZone: 'UTC', ingestMode: 'raw_archive_only' });
+      kernel.commitments.compile({ projectId: 'p', now: NOW });
+      const appendCommitment = (id: string, content: string, recipient?: string) => {
+        kernel.eventStore.append({
+          streamId: `commitment:${id}`,
+          streamType: 'system',
+          eventType: 'COMMITMENT_OPENED',
+          projectId: 'p',
+          sourceId: 'commitment',
+          occurredAt: NOW,
+          payload: { commitmentId: id, owner: 'user', content, dueAt: NOW + 86_400_000, confidence: 'explicit', sourceRefs: [{ eventId: own.rawEventIds[0]! }], openedAt: NOW, version: 1, ...(recipient ? { recipient } : {}) },
+        });
+      };
+      appendCommitment('wang-content-fang', '我答应王医生，帮方老师带材料。', '王医生');
+      appendCommitment('no-recipient-fang', '帮方老师整理资料。');
+      const context = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '列出方老师的待办', now: NOW });
+      expect(context.text).toContain('方老师');
+      expect(context.text).toContain('珍本清单');
+      expect(context.text).toContain('整理资料');
+      expect(context.text).not.toContain('王医生');
+      expect(context.text).not.toContain('带材料');
+      expect(context.provenance).toHaveLength(2);
+      const wang = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '王医生有哪些待办', now: NOW });
+      expect(wang.text).toContain('王医生');
+      expect(wang.text).toContain('带材料');
+      expect(wang.text).not.toContain('珍本清单');
+      expect(wang.provenance).toHaveLength(1);
+    } finally {
+      kernel.close();
+    }
+  });
   test('readonly injection without a kernel fails closed', async () => {
     const dir = makeTempDir('acp-memory-missing-');
     const dataDir = join(dir, 'data');

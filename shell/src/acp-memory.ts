@@ -145,7 +145,7 @@ export function buildReadOnlyMemoryContext(input: {
     for (const token of queryTokens) if (contentTokens.has(token)) score += 1;
     const recipientHit = recipient !== '' && query.includes(recipient);
     const explicitAll = listAllCommitments && namedPeople.length === 1 && /(?:所有|全部|都列|全列)/u.test(query) && !namedPeople.some((name) => query.includes(`${name}的`));
-    const namedMatch = explicitAll || namedPeople.length === 0 || namedPeople.some((name) => recipient.includes(name) || contentText.includes(name));
+    const namedMatch = explicitAll || namedPeople.length === 0 || namedPeople.some((name) => recipient !== '' ? recipient.includes(name) : contentText.includes(name));
     const mismatch = (recipient !== '' && namedRecipient !== undefined && namedRecipient !== recipient) || !namedMatch;
     return { entry, score, recipientHit, mismatch };
   }).filter((row) => {
