@@ -107,7 +107,13 @@ function uuidPlaceholder(index: number): string {
 
 function maskUuidSegments(value: string): { masked: string; uuids: Map<number, string> } {
   const used = new Set<number>();
-  for (const match of value.matchAll(/cmuuid(\d+)x+/gu)) if (match[0].length === 36) used.add(Number(match[1]));
+  for (const match of value.matchAll(/cmuuid(\d+)x+/gu)) {
+    const digits = match[1]!;
+    const expected = 36 - 6 - digits.length;
+    const actual = match[0].length - 6 - digits.length;
+    const index = Number(digits);
+    if (expected > 0 && actual >= expected && Number.isSafeInteger(index)) used.add(index);
+  }
   const uuids = new Map<number, string>();
   let next = 0;
   const masked = value.replace(UUID_SEGMENT_PATTERN, (match) => {
@@ -123,7 +129,14 @@ function maskUuidSegments(value: string): { masked: string; uuids: Map<number, s
 function cleanIdentifierText(value: unknown, limit = 160): string {
   const { masked, uuids } = maskUuidSegments(String(value ?? ''));
   const redacted = redactCredentialText(redactSecretText(masked).text).text;
-  return serializeUntrustedMemory(redacted.replace(/cmuuid(\d+)x+/gu, (token, index) => token.length === 36 ? uuids.get(Number(index)) ?? token : token), limit);
+  return serializeUntrustedMemory(redacted.replace(/cmuuid(\d+)x+/gu, (token, index) => {
+    const original = uuids.get(Number(index));
+    if (!original) return token;
+    const expected = 36 - 6 - index.length;
+    const actual = token.length - 6 - index.length;
+    if (expected <= 0 || actual < expected) return token;
+    return original + token.slice(6 + index.length + expected);
+  }), limit);
 }
 
 function structuredId(value: unknown, limit = 160): string {

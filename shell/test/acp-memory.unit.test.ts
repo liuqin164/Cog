@@ -630,6 +630,12 @@ describe('ACP read-only memory injection (#602)', () => {
           `facet:place:tokyo __CMUUID0__ ${uuid}`,
           `facet:place:tokyo ${puaToken} ${uuid}`,
           `facet:place:tokyo ${literalPlaceholder} ${uuid}`,
+          `facet:place:tokyo ${literalPlaceholder}-${uuid}x`,
+          `facet:place:tokyo ${uuid}x`,
+          `facet:place:tokyo ${uuid}x0`,
+          `facet:place:tokyo ${uuid}xx`,
+          `facet:place:tokyo ${uuid}x${uuid}`,
+          `facet:entity:p:facet:2f0042-${uuid}x`,
           'atlas-node:entity:p:facet:2f0042',
           `atlas-node:entity:p:facet:2f0042-${uuid}`,
           'commitment-0123456789abcdef0123',
@@ -693,6 +699,8 @@ describe('ACP read-only memory injection (#602)', () => {
           `facet:place:tokyo token:${uuid}`,
           `facet:place:tokyo secret_key:${uuid}`,
           `facet:place:tokyo Bearer ${uuid}`,
+          `facet:place:tokyo api_key:${uuid}x`,
+          `facet:place:tokyo Bearer ${uuid}x`,
         ];
         for (const id of secretIds) {
           recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id, text: '结构化来源内容。', tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
@@ -709,6 +717,13 @@ describe('ACP read-only memory injection (#602)', () => {
         expect(secretSource.text).not.toContain(uuid);
         expect(secretSource.text).toMatch(/REDACTED/u);
         expect(secretSource.provenance[0]?.eventId).not.toContain(uuid);
+        const xSourceId = `${uuid}x`;
+        kernel.eventStore.append({ eventId: xSourceId, streamId: 's-x-source', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p4', role: 'user', occurredAt: NOW, payload: { text: '我答应方老师，下周四前把珍本清单发过去。', metadata: {} } });
+        kernel.eventStore.append({ streamId: 'commitment:x-source', streamType: 'system', eventType: 'COMMITMENT_OPENED', projectId: 'p4', sourceId: 'commitment', occurredAt: NOW, payload: { commitmentId: 'commitment-0123456789abcdef0123', owner: 'user', content: '帮方老师带材料。', recipient: '方老师', dueAt: NOW + 86_400_000, confidence: 'explicit', sourceRefs: [{ eventId: xSourceId }], openedAt: NOW, version: 1 } });
+        const xSource = buildReadOnlyMemoryContext({ kernel, projectId: 'p4', agentId: 'seed', query: '列出方老师的待办', now: NOW });
+        expect(xSource.text).not.toContain('cmuuid');
+        expect(xSource.text).toContain(`source=mem:${xSourceId}`);
+        expect(xSource.provenance[0]?.eventId).toBe(xSourceId);
         recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id: 'recall-plain', text: `备忘 api_key:${uuid}`, tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
         const freeText = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '辨认结构化出处', now: NOW });
         expect(freeText.text).not.toContain(`api_key:${uuid}`);
