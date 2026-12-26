@@ -8,7 +8,7 @@
     "exportSymbols": "Named exports of the package public entry point src/public.ts as resolved by the TypeScript checker, including export * barrels and type-only exports."
   },
   "lines": {
-    "shell/src": 9935,
+    "shell/src": 9940,
     "shell/src/attach": 457,
     "shell/src/channels": 1690,
     "shell/src/embedding": 840,
@@ -65,7 +65,7 @@
     "src/recall": 939,
     "src/retrieval": 1086,
     "src/security": 321,
-    "src/sediment": 522,
+    "src/sediment": 534,
     "src/semantic": 684,
     "src/session": 2071,
     "src/snapshot": 835,

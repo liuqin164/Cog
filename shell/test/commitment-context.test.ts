@@ -146,6 +146,14 @@ describe('open commitments in the prompt', () => {
       expect(prompt).toContain('珍本清单');
       expect(prompt).not.toContain('陈思远');
       expect(prompt).not.toContain('样书');
+      await shell.submit('方老师让我把所有待办列出来');
+      prompt = lastPrompt(provider);
+      expect(prompt).toContain('<open-commitments>');
+      expect(prompt).toContain('共 2 条');
+      expect(prompt).toContain('方老师');
+      expect(prompt).toContain('珍本清单');
+      expect(prompt).toContain('陈思远');
+      expect(prompt).toContain('样书');
       await shell.submit('把所有待办列出来');
       prompt = lastPrompt(provider);
       expect(prompt).toContain('共 2 条');

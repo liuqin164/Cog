@@ -1,6 +1,7 @@
 import Database from 'bun:sqlite';
 import { randomUUID } from 'crypto';
 import { registerDerivation } from '../governance/DerivationLedger.js';
+import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
 
 export type SedimentLayer = 'global' | 'node' | 'topic';
 export type SedimentKind = 'conclusion' | 'decision' | 'residual';
@@ -290,34 +291,56 @@ export class SedimentStore {
       byKey.set(key, keys);
       archivedKeys.set(record.projectId, byKey);
     }
+    const sourceTexts = new Map<string, string>();
+    const sourceTextOf = (eventId: string): string => {
+      const cached = sourceTexts.get(eventId);
+      if (cached !== undefined) return cached;
+      let text = '';
+      try {
+        const row = this.db.prepare(`SELECT payload_json FROM memory_events WHERE event_id = ?`).get(eventId) as { payload_json?: string } | null;
+        if (row?.payload_json) {
+          const parsed: unknown = JSON.parse(row.payload_json);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) text = eventTextForMemory({ payload: parsed as Record<string, unknown> }).trim();
+        }
+      } catch {
+        text = '';
+      }
+      sourceTexts.set(eventId, text);
+      return text;
+    };
     const prune = this.db.prepare(`UPDATE sediments SET text=?, updated_at=? WHERE sediment_id=?`);
     const archive = this.db.prepare(`UPDATE sediments SET status='archived', tier='archive', updated_at=? WHERE sediment_id=?`);
     for (const parent of parents) {
       const byKey = parent.projectId ? archivedKeys.get(parent.projectId) : undefined;
       if (!byKey || byKey.size === 0) continue;
-      const parentAnchors = new Set(parent.anchors.map((anchor) => anchor.eventId));
-      const archivedMatch = (text: string): boolean => {
-        const keys = byKey.get(sedimentTextKey(text));
-        if (!keys) return false;
-        for (const eventId of parentAnchors) if (keys.has(eventId)) return true;
-        return false;
-      };
-      if (archivedMatch(parent.text)) {
-        archive.run(now, parent.sedimentId);
+      const parentAnchors = [...new Set(parent.anchors.map((anchor) => anchor.eventId))];
+      const wholeKeys = byKey.get(sedimentTextKey(parent.text));
+      if (wholeKeys) {
+        if (parentAnchors.length > 0 && parentAnchors.every((eventId) => wholeKeys.has(eventId))) archive.run(now, parent.sedimentId);
         continue;
       }
       const parts = parent.text.split(/([\s]+|[。！？；;!?，,\n])/u);
       const kept: Array<{ text: string; after: string }> = [];
       let dropped = false;
       for (let index = 0; index < parts.length; index += 2) {
-        const text = parts[index] ?? '';
-        if (!text.trim()) continue;
+        const text = (parts[index] ?? '').trim();
+        if (!text) continue;
         const after = parts[index + 1] ?? '';
-        if (archivedMatch(text)) {
-          dropped = true;
+        const keys = byKey.get(sedimentTextKey(text));
+        if (!keys || !parentAnchors.some((eventId) => keys.has(eventId))) {
+          kept.push({ text, after });
           continue;
         }
-        kept.push({ text: text.trim(), after });
+        const freshSupport = parentAnchors.some((eventId) => {
+          if (keys.has(eventId)) return false;
+          const source = sourceTextOf(eventId);
+          return source !== '' && (source.includes(text) || sedimentTextRelated(source, text));
+        });
+        if (freshSupport) {
+          kept.push({ text, after });
+          continue;
+        }
+        dropped = true;
       }
       if (!dropped) continue;
       if (kept.length === 0) {

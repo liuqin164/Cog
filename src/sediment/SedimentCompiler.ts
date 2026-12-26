@@ -58,17 +58,28 @@ interface DistilledEntry { kind: SedimentKind; text: string; quote: string; anch
 function mergeSedimentText(newText: string, oldText: string): string {
   if (!oldText) return newText;
   if (!newText) return oldText;
-  if (newText.includes(oldText)) return newText;
-  if (oldText.includes(newText)) return oldText;
   const sentencesOf = (text: string) => text.split(/(?<=[。！？；!?;\n])|\s+/u).map((part) => part.trim()).filter(Boolean);
+  const dedupe = (text: string) => {
+    const out: string[] = [];
+    for (const part of sentencesOf(text)) {
+      const index = out.findIndex((kept) => sedimentTextRelated(kept, part));
+      if (index < 0) out.push(part);
+      else if (part.length > out[index]!.length) out[index] = part;
+    }
+    return out.join(' ');
+  };
+  const left = dedupe(newText);
+  const right = dedupe(oldText);
+  if (left.includes(right)) return left;
+  if (right.includes(left)) return right;
   const out: string[] = [];
   const keep = (part: string) => {
     const index = out.findIndex((kept) => sedimentTextRelated(kept, part));
     if (index < 0) out.push(part);
     else if (part.length > out[index]!.length) out[index] = part;
   };
-  for (const part of sentencesOf(newText)) keep(part);
-  for (const part of sentencesOf(oldText)) keep(part);
+  for (const part of sentencesOf(left)) keep(part);
+  for (const part of sentencesOf(right)) keep(part);
   return out.join(' ');
 }
 
@@ -313,7 +324,6 @@ export class SedimentCompiler {
     };
     const correctionEvents = events.filter((e) => e.role === 'user' && isCorrection(textOf(e)));
     const correction = correctionEvents.length > 0;
-    const correctionOnlyBatch = correction && events.every((e) => e.role === 'user' && isCorrection(textOf(e)));
     const historyEvents = correction ? this.targetEvents(projectId, undefined, now) : events;
     const correctionSourceEvents = correction
       ? [...new Map([...historyEvents.filter((e) => e.role === 'user' && isCorrection(textOf(e))), ...correctionEvents].map((e) => [e.eventId, e])).values()]
@@ -396,6 +406,7 @@ export class SedimentCompiler {
       for (const event of sorted) {
         const text = textOf(event);
         if (!text) continue;
+        if (parts.some((part) => sedimentTextKey(part) === sedimentTextKey(text))) continue;
         const separator = parts.length > 0 ? 1 : 0;
         const room = cap - length - separator;
         if (room <= 0) break;
@@ -422,10 +433,11 @@ export class SedimentCompiler {
           return Boolean(event && event.role === 'user' && isCorrection(textOf(event)) && keepCorrectionEvent(event));
         }),
       })).sort((a, b) => Number(b.correction) - Number(a.correction) || b.at - a.at);
-      const distilledScopes = new Map<string, { layer: SedimentLayer; scopeKey: string; cap: number; kind: SedimentKind; text: string; anchors: SedimentAnchor[] }>();
+      const distilledScopes = new Map<string, { layer: SedimentLayer; scopeKey: string; cap: number; kind: SedimentKind; text: string; anchors: SedimentAnchor[]; hasHistory: boolean }>();
       const collect = (entry: DistilledEntry, anchorEvents: MemoryEvent[], layer: SedimentLayer, scopeKey: string, cap: number) => {
         const key = `${layer}\u0000${scopeKey}\u0000${entry.kind}`;
-        const scope = distilledScopes.get(key) ?? { layer, scopeKey, cap, kind: entry.kind, text: '', anchors: [] };
+        const scope = distilledScopes.get(key) ?? { layer, scopeKey, cap, kind: entry.kind, text: '', anchors: [], hasHistory: false };
+        if (anchorEvents.some((event) => event.role === 'user' && !isCorrection(textOf(event)))) scope.hasHistory = true;
         scope.text = mergeSedimentText(scope.text, entry.text);
         let quoted = false;
         for (const event of anchorEvents) {
@@ -453,7 +465,7 @@ export class SedimentCompiler {
       for (const scope of distilledScopes.values()) {
         const existing = this.sedimentStore.listByScope(scope.layer, scope.scopeKey, { includeDirty: true, kind: scope.kind, projectId })
           .filter((record) => record.status === 'active' || record.status === 'dirty');
-        if (correctionOnlyBatch && scope.layer === 'topic' && existing.length === 0) continue;
+        if (correction && scope.layer === 'topic' && existing.length === 0 && !scope.hasHistory) continue;
         const written = this.writeSediment({ ...scope, projectId, now, existing, mergeOld: !correction });
         created += written.created;
         superseded += written.superseded;
@@ -481,7 +493,7 @@ export class SedimentCompiler {
       for (const sc of scopes) {
         const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true, kind: sc.kind, projectId })
           .filter((record) => record.status === 'active' || record.status === 'dirty');
-        if (correctionOnlyBatch && sc.layer === 'topic' && existing.length === 0) continue;
+        if (correction && sc.layer === 'topic' && existing.length === 0 && !sc.sourceEvents.some((e) => e.role === 'user' && !isCorrection(textOf(e)))) continue;
         if (correction && sc.layer === 'topic' && !correctionTopics.has(sc.scopeKey) && existing.length > 0) continue;
         const kindEvents = sc.sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
         const correctionKindEvents = correction ? correctionEvents.filter((e) => classify(textOf(e)) === sc.kind && keepCorrectionEvent(e)) : [];

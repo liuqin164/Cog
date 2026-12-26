@@ -333,6 +333,18 @@ describe('ACP read-only memory injection (#602)', () => {
       expect(named.text).not.toContain('王医生');
       expect(named.text).not.toContain('报价单');
       expect(named.provenance).toHaveLength(1);
+      const speakerAll = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '方老师让我把所有待办列出来', now: NOW });
+      expect(speakerAll.text).toContain('方老师');
+      expect(speakerAll.text).toContain('王医生');
+      expect(speakerAll.text).not.toContain('陈思远');
+      expect(speakerAll.text).not.toContain('林晓梅');
+      expect(speakerAll.provenance).toHaveLength(2);
+      const scoped = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '列出方老师的待办', now: NOW });
+      expect(scoped.text).toContain('方老师');
+      expect(scoped.text).toContain('珍本清单');
+      expect(scoped.text).not.toContain('王医生');
+      expect(scoped.text).not.toContain('报价单');
+      expect(scoped.provenance).toHaveLength(1);
     } finally {
       kernel.close();
     }
