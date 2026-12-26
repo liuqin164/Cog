@@ -120,6 +120,8 @@ describe('ACP read-only memory injection (#602)', () => {
       kernel.commitments.compile({ projectId: 'p', now: NOW });
       const context = (query: string) => buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query, now: NOW });
       expect(context('我答应什么时候给李雷发合同？').text).toContain('recipient=李雷');
+      expect(context('李雷的待办有哪些？').text).toContain('recipient=李雷');
+      expect(context('李雷的生日是哪天？').text).not.toContain('李雷');
       expect(context('我答应什么时候给陈砚白发合同？').text).not.toContain('李雷');
       expect(context('给未知收件人王五发合同是什么时候？').text).not.toContain('李雷');
       expect(context('今天天气怎么样？').text).not.toContain('李雷');

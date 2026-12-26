@@ -72,6 +72,7 @@ function cleanMemoryText(value: unknown, limit = 700): string {
   return serializeUntrustedMemory(redacted, limit);
 }
 
+const COMMITMENT_CUE = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|何时|什么时候|几点|remind|promise|commitment|deadline|due)/iu;
 const LIST_ALL_COMMITMENTS = /(?:所有|全部|哪些|列出|清单|都有什么|有什么)[^。\n]{0,20}(?:承诺|待办|约定|答应|提醒|安排)|(?:承诺|待办|提醒|答应|安排)[^。\n]{0,12}(?:所有|全部|哪些|列出|清单|有什么)/iu;
 const NAMED_RECIPIENT_PATTERNS = [
   /给\s*([\u3400-\u9fffA-Za-z0-9_]{1,8}?)(?:发|送|寄|交|转|做|写|买|订|还|付|打)/u,
@@ -129,21 +130,26 @@ export function buildReadOnlyMemoryContext(input: {
   };
 
   const queryTokens = tokensOf(query);
+  const commitmentCue = COMMITMENT_CUE.test(query);
   const listAllCommitments = LIST_ALL_COMMITMENTS.test(query);
   const namedRecipient = namedRecipientInQuery(query);
   const openCommitments = input.kernel.commitments.list({ projectId: input.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
   const ranked = openCommitments.map((entry) => {
-    const contentText = `${typeof entry.content === 'string' ? entry.content : ''} ${typeof entry.recipient === 'string' ? entry.recipient : ''}`;
-    const entryTokens = tokensOf(contentText);
-    let score = 0;
-    for (const token of queryTokens) if (entryTokens.has(token)) score += 1;
+    const contentText = typeof entry.content === 'string' ? entry.content : '';
     const recipient = typeof entry.recipient === 'string' ? entry.recipient.trim() : '';
+    const contentTokens = tokensOf(contentText);
+    for (const token of tokensOf(recipient)) contentTokens.delete(token);
+    let score = 0;
+    for (const token of queryTokens) if (contentTokens.has(token)) score += 1;
     const recipientHit = recipient !== '' && query.includes(recipient);
-    if (recipientHit) score += 2;
     const mismatch = recipient !== '' && namedRecipient !== undefined && namedRecipient !== recipient;
     return { entry, score, recipientHit, mismatch };
-  }).filter((row) => !row.mismatch && (listAllCommitments || row.recipientHit || row.score >= 4))
-    .sort((left, right) => right.score - left.score || (left.entry.dueAt ?? Number.MAX_SAFE_INTEGER) - (right.entry.dueAt ?? Number.MAX_SAFE_INTEGER))
+  }).filter((row) => {
+    if (row.mismatch) return false;
+    if (listAllCommitments) return true;
+    if (row.recipientHit) return commitmentCue || row.score >= 2;
+    return row.score >= 4;
+  }).sort((left, right) => (right.score + (right.recipientHit ? 2 : 0)) - (left.score + (left.recipientHit ? 2 : 0)) || (left.entry.dueAt ?? Number.MAX_SAFE_INTEGER) - (right.entry.dueAt ?? Number.MAX_SAFE_INTEGER))
     .slice(0, Math.max(1, Math.min(4, plan.recallLimit)));
   const unsafe = unsafeEventIds(input.kernel, ranked.flatMap((row) => (Array.isArray(row.entry.sourceRefs) ? row.entry.sourceRefs.map((ref) => (typeof ref?.eventId === 'string' ? ref.eventId : '')) : [])));
   const openCommitmentSourceIds = new Set(openCommitments.flatMap((entry) => (Array.isArray(entry.sourceRefs) ? entry.sourceRefs.map((ref) => (typeof ref?.eventId === 'string' ? ref.eventId.trim() : '')) : [])).filter((id) => id !== ''));
