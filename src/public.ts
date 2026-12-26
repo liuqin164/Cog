@@ -382,7 +382,7 @@ export {
   type StripCogmemRecallBlocksResult,
   type UpdateSessionWorkingStateInput,
 } from './agent/index.js';
-export { serializeUntrustedLaneText } from './agent/UntrustedMemorySerializer.js';
+export { serializeUntrustedLaneText, serializeUntrustedMemory } from './agent/UntrustedMemorySerializer.js';
 export type {
   MemoryEvent,
   MemoryEventContext,

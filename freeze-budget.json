@@ -8,7 +8,7 @@
     "exportSymbols": "Named exports of the package public entry point src/public.ts as resolved by the TypeScript checker, including export * barrels and type-only exports."
   },
   "lines": {
-    "shell/src": 9841,
+    "shell/src": 9894,
     "shell/src/attach": 457,
     "shell/src/channels": 1690,
     "shell/src/embedding": 840,
@@ -87,7 +87,7 @@
   "commands": 28,
   "states": 6,
   "tables": 90,
-  "exportSymbols": 810,
+  "exportSymbols": 811,
   "apiOnly": [
     "src/agent/MemoryUsageReceipt.ts",
     "src/agent/SessionWorkingState.ts",

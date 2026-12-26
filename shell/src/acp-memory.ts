@@ -1,5 +1,6 @@
-import { KernelAgentMemoryBackend, redactSecretText, serializeUntrustedLaneText, sessionTokens, type MemoryKernel } from 'cogmem';
+import { KernelAgentMemoryBackend, redactSecretText, serializeUntrustedMemory, sessionTokens, type MemoryKernel } from 'cogmem';
 import { planContextBudget, resolveModelCapability } from './model/capability.ts';
+import { redactCredentialText } from './plugins/credential-vault.ts';
 
 export interface AcpMemoryProvenance {
   kind: 'recall' | 'commitment';
@@ -38,13 +39,15 @@ function findingTotal(metadata: object, key: string): number {
 
 function unsafeEventIds(kernel: MemoryKernel, ids: readonly string[]): Set<string> {
   const unsafe = new Set<string>();
-  const unique = [...new Set(ids.filter((id) => id.trim() !== ''))];
+  const unique = [...new Set(ids.map((id) => id.trim()).filter((id) => id !== ''))];
+  const found = new Set<string>();
   for (let offset = 0; offset < unique.length; offset += 200) {
     const chunk = unique.slice(offset, offset + 200);
     const rows = kernel.eventStore.getDatabase()
       .query(`SELECT event_id, payload_json FROM memory_events WHERE event_id IN (${chunk.map(() => '?').join(',')})`)
       .all(...chunk) as Array<{ event_id: string; payload_json: string }>;
     for (const row of rows) {
+      found.add(row.event_id);
       try {
         const parsed: unknown = JSON.parse(row.payload_json);
         const metadata = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? fieldOf(parsed, 'metadata') : undefined;
@@ -60,14 +63,31 @@ function unsafeEventIds(kernel: MemoryKernel, ids: readonly string[]): Set<strin
       }
     }
   }
+  for (const id of unique) if (!found.has(id)) unsafe.add(id);
   return unsafe;
 }
 
-function cleanMemoryText(text: string, limit = 700): string {
-  return redactSecretText(serializeUntrustedLaneText(text)).text.replace(/\s+/gu, ' ').trim().slice(0, limit);
+function cleanMemoryText(value: unknown, limit = 700): string {
+  const redacted = redactCredentialText(redactSecretText(String(value ?? '')).text).text;
+  return serializeUntrustedMemory(redacted, limit);
+}
+
+const LIST_ALL_COMMITMENTS = /(?:所有|全部|哪些|列出|清单|都有什么|有什么)[^。\n]{0,20}(?:承诺|待办|约定|答应|提醒|安排)|(?:承诺|待办|提醒|答应|安排)[^。\n]{0,12}(?:所有|全部|哪些|列出|清单|有什么)/iu;
+const NAMED_RECIPIENT_PATTERNS = [
+  /给\s*([\u3400-\u9fffA-Za-z0-9_]{1,8}?)(?:发|送|寄|交|转|做|写|买|订|还|付|打)/u,
+  /(?:发|送|寄|交|转)给\s*([\u3400-\u9fffA-Za-z0-9_]{1,8})/u,
+];
+
+function namedRecipientInQuery(query: string): string | undefined {
+  for (const pattern of NAMED_RECIPIENT_PATTERNS) {
+    const found = pattern.exec(query)?.[1]?.trim();
+    if (found) return found;
+  }
+  return undefined;
 }
 
 function formatDue(kernel: MemoryKernel, dueAt: number): string {
+  if (!Number.isFinite(dueAt) || Math.abs(dueAt) > 8_640_000_000_000_000) return 'invalid';
   try {
     const local = new Intl.DateTimeFormat('zh-CN', {
       timeZone: kernel.eventStore.getProjectTimeZone(),
@@ -108,31 +128,49 @@ export function buildReadOnlyMemoryContext(input: {
     return true;
   };
 
-  const commitmentCue = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|何时|什么时候|几点|remind|promise|commitment|deadline|due)/iu.test(query);
   const queryTokens = tokensOf(query);
+  const listAllCommitments = LIST_ALL_COMMITMENTS.test(query);
+  const namedRecipient = namedRecipientInQuery(query);
   const openCommitments = input.kernel.commitments.list({ projectId: input.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue'] });
   const ranked = openCommitments.map((entry) => {
-    const entryTokens = tokensOf(`${entry.content} ${entry.recipient ?? ''}`);
+    const contentText = `${typeof entry.content === 'string' ? entry.content : ''} ${typeof entry.recipient === 'string' ? entry.recipient : ''}`;
+    const entryTokens = tokensOf(contentText);
     let score = 0;
     for (const token of queryTokens) if (entryTokens.has(token)) score += 1;
-    const recipientHit = Boolean(entry.recipient && query.includes(entry.recipient));
+    const recipient = typeof entry.recipient === 'string' ? entry.recipient.trim() : '';
+    const recipientHit = recipient !== '' && query.includes(recipient);
     if (recipientHit) score += 2;
-    return { entry, score, recipientHit };
-  }).filter((row) => (commitmentCue ? row.score >= 1 || openCommitments.length <= 3 : row.score >= 2 || row.recipientHit))
+    const mismatch = recipient !== '' && namedRecipient !== undefined && namedRecipient !== recipient;
+    return { entry, score, recipientHit, mismatch };
+  }).filter((row) => !row.mismatch && (listAllCommitments || row.recipientHit || row.score >= 4))
     .sort((left, right) => right.score - left.score || (left.entry.dueAt ?? Number.MAX_SAFE_INTEGER) - (right.entry.dueAt ?? Number.MAX_SAFE_INTEGER))
     .slice(0, Math.max(1, Math.min(4, plan.recallLimit)));
-  const unsafe = unsafeEventIds(input.kernel, ranked.flatMap((row) => row.entry.sourceRefs.map((ref) => ref.eventId ?? '')));
+  const unsafe = unsafeEventIds(input.kernel, ranked.flatMap((row) => (Array.isArray(row.entry.sourceRefs) ? row.entry.sourceRefs.map((ref) => (typeof ref?.eventId === 'string' ? ref.eventId : '')) : [])));
+  const openCommitmentSourceIds = new Set(openCommitments.flatMap((entry) => (Array.isArray(entry.sourceRefs) ? entry.sourceRefs.map((ref) => (typeof ref?.eventId === 'string' ? ref.eventId.trim() : '')) : [])).filter((id) => id !== ''));
   for (const { entry } of ranked) {
-    const sourceIds = entry.sourceRefs.map((ref) => ref.eventId).filter((id): id is string => typeof id === 'string' && id !== '');
+    if (!Array.isArray(entry.sourceRefs) || entry.sourceRefs.length === 0) continue;
+    const rawSourceIds = entry.sourceRefs.map((ref) => (typeof ref?.eventId === 'string' ? ref.eventId.trim() : ''));
+    if (rawSourceIds.some((id) => id === '')) continue;
+    const sourceIds = [...new Set(rawSourceIds)];
     if (sourceIds.some((id) => unsafe.has(id))) continue;
+    const due = entry.dueAt === undefined ? 'none' : formatDue(input.kernel, entry.dueAt);
+    if (due === 'invalid') continue;
     const content = cleanMemoryText(entry.content);
     if (!content || seenTexts.has(content)) continue;
-    const source = sourceIds[0] ?? entry.commitmentId;
-    const line = `- [commitment source=mem:${source} id=${entry.commitmentId}] content=${content}; recipient=${entry.recipient ?? 'none'}; due=${entry.dueAt === undefined ? 'none' : formatDue(input.kernel, entry.dueAt)}; dueCondition=${entry.dueCondition ?? 'none'}; owner=${entry.owner}; status=${entry.status}`;
+    const source = sourceIds[0]!;
+    const sourceLabel = cleanMemoryText(source, 160);
+    const commitmentId = cleanMemoryText(entry.commitmentId, 160);
+    if (!sourceLabel || !commitmentId) continue;
+    const recipient = cleanMemoryText(entry.recipient ?? '', 160);
+    const dueCondition = cleanMemoryText(entry.dueCondition ?? '', 300);
+    const owner = cleanMemoryText(entry.owner ?? '', 80);
+    const status = cleanMemoryText(entry.status ?? '', 40);
+    const line = `- [commitment source=mem:${sourceLabel} id=${commitmentId}] content=${content}; recipient=${recipient || 'none'}; due=${due}; dueCondition=${dueCondition || 'none'}; owner=${owner || 'unknown'}; status=${status || 'unknown'}`;
     if (!appendLine(line)) break;
     seenTexts.add(content);
     for (const id of sourceIds) seenEvents.add(id);
-    provenance.push({ kind: 'commitment', id: entry.commitmentId, eventId: sourceIds[0], why: entry.dueAt === undefined ? entry.status : `due=${new Date(entry.dueAt).toISOString()}` });
+    const why = cleanMemoryText(entry.dueAt === undefined ? entry.status : `due=${new Date(entry.dueAt).toISOString()}`, 120);
+    provenance.push({ kind: 'commitment', id: commitmentId, eventId: sourceLabel, why });
   }
 
   if (query !== '') {
@@ -146,20 +184,35 @@ export function buildReadOnlyMemoryContext(input: {
       now,
       readOnly: true,
     });
-    const recallRefs = result.items.flatMap((item) => [item.sourceAnchor?.eventId ?? '', ...(item.evidenceEventIds ?? [])]);
-    const recallUnsafe = unsafeEventIds(input.kernel, recallRefs.filter((id) => !unsafe.has(id)));
+    const recallRefs = result.items.flatMap((item) => [
+      typeof item.sourceAnchor?.eventId === 'string' ? item.sourceAnchor.eventId : '',
+      ...(item.evidenceEventIds ?? []).map((id) => (typeof id === 'string' ? id : '')),
+    ]);
+    const recallUnsafe = unsafeEventIds(input.kernel, recallRefs);
     for (const item of result.items) {
-      const refs = [item.sourceAnchor?.eventId ?? '', ...(item.evidenceEventIds ?? [])].filter((id) => id !== '');
+      const refs = [
+        typeof item.sourceAnchor?.eventId === 'string' ? item.sourceAnchor.eventId.trim() : '',
+        ...(item.evidenceEventIds ?? []).map((id) => (typeof id === 'string' ? id.trim() : '')),
+      ].filter((id) => id !== '');
+      if (refs.length === 0) continue;
       if (refs.some((id) => unsafe.has(id) || recallUnsafe.has(id))) continue;
-      const source = item.sourceAnchor?.eventId ?? refs[0] ?? item.id;
+      if (refs.some((id) => openCommitmentSourceIds.has(id))) continue;
+      const source = typeof item.sourceAnchor?.eventId === 'string' && item.sourceAnchor.eventId.trim() !== '' ? item.sourceAnchor.eventId.trim() : refs[0]!;
       if (seenEvents.has(source)) continue;
       const text = cleanMemoryText(item.text);
-      if (!text || seenTexts.has(text)) continue;
-      const line = `- [recall source=mem:${source} why=${item.whyMatched ?? 'recall'}] ${text}`;
+      const sourceLabel = cleanMemoryText(source, 160);
+      const why = cleanMemoryText(item.whyMatched ?? 'recall', 160) || 'recall';
+      const itemId = cleanMemoryText(item.id ?? 'recall', 160) || 'recall';
+      if (!text || !sourceLabel || seenTexts.has(text)) continue;
+      if (namedRecipient !== undefined) {
+        const itemRecipient = namedRecipientInQuery(text);
+        if (itemRecipient !== undefined && itemRecipient !== namedRecipient) continue;
+      }
+      const line = `- [recall source=mem:${sourceLabel} why=${why}] ${text}`;
       if (!appendLine(line)) break;
       seenTexts.add(text);
       if (item.sourceAnchor?.eventId) seenEvents.add(item.sourceAnchor.eventId);
-      provenance.push({ kind: 'recall', id: item.id, eventId: item.sourceAnchor?.eventId ?? refs[0], why: item.whyMatched });
+      provenance.push({ kind: 'recall', id: itemId, eventId: sourceLabel, why });
     }
   }
 
