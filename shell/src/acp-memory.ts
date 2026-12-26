@@ -72,10 +72,12 @@ function cleanMemoryText(value: unknown, limit = 700): string {
   return serializeUntrustedMemory(redacted, limit);
 }
 
+const STRUCTURED_ID_PATTERN = /^(?:evt-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|evt-(?:episode|turn)-[0-9a-f]{64}|commitment-[0-9a-f]{20}|commitment:commitment-[0-9a-f]{20}|profile:profile-[0-9a-f]{20})$/iu;
+
 function structuredId(value: unknown, limit = 160): string {
   const raw = String(value ?? '').trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/u.test(raw)) return '';
-  return /[A-Za-z]/u.test(raw) ? serializeUntrustedMemory(raw, limit) : cleanMemoryText(raw, limit);
+  return STRUCTURED_ID_PATTERN.test(raw) ? serializeUntrustedMemory(raw, limit) : cleanMemoryText(raw, limit);
 }
 
 const COMMITMENT_CUE = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|remind|promise|commitment|deadline|due)/iu;

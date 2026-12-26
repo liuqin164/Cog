@@ -536,6 +536,33 @@ describe('ACP read-only memory injection (#602)', () => {
       expect(malicious.text).not.toContain(maliciousId);
       expect(malicious.text).not.toContain('<script>');
       expect(malicious.provenance.some((entry) => entry.eventId === maliciousId)).toBe(false);
+      const mixedEventId = 'evt-4111-1111-1111-1111';
+      kernel.eventStore.append({
+        eventId: mixedEventId,
+        streamId: 's-mixed',
+        streamType: 'thread',
+        eventType: 'RAW_EVENT_RECORDED',
+        rawEventType: 'message',
+        projectId: 'p2',
+        role: 'user',
+        occurredAt: NOW,
+        payload: { text: '我答应方老师，下周四前把珍本清单发过去。', metadata: {} },
+      });
+      kernel.eventStore.append({
+        streamId: 'commitment:mixed',
+        streamType: 'system',
+        eventType: 'COMMITMENT_OPENED',
+        projectId: 'p2',
+        sourceId: 'commitment',
+        occurredAt: NOW,
+        payload: { commitmentId: 'commitment-0123456789abcdef0123', owner: 'user', content: '帮方老师带材料。', recipient: '方老师', dueAt: NOW + 86_400_000, confidence: 'explicit', sourceRefs: [{ eventId: mixedEventId }], openedAt: NOW, version: 1 },
+      });
+      const mixed = buildReadOnlyMemoryContext({ kernel, projectId: 'p2', agentId: 'seed', query: '列出方老师的待办', now: NOW });
+      expect(mixed.text).not.toContain(mixedEventId);
+      expect(mixed.text).not.toContain('4111-1111-1111-1111');
+      expect(mixed.text).toMatch(/\[REDACTED[^\]]*\]/u);
+      expect(mixed.provenance[0]).toMatchObject({ kind: 'commitment', id: 'commitment-0123456789abcdef0123' });
+      expect(mixed.provenance[0]?.eventId).not.toBe(mixedEventId);
     } finally {
       kernel.close();
     }
