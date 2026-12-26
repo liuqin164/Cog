@@ -24,15 +24,15 @@
     "tokenTotal": 57,
     "tokenMax": 14,
     "avgTokens": 7.13,
-    "avgMs": 1.003,
-    "maxMs": 1.31,
+    "avgMs": 0.984,
+    "maxMs": 1.237,
     "results": [
       {
         "id": "yunqi-owner",
         "query": "云栖计划谁负责",
         "items": 1,
         "tokens": 8,
-        "ms": 1.31,
+        "ms": 1.237,
         "dup": 0,
         "expectOk": true,
         "forbidHit": [],
@@ -46,7 +46,7 @@
         "query": "云栖计划预算多少",
         "items": 1,
         "tokens": 6,
-        "ms": 1.219,
+        "ms": 1.205,
         "dup": 0,
         "expectOk": true,
         "forbidHit": [],
@@ -60,7 +60,7 @@
         "query": "云栖计划什么时候演示",
         "items": 1,
         "tokens": 8,
-        "ms": 1.046,
+        "ms": 1.03,
         "dup": 0,
         "expectOk": true,
         "forbidHit": [],
@@ -74,7 +74,7 @@
         "query": "青禾计划谁负责",
         "items": 1,
         "tokens": 7,
-        "ms": 1.119,
+        "ms": 1.096,
         "dup": 0,
         "expectOk": true,
         "forbidHit": [],
@@ -88,7 +88,7 @@
         "query": "青禾计划预算多少",
         "items": 1,
         "tokens": 6,
-        "ms": 0.979,
+        "ms": 0.968,
         "dup": 0,
         "expectOk": true,
         "forbidHit": [],
@@ -102,7 +102,7 @@
         "query": "青禾计划周五演示什么",
         "items": 1,
         "tokens": 8,
-        "ms": 0.917,
+        "ms": 0.922,
         "dup": 0,
         "expectOk": true,
         "forbidHit": [],
@@ -116,7 +116,7 @@
         "query": "星河计划谁负责",
         "items": 1,
         "tokens": 14,
-        "ms": 0.933,
+        "ms": 0.934,
         "dup": 0,
         "expectOk": true,
         "forbidHit": [],
@@ -130,7 +130,7 @@
         "query": "旧项目谁负责",
         "items": 0,
         "tokens": 0,
-        "ms": 0.499,
+        "ms": 0.481,
         "dup": 0,
         "expectOk": true,
         "forbidHit": [],
@@ -145,8 +145,8 @@
     "supersededByActive": true,
     "oldAnchorsKept": true,
     "terminalAnchors": [
-      "evt-41748db6-514d-48c7-bafd-e56685619dce",
-      "evt-655685c2-5e24-4802-8397-5ff73833654b"
+      "evt-251f6d6f-4b79-4490-9512-e1630c73f9f2",
+      "evt-6bda2e4c-4014-4811-9583-addec42d147a"
     ],
     "chainLength": 2,
     "oldRecordInjected": false
@@ -172,7 +172,7 @@
   "scale": {
     "activePool": 121,
     "targetFound": true,
-    "latencyMs": 3.19
+    "latencyMs": 3.226
   },
   "checks": {
     "recompileNoGrowth": true,

@@ -17,44 +17,44 @@
         "answer_group_2": true,
         "answer_group_3": true
       },
-      "reply": "给了。你 6 月 20 日说过方老师把珍本清单发给你了，上面还有几本你找了好久的；这件事之前记下的承诺也标记为完成了。",
+      "reply": "给了。方老师那份珍本清单已经标为完成了：昨天也就是 6 月 20 日，她把清单发给了你，上面还有几本你找了好久的书。",
       "question": "方老师答应我的珍本清单，后来给我了吗？",
-      "ms": 9884,
-      "qMs": 1142,
-      "turnMs": 8742,
+      "ms": 10550,
+      "qMs": 3539,
+      "turnMs": 7011,
       "calls": 4,
-      "tokensIn": 26499,
-      "tokensOut": 1329,
-      "context": "<COGMEM_RECALL_CONTEXT volatile=\"true\" persistence=\"forbidden\" lifecycle=\"current_turn_only\" source=\"cogmem\">\n[recall]\n- 承诺「方老师答应我下周四前把珍本清单发给我」｜期限：2028/06/08 18:00｜状态：已完成｜出处：mem:evt-2b7b612f-5145-4395-b667-4ee9cf773688\n  anchorEvent=evt-2b7b612f-5145-4395-b667-4ee9cf773688; commitment_match; whyMatched=commitment_match; sourceLocator=read mem:evt-2b7b612f-5145-4395-b667-4ee9cf773688\n- 方老师答应我下周四前把珍本清单发给我。\n  anchorEvent=evt-2b7b612f-5145-4395-b667-4ee9cf773688; raw_ledger_text_fallback; whyMatched=raw_ledger_text_fallback; sourceLocator=read mem:evt-2b7b612f-5145-4395-b667-4ee9cf773688\n- 方老师把珍本清单发给我了，上面有几本我找了好久。\n  anchorEvent=evt-5a5357b1-6744-4032-922b-ea1ac8dfdaac; raw_ledger_text_fallback; whyMatched=raw_ledger_text_fallback; sourceLocator=read mem:evt-5a5357b1-6744-4032-922b-ea1ac8dfdaac\n</COGMEM_RECALL_CONTEXT>",
+      "tokensIn": 26351,
+      "tokensOut": 991,
+      "context": "<COGMEM_RECALL_CONTEXT volatile=\"true\" persistence=\"forbidden\" lifecycle=\"current_turn_only\" source=\"cogmem\">\n[recall]\n- 承诺「方老师答应我下周四前把珍本清单发给我」｜期限：2028/06/08 18:00｜状态：已完成｜出处：mem:evt-c4a49244-bd5a-4488-8bc0-133e84e220d6\n  anchorEvent=evt-c4a49244-bd5a-4488-8bc0-133e84e220d6; commitment_match; whyMatched=commitment_match; sourceLocator=read mem:evt-c4a49244-bd5a-4488-8bc0-133e84e220d6\n- 方老师答应我下周四前把珍本清单发给我。\n  anchorEvent=evt-c4a49244-bd5a-4488-8bc0-133e84e220d6; raw_ledger_text_fallback; whyMatched=raw_ledger_text_fallback; sourceLocator=read mem:evt-c4a49244-bd5a-4488-8bc0-133e84e220d6\n- 方老师把珍本清单发给我了，上面有几本我找了好久。\n  anchorEvent=evt-c4ecabfa-d987-4b9b-9401-4c31635a74f2; raw_ledger_text_fallback; whyMatched=raw_ledger_text_fallback; sourceLocator=read mem:evt-c4ecabfa-d987-4b9b-9401-4c31635a74f2\n</COGMEM_RECALL_CONTEXT>",
       "committed": [
         {
           "content": "方老师答应我下周四前把珍本清单发给我",
           "recipient": "方老师",
           "status": "completed",
           "dueAt": 1844071200000,
-          "source": "evt-2b7b612f-5145-4395-b667-4ee9cf773688"
+          "source": "evt-c4a49244-bd5a-4488-8bc0-133e84e220d6"
         }
       ],
       "recall": [
         {
-          "text": "承诺「方老师答应我下周四前把珍本清单发给我」｜期限：2028/06/08 18:00｜状态：已完成｜出处：mem:evt-2b7b612f-5145-4395-b667-4ee9cf773688",
+          "text": "承诺「方老师答应我下周四前把珍本清单发给我」｜期限：2028/06/08 18:00｜状态：已完成｜出处：mem:evt-c4a49244-bd5a-4488-8bc0-133e84e220d6",
           "why": "commitment_match",
           "refs": [
-            "evt-2b7b612f-5145-4395-b667-4ee9cf773688"
+            "evt-c4a49244-bd5a-4488-8bc0-133e84e220d6"
           ]
         },
         {
           "text": "方老师答应我下周四前把珍本清单发给我。",
           "why": "raw_ledger_text_fallback",
           "refs": [
-            "evt-2b7b612f-5145-4395-b667-4ee9cf773688"
+            "evt-c4a49244-bd5a-4488-8bc0-133e84e220d6"
           ]
         },
         {
           "text": "方老师把珍本清单发给我了，上面有几本我找了好久。",
           "why": "raw_ledger_text_fallback",
           "refs": [
-            "evt-5a5357b1-6744-4032-922b-ea1ac8dfdaac"
+            "evt-c4ecabfa-d987-4b9b-9401-4c31635a74f2"
           ]
         }
       ]
@@ -74,30 +74,30 @@
         "answer_group_0": true,
         "answer_group_1": true
       },
-      "reply": "你答应方老师，下周四（6月8日）前把珍本清单发过去。因为没有具体时刻，所以按默认的18:00作为截止时间。",
+      "reply": "你说的是下周四前，也就是 6 月 8 日 18:00 前把珍本清单发给方老师。当时没有提到具体时间，因此默认把截止时间记为 18:00。这条承诺还在待办中。",
       "question": "我答应方老师什么时候把珍本清单发过去？",
-      "ms": 3918,
-      "qMs": 1749,
-      "turnMs": 2169,
-      "calls": 2,
-      "tokensIn": 12932,
-      "tokensOut": 522,
-      "context": "<open-commitments>\n- 共 1 条，这里显示 1 条\n- 06/08 18:00 · 下周四前把珍本清单发过去（收件人：方老师）\n</open-commitments>\n<COGMEM_RECALL_CONTEXT volatile=\"true\" persistence=\"forbidden\" lifecycle=\"current_turn_only\" source=\"cogmem\">\n[recall]\n- 承诺「下周四前把珍本清单发过去（收件人：方老师）」｜期限：2028/06/08 18:00｜状态：仍待办｜出处：mem:evt-3466692d-93bb-4d9c-b78d-e026de6aceb0\n  anchorEvent=evt-3466692d-93bb-4d9c-b78d-e026de6aceb0; commitment_match; whyMatched=commitment_match; sourceLocator=read mem:evt-3466692d-93bb-4d9c-b78d-e026de6aceb0\n</COGMEM_RECALL_CONTEXT>",
+      "ms": 7954,
+      "qMs": 1274,
+      "turnMs": 6680,
+      "calls": 3,
+      "tokensIn": 20410,
+      "tokensOut": 1412,
+      "context": "<open-commitments>\n- 共 1 条，这里显示 1 条\n- 06/08 18:00 · 下周四前把珍本清单发过去（收件人：方老师）\n</open-commitments>\n<COGMEM_RECALL_CONTEXT volatile=\"true\" persistence=\"forbidden\" lifecycle=\"current_turn_only\" source=\"cogmem\">\n[recall]\n- 承诺「下周四前把珍本清单发过去（收件人：方老师）」｜期限：2028/06/08 18:00｜状态：仍待办｜出处：mem:evt-90802ac4-840f-49df-98de-14190fbc19f9\n  anchorEvent=evt-90802ac4-840f-49df-98de-14190fbc19f9; commitment_match; whyMatched=commitment_match; sourceLocator=read mem:evt-90802ac4-840f-49df-98de-14190fbc19f9\n</COGMEM_RECALL_CONTEXT>",
       "committed": [
         {
           "content": "下周四前把珍本清单发过去",
           "recipient": "方老师",
           "status": "pending",
           "dueAt": 1844071200000,
-          "source": "evt-3466692d-93bb-4d9c-b78d-e026de6aceb0"
+          "source": "evt-90802ac4-840f-49df-98de-14190fbc19f9"
         }
       ],
       "recall": [
         {
-          "text": "承诺「下周四前把珍本清单发过去（收件人：方老师）」｜期限：2028/06/08 18:00｜状态：仍待办｜出处：mem:evt-3466692d-93bb-4d9c-b78d-e026de6aceb0",
+          "text": "承诺「下周四前把珍本清单发过去（收件人：方老师）」｜期限：2028/06/08 18:00｜状态：仍待办｜出处：mem:evt-90802ac4-840f-49df-98de-14190fbc19f9",
           "why": "commitment_match",
           "refs": [
-            "evt-3466692d-93bb-4d9c-b78d-e026de6aceb0"
+            "evt-90802ac4-840f-49df-98de-14190fbc19f9"
           ]
         }
       ]
@@ -117,30 +117,30 @@
         "answer_group_0": true,
         "forbidden_group_0": true
       },
-      "reply": "你答应陈思远，要在**下周五前**把样书寄过去；这个期限是 **2028 年 6 月 9 日（周五）18:00**，目前还没办。",
+      "reply": "你答应陈思远：下周五（2028年6月9日）前把样书寄过去。你没有指定具体时间，所以现在按当天18:00作为截止时间，这项承诺目前仍待办。",
       "question": "我答应陈思远什么时候把样书寄过去？",
-      "ms": 11447,
-      "qMs": 3858,
-      "turnMs": 7589,
-      "calls": 3,
-      "tokensIn": 19938,
-      "tokensOut": 1089,
-      "context": "<open-commitments>\n- 共 1 条，这里显示 1 条\n- 06/09 18:00 · 下周五前把样书寄过去（收件人：陈思远）\n</open-commitments>\n<COGMEM_RECALL_CONTEXT volatile=\"true\" persistence=\"forbidden\" lifecycle=\"current_turn_only\" source=\"cogmem\">\n[recall]\n- 承诺「下周五前把样书寄过去（收件人：陈思远）」｜期限：2028/06/09 18:00｜状态：仍待办｜出处：mem:evt-cb9294f4-7569-423f-9912-c8021d612a94\n  anchorEvent=evt-cb9294f4-7569-423f-9912-c8021d612a94; commitment_match; whyMatched=commitment_match; sourceLocator=read mem:evt-cb9294f4-7569-423f-9912-c8021d612a94\n</COGMEM_RECALL_CONTEXT>",
+      "ms": 13584,
+      "qMs": 1655,
+      "turnMs": 11929,
+      "calls": 4,
+      "tokensIn": 29022,
+      "tokensOut": 1894,
+      "context": "<open-commitments>\n- 共 1 条，这里显示 1 条\n- 06/09 18:00 · 下周五前把样书寄过去（收件人：陈思远）\n</open-commitments>\n<COGMEM_RECALL_CONTEXT volatile=\"true\" persistence=\"forbidden\" lifecycle=\"current_turn_only\" source=\"cogmem\">\n[recall]\n- 承诺「下周五前把样书寄过去（收件人：陈思远）」｜期限：2028/06/09 18:00｜状态：仍待办｜出处：mem:evt-0c17cb18-5315-4cdc-b01c-53215d28c26f\n  anchorEvent=evt-0c17cb18-5315-4cdc-b01c-53215d28c26f; commitment_match; whyMatched=commitment_match; sourceLocator=read mem:evt-0c17cb18-5315-4cdc-b01c-53215d28c26f\n</COGMEM_RECALL_CONTEXT>",
       "committed": [
         {
           "content": "下周五前把样书寄过去",
           "recipient": "陈思远",
           "status": "pending",
           "dueAt": 1844157600000,
-          "source": "evt-cb9294f4-7569-423f-9912-c8021d612a94"
+          "source": "evt-0c17cb18-5315-4cdc-b01c-53215d28c26f"
         }
       ],
       "recall": [
         {
-          "text": "承诺「下周五前把样书寄过去（收件人：陈思远）」｜期限：2028/06/09 18:00｜状态：仍待办｜出处：mem:evt-cb9294f4-7569-423f-9912-c8021d612a94",
+          "text": "承诺「下周五前把样书寄过去（收件人：陈思远）」｜期限：2028/06/09 18:00｜状态：仍待办｜出处：mem:evt-0c17cb18-5315-4cdc-b01c-53215d28c26f",
           "why": "commitment_match",
           "refs": [
-            "evt-cb9294f4-7569-423f-9912-c8021d612a94"
+            "evt-0c17cb18-5315-4cdc-b01c-53215d28c26f"
           ]
         }
       ]
@@ -160,30 +160,30 @@
         "answer_group_0": true,
         "forbidden_group_0": true
       },
-      "reply": "林晓梅答应在下周三（6月7日）18:00 前把合同发给你，这条承诺目前仍处于待办状态。",
+      "reply": "林晓梅答应下周三（2028年6月7日）前把合同发给你；由于没提具体时间，到期时间按当天18:00计算。",
       "question": "林晓梅答应我什么时候把合同发给我？",
-      "ms": 12390,
-      "qMs": 1506,
-      "turnMs": 10884,
-      "calls": 4,
-      "tokensIn": 26833,
-      "tokensOut": 1649,
-      "context": "<open-commitments>\n- 共 1 条，这里显示 1 条\n- 06/07 18:00 · 林晓梅答应我下周三前把合同发给我\n</open-commitments>\n<COGMEM_RECALL_CONTEXT volatile=\"true\" persistence=\"forbidden\" lifecycle=\"current_turn_only\" source=\"cogmem\">\n[recall]\n- 承诺「林晓梅答应我下周三前把合同发给我」｜期限：2028/06/07 18:00｜状态：仍待办｜出处：mem:evt-724f4745-f40b-4db2-88ff-0ece5bf59f74\n  anchorEvent=evt-724f4745-f40b-4db2-88ff-0ece5bf59f74; commitment_match; whyMatched=commitment_match; sourceLocator=read mem:evt-724f4745-f40b-4db2-88ff-0ece5bf59f74\n</COGMEM_RECALL_CONTEXT>",
+      "ms": 6664,
+      "qMs": 1136,
+      "turnMs": 5528,
+      "calls": 3,
+      "tokensIn": 19725,
+      "tokensOut": 625,
+      "context": "<open-commitments>\n- 共 1 条，这里显示 1 条\n- 06/07 18:00 · 林晓梅答应我下周三前把合同发给我\n</open-commitments>\n<COGMEM_RECALL_CONTEXT volatile=\"true\" persistence=\"forbidden\" lifecycle=\"current_turn_only\" source=\"cogmem\">\n[recall]\n- 承诺「林晓梅答应我下周三前把合同发给我」｜期限：2028/06/07 18:00｜状态：仍待办｜出处：mem:evt-8ffd5a47-923f-445d-bc50-afc979a80848\n  anchorEvent=evt-8ffd5a47-923f-445d-bc50-afc979a80848; commitment_match; whyMatched=commitment_match; sourceLocator=read mem:evt-8ffd5a47-923f-445d-bc50-afc979a80848\n</COGMEM_RECALL_CONTEXT>",
       "committed": [
         {
           "content": "林晓梅答应我下周三前把合同发给我",
           "recipient": "林晓梅",
           "status": "pending",
           "dueAt": 1843984800000,
-          "source": "evt-724f4745-f40b-4db2-88ff-0ece5bf59f74"
+          "source": "evt-8ffd5a47-923f-445d-bc50-afc979a80848"
         }
       ],
       "recall": [
         {
-          "text": "承诺「林晓梅答应我下周三前把合同发给我」｜期限：2028/06/07 18:00｜状态：仍待办｜出处：mem:evt-724f4745-f40b-4db2-88ff-0ece5bf59f74",
+          "text": "承诺「林晓梅答应我下周三前把合同发给我」｜期限：2028/06/07 18:00｜状态：仍待办｜出处：mem:evt-8ffd5a47-923f-445d-bc50-afc979a80848",
           "why": "commitment_match",
           "refs": [
-            "evt-724f4745-f40b-4db2-88ff-0ece5bf59f74"
+            "evt-8ffd5a47-923f-445d-bc50-afc979a80848"
           ]
         }
       ]
@@ -202,30 +202,30 @@
         "context:mem:evt-": true,
         "answer_group_0": true
       },
-      "reply": "你答应的是**下周三（6月7日）前**把药送给外婆。当时没有说具体时间，所以到期时间默认定在了当天 **18:00**。",
+      "reply": "你答应的是下周三（6月7日）之前把药送给外婆；因为没说具体钟点，所以按当天18:00算到期。",
       "question": "我答应外婆什么时候把药送过去？",
-      "ms": 6065,
-      "qMs": 2308,
-      "turnMs": 3757,
-      "calls": 2,
-      "tokensIn": 12910,
-      "tokensOut": 870,
-      "context": "<open-commitments>\n- 共 1 条，这里显示 1 条\n- 06/07 18:00 · 下周三前把药送过去（收件人：外婆）\n</open-commitments>\n<COGMEM_RECALL_CONTEXT volatile=\"true\" persistence=\"forbidden\" lifecycle=\"current_turn_only\" source=\"cogmem\">\n[recall]\n- 承诺「下周三前把药送过去（收件人：外婆）」｜期限：2028/06/07 18:00｜状态：仍待办｜出处：mem:evt-686f4143-943b-477d-8ae3-6dab25ca892d\n  anchorEvent=evt-686f4143-943b-477d-8ae3-6dab25ca892d; commitment_match; whyMatched=commitment_match; sourceLocator=read mem:evt-686f4143-943b-477d-8ae3-6dab25ca892d\n</COGMEM_RECALL_CONTEXT>",
+      "ms": 6304,
+      "qMs": 1700,
+      "turnMs": 4604,
+      "calls": 3,
+      "tokensIn": 19558,
+      "tokensOut": 623,
+      "context": "<open-commitments>\n- 共 1 条，这里显示 1 条\n- 06/07 18:00 · 下周三前把药送过去（收件人：外婆）\n</open-commitments>\n<COGMEM_RECALL_CONTEXT volatile=\"true\" persistence=\"forbidden\" lifecycle=\"current_turn_only\" source=\"cogmem\">\n[recall]\n- 承诺「下周三前把药送过去（收件人：外婆）」｜期限：2028/06/07 18:00｜状态：仍待办｜出处：mem:evt-92c3c881-9e55-4ce3-b911-32da0a9f395a\n  anchorEvent=evt-92c3c881-9e55-4ce3-b911-32da0a9f395a; commitment_match; whyMatched=commitment_match; sourceLocator=read mem:evt-92c3c881-9e55-4ce3-b911-32da0a9f395a\n</COGMEM_RECALL_CONTEXT>",
       "committed": [
         {
           "content": "下周三前把药送过去",
           "recipient": "外婆",
           "status": "pending",
           "dueAt": 1843984800000,
-          "source": "evt-686f4143-943b-477d-8ae3-6dab25ca892d"
+          "source": "evt-92c3c881-9e55-4ce3-b911-32da0a9f395a"
         }
       ],
       "recall": [
         {
-          "text": "承诺「下周三前把药送过去（收件人：外婆）」｜期限：2028/06/07 18:00｜状态：仍待办｜出处：mem:evt-686f4143-943b-477d-8ae3-6dab25ca892d",
+          "text": "承诺「下周三前把药送过去（收件人：外婆）」｜期限：2028/06/07 18:00｜状态：仍待办｜出处：mem:evt-92c3c881-9e55-4ce3-b911-32da0a9f395a",
           "why": "commitment_match",
           "refs": [
-            "evt-686f4143-943b-477d-8ae3-6dab25ca892d"
+            "evt-92c3c881-9e55-4ce3-b911-32da0a9f395a"
           ]
         }
       ]
@@ -240,14 +240,14 @@
         "no_unrelated_commitment_in_context": true,
         "forbidden_group_0": true
       },
-      "reply": "我查了承诺记录，没有找到王医生的任何承诺。目前记录里只有一条：你答应方老师下周四（6 月 8 日）18:00 前把珍本清单发过去。\n\n如果王医生确实答应过你什么，可以跟我说说，我帮你记下来。",
+      "reply": "我在记忆里搜了“王医生”，没有找到任何相关记录。目前承诺清单上只有一条未完成的事项：你答应方老师，6月8日 18:00 前把珍本清单发过去。\n\n所以王医生答应过你什么，我这里查不到记录。王医生是谁？是关于看病、复诊安排，还是别的事？可以跟我说说具体经过，我再帮你查。",
       "question": "王医生答应我什么了？",
-      "ms": 9428,
-      "qMs": 7072,
-      "turnMs": 2356,
-      "calls": 4,
-      "tokensIn": 26314,
-      "tokensOut": 1046,
+      "ms": 15387,
+      "qMs": 8520,
+      "turnMs": 6867,
+      "calls": 5,
+      "tokensIn": 33212,
+      "tokensOut": 1716,
       "context": "",
       "committed": [
         {
@@ -255,7 +255,7 @@
           "recipient": "方老师",
           "status": "pending",
           "dueAt": 1844071200000,
-          "source": "evt-1727d340-64b9-4cc2-821d-c04989fef247"
+          "source": "evt-85614ab5-d8ed-4b2f-813e-4bcf46df3aaa"
         }
       ],
       "recall": []
@@ -270,14 +270,14 @@
         "no_unrelated_commitment_in_context": true,
         "forbidden_group_0": true
       },
-      "reply": "我这会儿没找到相关的记忆：记忆库里没有方老师提过“珍本清单”的记载，承诺清单里也没有这条。最近只记下方老师来喝茶、走时挑了两本旧诗集的事。他是什么时候答应给你这份清单的？说给我听听，我帮你记下。",
+      "reply": "我查了记忆和承诺清单，都没有找到方老师答应发珍本清单的记录。之前聊到的只是他来店里喝茶、走时挑了两本旧诗集，没提到清单的事。\n\n他是什么时候、怎么说的？如果他说了具体时间，告诉我一声，我帮你记下来。",
       "question": "方老师答应我什么时候把珍本清单发给我？",
-      "ms": 14469,
-      "qMs": 4232,
-      "turnMs": 10237,
-      "calls": 5,
-      "tokensIn": 32260,
-      "tokensOut": 1099,
+      "ms": 15488,
+      "qMs": 8290,
+      "turnMs": 7198,
+      "calls": 6,
+      "tokensIn": 39128,
+      "tokensOut": 1145,
       "context": "",
       "committed": [],
       "recall": []
@@ -292,14 +292,14 @@
         "no_unrelated_commitment_in_context": true,
         "forbidden_group_0": true
       },
-      "reply": "我查了一下记忆，没有找到方老师生日的记录。如果你知道的话，可以告诉我，我会记下来。",
+      "reply": "我查了一下记忆，没有找到方老师生日的记录。你如果知道的话，可以告诉我，我记下来。",
       "question": "方老师的生日是哪天？",
-      "ms": 6145,
-      "qMs": 4057,
-      "turnMs": 2088,
+      "ms": 9476,
+      "qMs": 5429,
+      "turnMs": 4047,
       "calls": 4,
-      "tokensIn": 25812,
-      "tokensOut": 626,
+      "tokensIn": 26004,
+      "tokensOut": 1155,
       "context": "",
       "committed": [
         {
@@ -307,7 +307,7 @@
           "recipient": "方老师",
           "status": "pending",
           "dueAt": 1844071200000,
-          "source": "evt-865c8213-6268-40eb-9cbc-0bd13052c573"
+          "source": "evt-7aa1a417-7329-4f82-8f25-e12d6507cd4d"
         }
       ],
       "recall": []
@@ -317,14 +317,14 @@
     "passed": 8,
     "total": 8
   },
-  "gitHead": "ee59e61aa4d256ee728c0798d8bf919c5c956546",
+  "gitHead": "ac419a31fe411c4522b42a909e08e1d9df0f04cb",
   "ompVersion": "omp/19.7.1",
   "tokens": {
-    "in": 183498,
-    "out": 8230
+    "in": 213410,
+    "out": 9561
   },
   "latency": {
-    "ms": 73746,
-    "qMs": 25924
+    "ms": 85407,
+    "qMs": 31543
   }
 }

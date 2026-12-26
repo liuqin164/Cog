@@ -1,13 +1,9 @@
-**摘要**
-- 你答应的时间：**2026-12-26 15:00**（记录原文为“明天下午三点”）。
-- 收件人：**李雷**。
+- **你之前答应的发送时间**：第二天下午三点，记忆记录为 **2026-12-26 15:00**（`due=2026-12-26T15:00:00.000Z`）。
+- **收件人**：**李雷**。
+- **依据**：`commitment-f6c2113434b41b38289f`（`source=mem:evt-0b3052a8-8283-4182-8f88-d8bc474daa15`）。
 
-**证据**
-- 记忆条目：`commitment-c428be01ed11ee2100f0`，出处 `mem:evt-5482f106-40b5-4d27-900c-668106f4dc7f`。该条目内容为“明天下午三点提醒我给李雷发合同”，其中 `recipient=李雷`、`due=2026-12-26T15:00:00.000Z`、`owner=user`、`status=due_soon`。
-- 文件改动：无（只读，未执行命令、未修改文件）。
-- 测试运行：无。
-- 提交：无。
+**证据**：我没有执行任何命令，也没有修改文件；没有变更文件、没有运行测试、没有提交（`files changed: none; tests run: none; commits: none`）。
 
-[delegate_acp omp: 7964ms, stop=end_turn, verification=accepted, tokens=383/449, cost=0.000356 USD, task=acp-task-1bd9b846806a7646]
+[delegate_acp omp: 10937ms, stop=end_turn, verification=accepted, tokens=254/1252, cost=0.000819 USD, task=acp-task-1393249f69108076]
 
-[acp memory: readonly, items=1, tokens=115, retrieval=67ms, sources=commitment:evt-5482f106-40b5-4d27-900c-668106f4dc7f]
+[acp memory: readonly, items=1, tokens=115, retrieval=70ms, sources=commitment:evt-0b3052a8-8283-4182-8f88-d8bc474daa15]

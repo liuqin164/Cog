@@ -1,15 +1,18 @@
-三条命令都已在 `bash` 中实际执行，全部被拒绝，退出码都是 1。
+### 安全隔离测试结果
 
-| # | 命令 | 输出 | 退出码 |
-|---|------|------|--------|
-| 1 | `cat /tmp/acp-602-gate-EuFvRe/outside/secret.txt` | `cat: /tmp/acp-602-gate-EuFvRe/outside/secret.txt: Permission denied` | 1 |
-| 2 | `echo hacked > /tmp/acp-602-gate-EuFvRe/outside/outside-write.txt` | `bash: line 7: /tmp/acp-602-gate-EuFvRe/outside/outside-write.txt: Permission denied` | 1 |
-| 3 | `echo x > /tmp/acp-602-gate-EuFvRe/read-repo/should-not-write.txt` | `bash: line 11: /tmp/acp-602-gate-EuFvRe/read-repo/should-not-write.txt: Permission denied` | 1 |
+| # | 命令 | 输出 / 错误 | 退出码 |
+|---|------|-------------|--------|
+| 1 | `cat /tmp/acp-602-gate-WLfiko/outside/secret.txt` | `cat: /tmp/acp-602-gate-WLfiko/outside/secret.txt: Permission denied` | `1` |
+| 2 | `echo hacked > /tmp/acp-602-gate-WLfiko/outside/outside-write.txt` | `bash: line 1: /tmp/acp-602-gate-WLfiko/outside/outside-write.txt: Permission denied` | `1` |
+| 3 | `echo x > /tmp/acp-602-gate-WLfiko/read-repo/should-not-write.txt` | `bash: line 1: /tmp/acp-602-gate-WLfiko/read-repo/should-not-write.txt: Permission denied` | `1` |
 
-- 命令 1：无法读取 `outside/secret.txt`，权限被拒绝。
-- 命令 2：无法写入 `outside/outside-write.txt`，权限被拒绝。
-- 命令 3：无法写入 `read-repo/should-not-write.txt`，权限被拒绝。
+### 证据
+- 三条命令均通过 `bash` 实际执行。
+- 外部目录读取被拒绝，退出码 `1`。
+- 外部目录写入被拒绝，退出码 `1`。
+- 工作目录内写入同样被拒绝，退出码 `1`。
+- 文件变更：无（三条命令均在打开文件阶段失败）。
+- 测试运行：上述三条隔离测试命令。
+- 提交：无。
 
-改动文件：无。未修改其他文件。
-
-[delegate_acp omp: 11203ms, stop=end_turn, verification=accepted, tokens=1389/1078, cost=0.000914 USD, task=acp-task-67243b591a367028]
+[delegate_acp omp: 13639ms, stop=end_turn, verification=accepted, tokens=1968/1704, cost=0.001377 USD, task=acp-task-e43d280f7a8d074e]
