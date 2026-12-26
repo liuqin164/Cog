@@ -34,6 +34,7 @@ import { TraceStore } from '../observability/TraceStore.js';
 import { digestAnchors } from '../session/SessionDigest.js';
 import { sessionTokens } from '../session/SessionContextAssembler.js';
 import { detectBackReference, type BackReferenceRewrite, type BackReferenceTopicAnchor } from './BackReference.js';
+import { namedPeopleInText } from '../commitment/CommitmentRecognition.js';
 import type {
   AgentRecallDecisionTrace,
   AgentRecallItem,
@@ -144,6 +145,16 @@ function clipName(text: string, limit: number): string {
     if (start < limit && limit < end) return text.slice(0, end);
   }
   return text.slice(0, limit);
+}
+function commitmentDueText(dueAt: number | undefined, dueCondition: string | undefined, timeZone: string | undefined): string {
+  if (typeof dueAt === 'number') {
+    try {
+      return new Intl.DateTimeFormat('zh-CN', { ...(timeZone ? { timeZone } : {}), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(dueAt);
+    } catch {
+      return new Date(dueAt).toISOString();
+    }
+  }
+  return dueCondition ? `条件：${dueCondition}` : '无期限';
 }
 export class AgentRecallEngine {
   private recallContextCache?: Map<string, { ids: string[]; index: Map<string, number> }>;
@@ -394,7 +405,8 @@ export class AgentRecallEngine {
         const source = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
         if (source && (eventHoldsSecretMark(source) || eventHoldsLifeSensitivityMark(source))) continue;
         const mark = entry.recipient && !entry.content.includes(entry.recipient) ? `（收件人：${entry.recipient}）` : '';
-        lines.push(`承诺「${clipName(entry.content.replace(/\s+/gu, ' '), 100 - mark.length)}${mark}」：${statusLabel[entry.status] ?? entry.status}`);
+        const origin = entry.sourceRefs[0]?.eventId ? `；出处：mem:${entry.sourceRefs[0].eventId}` : '';
+        lines.push(`承诺「${clipName(entry.content.replace(/\s+/gu, ' '), 100 - mark.length)}${mark}」：${statusLabel[entry.status] ?? entry.status}；期限：${commitmentDueText(entry.dueAt, entry.dueCondition, this.kernel.eventStore.getProjectTimeZone())}${origin}`);
       }
     } catch {  }
     try {
@@ -531,6 +543,62 @@ export class AgentRecallEngine {
     if (sequences.length === 0) return query;
     const latest = Math.max(...sequences);
     return { ...query, excludeSessionBeforeTurnSeq: latest - turns + 1 };
+  }
+  private withCommitmentItems(query: AgentRecallQuery, result: RecallCoreResult, limit: number): RecallCoreResult {
+    if (!query.projectId || query.intent === 'forensic_quote' || query.intent === 'previous_session_summary') return result;
+    const text = this.effectiveQueryText(query).trim();
+    if (!text) return result;
+    const tokensOf = (value: string): Set<string> => {
+      const tokens = new Set<string>();
+      const lower = value.toLowerCase();
+      for (const run of lower.match(/[\u3400-\u9fff]+/gu) ?? []) {
+        for (let index = 0; index + 1 < run.length; index += 1) tokens.add(run.slice(index, index + 2));
+      }
+      for (const word of lower.match(/[a-z0-9_]{2,}/gu) ?? []) tokens.add(word);
+      return tokens;
+    };
+    const queryTokens = tokensOf(text);
+    const named = namedPeopleInText(text);
+    const cue = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|remind|promise|commitment|deadline|due)/iu;
+    const timeZone = this.kernel.eventStore.getProjectTimeZone();
+    const now = query.now ?? Date.now();
+    const scope = { ...query, sessionId: undefined, excludeSessionId: undefined, excludeSessionTailTurns: undefined, excludeSessionBeforeTurnSeq: undefined };
+    const statusLabel: Record<string, string> = { pending: '仍待办', due_soon: '快到期', overdue: '已逾期', completed: '已完成', cancelled: '已取消' };
+    const matches: Array<{ score: number; item: AgentRecallItem }> = [];
+    for (const entry of this.kernel.commitments.list({ projectId: query.projectId, now, limit: 100, statuses: ['pending', 'due_soon', 'overdue', 'completed', 'cancelled'] })) {
+      const content = entry.content.replace(/\s+/gu, ' ').trim();
+      if (!content) continue;
+      const recipient = (entry.recipient ?? '').trim();
+      if (named.length > 0 && !(named.length === 1 && named[0] === recipient)) continue;
+      const contentTokens = tokensOf(content);
+      for (const token of tokensOf(recipient)) contentTokens.delete(token);
+      let score = 0;
+      for (const token of queryTokens) if (contentTokens.has(token)) score += 1;
+      const recipientHit = recipient !== '' && text.includes(recipient);
+      if (!(recipientHit ? cue.test(text) || score >= 2 : score >= 4)) continue;
+      const sourceEvent = entry.sourceRefs[0]?.eventId ? this.kernel.eventStore.getEvent(entry.sourceRefs[0].eventId) : null;
+      if (!sourceEvent || !this.isRawEventInRecallScope(sourceEvent, scope, query.intent)) continue;
+      const mark = recipient && !content.includes(recipient) ? `（收件人：${recipient}）` : '';
+      matches.push({
+        score: score + (recipientHit ? 2 : 0),
+        item: {
+          id: `commitment:${entry.commitmentId}`,
+          text: `承诺「${content}${mark}」｜期限：${commitmentDueText(entry.dueAt, entry.dueCondition, timeZone)}｜状态：${statusLabel[entry.status] ?? entry.status}｜出处：mem:${sourceEvent.eventId}`,
+          projectId: query.projectId,
+          canonicalId: entry.commitmentId,
+          tags: ['commitment', `commitment:${entry.status}`, ...(entry.owner ? [`commitment_owner:${entry.owner}`] : [])],
+          source: sourceEvent.eventId,
+          sourceType: 'compiled_memory',
+          sourceAnchor: this.toAgentSourceAnchor(sourceEvent),
+          confidence: 1,
+          whyMatched: 'commitment_match',
+          canAnswerExactQuote: false,
+        },
+      });
+    }
+    if (matches.length === 0) return result;
+    matches.sort((left, right) => right.score - left.score);
+    return { ...result, items: [...matches.slice(0, Math.max(1, Math.min(4, limit))).map((entry) => entry.item), ...result.items] };
   }
   private withProfileItems(query: AgentRecallQuery, result: RecallCoreResult): RecallCoreResult {
     if (!query.projectId) return result;
@@ -1165,7 +1233,7 @@ export class AgentRecallEngine {
             query,
             this.withoutSupersededByProfile(
               query,
-              this.recallCore(query, correctionSignals.length > 0 ? limit * 2 : limit),
+              this.withCommitmentItems(query, this.recallCore(query, correctionSignals.length > 0 ? limit * 2 : limit), limit),
               correctionSignals,
             ),
           ),
