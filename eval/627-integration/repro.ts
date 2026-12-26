@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createMemoryKernel } from '../../src/public.ts';
+import { createMemoryKernel, KernelAgentMemoryBackend } from '../../src/public.ts';
+import { isCorrection } from '../../src/sediment/SedimentCompiler.ts';
+import { buildTurns, EVAL_START, EVAL_DAYS, DAY_MS, AGENT_ID } from '../extraction-recall/corpus.ts';
 
 const strict = process.argv.includes('--strict');
 const outIndex = process.argv.indexOf('--out');
@@ -88,6 +90,46 @@ async function main() {
     const mixedCorrectionTopics = store.listAll({ projectId: 'repro-corr-mixed-627', layer: 'topic', status: 'active', limit: 100 });
     const mixedCorrectionNode = store.listAll({ projectId: 'repro-corr-mixed-627', layer: 'node', status: 'active', limit: 100 })[0];
 
+    const ninetyProject = 'repro-ninety-627';
+    const ninetyBackend = new KernelAgentMemoryBackend(kernel, { agentId: AGENT_ID });
+    const turns = buildTurns();
+    const byDay = new Map<number, typeof turns>();
+    for (const turn of turns) {
+      const list = byDay.get(turn.day) ?? [];
+      list.push(turn);
+      byDay.set(turn.day, list);
+    }
+    let ingestSeq = 0;
+    for (let day = 0; day < EVAL_DAYS; day += 1) {
+      for (const turn of byDay.get(day) ?? []) {
+        const at = EVAL_START + day * DAY_MS + ingestSeq * 3 * 60_000;
+        ingestSeq += 1;
+        await ninetyBackend.rememberTurnWithResult({
+          agentId: AGENT_ID,
+          projectId: ninetyProject,
+          sessionId: `day-${day}`,
+          threadId: `day-${day}`,
+          userText: turn.text,
+          assistantText: turn.assistantText ?? '嗯。',
+          timestamp: at,
+          timeZone: 'UTC',
+          projectTimeZone: 'UTC',
+          ingestMode: 'selective_compile',
+        });
+      }
+    }
+    const ninetyNow = EVAL_START + (EVAL_DAYS - 1) * DAY_MS + 23 * 60 * 60_000;
+    const ninetyCompile = await kernel.sedimentCompiler.run({ projectId: ninetyProject, now: ninetyNow, mode: 'rules' });
+    const ninetyRecords = store.listAll({ projectId: ninetyProject, limit: 1000 });
+    const ninetyTopics = ninetyRecords.filter((record) => record.layer === 'topic' && record.status === 'active');
+    const ninetyRaw = kernel.eventStore.listRawEventsAfterGlobalSeq({ projectId: ninetyProject, afterGlobalSeq: -1, limit: 5000 });
+    const correctionRuns = new Set(ninetyRaw.flatMap((event) => {
+      const payload = event.payload;
+      const text = payload && typeof payload === 'object' && 'text' in payload && typeof payload.text === 'string' ? payload.text : '';
+      if (event.role !== 'user' || !isCorrection(text)) return [];
+      return text.match(/[\u4e00-\u9fff]{2,}/g) ?? [];
+    }));
+
     const checks = {
       mixedNodeActiveWithoutDuplicate: Boolean(mixedNode) && mixedNode!.text.split(MIXED_TEXT).length - 1 === 1,
       mixedTopicActiveWithoutDuplicate: Boolean(mixedTopic) && mixedTopic!.text.split(MIXED_TEXT).length - 1 === 1,
@@ -104,6 +146,10 @@ async function main() {
       correctionMixedKeepsHistoryTopic: mixedCorrectionTopics.some((record) => record.text.includes('视觉规范') && record.anchors.some((anchor) => anchor.eventId === designEvent.eventId)),
       correctionMixedSkipsCorrectionTopics: mixedCorrectionTopics.every((record) => !/不对|不是周予安|是苏晚晴/u.test(record.scopeKey)),
       correctionMixedNodeKeepsBoth: Boolean(mixedCorrectionNode) && mixedCorrectionNode!.text.includes('视觉规范') && mixedCorrectionNode!.text.includes('苏晚晴'),
+      ninetyCompileRowsRestored: ninetyCompile.created === 27 && ninetyRecords.length === 27,
+      ninetyHistoricalTopicsFull: ninetyTopics.length === 24,
+      ninetyCorrectionOnlyTopicsSkipped: ninetyTopics.every((record) => !correctionRuns.has(record.scopeKey)),
+      ninetyProjectTopicCovered: ninetyTopics.some((record) => record.scopeKey.includes('云栖计划') || record.scopeKey.includes('云计划')),
     };
     const report = {
       at: new Date().toISOString(),
@@ -127,6 +173,12 @@ async function main() {
         fullAssistantNodes: fullAssistantNodes.map((record) => ({ id: record.sedimentId, text: record.text })),
         mixedTopics: mixedCorrectionTopics.map((record) => ({ scopeKey: record.scopeKey, text: record.text, anchors: anchorsOf(record) })),
         mixedNode: mixedCorrectionNode ? { id: mixedCorrectionNode.sedimentId, text: mixedCorrectionNode.text } : null,
+      },
+      ninetyDay: {
+        compile: { created: ninetyCompile.created, processedEvents: ninetyCompile.processedEvents },
+        records: ninetyRecords.length,
+        activeTopics: ninetyTopics.map((record) => ({ scopeKey: record.scopeKey, text: record.text })),
+        correctionOnlyScopes: ninetyTopics.filter((record) => correctionRuns.has(record.scopeKey)).map((record) => record.scopeKey),
       },
       checks,
       ok: Object.values(checks).every(Boolean),
