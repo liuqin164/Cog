@@ -8,13 +8,50 @@ export type SedimentStatus = 'active' | 'superseded' | 'dirty' | 'rejected' | 'a
 export type SedimentTier = 'hot' | 'warm' | 'archive';
 const WARM_MS = 7 * 24 * 60 * 60 * 1000;
 const ARCHIVE_MS = 30 * 24 * 60 * 60 * 1000;
+const RELATED_SUFFIX = /^(?:(?:推进|负责|进行|执行|落实|实施|运行|工作|完成|处理)(?:中|了)?|中|了)*$/u;
 export function sedimentTextKey(text: string): string {
-  return text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '').replace(/(?:目前|现在|已经|正在|的)/gu, '');
+  const normalized = text.normalize('NFKC').toLowerCase();
+  const kept: string[] = [];
+  const masked = normalized.replace(/[\s\p{P}\p{S}]+/gu, (match, offset: number, whole: string) => {
+    const before = whole[offset - 1] ?? '';
+    const after = whole[offset + match.length] ?? '';
+    const betweenDigits = /\d/u.test(before) && /\d/u.test(after);
+    const unit = /[%‰\p{Sc}]/u.test(match) && (/\d/u.test(before) || /\d/u.test(after));
+    const sign = /^[+\-−]$/u.test(match) && /\d/u.test(after);
+    if (!betweenDigits && !unit && !sign) return '';
+    kept.push(match.replace(/\s+/gu, ''));
+    return `\uE000${kept.length - 1}\uE001`;
+  });
+  return masked.replace(/(?:目前|现在|已经|正在|的)/gu, '').replace(/\uE000(\d+)\uE001/gu, (_, index: string) => kept[Number(index)] ?? '');
+}
+function sedimentClauseRelated(left: string, right: string): boolean {
+  if (left === right) return true;
+  const [shorter, longer] = left.length <= right.length ? [left, right] : [right, left];
+  if (!longer.includes(shorter)) return false;
+  for (let at = longer.indexOf(shorter); at !== -1; at = longer.indexOf(shorter, at + 1)) {
+    const residual = longer.slice(0, at) + longer.slice(at + shorter.length);
+    if (RELATED_SUFFIX.test(residual) || (/^(?:元|块)$/u.test(residual) && /[十百千万亿]$/u.test(shorter))) return true;
+  }
+  return false;
+}
+function sedimentClausesRelated(shorter: string[], longer: string[]): boolean {
+  const used = new Set<number>();
+  for (const clause of shorter) {
+    const index = longer.findIndex((candidate, position) => !used.has(position) && sedimentClauseRelated(clause, candidate));
+    if (index < 0) return false;
+    used.add(index);
+  }
+  return true;
 }
 export function sedimentTextRelated(a: string, b: string): boolean {
   const left = sedimentTextKey(a);
   const right = sedimentTextKey(b);
-  return left.length > 0 && right.length > 0 && (left === right || (Math.min(left.length, right.length) >= 4 && (left.includes(right) || right.includes(left))));
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const leftClauses = a.split(/[，,。！？；;!?\n、]+/u).flatMap((part) => /[\u4e00-\u9fff]/u.test(part) ? part.split(/\s+/u) : [part]).map((part) => sedimentTextKey(part)).filter(Boolean);
+  const rightClauses = b.split(/[，,。！？；;!?\n、]+/u).flatMap((part) => /[\u4e00-\u9fff]/u.test(part) ? part.split(/\s+/u) : [part]).map((part) => sedimentTextKey(part)).filter(Boolean);
+  if (leftClauses.length === 0 || rightClauses.length === 0) return false;
+  return leftClauses.length <= rightClauses.length ? sedimentClausesRelated(leftClauses, rightClauses) : sedimentClausesRelated(rightClauses, leftClauses);
 }
 export function sedimentTextScore(query: string, text: string): number {
   const trimmed = query.trim().toLowerCase();
@@ -237,27 +274,48 @@ export class SedimentStore {
     return counts;
   }
   private pruneArchived(now: number): void {
-    const rows = this.db.prepare(`
-      SELECT p.sediment_id AS parent_id, p.text AS parent_text, a.text AS archived_text
-      FROM sediments p JOIN sediments a
-        ON a.status = 'archived' AND a.text != '' AND instr(p.text, a.text) > 0
-        AND (a.project_id IS NULL OR p.project_id IS NULL OR a.project_id = p.project_id)
-      WHERE p.status = 'active' AND p.layer IN ('node','global')
-    `).all() as Array<{ parent_id: string; parent_text: string; archived_text: string }>;
-    const parents = new Map<string, { text: string; archived: string[] }>();
-    for (const row of rows) {
-      const entry = parents.get(row.parent_id) ?? { text: row.parent_text, archived: [] };
-      if (!entry.archived.includes(row.archived_text)) entry.archived.push(row.archived_text);
-      parents.set(row.parent_id, entry);
+    const parents = (this.db.prepare(`SELECT * FROM sediments WHERE status='active' AND layer IN ('node','global')`).all() as SedimentRow[]).map((row) => this.mapRow(row));
+    if (parents.length === 0) return;
+    const archived = (this.db.prepare(`SELECT * FROM sediments WHERE status='archived' AND text != ''`).all() as SedimentRow[]).map((row) => this.mapRow(row));
+    const archivedKeys = new Map<string, Set<string>>();
+    for (const record of archived) {
+      if (!record.projectId) continue;
+      const key = sedimentTextKey(record.text);
+      if (!key) continue;
+      const keys = archivedKeys.get(record.projectId) ?? new Set<string>();
+      keys.add(key);
+      archivedKeys.set(record.projectId, keys);
     }
     const prune = this.db.prepare(`UPDATE sediments SET text=?, updated_at=? WHERE sediment_id=?`);
-    const archiveEmpty = this.db.prepare(`UPDATE sediments SET text=?, status='archived', tier='archive', updated_at=? WHERE sediment_id=?`);
-    for (const [id, entry] of parents) {
-      let remaining = entry.text;
-      for (const text of entry.archived.sort((a, b) => b.length - a.length)) remaining = remaining.split(text).join(' ');
-      remaining = remaining.replace(/\s+/gu, ' ').trim();
-      if (remaining) prune.run(remaining, now, id);
-      else archiveEmpty.run(remaining, now, id);
+    const archive = this.db.prepare(`UPDATE sediments SET status='archived', tier='archive', updated_at=? WHERE sediment_id=?`);
+    for (const parent of parents) {
+      const keys = parent.projectId ? archivedKeys.get(parent.projectId) : undefined;
+      if (!keys || keys.size === 0) continue;
+      if (keys.has(sedimentTextKey(parent.text))) {
+        archive.run(now, parent.sedimentId);
+        continue;
+      }
+      const parts = parent.text.split(/([\s]+|[。！？；;!?，,\n])/u);
+      const kept: Array<{ text: string; after: string }> = [];
+      let dropped = false;
+      for (let index = 0; index < parts.length; index += 2) {
+        const text = parts[index] ?? '';
+        if (!text.trim()) continue;
+        const after = parts[index + 1] ?? '';
+        if (keys.has(sedimentTextKey(text))) {
+          dropped = true;
+          continue;
+        }
+        kept.push({ text: text.trim(), after });
+      }
+      if (!dropped) continue;
+      if (kept.length === 0) {
+        archive.run(now, parent.sedimentId);
+        continue;
+      }
+      const keptText = kept.map((entry) => entry.text + entry.after).join('').replace(/[，,、；;\s]+$/u, '').trim();
+      if (keptText) prune.run(keptText, now, parent.sedimentId);
+      else archive.run(now, parent.sedimentId);
     }
   }
   restore(id: string, now: number = Date.now()): SedimentRecord | null {

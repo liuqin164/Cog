@@ -589,6 +589,24 @@ describe('SedimentCompiler', () => {
     expect(ss.listAll({ projectId: 'p1', layer: 'topic', status: 'superseded', limit: 100 })).toHaveLength(0);
     db.close();
   });
+  it('keeps decimal amounts, negated facts and same-name topics separate', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const texts = ['云栖计划预算1.5万元', '云栖计划预算15万元', '云栖计划不是由苏晚晴负责', '云栖计划是由苏晚晴负责', '青禾计划', '青禾计划预算五十万', '青禾计划周五演示库存清单'];
+    for (const [index, text] of texts.entries()) {
+      const event = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: index + 1, payload: { text } });
+      await c.run({ projectId: 'p1', eventIds: [event.eventId], now: index + 1 });
+    }
+    const nodeText = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion')!.text;
+    const activeTopicText = ss.listAll({ projectId: 'p1', layer: 'topic', status: 'active', limit: 100 }).map((record) => record.text).join(' ');
+    for (const text of texts) {
+      expect(nodeText).toContain(text);
+      expect(activeTopicText).toContain(text);
+    }
+    db.close();
+  });
   it('does not treat 明天应该是晴天 as a correction and keeps older facts in node text', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);
