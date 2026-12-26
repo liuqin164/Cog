@@ -454,6 +454,92 @@ describe('ACP read-only memory injection (#602)', () => {
       kernel.close();
     }
   });
+  test('readonly provenance preserves structured recall ids and redacts card-shaped numeric ids', async () => {
+    const dir = makeTempDir('acp-memory-recall-id-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite'), projectTimeZone: 'UTC' });
+    try {
+      const cardId = 'evt-32be6096-6917-4636-982f-ef2cbf007c66';
+      kernel.eventStore.append({
+        eventId: cardId,
+        streamId: 's-recall-id',
+        streamType: 'thread',
+        eventType: 'RAW_EVENT_RECORDED',
+        rawEventType: 'message',
+        projectId: 'p',
+        role: 'user',
+        occurredAt: NOW,
+        payload: { text: '给李雷发合同。', metadata: {} },
+      });
+      const recallSpy = spyOn(KernelAgentMemoryBackend.prototype, 'recall');
+      try {
+        recallSpy.mockReturnValue({
+          recallMode: 'raw_ledger_fallback',
+          semanticIndex: false,
+          fallbackUsed: false,
+          items: [{ id: cardId, text: '给李雷发合同，卡号 4111 1111 1111 1111。', tags: [], sourceAnchor: { eventId: cardId }, whyMatched: 'recall' }],
+        } as never);
+        const context = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '核对未知信息', now: NOW });
+        expect(context.text).toContain(`source=mem:${cardId}`);
+        expect(context.text).not.toContain('4111 1111 1111 1111');
+        expect(context.text).toMatch(/\[REDACTED[^\]]*\]/u);
+        expect(context.provenance[0]).toMatchObject({ kind: 'recall', id: cardId, eventId: cardId });
+      } finally {
+        recallSpy.mockRestore();
+      }
+      const numericEventId = '4111-1111-1111-1111';
+      kernel.eventStore.append({
+        eventId: numericEventId,
+        streamId: 's-numeric',
+        streamType: 'thread',
+        eventType: 'RAW_EVENT_RECORDED',
+        rawEventType: 'message',
+        projectId: 'p',
+        role: 'user',
+        occurredAt: NOW,
+        payload: { text: '我答应方老师，下周四前把珍本清单发过去。', metadata: {} },
+      });
+      kernel.eventStore.append({
+        streamId: 'commitment:numeric-id',
+        streamType: 'system',
+        eventType: 'COMMITMENT_OPENED',
+        projectId: 'p',
+        sourceId: 'commitment',
+        occurredAt: NOW,
+        payload: { commitmentId: 'numeric-id', owner: 'user', content: '帮方老师整理资料。', recipient: '方老师', dueAt: NOW + 86_400_000, confidence: 'explicit', sourceRefs: [{ eventId: numericEventId }], openedAt: NOW, version: 1 },
+      });
+      const numeric = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '列出方老师的待办', now: NOW });
+      expect(numeric.text).not.toContain('source=mem:4111-1111-1111-1111');
+      expect(numeric.text).toMatch(/\[REDACTED[^\]]*\]/u);
+      expect(numeric.provenance[0]?.eventId).not.toBe(numericEventId);
+      const maliciousId = 'evt-bad id<script>';
+      kernel.eventStore.append({
+        eventId: maliciousId,
+        streamId: 's-malicious',
+        streamType: 'thread',
+        eventType: 'RAW_EVENT_RECORDED',
+        rawEventType: 'message',
+        projectId: 'p',
+        role: 'user',
+        occurredAt: NOW,
+        payload: { text: '恶意来源记录。', metadata: {} },
+      });
+      kernel.eventStore.append({
+        streamId: 'commitment:malicious-id',
+        streamType: 'system',
+        eventType: 'COMMITMENT_OPENED',
+        projectId: 'p',
+        sourceId: 'commitment',
+        occurredAt: NOW,
+        payload: { commitmentId: 'malicious-id', owner: 'user', content: '帮方老师带材料。', recipient: '方老师', dueAt: NOW + 86_400_000, confidence: 'explicit', sourceRefs: [{ eventId: maliciousId }], openedAt: NOW, version: 1 },
+      });
+      const malicious = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '列出方老师的待办', now: NOW });
+      expect(malicious.text).not.toContain(maliciousId);
+      expect(malicious.text).not.toContain('<script>');
+      expect(malicious.provenance.some((entry) => entry.eventId === maliciousId)).toBe(false);
+    } finally {
+      kernel.close();
+    }
+  });
   test('readonly injection without a kernel fails closed', async () => {
     const dir = makeTempDir('acp-memory-missing-');
     const dataDir = join(dir, 'data');

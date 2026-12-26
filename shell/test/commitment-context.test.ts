@@ -212,6 +212,69 @@ describe('open commitments in the prompt', () => {
       await shell.stop();
     }
   }, 30_000);
+  test('prompt named-recipient scoping ignores content mentions for recipient-bound commitments', async () => {
+    const at = Date.parse('2028-06-01T02:00:00Z');
+    const provider = new ScriptedProvider(Array.from({ length: 8 }, () => ({ text: '好。', toolCalls: [] })));
+    const shell = makeShell(makeTempDir('commitment-content-mention-'), provider, { dream: NO_DREAM, timeZone: 'Asia/Shanghai' }, { now: () => at });
+    await shell.start();
+    try {
+      const own = await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: 'seeded-fang', turnId: 'mention-fang', userText: '我答应方老师，下周四前把珍本清单发过去。', assistantText: '好。', timestamp: at });
+      const wang = await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: 'seeded-wang', turnId: 'mention-wang', userText: '我答应王医生，帮方老师带材料。', assistantText: '好。', timestamp: at + 1000 });
+      shell.kernel.commitments.compile({ projectId: shell.config.projectId, now: at + 2000 });
+      shell.kernel.eventStore.append({
+        streamId: 'commitment:wang-content-fang',
+        streamType: 'system',
+        eventType: 'COMMITMENT_OPENED',
+        projectId: shell.config.projectId,
+        sourceId: 'commitment',
+        occurredAt: at + 1000,
+        payload: { commitmentId: 'wang-content-fang', owner: 'user', content: '我答应王医生，帮方老师带材料。', recipient: '王医生', dueAt: at + 86_400_000, confidence: 'explicit', sourceRefs: [{ eventId: wang.rawEventIds[0]! }], openedAt: at + 1000, version: 1 },
+      });
+      shell.kernel.eventStore.append({
+        streamId: 'commitment:no-recipient-fang',
+        streamType: 'system',
+        eventType: 'COMMITMENT_OPENED',
+        projectId: shell.config.projectId,
+        sourceId: 'commitment',
+        occurredAt: at,
+        payload: { commitmentId: 'no-recipient-fang', owner: 'user', content: '帮方老师整理资料。', dueAt: at + 86_400_000, confidence: 'explicit', sourceRefs: [{ eventId: own.rawEventIds[0]! }], openedAt: at, version: 1 },
+      });
+      await shell.submit('列出方老师的待办');
+      let prompt = lastPrompt(provider);
+      expect(prompt).toContain('<open-commitments>');
+      expect(prompt).toContain('共 2 条');
+      expect(prompt).toContain('方老师');
+      expect(prompt).toContain('珍本清单');
+      expect(prompt).toContain('整理资料');
+      expect(prompt).not.toContain('王医生');
+      expect(prompt).not.toContain('带材料');
+      await shell.submit('方老师有哪些待办');
+      prompt = lastPrompt(provider);
+      expect(prompt).toContain('<open-commitments>');
+      expect(prompt).toContain('共 2 条');
+      expect(prompt).toContain('珍本清单');
+      expect(prompt).toContain('整理资料');
+      expect(prompt).not.toContain('王医生');
+      expect(prompt).not.toContain('带材料');
+      await shell.submit('王医生有哪些待办');
+      prompt = lastPrompt(provider);
+      expect(prompt).toContain('<open-commitments>');
+      expect(prompt).toContain('共 1 条');
+      expect(prompt).toContain('王医生');
+      expect(prompt).toContain('带材料');
+      expect(prompt).not.toContain('珍本清单');
+      expect(prompt).not.toContain('整理资料');
+      await shell.submit('方老师让我把所有待办列出来');
+      prompt = lastPrompt(provider);
+      expect(prompt).toContain('<open-commitments>');
+      expect(prompt).toContain('共 3 条');
+      expect(prompt).toContain('珍本清单');
+      expect(prompt).toContain('带材料');
+      expect(prompt).toContain('整理资料');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
   test('prompt commitments fail closed on other agents and invalid sources', async () => {
     const at = Date.parse('2028-06-01T02:00:00Z');
     const provider = new ScriptedProvider(Array.from({ length: 8 }, () => ({ text: '好。', toolCalls: [] })));

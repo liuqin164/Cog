@@ -75,7 +75,7 @@ function cleanMemoryText(value: unknown, limit = 700): string {
 function structuredId(value: unknown, limit = 160): string {
   const raw = String(value ?? '').trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/u.test(raw)) return '';
-  return serializeUntrustedMemory(raw, limit);
+  return /[A-Za-z]/u.test(raw) ? serializeUntrustedMemory(raw, limit) : cleanMemoryText(raw, limit);
 }
 
 const COMMITMENT_CUE = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|remind|promise|commitment|deadline|due)/iu;
@@ -217,7 +217,7 @@ export function buildReadOnlyMemoryContext(input: {
       const text = cleanMemoryText(item.text);
       const sourceLabel = structuredId(source);
       const why = cleanMemoryText(item.whyMatched ?? 'recall', 160) || 'recall';
-      const itemId = cleanMemoryText(item.id ?? 'recall', 160) || 'recall';
+      const itemId = structuredId(item.id, 160) || cleanMemoryText(item.id ?? 'recall', 160) || 'recall';
       if (!text || !sourceLabel || seenTexts.has(text)) continue;
       if (namedRecipient !== undefined) {
         const itemRecipient = namedRecipientInQuery(text);

@@ -609,7 +609,10 @@ export class AgentRecallEngine {
       const related = bySource.get(eventId);
       if (!related) return true;
       return related.some((entry) => {
-        if (!named.some((name) => (entry.recipient ?? '').includes(name) || entry.content.includes(name))) return false;
+        if (!named.some((name) => {
+          const recipient = (entry.recipient ?? '').trim();
+          return recipient ? recipient.includes(name) : entry.content.includes(name);
+        })) return false;
         if (COMMITMENT_CONTEXT_CUE.test(text)) return true;
         const contentTokens = commitmentTokensOf(entry.content);
         for (const token of commitmentTokensOf(entry.recipient ?? '')) contentTokens.delete(token);

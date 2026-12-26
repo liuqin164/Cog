@@ -163,7 +163,7 @@ export class ContextLanes {
       const promiseCue = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|说过|说了|提到|聊过|remind|promise|commitment|deadline|due)/iu.test(userText);
       const visible = (entry: { content: string; recipient?: string }): boolean => {
         if (explicitAll) return true;
-        if (listedNames.length > 0 && !listedNames.some((name) => entry.recipient?.includes(name) || entry.content.includes(name))) return false;
+        if (listedNames.length > 0 && !listedNames.some((name) => entry.recipient ? entry.recipient.includes(name) : entry.content.includes(name))) return false;
         if (userText === '' || listAll) return true;
         const contentTokens = tokensOf(entry.content);
         for (const token of tokensOf(entry.recipient ?? '')) contentTokens.delete(token);
