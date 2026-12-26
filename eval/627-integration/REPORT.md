@@ -6,55 +6,54 @@
 - #602 只读记忆：`625ede39f0bbf41a36aa2201c1cb7e5fb33cf8e8` → merge `18d635e3`
 - #608 承诺召回：`345d68777828676558d6495dfc10f5d45ed672b3` → merge `f86745c9`
 - #609 沉淀防堆积：`f014c7fc22ee1eff917674b6021af200aed1bb3d` → merge `24b791ac`、`0c135b90`、`5fbe4f01`
-- 集成/复审修正：`f0b1b423`、`90ea9aa5`、`ce113c2c`、`e2bcc4c8`、`3a25177b`、`5221157d`、`7d26eb75`、`68f1e223`、`85483c17`、`7126f42a`、`879523f3`、`bceb2099`、`ebe6b3dd`、`ee59e61a`、`23dce588`、`ac419a31`、`334d767f`、`90d38245`、`5afeb127`、`d9a1adb0`（本轮代码）与证据提交。建议合并顺序：`#602 → #608 → #609` 后合入集成分支全部修正，或独立验证通过后直接合并 `feat/627-integration`；确认后才可关闭 #627。
-- 本轮 `d9a1adb0` 修复：
-  - `maskUuidSegments()` 占位符从固定 `__CMUUID${i}__` 改为私有使用字符 `\uE000${i}\uE001`（初始 ID 语法仅允许 ASCII `[A-Za-z0-9_.:-]`，PUA 不会出现在合法 label/ID，故无碰撞）；`cleanIdentifierText()` 用 `/\uE000(\d+)\uE001/gu` 恢复。
-  - 输入含字面 `__CMUUID0__` 且同时含规范 UUID 的 label（`facet:place:tokyo __CMUUID0__ <UUID>`）原样保留，不再把字面 token 替换成 UUID；UUID 掩码/恢复与 UUID+卡号混合脱敏仍正常（`__CMUUID0__-<UUID>-room4111111111111111` 保留字面 token/UUID、仅卡号脱敏）；恶意/空白 fail-closed；UUID 正则固定长度无 ReDoS、PUA 占位符无注入/绕过。
+- 集成/复审修正：`f0b1b423`、`90ea9aa5`、`ce113c2c`、`e2bcc4c8`、`3a25177b`、`5221157d`、`7d26eb75`、`68f1e223`、`85483c17`、`7126f42a`、`879523f3`、`bceb2099`、`ebe6b3dd`、`ee59e61a`、`23dce588`、`ac419a31`、`334d767f`、`90d38245`、`5afeb127`、`d9a1adb0`、`4c4b2636`（本轮代码）与证据提交。建议合并顺序：`#602 → #608 → #609` 后合入集成分支全部修正，或独立验证通过后直接合并 `feat/627-integration`；确认后才可关闭 #627。
+- 本轮 `4c4b2636` 修复（在 `d9a1adb0` 基础上）：
+  - `cleanIdentifierText()` 在 UUID 掩码前先转义输入自带的 PUA marker：`\uE002` → `\uE002\uE002`、`\uE001` → `\uE002\uE001`；恢复仅匹配注入的 `\uE000(\d+)\uE001` token，再逆序还原转义。字面 `\uE0000\uE001`+固定 32be UUID 的 label 原样保留，不再出现 `<UUID> <UUID>` 改写；`__CMUUID0__`+UUID、`__CMUUID0__`/PUA+UUID+卡号混合均保留字面 token/UUID、仅卡号脱敏；连续/四段卡号、恶意/空白 fail-closed、自由文本卡号/凭据脱敏、session/thread 前缀 UUID 与既有正负测试保持；转义为线性 `replaceAll`，无 O(n²)/ReDoS/注入。
   - 历史证据保留：`90d` 首跑 608 曾 **7/8**（负例模型波动），同 head 重试 **8/8**，首跑无独立归档日志；终态保留该行，不只剩 8/8 表述。
 - 冲突策略：`src/store`、`src/sediment`、`shell/src`、`shell`、`scripts/build.mjs`、`freeze-budget.json` 为冲突点；语义独立取并集，互斥处按 main 行为对齐并补回归；仅重名索引/导出/预算帽按合并后真实源码重算。零新注释、向后兼容、默认 off、只读无回写、无执行器封装、不合 main/不部署/发版/npm、原分支未改。
-- 预算帽：`budget-check` OK：**74 areas / 103367 lines / 14 tools / 28 commands / 6 states / 90 tables / 812 export symbols**（`shell/src 9994`、`src/sediment 537`、`src/agent 5194`）。
+- 预算帽：`budget-check` OK：**74 areas / 103369 lines / 14 tools / 28 commands / 6 states / 90 tables / 812 export symbols**（`shell/src 9996`、`src/sediment 537`、`src/agent 5194`）。
 
 ### 净行数口径（git diff 实测）
 
-- `origin/main..d9a1adb0`（代码提交，不含本轮证据提交）：**85 files +22903/-93（净 +22810）**；产品 `src+shell/src` **+799/-84（净 +715）**；测试 **+1566/-1（净 +1565）**；eval `+20529/-0`；本轮证据提交另增 eval/REPORT，最终总行数见 issue 评论 `git diff origin/main..<final HEAD>`。
-- 提交级：`d9a1adb0` 3 files +14/-3（产品 +4/-2 净 +2、测试 +9/-0、budget +1/-1）。
-- 前轮口径保留：`5afeb127` 3 files +41/-5（产品 +22/-4、测试 +18/-0）；`90d38245` 3 files +29/-10；`ce113c2c` 产品 +66/-26、测试 +133/-1；`7126f42a` 前 eval 实际 +20555/-0。
+- `origin/main..4c4b2636`（代码提交，不含本轮证据提交）：**85 files +22897/-93（净 +22804）**；产品 `src+shell/src` **+801/-84（净 +717）**；测试 **+1577/-1（净 +1576）**；eval `+20510/-0`；本轮证据提交另增 eval/REPORT，最终总行数见 issue 评论 `git diff origin/main..<final HEAD>`。
+- 提交级：`4c4b2636` 3 files +16/-3（产品 +4/-2 净 +2、测试 +11/-0、budget +1/-1）。
+- 前轮口径保留：`d9a1adb0` 3 files +14/-3（产品 +4/-2、测试 +9/-0）；`5afeb127` 3 files +41/-5（产品 +22/-4、测试 +18/-0）；`90d38245` 3 files +29/-10；`ce113c2c` 产品 +66/-26、测试 +133/-1；`7126f42a` 前 eval 实际 +20555/-0。
 
 ## 验收① — 两条真实执行路径（语义/拦截/零写入）
 
-- **真实 OMP ACP（win-test linux-arm64，`omp/19.7.1`，Landlock 隔离，真实模型 `mg/auto/deepseek-v4.1-flash`）**，最终代码 `d9a1adb0` 重跑：
-  - `eval/627-integration/paths.ts`：**pass=true**；聊天 5/5（真实 shell+scripted provider 模拟文本边界）、ACP off 5/5（0 token/0ms）、on 5/5（**369 token、254ms**）；账本 DB+WAL/28 events/seq28/commitments7 前后一致、workspace 干净、默认 off、同库同用户身份；readonly requirement/forbidden 通过，owner/project/旧值/不相关人/主题/跨 agent/project/无效/敏感来源不注入。
-  - `eval/acp-602/gate.ts`：**pass=true 3/3**（read 22.7s、boundary 17.5s、write 11.9s；OMP 19.7.1、Landlock、3 tasks succeeded、env absent）。gate 无自动重试、`acp.ts rejectTask` 无自动 replay；首跑偶发无独立归档日志（历史 read `delegate_acp_unverified`/boundary/partialWrite）已注明。
-  - `eval/acp-602/run.ts`：**pass=true**；off 4/4（0 token、23918ms）、readonly on 4/4（**315 token、207ms、24532ms**）；`ledgerZeroWrite=true`（off/on unchanged、seededEqualsFinal），workspace 干净。
-  - `eval/608-recipient/probe.ts`：**8/8**（正例 5/5、负例 3/3，P58 结构通过）；meta：`gitHead=d9a1adb0`、`ompVersion=omp/19.7.1`、`tokens={in:176781,out:8014}`、`latency={ms:67909,qMs:26432}`；**历史`90d`首跑曾 7/8（负例模型波动），同 head 重试 8/8，首跑无归档日志**；main 基线 3/8。
+- **真实 OMP ACP（win-test linux-arm64，`omp/19.7.1`，Landlock 隔离，真实模型 `mg/auto/deepseek-v4.1-flash`）**，最终代码 `4c4b2636` 重跑：
+  - `eval/627-integration/paths.ts`：**pass=true**；聊天 5/5（真实 shell+scripted provider 模拟文本边界）、ACP off 5/5（0 token/0ms）、on 5/5（**369 token、256ms**）；账本 DB+WAL/28 events/seq28/commitments7 前后一致、workspace 干净、默认 off、同库同用户身份；readonly requirement/forbidden 通过，owner/project/旧值/不相关人/主题/跨 agent/project/无效/敏感来源不注入。
+  - `eval/acp-602/gate.ts`：**pass=true 3/3**（read 13.9s、boundary 22.4s、write 7.8s；OMP 19.7.1、Landlock、3 tasks succeeded、env absent）。gate 无自动重试、`acp.ts rejectTask` 无自动 replay；首跑偶发无独立归档日志（历史 read `delegate_acp_unverified`/boundary/partialWrite）已注明。
+  - `eval/acp-602/run.ts`：**pass=true**；off 4/4（0 token、23501ms）、readonly on 4/4（**315 token、214ms、22002ms**）；`ledgerZeroWrite=true`（off/on unchanged、seededEqualsFinal），workspace 干净。
+  - `eval/608-recipient/probe.ts`：**8/8**（正例 5/5、负例 3/3，P58 结构通过）；meta：`gitHead=4c4b2636`、`ompVersion=omp/19.7.1`、`tokens={in:183693,out:9397}`、`latency={ms:67991,qMs:20363}`；**历史`90d`首跑曾 7/8（负例模型波动），同 head 重试 8/8，首跑无归档日志**；main 基线 3/8。
 - **安全/零写入结论**：默认 memoryInjection off；readonly 无账本/ACP task 文件写入证据；`visibleCommitmentEntries`+`unsafeEventIds` 作用域/敏感过滤不变；既有审批/沙箱/幂等/命令安全测试全套不回退。真实 LLM 仅用于 OMP gate/run、paths ACP、608 probe；paths 聊天 lane 为脚本化模型文本（模拟边界）；无第二执行器。
 
 ## 验收② — 90 天合成长期记忆评估
 
-- 最终代码 `d9a1adb0` 相对 `bceb2099` 对 `src/store/src/sediment/src/agent/eval/sediment-ab` 无改动（`git diff bceb2099..d9a1adb0 -- src/store src/sediment src/agent eval/sediment-ab` 为空），90 天 sediment-ab 表与 JSON（gitHead `bceb2099`）沿用；main 基线沿用 `a70e2007` 既有采集。
+- 最终代码 `4c4b2636` 相对 `bceb2099` 对 `src/store/src/sediment/src/agent/eval/sediment-ab` 无改动（`git diff bceb2099..4c4b2636 -- src/store src/sediment src/agent eval/sediment-ab` 为空），90 天 sediment-ab 表与 JSON（gitHead `bceb2099`）沿用；main 基线沿用 `a70e2007` 既有采集。
 - main `a70e2007` vs 集成 `bceb2099`：compile rows **27/27**、provenance **27/27**；off answerCorrect **44/48**（91.7%）；on answerCorrect **46/48**（95.8%，终态单次样本）；rawRecallHit **45/48** 双方；contextCoverage **48/48** 双方；exclusion **3/3** 双方；on promptTokensTotal **58192→38948**（均值 1212.3→811.4，**-33.1%**）；on contextTokensTotal **34629→18915**（均值 721.4→394.1，**-45.4%**）；off prompt/context 7743/3524；on model calls 51/0 失败；定向 probes **1/3 双方**（timeline pass，entity/recipient 既有失败）；expiry 状态 `oldSuperseded=true / activeHasNew=true / activeContainsOldFactAsCurrentConclusion=false / anchorEventsRetrievable=true` 双方，模型答案 true（终态单次）；负例通过；编译/查询/墙钟 `317/43503/82769` vs `477/37059/75755`；ingest `7205→7540`。
 - 说明：`7126` 曾 47/48，`bceb` 终态 46/48，**属单次模型样本方差（rawHit 45/48、contextCoverage 48/48 未变，检索无回归）**；中间态 `ce113c2c` 11 行→`3a25177b` 起 27 行/24 historical topic/0 correction-only（云栖计划纳入），由 `run.ts` 与 `repro` 确定性覆盖。
 - **100 天合成长期记忆评估**：完整真实模型评估（约 2675 次调用、约 6.8h、无离线可重评快照）未在本机跑；不冒称通过。90 天 extraction-recall 抽取臂未跑（同阻塞）；P58 结构由 608 探针覆盖（P58 true）。
 
 ## 验收③ — 真实数据形状与小范围验证
 
-- `eval/627-integration/data-shape.ts --strict`（gitHead `d9a1adb0`）：**8/8**（90 天合成场景固定同日对/跨月/3 月前/已归档状态/废弃/跨 agent/project、doc v1 归档衰减、跨项目同 writer、旧归档同/异文本剪枝、任务推进/完成非误去重、原档案与来源保留）。
-- `eval/627-integration/repro.ts --strict`（gitHead `d9a1adb0`）：**20/20**（90 天 compile 27 records / 24 active topics / 0 correction-only / 云栖计划 topic / timeline correction 覆盖；混合 A+B anchor、纯旧 A 归档、fresh node/topic 不 superseded、原账本与出处保留、merge 去重；correction+assistant/user-only/无 eventIds 全历史 0 新 topic、normal mixed 保留历史 topic）。
-- `eval/sediment-accumulation/run.ts --strict`（gitHead `d9a1adb0`）：**9/9**（池 22 active、token 57/14/7.13、延迟均值 **1.004ms**/峰值 1.304ms、121 池命中 3.199ms；main 基线池 31、dup topics 5、查询 0/8、token 736/92/92、延迟 0.923ms、checks 3/9）。
-- `structuredId` 确定性回归（`shell/test/acp-memory.unit.test.ts`）：固定 32be 与全数字 UUID 的 `session-/thread-` 前缀（含 facet:/atlas-node: 包裹）provenance.id/source 原样保留；`facet:place:tokyo office`、`tokyo office <UUID>`、`tokyo __CMUUID0__ <UUID>` 字面 token 保留、数字开头 cue 保留；`room4111111111111111`、四段卡组、`<UUID>-room4111111111111111`/`<UUID>-4111-1111-1111-1111`/`__CMUUID0__-<UUID>-room4111111111111111` 混合 label 脱敏且保留字面 token/UUID；`facet:evt-4111-1111-1111-1111`/纯数字/恶意/空白 fail-closed；自由文本卡号完整脱敏；原 evt 32be/00000000-1111、episode/turn/commitment/profile 与 facet/atlas-node 真实形状全保持通过。
+- `eval/627-integration/data-shape.ts --strict`（gitHead `4c4b2636`）：**8/8**（90 天合成场景固定同日对/跨月/3 月前/已归档状态/废弃/跨 agent/project、doc v1 归档衰减、跨项目同 writer、旧归档同/异文本剪枝、任务推进/完成非误去重、原档案与来源保留）。
+- `eval/627-integration/repro.ts --strict`（gitHead `4c4b2636`）：**20/20**（90 天 compile 27 records / 24 active topics / 0 correction-only / 云栖计划 topic / timeline correction 覆盖；混合 A+B anchor、纯旧 A 归档、fresh node/topic 不 superseded、原账本与出处保留、merge 去重；correction+assistant/user-only/无 eventIds 全历史 0 新 topic、normal mixed 保留历史 topic）。
+- `eval/sediment-accumulation/run.ts --strict`（gitHead `4c4b2636`）：**9/9**（池 22 active、token 57/14/7.13、延迟均值 **0.980ms**/峰值 1.289ms、121 池命中 4.570ms；main 基线池 31、dup topics 5、查询 0/8、token 736/92/92、延迟 0.923ms、checks 3/9）。
+- `structuredId` 确定性回归（`shell/test/acp-memory.unit.test.ts`）：固定 32be/全数字 UUID 的 `session-/thread-` 前缀（含 facet:/atlas-node: 包裹）原样保留；`facet:place:tokyo office`、`tokyo office <UUID>`、`tokyo __CMUUID0__ <UUID>`、`tokyo \uE0000\uE001 <UUID>` 字面 token 保留、数字开头 cue 保留；`room4111111111111111`、四段卡组、`<UUID>-room4111111111111111`/`<UUID>-4111-1111-1111-1111`/`__CMUUID0__` 或 PUA token+UUID+room 卡号混合 label 脱敏且保留字面 token/UUID；`facet:evt-4111-1111-1111-1111`/纯数字/恶意/空白 fail-closed；自由文本卡号完整脱敏；原 evt 32be/00000000-1111、episode/turn/commitment/profile 与 facet/atlas-node 真实形状全保持通过。
 
 ## 验收④ — 全套、静态门禁与 CI
 
 - 基线 main `a70e2007`：根 **1921 pass / 0 fail / 273 files / 10781 expect**（367.44s）；shell **1060 pass / 10 skip / 5 fail / 152 files / 31215 expect**（347.18s；4 既有 bwrap #348/#359/#277 + soak heap 77537>65536）。
 - 历史集成：`ce113c2c` 根 1942/0/275/10966（402.98s）、shell 1072/10/4/153/30043（354.48s）；`3a25177b` 根 1944/0/275/10974（383.61s）、shell 1074/10/4/153/31041（348.95s）；`7d26eb75` 根 1945/0/275/10983（387.23s）、shell 1075/10/4/153/31231（345.78s）；`bceb2099` 根 1945/0/275/10983（382.59s）、shell 1078/10/4/153/30520（351.85s）；`ee59e61a` 根 1945/0/275/10983（399.04s）、shell 1078/10/4/153/29637（349.03s）；`ac419a31` 根 1945/0/275/10983（476.12s）、shell 1079/10/4/153/31222（364.85s）；`90d38245` 根 1945/0/275/10983（403.50s）、shell 1079/10/4/153/28309（417.73s）；`5afeb127` 根 1945/0/275/10983（409.76s）、shell 1079/10/4/153/31361（347.46s）。
-- 最终 `d9a1adb0`：根 **1945 pass / 0 fail / 275 files / 10983 expect**（402.56s）；shell **1079 pass / 10 skip / 4 fail / 153 files / 31334 expect**（Ran 1093 tests，355.29s；4 fail 均为既有 bwrap #348×2/#359/#277；soak heap slope **44761<65536** 通过）。相对 main：根 +24 tests、shell +18 tests；定向 shell `acp-memory`+`commitment-context` **30 pass/0 fail**（481 expect）。
-- 静态（最终代码 `d9a1adb0`）：根/壳 typecheck 0；budget OK（74 areas / 103367 lines / 812 exports）；reachability OK（431 files reachable from 25 product entries, 16 api-only）；leak:check OK；lint:test-timing OK；bun run build OK；npm pack --dry-run OK（**5456674 B**，unpacked 10415689 B）；`git diff --check origin/main..HEAD` rc=0；工作树干净。
+- 最终 `4c4b2636`：根 **1945 pass / 0 fail / 275 files / 10983 expect**（387.18s）；shell **1079 pass / 10 skip / 4 fail / 153 files / 31386 expect**（Ran 1093 tests，353.51s；4 fail 均为既有 bwrap #348×2/#359/#277；soak heap slope **40275<65536** 通过）。相对 main：根 +24 tests、shell +18 tests；定向 shell `acp-memory`+`commitment-context` **30 pass/0 fail**（491 expect）。
+- 静态（最终代码 `4c4b2636`）：根/壳 typecheck 0；budget OK（74 areas / 103369 lines / 812 exports）；reachability OK（431 files reachable from 25 product entries, 16 api-only）；leak:check OK；lint:test-timing OK；bun run build OK；npm pack --dry-run OK（**5456775 B**，unpacked 10415897 B）；`git diff --check origin/main..HEAD` rc=0；工作树干净。
 - CI：最终证据 HEAD 已推送并实际新 head CI green（见 issue #627 终态评论 run 链接）。
 
 ## 真模型 / 模拟边界与残留
 
-- 真实模型：90 天 sediment-ab 集成表（`bceb2099`）、真实 OMP/Landlock 的 paths/gate/run、真实 CompanionShell 608 probe（均 `d9a1adb0` 重跑）；main 基线复用 `a70e2007`。模拟边界：paths 聊天 lane 为 scripted provider；确定性探针与 root/shell 单元测试使用替身/夹具；无新增付费/大规模线上成本。
-- 残留：100 天真实模型长测与 90 天 extraction-recall 未跑（不冒称通过）；`probe-entity/recipient` 既有失败（timeline 通过）；明确风险：`gate.ts` 无自动重试、`acp.ts rejectTask` 无自动 replay，偶发失败无独立归档日志；**`90d` 608 首跑曾 7/8（负例模型波动），同 head 重试 8/8，首跑无归档日志；终态 `d9a1adb0` 首次即 8/8**；expiry 真实模型单次波动；`oldAddressRevived` 否定启发式 caveat（新增 `不在` 不锚定旧地名；正例非否定旧址仍检出）；陈砚白/公司地址仍不在首 24 topic（既有 cap/顺序）；#602 插件直连真实 OMP 非整壳 CLI、零写入仅 memory DB/ACP task 文件；#608 旧库缺 recipient 不回填、复姓/代词未扩、单点名 list-all 例外保守；#609 restore 仅 store API、无 32k 池压力、无 memory_events 表时 prune 回退旧语义；`structuredId` 只放行已核实际生成形状，UUID/hex 与 `session-/thread-` 前缀 UUID 分支豁免卡号扫描，LABEL 分支掩码 UUID 后 `scanCredentials` 拦截分隔/连续 Luhn 卡号，fallback `cleanIdentifierText` 使用 PUA 占位符 `\uE000..\uE001` 掩码 UUID 后脱敏并恢复（字面 `__CMUUID0__` 无碰撞；普通 label/含空格/数字开头保留、UUID+卡号混合仅脱敏卡号），恶意/空白 fail-closed；未来新增生成 ID 形状需同步扩展正则；`place/cue` 等非白名单普通 label 走 fallback（卡号形态脱敏）。
+- 真实模型：90 天 sediment-ab 集成表（`bceb2099`）、真实 OMP/Landlock 的 paths/gate/run、真实 CompanionShell 608 probe（均 `4c4b2636` 重跑）；main 基线复用 `a70e2007`。模拟边界：paths 聊天 lane 为 scripted provider；确定性探针与 root/shell 单元测试使用替身/夹具；无新增付费/大规模线上成本。
+- 残留：100 天真实模型长测与 90 天 extraction-recall 未跑（不冒称通过）；`probe-entity/recipient` 既有失败（timeline 通过）；明确风险：`gate.ts` 无自动重试、`acp.ts rejectTask` 无自动 replay，偶发失败无独立归档日志；**`90d` 608 首跑曾 7/8（负例模型波动），同 head 重试 8/8，首跑无归档日志；终态 `4c4b2636` 首次即 8/8**；expiry 真实模型单次波动；`oldAddressRevived` 否定启发式 caveat（新增 `不在` 不锚定旧地名；正例非否定旧址仍检出）；陈砚白/公司地址仍不在首 24 topic（既有 cap/顺序）；#602 插件直连真实 OMP 非整壳 CLI、零写入仅 memory DB/ACP task 文件；#608 旧库缺 recipient 不回填、复姓/代词未扩、单点名 list-all 例外保守；#609 restore 仅 store API、无 32k 池压力、无 memory_events 表时 prune 回退旧语义；`structuredId` 只放行已核实际生成形状，UUID/hex 与 `session-/thread-` 前缀 UUID 分支豁免卡号扫描，LABEL 分支掩码 UUID 后 `scanCredentials` 拦截分隔/连续 Luhn 卡号，fallback `cleanIdentifierText` 使用 PUA 占位符 `\uE000..\uE001` 并在脱敏前转义输入自带 `\uE001/\uE002`、掩码 UUID 后恢复再还原（字面 `__CMUUID0__` 与 `\uE0000\uE001` 均无碰撞；普通 label/含空格/数字开头保留、UUID+卡号混合仅脱敏卡号），恶意/空白 fail-closed；未来新增生成 ID 形状需同步扩展正则；`place/cue` 等非白名单普通 label 走 fallback（卡号形态脱敏）。
 - 合并建议：按 `#602→#608→#609→集成分支所有修正` 顺序合入；合 main 时勿丢失 archive 分段/源支持、状态语义、长文本 correction-first/topic 槽位、ACP/ContextLanes/AgentRecallEngine content 收窄、structuredId 生成形状白名单/UUID 豁免/UUID 掩码/卡号脱敏修复。
 
 证据：`eval/627-integration/REPORT.md`、`results/{paths,acp-602-gate-results,acp-602-results,608-probe,repro,data-shape,sediment-ab-integration,sediment-accumulation-integration}.json`、`sediment-ab-integration.md`、`acp-602-logs/`。
