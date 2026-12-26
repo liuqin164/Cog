@@ -418,6 +418,31 @@ describe('ACP read-only memory injection (#602)', () => {
       kernel.close();
     }
   });
+  test('readonly provenance keeps card-like event identifiers unredacted', async () => {
+    const dir = makeTempDir('acp-memory-card-id-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite'), projectTimeZone: 'UTC' });
+    try {
+      const cardLikeId = 'evt-32be6096-6917-4636-982f-ef2cbf007c66';
+      kernel.eventStore.append({
+        eventId: cardLikeId,
+        streamId: 's-card',
+        streamType: 'thread',
+        eventType: 'RAW_EVENT_RECORDED',
+        rawEventType: 'message',
+        projectId: 'p',
+        role: 'user',
+        occurredAt: NOW,
+        payload: { text: '我答应方老师，下周四前把珍本清单发过去。', metadata: {} },
+      });
+      kernel.commitments.compile({ projectId: 'p', now: NOW });
+      const context = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '列出方老师的待办', now: NOW });
+      expect(context.text).toContain(`source=mem:${cardLikeId}`);
+      expect(context.text).not.toContain('REDACTED_CREDENTIAL');
+      expect(context.provenance[0]?.eventId).toBe(cardLikeId);
+    } finally {
+      kernel.close();
+    }
+  });
   test('readonly injection without a kernel fails closed', async () => {
     const dir = makeTempDir('acp-memory-missing-');
     const dataDir = join(dir, 'data');

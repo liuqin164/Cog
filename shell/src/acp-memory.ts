@@ -168,8 +168,8 @@ export function buildReadOnlyMemoryContext(input: {
     const content = cleanMemoryText(entry.content);
     if (!content || seenTexts.has(content)) continue;
     const source = sourceIds[0]!;
-    const sourceLabel = cleanMemoryText(source, 160);
-    const commitmentId = cleanMemoryText(entry.commitmentId, 160);
+    const sourceLabel = serializeUntrustedMemory(source, 160);
+    const commitmentId = serializeUntrustedMemory(entry.commitmentId, 160);
     if (!sourceLabel || !commitmentId) continue;
     const recipient = cleanMemoryText(entry.recipient ?? '', 160);
     const dueCondition = cleanMemoryText(entry.dueCondition ?? '', 300);
@@ -209,7 +209,7 @@ export function buildReadOnlyMemoryContext(input: {
       const source = typeof item.sourceAnchor?.eventId === 'string' && item.sourceAnchor.eventId.trim() !== '' ? item.sourceAnchor.eventId.trim() : refs[0]!;
       if (seenEvents.has(source)) continue;
       const text = cleanMemoryText(item.text);
-      const sourceLabel = cleanMemoryText(source, 160);
+      const sourceLabel = serializeUntrustedMemory(source, 160);
       const why = cleanMemoryText(item.whyMatched ?? 'recall', 160) || 'recall';
       const itemId = cleanMemoryText(item.id ?? 'recall', 160) || 'recall';
       if (!text || !sourceLabel || seenTexts.has(text)) continue;
