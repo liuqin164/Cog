@@ -313,6 +313,7 @@ export class SedimentCompiler {
     };
     const correctionEvents = events.filter((e) => e.role === 'user' && isCorrection(textOf(e)));
     const correction = correctionEvents.length > 0;
+    const correctionOnlyBatch = correction && events.every((e) => e.role === 'user' && isCorrection(textOf(e)));
     const historyEvents = correction ? this.targetEvents(projectId, undefined, now) : events;
     const correctionSourceEvents = correction
       ? [...new Map([...historyEvents.filter((e) => e.role === 'user' && isCorrection(textOf(e))), ...correctionEvents].map((e) => [e.eventId, e])).values()]
@@ -452,7 +453,7 @@ export class SedimentCompiler {
       for (const scope of distilledScopes.values()) {
         const existing = this.sedimentStore.listByScope(scope.layer, scope.scopeKey, { includeDirty: true, kind: scope.kind, projectId })
           .filter((record) => record.status === 'active' || record.status === 'dirty');
-        if (correction && scope.layer === 'topic' && existing.length === 0) continue;
+        if (correctionOnlyBatch && scope.layer === 'topic' && existing.length === 0) continue;
         const written = this.writeSediment({ ...scope, projectId, now, existing, mergeOld: !correction });
         created += written.created;
         superseded += written.superseded;
@@ -480,7 +481,7 @@ export class SedimentCompiler {
       for (const sc of scopes) {
         const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true, kind: sc.kind, projectId })
           .filter((record) => record.status === 'active' || record.status === 'dirty');
-        if (correction && sc.layer === 'topic' && existing.length === 0) continue;
+        if (correctionOnlyBatch && sc.layer === 'topic' && existing.length === 0) continue;
         if (correction && sc.layer === 'topic' && !correctionTopics.has(sc.scopeKey) && existing.length > 0) continue;
         const kindEvents = sc.sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
         const correctionKindEvents = correction ? correctionEvents.filter((e) => classify(textOf(e)) === sc.kind && keepCorrectionEvent(e)) : [];

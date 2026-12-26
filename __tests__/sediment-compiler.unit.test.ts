@@ -417,6 +417,22 @@ describe('SedimentCompiler', () => {
     expect(ss.getById(oldGlobal!.sedimentId)?.supersededBySedimentId).toBe(globals[0].sedimentId);
     db.close();
   });
+  it('full-history compile with a correction still creates historical topic scopes', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划由周予安负责' } });
+    es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '不对，云栖计划的负责人不是周予安，是苏晚晴' } });
+    const designEvent = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 3, payload: { text: '设计组林知夏负责新版视觉规范' } });
+    await c.run({ projectId: 'p1', now: 4, mode: 'rules' });
+    const topics = ss.listAll({ projectId: 'p1', layer: 'topic', status: 'active', limit: 100 });
+    expect(topics.some((record) => record.text.includes('视觉规范') && record.anchors.some((anchor) => anchor.eventId === designEvent.eventId))).toBe(true);
+    const node = ss.listByScope('node', 'p1').find((record) => record.kind === 'conclusion');
+    expect(node?.text).toContain('视觉规范');
+    expect(node?.text).toContain('苏晚晴');
+    db.close();
+  });
   it('correction batch leaves unrelated topic scopes untouched', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);
