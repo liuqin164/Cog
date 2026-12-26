@@ -1,35 +1,35 @@
 {
-  "at": "2026-12-26T16:21:35.849Z",
-  "gitHead": "ac419a31fe411c4522b42a909e08e1d9df0f04cb",
+  "at": "2026-12-26T17:03:22.681Z",
+  "gitHead": "90d3824589b962c9ed4ece447c5052266b71a747",
   "archive": {
-    "oldEvent": "evt-d4328d31-b175-47ca-9774-648c9525275a",
-    "freshEvent": "evt-93ec1af9-ccea-4eb6-bbfa-add2030ca822",
-    "archivedRecordId": "node-shape-archive-627-conclusion-6848c9b2-39de-4f96-b653-bb79daa0569c",
+    "oldEvent": "evt-ea9e10c4-09b0-4cfd-8f1d-9337c7497516",
+    "freshEvent": "evt-7153443d-1165-48d7-a41b-d4d6bfc4e166",
+    "archivedRecordId": "node-shape-archive-627-conclusion-461bd188-8d80-4a71-9e7e-996ad4e15a5f",
     "freshActive": [
       {
-        "id": "node-shape-archive-627-conclusion-ddea3eb9-bd48-401e-a313-d7343a6b298a",
+        "id": "node-shape-archive-627-conclusion-5f1b72b5-88bc-4621-9229-088142d0c669",
         "layer": "node",
         "text": "旧项目由陈默负责",
         "anchors": [
-          "evt-93ec1af9-ccea-4eb6-bbfa-add2030ca822"
+          "evt-7153443d-1165-48d7-a41b-d4d6bfc4e166"
         ]
       },
       {
-        "id": "topic-旧项目由陈默负责-conclusion-679b2005-85d1-4ca3-9cb0-75309d75a6fb",
+        "id": "topic-旧项目由陈默负责-conclusion-fba15fe4-3165-48bf-961a-74aed236cc63",
         "layer": "topic",
         "text": "旧项目由陈默负责",
         "anchors": [
-          "evt-93ec1af9-ccea-4eb6-bbfa-add2030ca822"
+          "evt-7153443d-1165-48d7-a41b-d4d6bfc4e166"
         ]
       }
     ],
     "oldActive": [],
     "recalled": [
       {
-        "id": "topic-旧项目由陈默负责-conclusion-679b2005-85d1-4ca3-9cb0-75309d75a6fb",
+        "id": "topic-旧项目由陈默负责-conclusion-fba15fe4-3165-48bf-961a-74aed236cc63",
         "text": "[沉淀结论（非原文）] 旧项目由陈默负责",
         "refs": [
-          "evt-93ec1af9-ccea-4eb6-bbfa-add2030ca822"
+          "evt-7153443d-1165-48d7-a41b-d4d6bfc4e166"
         ]
       }
     ],
@@ -40,54 +40,54 @@
   },
   "status": {
     "events": [
-      "evt-22821b45-2471-4980-b96c-6a03d8a2065c",
-      "evt-4d1ea861-439f-4296-8540-e83aad82373b",
-      "evt-ac58ae26-ceba-4931-8b0a-64a76e4a8a7a"
+      "evt-861c1ece-148a-4e7a-bc61-51cbeda33017",
+      "evt-dbd891d6-4d6c-41e3-8582-28c712f25e8c",
+      "evt-35258d2f-4d36-415e-a3e1-9b06ae048ed5"
     ],
     "topics": [
       {
-        "id": "topic-任务推进-conclusion-4a5b6859-c821-4f54-a2f7-0cc5ed088a2e",
+        "id": "topic-任务推进-conclusion-160bfe31-876b-4ab8-aa76-7acdadac2020",
         "text": "任务推进",
         "anchors": [
-          "evt-22821b45-2471-4980-b96c-6a03d8a2065c"
+          "evt-861c1ece-148a-4e7a-bc61-51cbeda33017"
         ]
       },
       {
-        "id": "topic-任务完成-conclusion-1bc63e0b-f956-42cb-be91-cebc1282beb8",
+        "id": "topic-任务完成-conclusion-018463e2-f54a-4c98-b35f-c3cfde0e03f3",
         "text": "任务完成",
         "anchors": [
-          "evt-4d1ea861-439f-4296-8540-e83aad82373b"
+          "evt-dbd891d6-4d6c-41e3-8582-28c712f25e8c"
         ]
       },
       {
-        "id": "topic-任务推进完成-conclusion-4fe8c50a-c97e-4231-b3a8-db726b478861",
+        "id": "topic-任务推进完成-conclusion-cd891238-85e5-415f-844c-7de6d85c6c37",
         "text": "任务推进完成",
         "anchors": [
-          "evt-ac58ae26-ceba-4931-8b0a-64a76e4a8a7a"
+          "evt-35258d2f-4d36-415e-a3e1-9b06ae048ed5"
         ]
       }
     ],
     "records": [
       {
-        "id": "node-shape-status-627-conclusion-c7736d7c-7180-4525-a87f-2af5a54500d5",
+        "id": "node-shape-status-627-conclusion-6d0c4c2e-c1e6-4683-9130-27a3c4c18f05",
         "layer": "node",
         "text": "任务推进完成 任务完成 任务推进",
         "status": "active"
       },
       {
-        "id": "topic-任务推进完成-conclusion-4fe8c50a-c97e-4231-b3a8-db726b478861",
+        "id": "topic-任务推进完成-conclusion-cd891238-85e5-415f-844c-7de6d85c6c37",
         "layer": "topic",
         "text": "任务推进完成",
         "status": "active"
       },
       {
-        "id": "topic-任务完成-conclusion-1bc63e0b-f956-42cb-be91-cebc1282beb8",
+        "id": "topic-任务完成-conclusion-018463e2-f54a-4c98-b35f-c3cfde0e03f3",
         "layer": "topic",
         "text": "任务完成",
         "status": "active"
       },
       {
-        "id": "topic-任务推进-conclusion-4a5b6859-c821-4f54-a2f7-0cc5ed088a2e",
+        "id": "topic-任务推进-conclusion-160bfe31-876b-4ab8-aa76-7acdadac2020",
         "layer": "topic",
         "text": "任务推进",
         "status": "active"

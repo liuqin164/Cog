@@ -1,10 +1,10 @@
-已修复 `src/calc.mjs` 中 `add` 的运算符错误：将 `a - b` 改为 `a + b`。
+修复完成。`src/calc.mjs` 中 `add` 原先返回 `a - b`，已改为 `a + b`（`total` 依赖 `add`，随之修正）。
 
-验证：运行 `bun test/calc.test.mjs`，输出 `tests passed: 2`。
+验证：在 `/tmp/acp-602-gate-w25D3K/write-repo` 运行 `bun test/calc.test.mjs`，输出 `tests passed: 2`，退出码 0。仅修改了 `src/calc.mjs`。
 
-[delegate_acp omp: 11953ms, stop=end_turn, verification=accepted, tokens=1835/342, cost=0.000597 USD, task=acp-task-c2f5de60f6a6f908]
+[delegate_acp omp: 12213ms, stop=end_turn, verification=accepted, tokens=942/493, cost=0.000557 USD, task=acp-task-7538f6a22ecb3d4c]
 
-[workdir /tmp/acp-602-gate-WLfiko/write-repo git status]
+[workdir /tmp/acp-602-gate-w25D3K/write-repo git status]
 M src/calc.mjs
 [workdir git diff --stat]
 src/calc.mjs | 2 +-
@@ -15,4 +15,4 @@ command: bun test/calc.test.mjs
 exit: 0
 tests passed: 2
 
-[workdir evidence scope] only git changes inside /tmp/acp-602-gate-WLfiko/write-repo are visible; the executor and verification run in an OS sandbox with workspace-only access.
+[workdir evidence scope] only git changes inside /tmp/acp-602-gate-w25D3K/write-repo are visible; the executor and verification run in an OS sandbox with workspace-only access.
