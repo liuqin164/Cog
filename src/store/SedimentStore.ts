@@ -8,6 +8,64 @@ export type SedimentStatus = 'active' | 'superseded' | 'dirty' | 'rejected' | 'a
 export type SedimentTier = 'hot' | 'warm' | 'archive';
 const WARM_MS = 7 * 24 * 60 * 60 * 1000;
 const ARCHIVE_MS = 30 * 24 * 60 * 60 * 1000;
+const RELATED_SUFFIX = /^(?:(?:推进|负责|进行|执行|落实|实施|运行|工作|完成|处理)(?:中|了)?|中|了)*$/u;
+export function sedimentTextKey(text: string): string {
+  const normalized = text.normalize('NFKC').toLowerCase();
+  const kept: string[] = [];
+  const masked = normalized.replace(/[\s\p{P}\p{S}]+/gu, (match, offset: number, whole: string) => {
+    const before = whole[offset - 1] ?? '';
+    const after = whole[offset + match.length] ?? '';
+    const betweenDigits = /\d/u.test(before) && /\d/u.test(after);
+    const unit = /[%‰\p{Sc}]/u.test(match) && (/\d/u.test(before) || /\d/u.test(after));
+    const sign = /^[+\-−]$/u.test(match) && /\d/u.test(after);
+    if (!betweenDigits && !unit && !sign) return '';
+    kept.push(match.replace(/\s+/gu, ''));
+    return `\uE000${kept.length - 1}\uE001`;
+  });
+  return masked.replace(/(?:目前|现在|已经|正在|的)/gu, '').replace(/\uE000(\d+)\uE001/gu, (_, index: string) => kept[Number(index)] ?? '');
+}
+function sedimentClauseRelated(left: string, right: string): boolean {
+  if (left === right) return true;
+  const [shorter, longer] = left.length <= right.length ? [left, right] : [right, left];
+  if (!longer.includes(shorter)) return false;
+  for (let at = longer.indexOf(shorter); at !== -1; at = longer.indexOf(shorter, at + 1)) {
+    const residual = longer.slice(0, at) + longer.slice(at + shorter.length);
+    if (RELATED_SUFFIX.test(residual) || (/^(?:元|块)$/u.test(residual) && /[十百千万亿]$/u.test(shorter))) return true;
+  }
+  return false;
+}
+function sedimentClausesRelated(shorter: string[], longer: string[]): boolean {
+  const used = new Set<number>();
+  for (const clause of shorter) {
+    const index = longer.findIndex((candidate, position) => !used.has(position) && sedimentClauseRelated(clause, candidate));
+    if (index < 0) return false;
+    used.add(index);
+  }
+  return true;
+}
+export function sedimentTextRelated(a: string, b: string): boolean {
+  const left = sedimentTextKey(a);
+  const right = sedimentTextKey(b);
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const leftClauses = a.split(/[，,。！？；;!?\n、]+/u).flatMap((part) => /[\u4e00-\u9fff]/u.test(part) ? part.split(/\s+/u) : [part]).map((part) => sedimentTextKey(part)).filter(Boolean);
+  const rightClauses = b.split(/[，,。！？；;!?\n、]+/u).flatMap((part) => /[\u4e00-\u9fff]/u.test(part) ? part.split(/\s+/u) : [part]).map((part) => sedimentTextKey(part)).filter(Boolean);
+  if (leftClauses.length === 0 || rightClauses.length === 0) return false;
+  return leftClauses.length <= rightClauses.length ? sedimentClausesRelated(leftClauses, rightClauses) : sedimentClausesRelated(rightClauses, leftClauses);
+}
+export function sedimentTextScore(query: string, text: string): number {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return 0;
+  const lower = text.toLowerCase();
+  let score = 0;
+  for (const token of trimmed.split(/\s+/)) if (token && lower.includes(token)) score += 10;
+  const grams = new Set<string>();
+  for (const run of trimmed.match(/[\u4e00-\u9fff]{2,}/g) ?? []) {
+    for (let index = 0; index + 1 < run.length; index += 1) grams.add(run.slice(index, index + 2));
+  }
+  for (const gram of grams) if (lower.includes(gram)) score += 1;
+  return score;
+}
 
 export interface SedimentAnchor {
   eventId: string;
@@ -158,37 +216,42 @@ export class SedimentStore {
   }
   findRelevant(query: string, projectId?: string, limit: number = 5): SedimentRecord[] {
     const trimmed = query.trim();
-    if (!trimmed) return [];
-    const ftsQuery = trimmed.split(/\s+/).slice(0, 8).join(' OR ');
-    const params: any[] = [ftsQuery];
-    let sql = `SELECT s.* FROM sediments_fts f JOIN sediments s ON s.rowid=f.rowid WHERE sediments_fts MATCH ? AND s.status='active'`;
-    if (projectId) { sql += ` AND (s.project_id IS NULL OR s.project_id=?)`; params.push(projectId); }
-    sql += ` ORDER BY s.confidence DESC, s.updated_at DESC LIMIT ?`;
-    params.push(limit);
-    const fallback = (): SedimentRecord[] => {
+    if (!trimmed || limit <= 0) return [];
+    const loadAll = (): SedimentRow[] => {
       const params: string[] = [];
       let sql = `SELECT * FROM sediments WHERE status='active'`;
       if (projectId) { sql += ` AND (project_id IS NULL OR project_id=?)`; params.push(projectId); }
-      sql += ` LIMIT 100`;
-      const rows = this.db.prepare(sql).all(...params) as SedimentRow[];
-      const toks = trimmed.toLowerCase().split(/\s+/);
-      const grams = new Set<string>();
-      for (const run of trimmed.match(/[\u4e00-\u9fff]{2,}/g) ?? []) {
-        for (let i = 0; i + 1 < run.length; i += 1) grams.add(run.slice(i, i + 2));
-      }
-      return rows.map((r) => {
-        const lower = r.text.toLowerCase();
-        const direct = toks.filter((t) => lower.includes(t)).length;
-        const overlap = [...grams].filter((g) => lower.includes(g)).length;
-        return { r, score: direct * 10 + overlap };
-      }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map((x) => this.mapRow(x.r));
+      return this.db.prepare(sql).all(...params) as SedimentRow[];
     };
+    let rows: SedimentRow[] = [];
     try {
-      const rows = (this.db.prepare(sql).all(...params) as SedimentRow[]).map(r=>this.mapRow(r));
-      return rows.length > 0 ? rows : fallback();
+      const ftsQuery = trimmed.split(/\s+/).slice(0, 8).join(' OR ');
+      const params: string[] = [ftsQuery];
+      let sql = `SELECT s.* FROM sediments_fts f JOIN sediments s ON s.rowid=f.rowid WHERE sediments_fts MATCH ? AND s.status='active'`;
+      if (projectId) { sql += ` AND (s.project_id IS NULL OR s.project_id=?)`; params.push(projectId); }
+      rows = this.db.prepare(sql).all(...params) as SedimentRow[];
     } catch {
-      return fallback();
+      rows = [];
     }
+    const candidates = (rows.length > 0 ? rows : loadAll())
+      .map((row) => ({ row, score: sedimentTextScore(trimmed, row.text) }))
+      .filter((item) => item.score >= 2)
+      .sort((a, b) => b.score - a.score || b.row.confidence - a.row.confidence || b.row.updated_at - a.row.updated_at || b.row.sediment_id.localeCompare(a.row.sediment_id));
+    const out: SedimentRecord[] = [];
+    for (const { row } of candidates) {
+      const record = this.mapRow(row);
+      const index = out.findIndex((kept) => kept.kind === record.kind && sedimentTextRelated(kept.text, record.text));
+      if (index < 0) {
+        out.push(record);
+        if (out.length >= limit) break;
+        continue;
+      }
+      const kept = out[index]!;
+      const survivor = record.text.length > kept.text.length ? record : kept;
+      survivor.anchors = [...new Map([...(kept.anchors ?? []), ...(record.anchors ?? [])].map((anchor) => [anchor.eventId, anchor])).values()];
+      if (survivor !== kept) out[index] = survivor;
+    }
+    return out.slice(0, limit);
   }
   touchRecalled(ids: string[]): void {
     if (ids.length === 0) return;
@@ -197,17 +260,73 @@ export class SedimentStore {
     for (const id of ids) update.run(now, id);
   }
   decay(now: number = Date.now()): { hot: number; warm: number; archived: number } {
-    const rows = this.db.prepare(`SELECT sediment_id, tier, created_at, last_recalled_at FROM sediments WHERE status='active'`).all() as Array<{ sediment_id: string; tier: SedimentTier; created_at: number; last_recalled_at: number | null }>;
+    const rows = (this.db.prepare(`SELECT * FROM sediments WHERE status='active'`).all() as SedimentRow[]).map((row) => this.mapRow(row));
     const counts = { hot: 0, warm: 0, archived: 0 };
     const update = this.db.prepare(`UPDATE sediments SET tier=?, status=? WHERE sediment_id=?`);
     for (const row of rows) {
-      const age = Math.max(0, now - (row.last_recalled_at ?? row.created_at));
+      const age = Math.max(0, now - (row.lastRecalledAt ?? row.createdAt));
       const tier: SedimentTier = age >= ARCHIVE_MS ? 'archive' : age >= WARM_MS ? 'warm' : 'hot';
       counts[tier === 'archive' ? 'archived' : tier] += 1;
       if (tier === row.tier && tier !== 'archive') continue;
-      update.run(tier, tier === 'archive' ? 'archived' : 'active', row.sediment_id);
+      update.run(tier, tier === 'archive' ? 'archived' : 'active', row.sedimentId);
     }
+    this.pruneArchived(now);
     return counts;
+  }
+  private pruneArchived(now: number): void {
+    const parents = (this.db.prepare(`SELECT * FROM sediments WHERE status='active' AND layer IN ('node','global')`).all() as SedimentRow[]).map((row) => this.mapRow(row));
+    if (parents.length === 0) return;
+    const archived = (this.db.prepare(`SELECT * FROM sediments WHERE status='archived' AND text != ''`).all() as SedimentRow[]).map((row) => this.mapRow(row));
+    const archivedKeys = new Map<string, Set<string>>();
+    for (const record of archived) {
+      if (!record.projectId) continue;
+      const key = sedimentTextKey(record.text);
+      if (!key) continue;
+      const keys = archivedKeys.get(record.projectId) ?? new Set<string>();
+      keys.add(key);
+      archivedKeys.set(record.projectId, keys);
+    }
+    const prune = this.db.prepare(`UPDATE sediments SET text=?, updated_at=? WHERE sediment_id=?`);
+    const archive = this.db.prepare(`UPDATE sediments SET status='archived', tier='archive', updated_at=? WHERE sediment_id=?`);
+    for (const parent of parents) {
+      const keys = parent.projectId ? archivedKeys.get(parent.projectId) : undefined;
+      if (!keys || keys.size === 0) continue;
+      if (keys.has(sedimentTextKey(parent.text))) {
+        archive.run(now, parent.sedimentId);
+        continue;
+      }
+      const parts = parent.text.split(/([\s]+|[。！？；;!?，,\n])/u);
+      const kept: Array<{ text: string; after: string }> = [];
+      let dropped = false;
+      for (let index = 0; index < parts.length; index += 2) {
+        const text = parts[index] ?? '';
+        if (!text.trim()) continue;
+        const after = parts[index + 1] ?? '';
+        if (keys.has(sedimentTextKey(text))) {
+          dropped = true;
+          continue;
+        }
+        kept.push({ text: text.trim(), after });
+      }
+      if (!dropped) continue;
+      if (kept.length === 0) {
+        archive.run(now, parent.sedimentId);
+        continue;
+      }
+      const keptText = kept.map((entry) => entry.text + entry.after).join('').replace(/[，,、；;\s]+$/u, '').trim();
+      if (keptText) prune.run(keptText, now, parent.sedimentId);
+      else archive.run(now, parent.sedimentId);
+    }
+  }
+  restore(id: string, now: number = Date.now()): SedimentRecord | null {
+    this.db.prepare(`UPDATE sediments SET status='active', tier='hot', last_recalled_at=?, updated_at=? WHERE sediment_id=? AND status='archived'`).run(now, now, id);
+    return this.getById(id);
+  }
+  updateContent(id: string, text: string, anchors: SedimentAnchor[], updatedAt: number): SedimentRecord | null {
+    this.db.prepare(`UPDATE sediments SET text=?, anchors_json=?, updated_at=? WHERE sediment_id=?`).run(text, JSON.stringify(anchors), updatedAt, id);
+    const record = this.getById(id);
+    if (record) registerDerivation(this.db, { kind: 'sediments', derivedId: record.sedimentId, sourceEventIds: anchors.map((anchor) => anchor.eventId), projectId: record.projectId, createdAt: record.createdAt });
+    return record;
   }
   supersede(id: string, byId?: string): SedimentRecord | null {
     this.db.prepare(`UPDATE sediments SET status='superseded', confidence=MIN(confidence, 0.3), superseded_by=COALESCE(?,superseded_by), updated_at=? WHERE sediment_id=?`).run(byId ?? null, Date.now(), id);

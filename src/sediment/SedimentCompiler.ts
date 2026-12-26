@@ -3,6 +3,7 @@ import { redactSecretText, countSecretFindings } from '../security/SecretPattern
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
 import { randomUUID } from 'node:crypto';
 import type { EventStore } from '../store/EventStore.js';
+import { sedimentTextKey, sedimentTextRelated } from '../store/SedimentStore.js';
 import type { SedimentAnchor, SedimentKind, SedimentLayer, SedimentRecord, SedimentStore } from '../store/SedimentStore.js';
 import type { MemoryEvent } from '../types/index.js';
 import type { TextGenerateFn } from '../models/ModelRole.js';
@@ -60,23 +61,14 @@ function mergeSedimentText(newText: string, oldText: string): string {
   if (newText.includes(oldText)) return newText;
   if (oldText.includes(newText)) return oldText;
   const sentencesOf = (text: string) => text.split(/(?<=[。！？；!?;\n])|\s+/u).map((part) => part.trim()).filter(Boolean);
-  const canonical = (sentence: string) => sentence.replace(/[。！？；!?;，,\s]+$/u, '');
-  const seen = new Set<string>();
   const out: string[] = [];
-  for (const part of sentencesOf(newText)) {
-    const key = canonical(part);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    out.push(part);
-  }
-  const newKeys = [...seen];
-  for (const part of sentencesOf(oldText)) {
-    const key = canonical(part);
-    if (!key || newKeys.some((kept) => kept.includes(key))) continue;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(part);
-  }
+  const keep = (part: string) => {
+    const index = out.findIndex((kept) => sedimentTextRelated(kept, part));
+    if (index < 0) out.push(part);
+    else if (part.length > out[index]!.length) out[index] = part;
+  };
+  for (const part of sentencesOf(newText)) keep(part);
+  for (const part of sentencesOf(oldText)) keep(part);
   return out.join(' ');
 }
 
@@ -184,14 +176,47 @@ export class SedimentCompiler {
     existing: SedimentRecord[];
     mergeOld: boolean;
   }): { created: number; superseded: number; dirtyMarked: number } {
-    const oldText = input.mergeOld ? input.existing.filter((record) => record.status === 'active').map((record) => record.text).filter(Boolean).join(' ') : '';
+    const activeExisting = input.existing.filter((record) => record.status === 'active');
+    const oldText = input.mergeOld ? activeExisting.map((record) => record.text).filter(Boolean).join(' ') : '';
     const finalText = mergeSedimentText(input.text, oldText).trim().slice(0, input.cap);
     if (!finalText) return { created: 0, superseded: 0, dirtyMarked: 0 };
-    const newId = `${input.layer}-${input.scopeKey}-${input.kind}-${randomUUID()}`;
+    const relatedTopics = input.layer === 'topic'
+      ? this.sedimentStore.listAll({ projectId: input.projectId, layer: 'topic', status: 'active', limit: 10000 })
+        .filter((record) => record.kind === input.kind && sedimentTextRelated(record.scopeKey, input.scopeKey) && sedimentTextRelated(record.text, finalText))
+      : [];
+    const sameScope = activeExisting.find((record) => record.kind === input.kind && (
+      sedimentTextKey(record.text) === sedimentTextKey(finalText) ||
+      (input.layer === 'topic' && input.mergeOld && sedimentTextRelated(record.text, finalText))
+    ));
+    const duplicate = sameScope ?? (input.layer === 'topic' && activeExisting.length === 0 ? relatedTopics[0] : undefined);
     const anchorMap = new Map<string, SedimentAnchor>();
     for (const record of input.existing) if (record.status === 'active') for (const anchor of record.anchors) anchorMap.set(anchor.eventId, anchor);
+    if (duplicate) {
+      for (const record of [duplicate, ...relatedTopics]) if (record.status === 'active') for (const anchor of record.anchors) anchorMap.set(anchor.eventId, anchor);
+    }
     for (const anchor of input.anchors) anchorMap.set(anchor.eventId, anchor);
     let dirtyMarked = 0;
+    let superseded = 0;
+    const supersededIds = new Set<string>();
+    if (duplicate) {
+      const mergedText = [finalText, duplicate.text, ...relatedTopics.map((record) => record.text)].filter(Boolean).sort((a, b) => b.length - a.length)[0]!.slice(0, input.cap);
+      for (const record of input.existing) {
+        if (record.status === 'dirty') dirtyMarked += 1;
+        if (record.sedimentId === duplicate.sedimentId || supersededIds.has(record.sedimentId)) continue;
+        supersededIds.add(record.sedimentId);
+        this.sedimentStore.supersede(record.sedimentId, duplicate.sedimentId);
+        superseded += 1;
+      }
+      for (const record of relatedTopics) {
+        if (record.sedimentId === duplicate.sedimentId || supersededIds.has(record.sedimentId)) continue;
+        supersededIds.add(record.sedimentId);
+        this.sedimentStore.supersede(record.sedimentId, duplicate.sedimentId);
+        superseded += 1;
+      }
+      this.sedimentStore.updateContent(duplicate.sedimentId, mergedText, [...anchorMap.values()], input.now);
+      return { created: 1, superseded, dirtyMarked };
+    }
+    const newId = `${input.layer}-${input.scopeKey}-${input.kind}-${randomUUID()}`;
     for (const record of input.existing) {
       if (record.status === 'dirty') dirtyMarked += 1;
       this.sedimentStore.supersede(record.sedimentId, newId);
@@ -209,7 +234,19 @@ export class SedimentCompiler {
       createdAt: input.now,
       updatedAt: input.now,
     });
-    return { created: 1, superseded: input.existing.length, dirtyMarked };
+    if (input.layer === 'topic') {
+      const peers = this.sedimentStore.listAll({ projectId: input.projectId, layer: 'topic', status: 'active', limit: 10000 })
+        .filter((record) => record.sedimentId !== newId && record.kind === input.kind && sedimentTextRelated(record.scopeKey, input.scopeKey) && sedimentTextRelated(record.text, finalText));
+      for (const record of peers) {
+        for (const anchor of record.anchors) anchorMap.set(anchor.eventId, anchor);
+        this.sedimentStore.supersede(record.sedimentId, newId);
+      }
+      if (peers.length > 0) {
+        this.sedimentStore.updateContent(newId, finalText, [...anchorMap.values()], input.now);
+        superseded += peers.length;
+      }
+    }
+    return { created: 1, superseded: superseded + input.existing.length, dirtyMarked };
   }
   async run(input: SedimentCompileInput): Promise<SedimentCompileResult> {
     const projectId = input.projectId;
@@ -415,6 +452,7 @@ export class SedimentCompiler {
       for (const scope of distilledScopes.values()) {
         const existing = this.sedimentStore.listByScope(scope.layer, scope.scopeKey, { includeDirty: true, kind: scope.kind, projectId })
           .filter((record) => record.status === 'active' || record.status === 'dirty');
+        if (correction && scope.layer === 'topic' && existing.length === 0) continue;
         const written = this.writeSediment({ ...scope, projectId, now, existing, mergeOld: !correction });
         created += written.created;
         superseded += written.superseded;
@@ -442,6 +480,7 @@ export class SedimentCompiler {
       for (const sc of scopes) {
         const existing = this.sedimentStore.listByScope(sc.layer, sc.scopeKey, { includeDirty: true, kind: sc.kind, projectId })
           .filter((record) => record.status === 'active' || record.status === 'dirty');
+        if (correction && sc.layer === 'topic' && existing.length === 0) continue;
         if (correction && sc.layer === 'topic' && !correctionTopics.has(sc.scopeKey) && existing.length > 0) continue;
         const kindEvents = sc.sourceEvents.filter((e) => classify(textOf(e)) === sc.kind);
         const correctionKindEvents = correction ? correctionEvents.filter((e) => classify(textOf(e)) === sc.kind && keepCorrectionEvent(e)) : [];

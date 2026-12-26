@@ -86,6 +86,47 @@ describe('KernelAgentMemoryBackend sediments lane', () => {
     }
   });
 
+  test('keeps accumulation queries focused, excludes archived text, and restores archived records', async () => {
+    const dir = makeTempDir('sediment-lane-accumulation-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel);
+      const projectId = 'p-accum';
+      const day = 24 * 60 * 60 * 1000;
+      const base = Date.UTC(2028, 0, 1);
+      const staleEvent = kernel.recordRawEvent({ projectId, workspaceId: 'w', threadId: 't', sessionId: 's', role: 'user', content: '旧项目由陈默负责', occurredAt: base - 40 * day, sourceId: 'test' });
+      await kernel.sedimentCompiler.run({ projectId, eventIds: [staleEvent.eventId], now: base - 40 * day });
+      const texts = ['云栖计划由苏晚晴负责', '云栖计划目前由苏晚晴负责', '云栖计划预算三十万', '青禾计划由林知远负责', '青禾计划预算五十万'];
+      for (const [index, text] of texts.entries()) {
+        const event = kernel.recordRawEvent({ projectId, workspaceId: 'w', threadId: 't', sessionId: 's', role: 'user', content: text, occurredAt: base + index * 1000, sourceId: 'test' });
+        await kernel.sedimentCompiler.run({ projectId, eventIds: [event.eventId], now: base + index * 1000 });
+      }
+      kernel.sedimentStore.decay(base + 10_000);
+      const owner = backend.sediments({ projectId, query: '云栖计划谁负责', limit: 3 });
+      const ownerText = owner.map((item) => item.text).join('\n');
+      expect(ownerText).toContain('苏晚晴');
+      expect(ownerText).not.toContain('青禾');
+      expect(ownerText).not.toContain('预算');
+      const budget = backend.sediments({ projectId, query: '云栖计划预算多少', limit: 3 });
+      const budgetText = budget.map((item) => item.text).join('\n');
+      expect(budgetText).toContain('三十万');
+      expect(budgetText).not.toContain('苏晚晴');
+      expect(budgetText).not.toContain('青禾');
+      const qinghe = backend.sediments({ projectId, query: '青禾计划谁负责', limit: 3 });
+      expect(qinghe.map((item) => item.text).join('\n')).toContain('林知远');
+      expect(qinghe.map((item) => item.text).join('\n')).not.toContain('云栖');
+      kernel.sedimentStore.insert({ layer: 'topic', kind: 'conclusion', scopeKey: 'english', projectId, text: 'owner prefers concise replies', confidence: 0.9, anchors: [{ eventId: staleEvent.eventId, at: 1 }] });
+      expect(backend.sediments({ projectId, query: 'concise', limit: 3 }).map((item) => item.text).join('\n')).toContain('owner prefers concise replies');
+      expect(backend.sediments({ projectId, query: '旧项目谁负责', limit: 3 })).toHaveLength(0);
+      const archived = kernel.sedimentStore.listAll({ projectId, layer: 'topic', status: 'archived', limit: 10 }).find((record) => record.text.includes('旧项目由陈默负责'));
+      expect(archived).toBeDefined();
+      expect(kernel.sedimentStore.restore(archived!.sedimentId, Date.now())?.status).toBe('active');
+      const restored = backend.sediments({ projectId, query: '旧项目谁负责', limit: 3 });
+      expect(restored.map((item) => item.text).join('\n')).toContain('旧项目由陈默负责');
+    } finally {
+      kernel.close();
+    }
+  });
   test('does not mark budget-dropped sediments as recalled', () => {
     const dir = makeTempDir('sediment-lane-budget-touch-');
     const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });

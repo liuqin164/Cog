@@ -1,0 +1,433 @@
+{
+  "baseline": {
+    "pool": {
+      "total": 31,
+      "byStatus": {
+        "active": 15,
+        "superseded": 15,
+        "archived": 1
+      },
+      "byLayer": {
+        "node:active": 1,
+        "topic:active": 14,
+        "topic:superseded": 2,
+        "node:superseded": 13,
+        "topic:archived": 1
+      },
+      "activeTopics": 14,
+      "duplicateTopicRows": 5
+    },
+    "recompileGrowth": 2,
+    "queries": {
+      "passed": 0,
+      "total": 8,
+      "duplicateInjected": 0,
+      "tokenTotal": 736,
+      "tokenMax": 92,
+      "avgTokens": 92,
+      "avgMs": 0.923,
+      "maxMs": 1.043,
+      "results": [
+        {
+          "id": "yunqi-owner",
+          "query": "云栖计划谁负责",
+          "items": 1,
+          "tokens": 92,
+          "ms": 1.043,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [
+            "周予安",
+            "青禾",
+            "星河",
+            "旧项目",
+            "陈默",
+            "预算三十万",
+            "演示"
+          ],
+          "pass": false,
+          "texts": [
+            "重复编译事件由苏晚晴确认 不对，星河计划的负责人不是周予安，是苏晚晴 青禾计划周五演示库存清单 青禾计划预算五十万 青禾计划由林知远负责 云栖计划周五演示收银流程 云栖计划预算三十万 云栖计划现在由苏晚晴负责 云栖计划由苏晚晴负责推进 云栖计划目前由苏晚晴负责 云栖计划由苏晚晴负责 旧项目由陈默负责"
+          ]
+        },
+        {
+          "id": "yunqi-budget",
+          "query": "云栖计划预算多少",
+          "items": 1,
+          "tokens": 92,
+          "ms": 0.927,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [
+            "周予安",
+            "青禾",
+            "星河",
+            "旧项目",
+            "陈默",
+            "收银流程"
+          ],
+          "pass": false,
+          "texts": [
+            "重复编译事件由苏晚晴确认 不对，星河计划的负责人不是周予安，是苏晚晴 青禾计划周五演示库存清单 青禾计划预算五十万 青禾计划由林知远负责 云栖计划周五演示收银流程 云栖计划预算三十万 云栖计划现在由苏晚晴负责 云栖计划由苏晚晴负责推进 云栖计划目前由苏晚晴负责 云栖计划由苏晚晴负责 旧项目由陈默负责"
+          ]
+        },
+        {
+          "id": "yunqi-demo",
+          "query": "云栖计划什么时候演示",
+          "items": 1,
+          "tokens": 92,
+          "ms": 0.891,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [
+            "周予安",
+            "青禾",
+            "星河",
+            "旧项目",
+            "陈默",
+            "预算三十万"
+          ],
+          "pass": false,
+          "texts": [
+            "重复编译事件由苏晚晴确认 不对，星河计划的负责人不是周予安，是苏晚晴 青禾计划周五演示库存清单 青禾计划预算五十万 青禾计划由林知远负责 云栖计划周五演示收银流程 云栖计划预算三十万 云栖计划现在由苏晚晴负责 云栖计划由苏晚晴负责推进 云栖计划目前由苏晚晴负责 云栖计划由苏晚晴负责 旧项目由陈默负责"
+          ]
+        },
+        {
+          "id": "qinghe-owner",
+          "query": "青禾计划谁负责",
+          "items": 1,
+          "tokens": 92,
+          "ms": 0.896,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [
+            "苏晚晴",
+            "周予安",
+            "旧项目",
+            "陈默",
+            "五十万",
+            "库存清单"
+          ],
+          "pass": false,
+          "texts": [
+            "重复编译事件由苏晚晴确认 不对，星河计划的负责人不是周予安，是苏晚晴 青禾计划周五演示库存清单 青禾计划预算五十万 青禾计划由林知远负责 云栖计划周五演示收银流程 云栖计划预算三十万 云栖计划现在由苏晚晴负责 云栖计划由苏晚晴负责推进 云栖计划目前由苏晚晴负责 云栖计划由苏晚晴负责 旧项目由陈默负责"
+          ]
+        },
+        {
+          "id": "qinghe-budget",
+          "query": "青禾计划预算多少",
+          "items": 1,
+          "tokens": 92,
+          "ms": 0.888,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [
+            "三十万",
+            "林知远",
+            "周予安",
+            "旧项目",
+            "陈默",
+            "库存清单"
+          ],
+          "pass": false,
+          "texts": [
+            "重复编译事件由苏晚晴确认 不对，星河计划的负责人不是周予安，是苏晚晴 青禾计划周五演示库存清单 青禾计划预算五十万 青禾计划由林知远负责 云栖计划周五演示收银流程 云栖计划预算三十万 云栖计划现在由苏晚晴负责 云栖计划由苏晚晴负责推进 云栖计划目前由苏晚晴负责 云栖计划由苏晚晴负责 旧项目由陈默负责"
+          ]
+        },
+        {
+          "id": "qinghe-demo",
+          "query": "青禾计划周五演示什么",
+          "items": 1,
+          "tokens": 92,
+          "ms": 0.92,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [
+            "收银",
+            "林知远",
+            "五十万",
+            "周予安",
+            "旧项目",
+            "陈默"
+          ],
+          "pass": false,
+          "texts": [
+            "重复编译事件由苏晚晴确认 不对，星河计划的负责人不是周予安，是苏晚晴 青禾计划周五演示库存清单 青禾计划预算五十万 青禾计划由林知远负责 云栖计划周五演示收银流程 云栖计划预算三十万 云栖计划现在由苏晚晴负责 云栖计划由苏晚晴负责推进 云栖计划目前由苏晚晴负责 云栖计划由苏晚晴负责 旧项目由陈默负责"
+          ]
+        },
+        {
+          "id": "xinghe-correction",
+          "query": "星河计划谁负责",
+          "items": 1,
+          "tokens": 92,
+          "ms": 0.884,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [
+            "青禾",
+            "旧项目",
+            "陈默",
+            "预算"
+          ],
+          "pass": false,
+          "texts": [
+            "重复编译事件由苏晚晴确认 不对，星河计划的负责人不是周予安，是苏晚晴 青禾计划周五演示库存清单 青禾计划预算五十万 青禾计划由林知远负责 云栖计划周五演示收银流程 云栖计划预算三十万 云栖计划现在由苏晚晴负责 云栖计划由苏晚晴负责推进 云栖计划目前由苏晚晴负责 云栖计划由苏晚晴负责 旧项目由陈默负责"
+          ]
+        },
+        {
+          "id": "stale-archive",
+          "query": "旧项目谁负责",
+          "items": 1,
+          "tokens": 92,
+          "ms": 0.933,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [
+            "旧项目",
+            "陈默"
+          ],
+          "pass": false,
+          "texts": [
+            "重复编译事件由苏晚晴确认 不对，星河计划的负责人不是周予安，是苏晚晴 青禾计划周五演示库存清单 青禾计划预算五十万 青禾计划由林知远负责 云栖计划周五演示收银流程 云栖计划预算三十万 云栖计划现在由苏晚晴负责 云栖计划由苏晚晴负责推进 云栖计划目前由苏晚晴负责 云栖计划由苏晚晴负责 旧项目由陈默负责"
+          ]
+        }
+      ]
+    },
+    "correction": {
+      "oldStatus": "superseded",
+      "oldConfidence": 0.3,
+      "supersededByActive": true,
+      "oldAnchorsKept": true,
+      "terminalAnchors": [
+        "evt-88153bd9-276a-48b3-b510-189a33a5ff3e",
+        "evt-25d564f4-40e1-4495-9c64-15448da8083c"
+      ],
+      "chainLength": 2,
+      "oldRecordInjected": false
+    },
+    "archive": {
+      "archivedRecord": true,
+      "archivedStatus": "archived",
+      "archivedTier": "archive",
+      "ledgerIntact": true,
+      "ledgerEventExists": true,
+      "injectedWhileArchived": true,
+      "restore": {
+        "method": false,
+        "active": false,
+        "staysActive": false,
+        "recalledAfterRestore": false
+      }
+    },
+    "negatives": {
+      "differentEntitiesSeparate": true,
+      "sameNameDifferentTopicsKept": true
+    },
+    "scale": {
+      "activePool": 121,
+      "targetFound": false,
+      "latencyMs": 2.662
+    },
+    "checks": {
+      "recompileNoGrowth": false,
+      "duplicateTopicRowsCollapsed": false,
+      "duplicateInjectedZero": true,
+      "allQueriesPass": false,
+      "correctionDowngraded": true,
+      "archivedNotInjected": false,
+      "archiveRestorable": false,
+      "negativesKeptSeparate": true,
+      "scaleRecallFindsTarget": false
+    },
+    "ok": false
+  },
+  "fixed": {
+    "pool": {
+      "total": 22,
+      "byStatus": {
+        "active": 9,
+        "superseded": 12,
+        "archived": 1
+      },
+      "byLayer": {
+        "node:active": 1,
+        "topic:active": 8,
+        "node:superseded": 11,
+        "topic:superseded": 1,
+        "topic:archived": 1
+      },
+      "activeTopics": 8,
+      "duplicateTopicRows": 0
+    },
+    "recompileGrowth": 0,
+    "queries": {
+      "passed": 8,
+      "total": 8,
+      "duplicateInjected": 0,
+      "tokenTotal": 57,
+      "tokenMax": 14,
+      "avgTokens": 7.13,
+      "avgMs": 0.884,
+      "maxMs": 1.164,
+      "results": [
+        {
+          "id": "yunqi-owner",
+          "query": "云栖计划谁负责",
+          "items": 1,
+          "tokens": 8,
+          "ms": 1.164,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [],
+          "pass": true,
+          "texts": [
+            "云栖计划现在由苏晚晴负责"
+          ]
+        },
+        {
+          "id": "yunqi-budget",
+          "query": "云栖计划预算多少",
+          "items": 1,
+          "tokens": 6,
+          "ms": 1.091,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [],
+          "pass": true,
+          "texts": [
+            "云栖计划预算三十万"
+          ]
+        },
+        {
+          "id": "yunqi-demo",
+          "query": "云栖计划什么时候演示",
+          "items": 1,
+          "tokens": 8,
+          "ms": 0.861,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [],
+          "pass": true,
+          "texts": [
+            "云栖计划周五演示收银流程"
+          ]
+        },
+        {
+          "id": "qinghe-owner",
+          "query": "青禾计划谁负责",
+          "items": 1,
+          "tokens": 7,
+          "ms": 0.996,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [],
+          "pass": true,
+          "texts": [
+            "青禾计划由林知远负责"
+          ]
+        },
+        {
+          "id": "qinghe-budget",
+          "query": "青禾计划预算多少",
+          "items": 1,
+          "tokens": 6,
+          "ms": 0.785,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [],
+          "pass": true,
+          "texts": [
+            "青禾计划预算五十万"
+          ]
+        },
+        {
+          "id": "qinghe-demo",
+          "query": "青禾计划周五演示什么",
+          "items": 1,
+          "tokens": 8,
+          "ms": 0.821,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [],
+          "pass": true,
+          "texts": [
+            "青禾计划周五演示库存清单"
+          ]
+        },
+        {
+          "id": "xinghe-correction",
+          "query": "星河计划谁负责",
+          "items": 1,
+          "tokens": 14,
+          "ms": 0.838,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [],
+          "pass": true,
+          "texts": [
+            "不对，星河计划的负责人不是周予安，是苏晚晴"
+          ]
+        },
+        {
+          "id": "stale-archive",
+          "query": "旧项目谁负责",
+          "items": 0,
+          "tokens": 0,
+          "ms": 0.515,
+          "dup": 0,
+          "expectOk": true,
+          "forbidHit": [],
+          "pass": true,
+          "texts": []
+        }
+      ]
+    },
+    "correction": {
+      "oldStatus": "superseded",
+      "oldConfidence": 0.3,
+      "supersededByActive": true,
+      "oldAnchorsKept": true,
+      "terminalAnchors": [
+        "evt-9062a4c7-4da1-4aa6-9fbd-b5a58fce4a3b",
+        "evt-d484cdc2-77c3-4fc0-b537-fb61447212d9"
+      ],
+      "chainLength": 2,
+      "oldRecordInjected": false
+    },
+    "archive": {
+      "archivedRecord": true,
+      "archivedStatus": "archived",
+      "archivedTier": "archive",
+      "ledgerIntact": true,
+      "ledgerEventExists": true,
+      "injectedWhileArchived": false,
+      "restore": {
+        "method": true,
+        "active": true,
+        "staysActive": true,
+        "recalledAfterRestore": true
+      }
+    },
+    "negatives": {
+      "differentEntitiesSeparate": true,
+      "sameNameDifferentTopicsKept": true
+    },
+    "scale": {
+      "activePool": 121,
+      "targetFound": true,
+      "latencyMs": 3.17
+    },
+    "checks": {
+      "recompileNoGrowth": true,
+      "duplicateTopicRowsCollapsed": true,
+      "duplicateInjectedZero": true,
+      "allQueriesPass": true,
+      "correctionDowngraded": true,
+      "archivedNotInjected": true,
+      "archiveRestorable": true,
+      "negativesKeptSeparate": true,
+      "scaleRecallFindsTarget": true
+    },
+    "ok": true
+  }
+}
