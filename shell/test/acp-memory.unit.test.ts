@@ -616,8 +616,17 @@ describe('ACP read-only memory injection (#602)', () => {
           'facet:session:p:00000000-1111-2222-3333-444444444444',
           'atlas-node:session:p:32be6096-6917-4636-982f-ef2cbf007c66',
           'facet:thread:p:00000000-1111-2222-3333-444444444444',
+          `facet:session:p:session-${uuid}`,
+          `atlas-node:session:p:session-${uuid}`,
+          `facet:thread:p:thread-${uuid}`,
+          `atlas-node:thread:p:thread-${uuid}`,
+          'facet:session:p:session-00000000-1111-2222-3333-444444444444',
+          'atlas-node:session:p:session-00000000-1111-2222-3333-444444444444',
+          'facet:thread:p:thread-00000000-1111-2222-3333-444444444444',
           'facet:place:tokyo office',
+          `facet:place:tokyo office ${uuid}`,
           'atlas-node:entity:p:facet:2f0042',
+          `atlas-node:entity:p:facet:2f0042-${uuid}`,
           'commitment-0123456789abcdef0123',
           'commitment:commitment-0123456789abcdef0123',
           'profile:profile-0123456789abcdef0123',
@@ -639,6 +648,8 @@ describe('ACP read-only memory injection (#602)', () => {
           'facet:entity:p:facet:room4111111111111111',
           'facet:topic:p:room4111111111111111',
           'atlas-node:session:p:user4111111111111111',
+          `facet:entity:p:facet:${uuid}-room4111111111111111`,
+          `atlas-node:topic:p:${uuid}-4111-1111-1111-1111`,
         ];
         for (const id of forgedIds) {
           recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id, text: '结构化来源内容。', tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
@@ -647,6 +658,13 @@ describe('ACP read-only memory injection (#602)', () => {
           expect(context.provenance[0]?.id).toMatch(/\[REDACTED[^\]]*\]/u);
           expect(context.text).toContain(`source=mem:${sourceId}`);
         }
+        const mixedCardId = `facet:entity:p:facet:${uuid}-room4111111111111111`;
+        recallSpy.mockReturnValue({ recallMode: 'raw_ledger_fallback', semanticIndex: false, fallbackUsed: false, items: [{ id: mixedCardId, text: '结构化来源内容。', tags: [], sourceAnchor: { eventId: sourceId }, evidenceEventIds: [], whyMatched: 'recall' }] } as never);
+        const mixedCard = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '辨认结构化出处', now: NOW });
+        expect(mixedCard.provenance[0]?.id).not.toBe(mixedCardId);
+        expect(mixedCard.provenance[0]?.id).toContain(uuid);
+        expect(mixedCard.provenance[0]?.id).not.toContain('4111111111111111');
+        expect(mixedCard.provenance[0]?.id).toMatch(/\[REDACTED[^\]]*\]/u);
       } finally {
         recallSpy.mockRestore();
       }

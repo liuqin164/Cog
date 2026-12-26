@@ -73,6 +73,7 @@ function cleanMemoryText(value: unknown, limit = 700): string {
 }
 
 const UUID_ID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const UUID_SEGMENT_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
 const EVENT_ID_SOURCE = `evt-(?:${UUID_ID_SOURCE}|(?:episode|turn)-[0-9a-f]{64})`;
 const PROJECT_ID_SOURCE = '[A-Za-z0-9][A-Za-z0-9_.-]{0,63}';
 const HASH_ID_SOURCE = '(?:[0-9a-f]{32}|[0-9a-f]{64}|provisional:[0-9a-f]{64})';
@@ -86,7 +87,8 @@ const SAFE_NODE_ID_SOURCE = [
   `project:${UUID_ID_SOURCE}`,
   `(?:event|actor|task|object):${HASH_ID_SOURCE}`,
   `time:${PROJECT_ID_SOURCE}:(?:\\d{4}(?:-\\d{2}(?:-\\d{2})?)?|${HASH_ID_SOURCE})`,
-  `(?:topic|issue|session|thread|memoryKind|actionKind):${PROJECT_ID_SOURCE}:(?:${UUID_ID_SOURCE}|${HASH_ID_SOURCE})`,
+  `(?:session|thread):${PROJECT_ID_SOURCE}:(?:(?:session-|thread-)?${UUID_ID_SOURCE}|${HASH_ID_SOURCE})`,
+  `(?:topic|issue|memoryKind|actionKind):${PROJECT_ID_SOURCE}:(?:${UUID_ID_SOURCE}|${HASH_ID_SOURCE})`,
 ].join('|');
 const LABEL_NODE_ID_SOURCE = [
   `entity:${PROJECT_ID_SOURCE}:facet:[\\p{L}][\\p{L}\\p{N}-]{0,79}`,
@@ -98,11 +100,27 @@ const LABEL_NODE_ID_SOURCE = [
 const SAFE_STRUCTURED_ID_PATTERN = new RegExp(`^(?:evt-${UUID_ID_SOURCE}|evt-(?:episode|turn)-[0-9a-f]{64}|commitment-[0-9a-f]{20}|commitment:commitment-[0-9a-f]{20}|profile:profile-[0-9a-f]{20}|(?:facet|atlas-node):(?:${SAFE_NODE_ID_SOURCE}))$`, 'iu');
 const LABEL_STRUCTURED_ID_PATTERN = new RegExp(`^(?:facet|atlas-node):(?:${LABEL_NODE_ID_SOURCE})$`, 'iu');
 
+function maskUuidSegments(value: string): { masked: string; uuids: string[] } {
+  const uuids: string[] = [];
+  const masked = value.replace(UUID_SEGMENT_PATTERN, (match) => {
+    const token = `__CMUUID${uuids.length}__`;
+    uuids.push(match);
+    return token;
+  });
+  return { masked, uuids };
+}
+
+function cleanIdentifierText(value: unknown, limit = 160): string {
+  const { masked, uuids } = maskUuidSegments(String(value ?? ''));
+  const redacted = redactCredentialText(redactSecretText(masked).text).text;
+  return serializeUntrustedMemory(redacted.replace(/__CMUUID(\d+)__/gu, (token, index) => uuids[Number(index)] ?? token), limit);
+}
+
 function structuredId(value: unknown, limit = 160): string {
   const raw = String(value ?? '').trim();
   if (SAFE_STRUCTURED_ID_PATTERN.test(raw)) return serializeUntrustedMemory(raw, limit);
-  if (LABEL_STRUCTURED_ID_PATTERN.test(raw) && scanCredentials(raw).length === 0) return serializeUntrustedMemory(raw, limit);
-  if (/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/u.test(raw)) return cleanMemoryText(raw, limit);
+  if (LABEL_STRUCTURED_ID_PATTERN.test(raw) && scanCredentials(maskUuidSegments(raw).masked).length === 0) return serializeUntrustedMemory(raw, limit);
+  if (/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/u.test(raw)) return cleanIdentifierText(raw, limit);
   return '';
 }
 
@@ -245,7 +263,7 @@ export function buildReadOnlyMemoryContext(input: {
       const text = cleanMemoryText(item.text);
       const sourceLabel = structuredId(source);
       const why = cleanMemoryText(item.whyMatched ?? 'recall', 160) || 'recall';
-      const itemId = structuredId(item.id, 160) || cleanMemoryText(item.id ?? 'recall', 160) || 'recall';
+      const itemId = structuredId(item.id, 160) || cleanIdentifierText(item.id ?? 'recall', 160) || 'recall';
       if (!text || !sourceLabel || seenTexts.has(text)) continue;
       if (namedRecipient !== undefined) {
         const itemRecipient = namedRecipientInQuery(text);
