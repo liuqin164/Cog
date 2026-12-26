@@ -175,6 +175,43 @@ describe('open commitments in the prompt', () => {
     }
   }, 60_000);
 
+  test('prompt list-all scopes multiple named recipients while a single named speaker lists all', async () => {
+    const at = Date.parse('2028-06-01T02:00:00Z');
+    const provider = new ScriptedProvider(Array.from({ length: 6 }, () => ({ text: '好。', toolCalls: [] })));
+    const shell = makeShell(makeTempDir('commitment-multi-named-'), provider, { dream: NO_DREAM, timeZone: 'Asia/Shanghai' }, { now: () => at });
+    await shell.start();
+    try {
+      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: 'seeded-fang', turnId: 'multi-fang', userText: '我答应方老师，下周四前把珍本清单发过去。', assistantText: '好。', timestamp: at });
+      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: 'seeded-wang', turnId: 'multi-wang', userText: '我答应王医生，下周三前把报价单发过去。', assistantText: '好。', timestamp: at + 1000 });
+      await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: 'seeded-chen', turnId: 'multi-chen', userText: '我答应陈思远，下周五前把样书寄过去。', assistantText: '好。', timestamp: at + 2000 });
+      shell.kernel.commitments.compile({ projectId: shell.config.projectId, now: at + 3000 });
+      await shell.submit('列出方老师的待办');
+      let prompt = lastPrompt(provider);
+      expect(prompt).toContain('<open-commitments>');
+      expect(prompt).toContain('共 1 条');
+      expect(prompt).toContain('方老师');
+      expect(prompt).not.toContain('王医生');
+      expect(prompt).not.toContain('陈思远');
+      await shell.submit('方老师和王医生所有待办');
+      prompt = lastPrompt(provider);
+      expect(prompt).toContain('<open-commitments>');
+      expect(prompt).toContain('共 2 条');
+      expect(prompt).toContain('方老师');
+      expect(prompt).toContain('王医生');
+      expect(prompt).not.toContain('陈思远');
+      expect(prompt).not.toContain('样书');
+      await shell.submit('方老师让我把所有待办列出来');
+      prompt = lastPrompt(provider);
+      expect(prompt).toContain('<open-commitments>');
+      expect(prompt).toContain('共 3 条');
+      expect(prompt).toContain('方老师');
+      expect(prompt).toContain('王医生');
+      expect(prompt).toContain('陈思远');
+      expect(prompt).toContain('样书');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
   test('prompt commitments fail closed on other agents and invalid sources', async () => {
     const at = Date.parse('2028-06-01T02:00:00Z');
     const provider = new ScriptedProvider(Array.from({ length: 8 }, () => ({ text: '好。', toolCalls: [] })));

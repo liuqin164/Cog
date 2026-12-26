@@ -70,8 +70,7 @@ function mergeSedimentText(newText: string, oldText: string): string {
   };
   const left = dedupe(newText);
   const right = dedupe(oldText);
-  if (left.includes(right)) return left;
-  if (right.includes(left)) return right;
+  if (sedimentTextRelated(left, right)) return left.length >= right.length ? left : right;
   const out: string[] = [];
   const keep = (part: string) => {
     const index = out.findIndex((kept) => sedimentTextRelated(kept, part));
@@ -382,7 +381,7 @@ export class SedimentCompiler {
     const batchKeptEvents = correction ? events.filter((e) => (e.role === 'user' && isCorrection(textOf(e)) && keepCorrectionEvent(e)) || !correctsEvent(textOf(e))) : events;
     const topicEvents = batchKeptEvents;
     const nodeGlobalEvents = correction ? historyEvents.filter((e) => (e.role === 'user' && isCorrection(textOf(e)) && keepCorrectionEvent(e)) || !correctsEvent(textOf(e))) : events;
-    const topicScanEvents = correction ? [...correctionEvents.filter(keepCorrectionEvent), ...topicEvents.filter((e) => !(e.role === 'user' && isCorrection(textOf(e))))] : topicEvents;
+    const topicScanEvents = topicEvents.filter((e) => !(e.role === 'user' && isCorrection(textOf(e))));
     const topics = Array.from(new Set(topicScanEvents.flatMap((e) => {
       const t = textOf(e);
       const m = t.match(/[\u4e00-\u9fff]{2,}/g);

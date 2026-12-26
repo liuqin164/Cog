@@ -146,7 +146,7 @@ export class ContextLanes {
       if (userText !== '' && !COMMITMENT_QUESTION_RE.test(userText)) return '';
       const generic = /(?:请|你|帮我|把|给我|所有|全部|列出来|列一下|列出|都列|全列|还有呢|下一页|展开|看看|查一下|有哪些|有什么|哪些|待办|承诺|答应|说好|约好|提醒|期限|截止|到期|安排|约定|事项|列表|清单|一下|出来|吧|呢|吗|了|的|都|还|有|和|跟|与|关于|什么时候|几点|之前|我|什么)/gu;
       const listedNames = [...new Set(userText.replace(generic, ' ').split(/[，,。；;！!？?：:\s]+/u).filter(Boolean).flatMap((part) => namedPeopleInText(part)))];
-      const explicitAll = listedNames.length > 0
+      const explicitAll = listedNames.length === 1
         && /(?:所有|全部|都列|全列)/u.test(userText)
         && !listedNames.some((name) => userText.includes(`${name}的`));
       const listAll = explicitAll || (listedNames.length === 0
@@ -163,7 +163,7 @@ export class ContextLanes {
       const promiseCue = /(?:承诺|答应|说好|约好|提醒|期限|截止|到期|待办|安排|约定|说过|说了|提到|聊过|remind|promise|commitment|deadline|due)/iu.test(userText);
       const visible = (entry: { content: string; recipient?: string }): boolean => {
         if (explicitAll) return true;
-        if (listedNames.length > 0 && !(listedNames.length === 1 && listedNames[0] === entry.recipient)) return false;
+        if (listedNames.length > 0 && !listedNames.some((name) => entry.recipient?.includes(name) || entry.content.includes(name))) return false;
         if (userText === '' || listAll) return true;
         const contentTokens = tokensOf(entry.content);
         for (const token of tokensOf(entry.recipient ?? '')) contentTokens.delete(token);

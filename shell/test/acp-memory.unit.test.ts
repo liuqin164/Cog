@@ -350,6 +350,38 @@ describe('ACP read-only memory injection (#602)', () => {
     }
   });
 
+  test('readonly list-all scopes multiple named recipients while single named speaker lists all', async () => {
+    const dir = makeTempDir('acp-memory-listall-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite'), projectTimeZone: 'UTC' });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'seed' });
+      const turn = (text: string, at: number) => backend.rememberTurnWithResult({ agentId: 'seed', projectId: 'p', sessionId: 's-seed', userText: text, assistantText: '好。', timestamp: at, timeZone: 'UTC', projectTimeZone: 'UTC', ingestMode: 'raw_archive_only' });
+      await turn('我答应方老师，下周四前把珍本清单发过去。', NOW - 3000);
+      await turn('我答应王医生，下周三前把报价单发过去。', NOW - 2500);
+      await turn('我答应陈思远，下周五前把样书寄过去。', NOW - 2000);
+      kernel.commitments.compile({ projectId: 'p', now: NOW });
+      const multi = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '方老师和王医生所有待办', now: NOW });
+      expect(multi.text).toContain('方老师');
+      expect(multi.text).toContain('珍本清单');
+      expect(multi.text).toContain('王医生');
+      expect(multi.text).toContain('报价单');
+      expect(multi.text).not.toContain('陈思远');
+      expect(multi.text).not.toContain('样书');
+      expect(multi.provenance).toHaveLength(2);
+      const speaker = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '方老师让我把所有待办列出来', now: NOW });
+      expect(speaker.text).toContain('方老师');
+      expect(speaker.text).toContain('王医生');
+      expect(speaker.text).toContain('陈思远');
+      expect(speaker.provenance).toHaveLength(3);
+      const scoped = buildReadOnlyMemoryContext({ kernel, projectId: 'p', agentId: 'seed', query: '列出方老师的待办', now: NOW });
+      expect(scoped.text).toContain('方老师');
+      expect(scoped.text).not.toContain('王医生');
+      expect(scoped.text).not.toContain('陈思远');
+      expect(scoped.provenance).toHaveLength(1);
+    } finally {
+      kernel.close();
+    }
+  });
   test('readonly injection without a kernel fails closed', async () => {
     const dir = makeTempDir('acp-memory-missing-');
     const dataDir = join(dir, 'data');

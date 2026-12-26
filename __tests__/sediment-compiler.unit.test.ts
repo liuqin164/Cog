@@ -529,6 +529,38 @@ describe('SedimentCompiler', () => {
     expect(ss.listAll({ projectId: 'p1', layer: 'node', status: 'active' })[0]?.text).toContain('任务完成');
     db.close();
   });
+  it('sequentially compiling an unrelated longer status keeps the earlier clause', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    const first = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '任务推进' } });
+    await c.run({ projectId: 'p1', eventIds: [first.eventId], now: 2, mode: 'rules' });
+    const second = es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: '任务推进完成' } });
+    await c.run({ projectId: 'p1', eventIds: [second.eventId], now: 3, mode: 'rules' });
+    const activeNodes = ss.listAll({ projectId: 'p1', layer: 'node', status: 'active' });
+    expect(activeNodes).toHaveLength(1);
+    expect(activeNodes[0]!.text.split(' ')).toContain('任务推进');
+    expect(activeNodes[0]!.text.split(' ')).toContain('任务推进完成');
+    expect(activeNodes[0]!.anchors.map((anchor) => anchor.eventId).sort()).toEqual([first.eventId, second.eventId].sort());
+    db.close();
+  });
+  it('correction-only topics do not consume topic slots before historical topics', async () => {
+    const db = new Database(':memory:');
+    const es = new EventStore(db);
+    const ss = new SedimentStore(db);
+    const c = new SedimentCompiler(es, ss);
+    es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 1, payload: { text: '云栖计划负责人苏晚晴，陈砚白设计稿，公司地址滨江数字港' } });
+    const errorRuns = Array.from({ length: 30 }, (_, index) => String.fromCharCode(0x4e00 + index * 2) + String.fromCharCode(0x4e00 + index * 2 + 1));
+    es.append({ streamId: 's1', streamType: 'thread', eventType: 'RAW_EVENT_RECORDED', rawEventType: 'message', projectId: 'p1', role: 'user', occurredAt: 2, payload: { text: `不对，${errorRuns.join('，')}` } });
+    await c.run({ projectId: 'p1', now: 3, mode: 'rules' });
+    const topics = ss.listAll({ projectId: 'p1', layer: 'topic', status: 'active', limit: 100 });
+    expect(topics.some((record) => record.scopeKey.includes('云栖计划'))).toBe(true);
+    expect(topics.some((record) => record.scopeKey.includes('陈砚白'))).toBe(true);
+    expect(topics.some((record) => record.scopeKey.includes('公司地址'))).toBe(true);
+    expect(topics.every((record) => !errorRuns.includes(record.scopeKey))).toBe(true);
+    db.close();
+  });
   it('correction batch leaves unrelated topic scopes untouched', async () => {
     const db = new Database(':memory:');
     const es = new EventStore(db);
