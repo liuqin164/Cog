@@ -1,0 +1,118 @@
+{
+  "at": "2026-12-26T11:58:58.153Z",
+  "gitHead": "ce113c2cf58086d6c329327a247c4c4bac6e9516",
+  "mixed": {
+    "oldEvent": "evt-6c41ac2e-de5e-479d-bf85-4c4c3061290e",
+    "freshEvent": "evt-058d926b-95b4-4da9-bcdc-aab8708b84c3",
+    "freshNodeId": "node-repro-mixed-anchor-627-conclusion-562243e0-c468-4660-ba9f-b874caf51ccf",
+    "freshTopicId": "topic-旧项目由陈默负责-conclusion-3580ef76-44ce-4c98-95ca-ed2535718456",
+    "activeNode": {
+      "id": "node-repro-mixed-anchor-627-conclusion-562243e0-c468-4660-ba9f-b874caf51ccf",
+      "text": "旧项目由陈默负责",
+      "anchors": [
+        "evt-058d926b-95b4-4da9-bcdc-aab8708b84c3",
+        "evt-6c41ac2e-de5e-479d-bf85-4c4c3061290e"
+      ]
+    },
+    "activeTopic": {
+      "id": "topic-旧项目由陈默负责-conclusion-3580ef76-44ce-4c98-95ca-ed2535718456",
+      "text": "旧项目由陈默负责",
+      "anchors": [
+        "evt-058d926b-95b4-4da9-bcdc-aab8708b84c3",
+        "evt-6c41ac2e-de5e-479d-bf85-4c4c3061290e"
+      ]
+    },
+    "archived": [
+      {
+        "id": "node-repro-mixed-anchor-627-conclusion-fbe3e0c8-dd6d-4916-b1e6-99be80f9c3a7",
+        "layer": "node",
+        "text": "旧项目由陈默负责",
+        "anchors": [
+          "evt-6c41ac2e-de5e-479d-bf85-4c4c3061290e"
+        ]
+      },
+      {
+        "id": "topic-旧项目由陈默负责-conclusion-cc9a7253-a5aa-40c5-9c31-766dd6811432",
+        "layer": "topic",
+        "text": "旧项目由陈默负责",
+        "anchors": [
+          "evt-6c41ac2e-de5e-479d-bf85-4c4c3061290e"
+        ]
+      }
+    ],
+    "ledger": {
+      "old": "旧项目由陈默负责",
+      "fresh": "旧项目由陈默负责"
+    },
+    "pureOld": {
+      "activeNodes": 0,
+      "archivedNodes": [
+        {
+          "id": "node-repro-pure-old-627-conclusion-d383ce3a-a2a0-49fd-bcd0-c5a3dff60f3b",
+          "text": "纯旧项目由周予安负责",
+          "anchors": [
+            "evt-25033611-ff47-4be9-8a84-b609ee72bd5b"
+          ]
+        },
+        {
+          "id": "node-repro-pure-old-627-conclusion-a55afc37-4507-4476-8fbf-307c5f93aec2",
+          "text": "纯旧项目由周予安负责",
+          "anchors": [
+            "evt-25033611-ff47-4be9-8a84-b609ee72bd5b"
+          ]
+        }
+      ]
+    },
+    "segmentNode": {
+      "id": "node-repro-segment-support-627-conclusion-a2575ca1-4505-4246-a077-8936453f87d8",
+      "text": "新项目由苏晚晴负责 旧项目由陈默负责",
+      "anchors": [
+        "evt-d5cd3c6b-b9a8-4db9-8c5b-50fa41a936f5",
+        "evt-0c739b94-243b-4bf1-8cfb-633e7fb7b52d",
+        "evt-da623a96-1a3b-420d-a6dd-528fea5c700d"
+      ]
+    }
+  },
+  "correction": {
+    "userOnlyTopics": [],
+    "assistantTopics": [],
+    "fullAssistantTopics": [],
+    "fullAssistantNodes": [
+      {
+        "id": "node-repro-corr-full-627-conclusion-71026c3e-20c0-4307-914a-d268d0d315fa",
+        "text": "好的，已记录更正。 不对，云栖计划的负责人不是周予安，是苏晚晴"
+      }
+    ],
+    "mixedTopics": [
+      {
+        "scopeKey": "设计组林知夏负责新版视觉规范",
+        "text": "设计组林知夏负责新版视觉规范",
+        "anchors": [
+          "evt-2533248a-ece3-4974-99c5-0194ccea8684"
+        ]
+      }
+    ],
+    "mixedNode": {
+      "id": "node-repro-corr-mixed-627-conclusion-4e1de9fe-2ef9-45c7-9828-65dd69141e83",
+      "text": "好的，已记录更正。 不对，云栖计划的负责人不是周予安，是苏晚晴 设计组林知夏负责新版视觉规范"
+    }
+  },
+  "checks": {
+    "mixedNodeActiveWithoutDuplicate": true,
+    "mixedTopicActiveWithoutDuplicate": true,
+    "freshNodeKeptNotSuperseded": true,
+    "freshTopicKeptNotSuperseded": true,
+    "mixedAnchorsBothKept": true,
+    "oldArchivedSourcePreserved": true,
+    "originalLedgerPreserved": true,
+    "pureOldParentArchived": true,
+    "freshSegmentSupportPreserved": true,
+    "correctionUserOnlyNoTopics": true,
+    "correctionAssistantNoTopics": true,
+    "correctionFullAssistantNoTopics": true,
+    "correctionMixedKeepsHistoryTopic": true,
+    "correctionMixedSkipsCorrectionTopics": true,
+    "correctionMixedNodeKeepsBoth": true
+  },
+  "ok": true
+}
