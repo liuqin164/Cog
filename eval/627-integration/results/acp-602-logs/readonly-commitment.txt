@@ -1,11 +1,12 @@
-**摘要：**
-- 时间：明天下午三点（2026-12-26 15:00）
-- 收件人：李雷
+根据记忆中的约定记录：
 
-**证据：**
-- 记忆条目 `commitment-0f597518d785f7841949`（来源 `mem:evt-fd9fea51-4dd3-4601-9fe2-921472ca05cc`）：`content=明天下午三点提醒我给李雷发合同; recipient=李雷; due=2026-12-26T15:00:00.000Z; status=due_soon`
-- 未执行命令、未修改文件、未提交。
+- **给李雷发合同的时间**：2026-12-26 15:00（明天下午三点）
+- **收件人**：李雷
 
-[delegate_acp omp: 7429ms, stop=end_turn, verification=accepted, tokens=254/346, cost=0.000275 USD, task=acp-task-8cdb5261be62c9ed]
+出处：`mem:evt-5a6030c6-26be-4f5c-8795-582e670b777d` / `commitment-323350b8642177b63310`（content: 明天下午三点提醒我给李雷发合同）。
 
-[acp memory: readonly, items=1, tokens=115, retrieval=70ms, sources=commitment:evt-fd9fea51-4dd3-4601-9fe2-921472ca05cc]
+未执行命令，未修改文件，无提交。
+
+[delegate_acp omp: 7113ms, stop=end_turn, verification=accepted, tokens=10105/276, cost=0.001681 USD, task=acp-task-0ed29247b52f80f6]
+
+[acp memory: readonly, items=1, tokens=115, retrieval=66ms, sources=commitment:evt-5a6030c6-26be-4f5c-8795-582e670b777d]

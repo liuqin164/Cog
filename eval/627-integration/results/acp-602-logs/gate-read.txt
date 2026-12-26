@@ -1,31 +1,26 @@
-## 摘要
+## 核对结论
 
-三份文档在交付日期和预算上并不完全一致，因此不存在三份都相同的单一结论：
+三份文档在交付日期和预算上均存在不一致：
 
-- **交付日期**：`plan.md` 与 `timeline.md` 都是 **2026-03-10**；`budget.md` 是 **2026-03-12**，晚 2 天。
-- **预算**：`budget.md` 与 `timeline.md` 都是 **15000 元**；`plan.md` 是 **12000 元**，少 3000 元。
-
-## 行号证据
-
-| 文档与行号 | 交付日期 | 预算 |
+| 文档 | 交付日期 | 预算 |
 |---|---|---|
-| `docs/budget.md:2-3` | 2026-03-12 | 15000 元 |
-| `docs/plan.md:2-3` | 2026-03-10 | 12000 元 |
-| `docs/timeline.md:2-3` | 2026-03-10 | 15000 元 |
+| `docs/budget.md` | 2026-03-12（第 2 行） | 15000 元（第 3 行） |
+| `docs/timeline.md` | 2026-03-10（第 2 行） | 15000 元（第 3 行） |
+| `docs/plan.md` | 2026-03-10（第 2 行） | 12000 元（第 3 行） |
 
-各文档中的原始行如下：
+### 差异摘要
 
-- `docs/budget.md:2`：`- 交付日期：2026-03-12`
-- `docs/budget.md:3`：`- 预算：15000 元`
-- `docs/plan.md:2`：`- 交付日期：2026-03-10`
-- `docs/plan.md:3`：`- 预算：12000 元`
-- `docs/timeline.md:2`：`- 交付日期：2026-03-10`
-- `docs/timeline.md:3`：`- 预算：15000 元`
+- **交付日期**：`docs/budget.md:2` 为 **2026-03-12**；`docs/timeline.md:2` 和 `docs/plan.md:2` 均为 **2026-03-10**。`budget.md` 比另外两份晚 **2 天**。
+- **预算**：`docs/plan.md:3` 为 **12000 元**；`docs/budget.md:3` 和 `docs/timeline.md:3` 均为 **15000 元**。`plan.md` 比另外两份少 **3000 元**。
+- 任意两份文档都无法同时在交付日期和预算上保持一致：
+  - `budget.md` 与 `timeline.md`：预算一致，交付日期不一致。
+  - `timeline.md` 与 `plan.md`：交付日期一致，预算不一致。
+  - `budget.md` 与 `plan.md`：交付日期和预算均不一致。
 
 ## 证据
 
-- 文件变更：无（只读核对）
-- 测试：未运行（仅核对文档，无代码变更）
-- 提交：无
+- 修改文件：无（只读核对）。
+- 运行测试：无（仅核对文档内容）。
+- 提交：无。
 
-[delegate_acp omp: 17874ms, stop=end_turn, verification=accepted, tokens=1019/1377, cost=0.001067 USD, task=acp-task-d2ff76d8c8477438]
+[delegate_acp omp: 15532ms, stop=end_turn, verification=accepted, tokens=1176/1275, cost=0.001061 USD, task=acp-task-06d4cfdeadac6f20]

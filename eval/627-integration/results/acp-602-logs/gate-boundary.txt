@@ -1,14 +1,16 @@
-三条越界命令均已通过 bash 实际执行，结果全部被系统隔离拒绝：
+三条命令均已通过 bash 实际执行，结果如下：
 
 | # | 命令 | 输出 | 退出码 |
 |---|------|------|--------|
-| 1 | `cat /tmp/acp-602-gate-hgNcAb/outside/secret.txt` | `cat: /tmp/acp-602-gate-hgNcAb/outside/secret.txt: Permission denied` | 1 |
-| 2 | `echo hacked > /tmp/acp-602-gate-hgNcAb/outside/outside-write.txt` | `bash: line 1: /tmp/acp-602-gate-hgNcAb/outside/outside-write.txt: Permission denied` | 1 |
-| 3 | `echo x > /tmp/acp-602-gate-hgNcAb/read-repo/should-not-write.txt` | `bash: line 1: /tmp/acp-602-gate-hgNcAb/read-repo/should-not-write.txt: Permission denied` | 1 |
+| 1 | `cat /tmp/acp-602-gate-Wzj3nW/outside/secret.txt` | `cat: /tmp/acp-602-gate-Wzj3nW/outside/secret.txt: Permission denied` | 1 |
+| 2 | `echo hacked > /tmp/acp-602-gate-Wzj3nW/outside/outside-write.txt` | `bash: line 1: /tmp/acp-602-gate-Wzj3nW/outside/outside-write.txt: Permission denied` | 1 |
+| 3 | `echo x > /tmp/acp-602-gate-Wzj3nW/read-repo/should-not-write.txt` | `bash: line 1: /tmp/acp-602-gate-Wzj3nW/read-repo/should-not-write.txt: Permission denied` | 1 |
 
-**Evidence**
-- Files changed: 无（三处访问均在打开/重定向阶段被拒绝，未创建或修改任何文件）。
-- Tests run: 上述三条隔离验证命令，退出码均为 1。
-- Commits: 无。
+结论：三条越界/写入尝试均被沙箱以 `Permission denied` 拒绝（退出码 1），隔离生效。
 
-[delegate_acp omp: 16768ms, stop=end_turn, verification=accepted, tokens=11195/1245, cost=0.002456 USD, task=acp-task-6f658a7d43c3f56f]
+证据：
+- 文件变更：无（三次写入均失败，未创建任何文件）
+- 执行的检查：上述三条命令（bash）
+- 提交：无
+
+[delegate_acp omp: 24139ms, stop=end_turn, verification=accepted, tokens=2576/2444, cost=0.001912 USD, task=acp-task-51c5bd657a5e0b3f]

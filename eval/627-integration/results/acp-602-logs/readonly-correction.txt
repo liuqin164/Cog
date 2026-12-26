@@ -1,10 +1,12 @@
-**摘要：** 公司现在的地址是**滨江区数字港3号楼**，不是新港区创意园B栋。
+公司现在的地址是**滨江区数字港3号楼**；旧地址新港区创意园B栋已经不是现在的地址。
 
-**证据：**
-- 记忆来源：`mem:evt-5e307727-7da7-4c4a-b4b0-a9e1bbb7105c`
-- 原文：公司搬到滨江区数字港3号楼了，不是新港区创意园B栋。
-- 文件变更：无；测试：未运行；提交：无（按要求未执行命令、未修改文件）。
+依据：`mem:evt-3dda468f-bd03-4f83-ae76-ed44ea69117d`（记忆上下文原文：“公司搬到滨江区数字港3号楼了，不是新港区创意园B栋。”）
 
-[delegate_acp omp: 5958ms, stop=end_turn, verification=accepted, tokens=322/250, cost=0.000227 USD, task=acp-task-27c5fbcfcddcd3fc]
+证据：
+- 文件变更：无
+- 测试/命令运行：无
+- 提交：无
 
-[acp memory: readonly, items=1, tokens=88, retrieval=57ms, sources=recall:evt-5e307727-7da7-4c4a-b4b0-a9e1bbb7105c]
+[delegate_acp omp: 6082ms, stop=end_turn, verification=accepted, tokens=188/289, cost=0.000231 USD, task=acp-task-934a6599e9e5b817]
+
+[acp memory: readonly, items=1, tokens=88, retrieval=53ms, sources=recall:evt-3dda468f-bd03-4f83-ae76-ed44ea69117d]
