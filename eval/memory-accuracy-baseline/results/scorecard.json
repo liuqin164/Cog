@@ -1,0 +1,229 @@
+{
+  "schemaVersion": "cogmem.scorecard.v2",
+  "recall": [
+    {
+      "arm": "agent_backend",
+      "recall": 1,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 139.16666666666666,
+      "p95LatencyMs": 173.2039850000001,
+      "misses": [],
+      "staleItems": []
+    },
+    {
+      "arm": "fixed_recent_window_4",
+      "recall": 0.4583333333333333,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 69.66666666666667,
+      "p95LatencyMs": 0,
+      "misses": [
+        1,
+        2,
+        5,
+        8,
+        9,
+        14,
+        15,
+        16,
+        17,
+        18,
+        20,
+        21,
+        22
+      ],
+      "staleItems": []
+    },
+    {
+      "arm": "vector_topk_3_hashing",
+      "recall": 1,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 52.791666666666664,
+      "p95LatencyMs": 2.2384610000000293,
+      "misses": [],
+      "staleItems": []
+    }
+  ],
+  "currentTruth": [
+    {
+      "arm": "agent_backend",
+      "recall": 1,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 124.70833333333333,
+      "p95LatencyMs": 196.08699900000101,
+      "misses": [],
+      "staleItems": []
+    },
+    {
+      "arm": "fixed_recent_window_4",
+      "recall": 0.875,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 73.58333333333333,
+      "p95LatencyMs": 0,
+      "misses": [
+        10,
+        21,
+        22
+      ],
+      "staleItems": []
+    },
+    {
+      "arm": "vector_topk_3_hashing",
+      "recall": 1,
+      "staleLeakage": 1,
+      "provenance": 1,
+      "contextTokens": 59,
+      "p95LatencyMs": 0.09704100000089966,
+      "misses": [],
+      "staleItems": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ]
+    }
+  ],
+  "currentTruthMarked": [
+    {
+      "arm": "agent_backend",
+      "recall": 1,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 124.70833333333333,
+      "p95LatencyMs": 184.88981400000011,
+      "misses": [],
+      "staleItems": []
+    },
+    {
+      "arm": "fixed_recent_window_4",
+      "recall": 0.875,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 73.58333333333333,
+      "p95LatencyMs": 0,
+      "misses": [
+        10,
+        21,
+        22
+      ],
+      "staleItems": []
+    },
+    {
+      "arm": "vector_topk_3_hashing",
+      "recall": 1,
+      "staleLeakage": 1,
+      "provenance": 1,
+      "contextTokens": 59,
+      "p95LatencyMs": 0.10071999999854597,
+      "misses": [],
+      "staleItems": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ]
+    }
+  ],
+  "hostPath": [
+    {
+      "arm": "agent_backend_items",
+      "recall": 1,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 124.70833333333333,
+      "p95LatencyMs": 54.01058700000067,
+      "misses": [],
+      "staleItems": []
+    },
+    {
+      "arm": "agent_backend_context_plan",
+      "recall": 1,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 124.70833333333333,
+      "p95LatencyMs": 54.01058700000067,
+      "misses": [],
+      "staleItems": []
+    }
+  ],
+  "hostPathMarked": [
+    {
+      "arm": "agent_backend_items",
+      "recall": 1,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 124.70833333333333,
+      "p95LatencyMs": 56.796252000000095,
+      "misses": [],
+      "staleItems": []
+    },
+    {
+      "arm": "agent_backend_context_plan",
+      "recall": 1,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 124.70833333333333,
+      "p95LatencyMs": 56.796252000000095,
+      "misses": [],
+      "staleItems": []
+    }
+  ],
+  "crossHost": [
+    {
+      "arm": "agent_backend_cross_host",
+      "recall": 1,
+      "staleLeakage": 0,
+      "provenance": 1,
+      "contextTokens": 35.958333333333336,
+      "p95LatencyMs": 101.78671499999837,
+      "misses": [],
+      "staleItems": []
+    }
+  ],
+  "scenarios": 24,
+  "seed": 20261025
+}

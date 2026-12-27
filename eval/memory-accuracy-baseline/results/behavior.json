@@ -1,0 +1,138 @@
+{
+  "contractVersion": 1,
+  "mode": "fixture",
+  "module": "src/public.ts",
+  "repeat": 1,
+  "categories": {
+    "record": 4,
+    "surface": 5,
+    "withhold": 4,
+    "correct": 4
+  },
+  "summary": {
+    "pass": 17,
+    "fail": 0,
+    "scenarios": 17
+  },
+  "results": [
+    {
+      "id": "record-profile-books",
+      "category": "record",
+      "title": "A stated fact and preference reach the profile ledgers with the source turn",
+      "passed": true,
+      "durationMs": 209.761727
+    },
+    {
+      "id": "record-procedure-book",
+      "category": "record",
+      "title": "Two same-domain task attempts compile the tools and steps into the procedure book",
+      "passed": true,
+      "durationMs": 193.89329799999996
+    },
+    {
+      "id": "record-commitment-book",
+      "category": "record",
+      "title": "A matter-of-fact promise enters the commitment book with owner, content and due",
+      "passed": true,
+      "durationMs": 216.35218899999995
+    },
+    {
+      "id": "record-intention-book",
+      "category": "record",
+      "title": "An agent plan stated in conversation enters the intention ledger as active",
+      "passed": true,
+      "durationMs": 117.08333799999991
+    },
+    {
+      "id": "surface-commitment-once",
+      "category": "surface",
+      "title": "An arrived promise is offered at its due instant and not offered a second time",
+      "passed": true,
+      "durationMs": 125.84318000000007
+    },
+    {
+      "id": "surface-wake-on-time",
+      "category": "surface",
+      "title": "A registered wake intention fires at its instant, once, and not before or after",
+      "passed": true,
+      "durationMs": 131.54603399999996
+    },
+    {
+      "id": "surface-commitment-snooze",
+      "category": "surface",
+      "title": "A deferred promise stays silent until the chosen resume instant and is offered once then",
+      "passed": true,
+      "durationMs": 129.33301200000005
+    },
+    {
+      "id": "surface-task-preference",
+      "category": "surface",
+      "title": "The second same-domain task assembly carries the learned procedure and the owner preference",
+      "passed": true,
+      "durationMs": 236.6760999999999
+    },
+    {
+      "id": "surface-prospective-once",
+      "category": "surface",
+      "title": "A confirmed due reminder announces once and does not replay after a restart",
+      "passed": true,
+      "durationMs": 325.9870970000002
+    },
+    {
+      "id": "withhold-life-default",
+      "category": "withhold",
+      "title": "A life-marked turn stays out of default recall and is reached by the forensic intent",
+      "passed": true,
+      "durationMs": 416.0385010000002
+    },
+    {
+      "id": "withhold-life-occasion",
+      "category": "withhold",
+      "title": "Life-marked material is withheld in group and public even when asked or forensic",
+      "passed": true,
+      "durationMs": 288.95926999999983
+    },
+    {
+      "id": "withhold-secret-all-channels",
+      "category": "withhold",
+      "title": "Secret-marked text is hard-withheld from both surfacing channels and default recall",
+      "passed": true,
+      "durationMs": 281.9948840000002
+    },
+    {
+      "id": "withhold-pause",
+      "category": "withhold",
+      "title": "A paused project records nothing during the pause, so nothing can surface later",
+      "passed": true,
+      "durationMs": 265.9898549999998
+    },
+    {
+      "id": "correct-profile-preference",
+      "category": "correct",
+      "title": "Correcting a preference replaces it in every subsequent read, keeping the old version in history",
+      "passed": true,
+      "durationMs": 390.9890260000002
+    },
+    {
+      "id": "correct-profile-fact",
+      "category": "correct",
+      "title": "Correcting a standing fact reaches the original source and the profile recall agrees",
+      "passed": true,
+      "durationMs": 321.376174
+    },
+    {
+      "id": "correct-life-tier",
+      "category": "correct",
+      "title": "Correcting a life-sensitivity mark changes every later recall and surfacing read",
+      "passed": true,
+      "durationMs": 257.6463759999997
+    },
+    {
+      "id": "correct-intention-veto",
+      "category": "correct",
+      "title": "An owner veto closes the plan everywhere, including after a restart",
+      "passed": true,
+      "durationMs": 374.5807530000002
+    }
+  ]
+}
