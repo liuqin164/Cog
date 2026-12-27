@@ -562,11 +562,14 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                         finishedAt: options.now?.() ?? Date.now(),
                         ...(hostGit ? { gitHead: hostGit.head, gitStatus: hostGit.status, gitDiffStat: hostGit.diffStat } : {}),
                         ...(hostVerify ? { verifyCommand: hostVerify.command, ...(hostVerify.exit !== null ? { verifyExit: hostVerify.exit } : {}), verifyOutput: hostVerify.output } : {}),
+                        writeTask: allowWrites || executionRequest.actions.includes('write'),
+                        ...(task.workspaceStart?.head ? { baselineHead: task.workspaceStart.head } : {}),
                       },
                       ledger: writebackLedger,
                       now: options.now ?? Date.now,
                     });
-                    writebackNote = `\n\n[acp writeback: mode=verified, accepted=${outcome.accepted}, rejected=${outcome.rejected}, duplicate=${outcome.duplicate}]${outcome.lines.length > 0 ? `\n${outcome.lines.join('\n')}` : ''}`;
+                    const writebackCounts = [`accepted=${outcome.accepted}`, `rejected=${outcome.rejected}`, `duplicate=${outcome.duplicate}`, ...(outcome.uncompiled > 0 ? [`uncompiled=${outcome.uncompiled}`] : []), ...(outcome.recovered > 0 ? [`recovered=${outcome.recovered}`] : [])].join(', ');
+                    writebackNote = `\n\n[acp writeback: mode=verified, ${writebackCounts}]${outcome.lines.length > 0 ? `\n${outcome.lines.join('\n')}` : ''}`;
                   } catch (error) {
                     const message = cleanDelegateText(error instanceof Error ? error.message : String(error), options).slice(0, 160);
                     writebackNote = `\n\n[acp writeback: mode=verified, accepted=0, rejected=1, duplicate=0]\n- block rejected reason=writeback_failed: ${message}`;

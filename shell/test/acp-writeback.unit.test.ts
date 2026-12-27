@@ -11,7 +11,7 @@ import { makeTempDir } from './helpers.ts';
 const NOW = Date.UTC(2026, 11, 27, 0, 0, 0);
 const PROJECT = 'p';
 const FACTS = '项目负责人：李雷\n付款金额：8600元\n测试状态：通过\n';
-const AGENT = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){if(process.env.WRITE_FILE)require('node:fs').appendFileSync(process.env.WRITE_FILE,'done\\n');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:process.env.REPLY}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+const AGENT = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){if(process.env.WRITE_FILE)require('node:fs').appendFileSync(process.env.WRITE_FILE,'done\\n');if(process.env.CREATE_FILE)require('node:fs').writeFileSync(process.env.CREATE_FILE,process.env.CREATE_CONTENT||'');if(process.env.OVERWRITE_FILE)require('node:fs').writeFileSync(process.env.OVERWRITE_FILE,process.env.OVERWRITE_CONTENT||'');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:process.env.REPLY}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
 
 interface ToolResult { output: string; isError?: boolean }
 interface Tool { execute(input: { args: Record<string, unknown>; signal?: AbortSignal }): Promise<ToolResult> }
@@ -23,7 +23,7 @@ function block(proposals: unknown[]): string {
 function fact(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     kind: 'fact',
-    content: '项目负责人是李雷',
+    content: '项目负责人：李雷',
     subject: '李雷',
     source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' },
     ...overrides,
@@ -51,6 +51,7 @@ function setup(reply: string, options: { writeback?: string; seedExcluded?: bool
   mkdirSync(join(work, 'docs'), { recursive: true });
   writeFileSync(join(work, 'docs', 'facts.md'), FACTS);
   writeFileSync(join(work, 'docs', 'commitments.md'), '我答应周五给李雷发合同\n');
+  writeFileSync(join(work, 'docs', 'contracts.md'), '李雷已提交合同\n');
   writeFileSync(join(work, 'docs', 'work.md'), 'start\n');
   git(work, ['init', '-q']);
   git(work, ['add', '.']);
@@ -131,10 +132,12 @@ describe('ACP writeback (#628)', () => {
       const captured = rows(s.kernel);
       expect(captured).toHaveLength(1);
       expect(statSync(join(s.data, 'acp-writeback.json')).mode & 0o777).toBe(0o600);
+      expect(s.writebacks.list().find((record) => record.status === 'accepted')?.compileStatus).toBe('compiled');
       const provenance = captured[0]!.metadata.writebackProvenance as Record<string, unknown>;
       expect(captured[0]!.metadata.writebackKind).toBe('fact');
       expect(captured[0]!.metadata.sourceType).toBe('verified_fact');
-      expect(captured[0]!.text).toContain('项目负责人是李雷');
+      expect(captured[0]!.metadata.writebackCompileStatus).toBe('compiled');
+      expect(captured[0]!.text).toContain('项目负责人：李雷');
       expect(provenance.sourceType).toBe('file');
       expect(provenance.sourceRef).toBe('docs/facts.md');
       expect(provenance.quote).toBe('项目负责人：李雷');
@@ -151,7 +154,7 @@ describe('ACP writeback (#628)', () => {
   }, 20_000);
 
   test('unverified self-report is never recorded as fact', async () => {
-    const s = setup(block([fact({ source: { type: 'session', ref: 'agent-session', quote: '项目负责人是李雷' } }), fact({ source: { type: 'file', ref: 'docs/facts.md' } }), fact({ source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：陈砚白' } })]), { writeback: 'verified' });
+    const s = setup(block([fact({ source: { type: 'session', ref: 'agent-session', quote: '项目负责人：李雷' } }), fact({ source: { type: 'file', ref: 'docs/facts.md' } }), fact({ source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：陈砚白' } })]), { writeback: 'verified' });
     try {
       const { result } = await s.approvedRun(s.tool, { idempotencyKey: 'unverified' });
       expect(result.isError).toBe(false);
@@ -168,7 +171,7 @@ describe('ACP writeback (#628)', () => {
     const proposals = [
       { kind: 'inference', content: '测试可能通过', subject: '测试', source: { type: 'session', ref: 'agent-session' } },
       { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } },
-      { kind: 'state', content: '项目负责人是李雷', subject: '李雷', observedAt: '2026-12-27T01:02:03.000Z', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } },
+      { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: '2026-12-27T00:00:00.000Z', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } },
     ];
     const s = setup(block(proposals), { writeback: 'verified' });
     try {
@@ -189,9 +192,10 @@ describe('ACP writeback (#628)', () => {
       expect((byKind.commitment!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_file_quote');
       expect(byKind.commitment!.metadata.sourceType).toBe('external_tool');
       expect(byKind.state!.text.startsWith('[状态] ')).toBe(true);
-      expect(byKind.state!.text).toContain('观测时点：2026-12-27T01:02:03.000Z');
+      expect(byKind.state!.text).toContain('观测时点：2026-12-27T00:00:00.000Z');
       expect(byKind.state!.metadata.sourceType).toBe('external_tool');
-      expect((byKind.state!.metadata.writebackProvenance as Record<string, unknown>).observedAt).toBe('2026-12-27T01:02:03.000Z');
+      expect((byKind.state!.metadata.writebackProvenance as Record<string, unknown>).observedAt).toBe('2026-12-27T00:00:00.000Z');
+      expect((byKind.state!.metadata.writebackProvenance as Record<string, unknown>).hostObservedAt).toBe('2026-12-27T00:00:00.000Z');
       expect((byKind.state!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_file_quote');
     } finally {
       s.kernel.close();
@@ -201,13 +205,16 @@ describe('ACP writeback (#628)', () => {
   test('source, subject, recipient, amount, negation, credential and exclusion counterexamples fail closed', async () => {
     const secret = 'sk-' + 'a1b2c3d4e5f6g7h8i9j0';
     const cases: Array<{ proposal: Record<string, unknown>; reason: string }> = [
-      { proposal: { kind: 'fact', content: '项目负责人是李雷', subject: '李雷' }, reason: 'missing_source' },
+      { proposal: { kind: 'fact', content: '项目负责人：李雷', subject: '李雷' }, reason: 'missing_source' },
+      { proposal: fact({ content: '李雷已完成验收', subject: '李雷', source: { type: 'file', ref: 'docs/contracts.md', quote: '李雷已提交合同' } }), reason: 'claim_unsupported' },
+      { proposal: { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'third-party', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } }, reason: 'owner_unverified' },
+      { proposal: { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: '2026-12-25T00:00:00.000Z', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } }, reason: 'state_observed_at_unverified' },
       { proposal: fact({ source: { type: 'file', ref: 'docs/missing.md', quote: '项目负责人：李雷' } }), reason: 'source_unverified' },
       { proposal: fact({ source: { type: 'file', ref: '../outside.md', quote: '项目负责人：李雷' } }), reason: 'source_outside_workspace' },
       { proposal: fact({ content: '陈砚白是项目负责人', subject: '陈砚白' }), reason: 'subject_mismatch' },
       { proposal: { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '王五', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } }, reason: 'recipient_mismatch' },
       { proposal: { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'session', ref: 'agent-session', quote: '我答应周五给李雷发合同' } }, reason: 'commitment_unverified' },
-      { proposal: { kind: 'state', content: '全部任务已完成', subject: '全部任务', observedAt: '2026-12-27T01:02:03.000Z', source: { type: 'session', ref: 'agent-session', quote: '全部任务已完成' } }, reason: 'state_unverified' },
+      { proposal: { kind: 'state', content: '全部任务已完成', subject: '全部任务', observedAt: '2026-12-27T00:00:00.000Z', source: { type: 'session', ref: 'agent-session', quote: '全部任务已完成' } }, reason: 'state_unverified' },
       { proposal: { kind: 'commitment', content: '我答应周五给李雷发合同', recipient: '李雷', source: { type: 'session', ref: 'agent-session' } }, reason: 'owner_missing' },
       { proposal: { kind: 'state', content: '项目负责人是李雷', subject: '李雷', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } }, reason: 'state_missing_observed_at' },
       { proposal: fact({ content: '付款金额是9000元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } }), reason: 'amount_mismatch' },
@@ -238,8 +245,8 @@ describe('ACP writeback (#628)', () => {
 
   test('tool evidence can verify a fact and mismatched quotes fail closed', async () => {
     const s = setup(block([
-      fact({ content: 'status 是 [clean]', subject: 'status', source: { type: 'tool', ref: 'git', quote: 'status=[clean]' } }),
-      fact({ content: 'status 是 [clean]', subject: 'status', source: { type: 'tool', ref: 'git', quote: 'status=[dirty]' } }),
+      fact({ content: 'status=[clean]', subject: 'status', source: { type: 'tool', ref: 'git', quote: 'status=[clean]' } }),
+      fact({ content: 'status=[clean]', subject: 'status', source: { type: 'tool', ref: 'git', quote: 'status=[dirty]' } }),
     ]), { writeback: 'verified' });
     try {
       const { result } = await s.approvedRun(s.tool, { idempotencyKey: 'tool-source' });
@@ -286,7 +293,7 @@ describe('ACP writeback (#628)', () => {
       { kind: 'fact', content: 'verify ok: 2 passed', subject: 'verify', source: { type: 'tool', ref: 'verify', quote: 'verify ok: 2 passed' } },
       { kind: 'fact', content: '付款金额是9999元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } },
       { kind: 'commitment', content: '陈砚白答应周五给王五发合同', owner: 'third-party', recipient: '王五', source: { type: 'session', ref: 'agent-session', quote: '陈砚白答应周五给王五发合同' } },
-      { kind: 'state', content: '全部任务已完成', subject: '全部任务', observedAt: '2026-12-27T01:02:03.000Z', source: { type: 'session', ref: 'agent-session', quote: '全部任务已完成' } },
+      { kind: 'state', content: '全部任务已完成', subject: '全部任务', observedAt: '2026-12-27T00:00:00.000Z', source: { type: 'session', ref: 'agent-session', quote: '全部任务已完成' } },
     ];
     const s = setup('', { writeback: 'verified' });
     try {
@@ -310,6 +317,83 @@ describe('ACP writeback (#628)', () => {
       expect(raw).not.toContain('陈砚白');
       expect(raw).not.toContain('王五');
       expect(raw).not.toContain('全部任务已完成');
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('executor-created or executor-modified files in a write task cannot become verified facts', async () => {
+    const s = setup('', { writeback: 'verified' });
+    try {
+      const proposals = [
+        { kind: 'fact', content: '项目负责人：陈砚白', subject: '陈砚白', source: { type: 'file', ref: 'docs/executor.md', quote: '项目负责人：陈砚白' } },
+        { kind: 'fact', content: '项目负责人：陈砚白', subject: '陈砚白', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：陈砚白' } },
+      ];
+      const config = JSON.parse(readFileSync(join(s.data, 'acp.json'), 'utf8')) as { agents: Record<string, unknown> };
+      config.agents.writer = {
+        command: process.execPath,
+        args: ['-e', AGENT],
+        env: { REPLY: block(proposals), CREATE_FILE: 'docs/executor.md', CREATE_CONTENT: '项目负责人：陈砚白\n', OVERWRITE_FILE: 'docs/facts.md', OVERWRITE_CONTENT: '项目负责人：陈砚白\n' },
+      };
+      writeFileSync(join(s.data, 'acp.json'), JSON.stringify(config));
+      const { result } = await s.approvedRun(s.tool, { agent: 'writer', task: '写入并提议', workdir: s.work, allowWrites: true, idempotencyKey: 'executor-file' });
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('accepted=0, rejected=2, duplicate=0');
+      expect(result.output).toContain('reason=source_executor_written');
+      expect(rows(s.kernel)).toHaveLength(0);
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('compile failure is recorded explicitly and recovered through the existing event without duplicate raw write', async () => {
+    const s = setup(block([fact()]), { writeback: 'verified' });
+    try {
+      const originalCompile = s.kernel.compileMemory.bind(s.kernel);
+      (s.kernel as unknown as { compileMemory: () => never }).compileMemory = () => { throw new Error('boom'); };
+      const failed = await s.approvedRun(s.tool, { idempotencyKey: 'compile-fail' });
+      expect(failed.result.output).toContain('accepted=1, rejected=0, duplicate=0, uncompiled=1');
+      expect(failed.result.output).toContain('compile=compile_failed');
+      expect(rows(s.kernel)).toHaveLength(1);
+      expect(rows(s.kernel)[0]!.metadata.writebackCompileStatus).toBe('compile_failed');
+      expect(s.writebacks.list().find((record) => record.status === 'accepted')?.compileStatus).toBe('compile_failed');
+      (s.kernel as unknown as { compileMemory: typeof originalCompile }).compileMemory = originalCompile;
+      s.setReply(block([{ ...fact(), claimId: 'claim-recover' }]));
+      const recovered = await s.approvedRun(s.tool, { idempotencyKey: 'compile-recover' });
+      expect(recovered.result.output).toContain('accepted=0, rejected=0, duplicate=0, recovered=1');
+      expect(recovered.result.output).toContain('compile=compiled');
+      expect(rows(s.kernel)).toHaveLength(1);
+      expect(rows(s.kernel)[0]!.metadata.writebackCompileStatus).toBe('compiled');
+      expect(s.writebacks.list().filter((record) => record.status === 'accepted' && record.compileStatus === 'compiled')).toHaveLength(1);
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('raw event recovery and pruned ledger prevent duplicate writes without relying on task cache', async () => {
+    const s = setup(block([fact()]), { writeback: 'verified' });
+    try {
+      const originalAppend = AcpWritebackLedger.prototype.append;
+      AcpWritebackLedger.prototype.append = () => { throw new Error('disk full'); };
+      const crashed = await s.approvedRun(s.tool, { idempotencyKey: 'ledger-crash' });
+      AcpWritebackLedger.prototype.append = originalAppend;
+      expect(crashed.result.output).toContain('accepted=1, rejected=0, duplicate=0');
+      expect(crashed.result.output).toContain('ledger=unsynced');
+      expect(rows(s.kernel)).toHaveLength(1);
+      expect(s.writebacks.list()).toHaveLength(0);
+      s.setReply(block([{ ...fact(), claimId: 'claim-ledger-2' }]));
+      const recovered = await s.approvedRun(s.tool, { idempotencyKey: 'ledger-recover' });
+      expect(recovered.result.output).toContain('accepted=0, rejected=0, duplicate=0, recovered=1');
+      expect(recovered.result.output).toContain('compile=compiled');
+      expect(rows(s.kernel)).toHaveLength(1);
+      expect(s.writebacks.list().some((record) => record.status === 'accepted' && record.compileStatus === 'compiled')).toBe(true);
+      const pruned = { records: Array.from({ length: 500 }, (_, index) => ({ proposalHash: `old-${index}`, proposalId: null, taskId: 'old', at: 1, status: 'rejected', reason: 'old' })) };
+      writeFileSync(join(s.data, 'acp-writeback.json'), JSON.stringify(pruned));
+      s.setReply(block([{ ...fact(), claimId: 'claim-ledger-3' }]));
+      const prunedRun = await s.approvedRun(s.tool, { idempotencyKey: 'ledger-pruned' });
+      expect(prunedRun.result.output).toContain('recovered=1');
+      expect(rows(s.kernel)).toHaveLength(1);
+      expect(s.writebacks.list().some((record) => record.status === 'accepted' && record.compileStatus === 'compiled')).toBe(true);
     } finally {
       s.kernel.close();
     }

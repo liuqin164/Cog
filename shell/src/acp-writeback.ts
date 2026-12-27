@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { redactSecretText, serializeUntrustedMemory, type MemoryKernel } from 'cogmem';
 import { parseAcpDeadlineAt } from './acp-approval.ts';
 import { redactCredentialText, scanCredentials } from './plugins/credential-vault.ts';
@@ -23,7 +23,7 @@ const AMBIGUOUS_AMOUNT_RE = /(?:大约|大概|左右|可能|也许|似乎|估计
 const NEGATION_RE = /(?:不是|并非|不在|不会|不能|不要|不可|不存在|不包含|不通过|未通过|不同意|不答应|没有|没能|未被|未能|未完成|未收到|未付款|未回复|未确认|未发生|尚未|从未|无法|无效|无变化|无改动|取消|失败|拒绝|否认|禁止|\bfailed\b|\bfailure\b|\bnot\b|\bnever\b|\brejected\b|\bdenied\b|\bcancell?ed\b)/iu;
 const NEGATION_AMBIGUOUS_RE = /(?:可能不|可能没|可能未|也许不|也许没|也许未|大概不|大概没|大概未|不确定|不清楚|是否|有没有|[?？])/u;
 
-export const ACP_WRITEBACK_GUIDE = 'Proposals are recorded only from one fenced block: ```cog-writeback\\n[{"kind":"fact|inference|commitment|state","content":"...","subject":"...","source":{"type":"session|tool|file|observation","ref":"...","quote":"...","at":"ISO time"},"owner":"user|agent|third-party","recipient":"...","observedAt":"ISO time"}]\\n```. fact, commitment and state each require a host-verifiable source (file relative path inside workspace, or tool/observation ref git|verify|task) with an exact quote from that source; session-only or unquoted entries are rejected as fact_unverified/commitment_unverified/state_unverified. Only inference may use session-only self-report and it is always labeled as inference. commitment additionally requires owner, recipient, and the recipient must appear in content and quote. state additionally requires subject and observedAt ISO time. Host evidence text for tool/observation quotes: git="git workspace=<path> head=<sha> status=<status or [clean]> diff=<stat or [none]>"; verify="verify workspace=<path> command=<cmd> exit=<code> output=<text>"; task="task task=<id> agent=<name> workspace=<path> session=<id> startedAt=<iso> finishedAt=<iso>". Each entry is verified on its own source; verifyCommand exit 0 does not upgrade other claims. Missing source, subject/recipient mismatch, unclear amount or negation semantics are rejected. No credentials or excluded content. Prose outside the block is never recorded.';
+export const ACP_WRITEBACK_GUIDE = 'Proposals are recorded only from one fenced block: ```cog-writeback\\n[{"kind":"fact|inference|commitment|state","content":"...","subject":"...","source":{"type":"session|tool|file|observation","ref":"...","quote":"...","at":"ISO time"},"owner":"user|agent|third-party","recipient":"...","observedAt":"ISO time"}]\\n```. fact, commitment and state each require a host-verifiable source (file relative path inside workspace, or tool/observation ref git|verify|task) with an exact quote from that source; session-only or unquoted entries are rejected as fact_unverified/commitment_unverified/state_unverified. For fact, commitment and state the content must be the atomic claim contained verbatim in the verified quote; extra predicates are rejected as claim_unsupported. Only inference may use session-only self-report and it is always labeled as inference. commitment additionally requires owner, recipient, and the recipient must appear in content and quote; owner must be evidenced by the promise wording (first-person 我答应 for user, named person 答应 for third-party, 助手/Cog/agent for agent) or rejected as owner_unverified. state additionally requires subject and observedAt ISO time within 120 seconds of host verification time. In a write task, files created or modified by the executor are rejected as source_executor_written. Host evidence text for tool/observation quotes: git="git workspace=<path> head=<sha> status=<status or [clean]> diff=<stat or [none]>"; verify="verify workspace=<path> command=<cmd> exit=<code> output=<text>"; task="task task=<id> agent=<name> workspace=<path> session=<id> startedAt=<iso> finishedAt=<iso>". Each entry is verified on its own source; verifyCommand exit 0 does not upgrade other claims. Missing source, subject/recipient mismatch, unclear amount or negation semantics are rejected. No credentials or excluded content. Prose outside the block is never recorded.';
 
 export interface AcpWritebackEvidence {
   taskId: string;
@@ -38,6 +38,8 @@ export interface AcpWritebackEvidence {
   verifyCommand?: string;
   verifyExit?: number;
   verifyOutput?: string;
+  writeTask?: boolean;
+  baselineHead?: string;
 }
 
 export interface AcpWritebackRecord {
@@ -52,6 +54,7 @@ export interface AcpWritebackRecord {
   sourceType?: AcpWritebackSourceType;
   sourceRef?: string;
   verification?: string;
+  compileStatus?: 'compiled' | 'compile_failed';
 }
 
 interface AcpWritebackLedgerFile {
@@ -114,7 +117,12 @@ export class AcpWritebackLedger {
   }
 
   acceptedHash(hash: string): AcpWritebackRecord | undefined {
-    return this.read().records.find((record) => record.proposalHash === hash && record.status === 'accepted');
+    const records = this.read().records;
+    for (let index = records.length - 1; index >= 0; index -= 1) {
+      const record = records[index]!;
+      if (record.proposalHash === hash && record.status === 'accepted') return record;
+    }
+    return undefined;
   }
 }
 
@@ -122,6 +130,8 @@ export interface AcpWritebackOutcome {
   accepted: number;
   rejected: number;
   duplicate: number;
+  uncompiled: number;
+  recovered: number;
   lines: string[];
 }
 
@@ -268,7 +278,7 @@ function evidenceForRef(ref: string, evidence: AcpWritebackEvidence): string | n
   return null;
 }
 
-function readWorkspaceFile(workspace: string, ref: string): { text: string; sha256: string } | { reason: string } {
+function readWorkspaceFile(workspace: string, ref: string): { text: string; sha256: string; relPath: string } | { reason: string } {
   const rel = ref.trim();
   if (rel === '' || rel.startsWith('/') || rel.includes('\0')) return { reason: 'source_outside_workspace' };
   let realRoot: string;
@@ -289,10 +299,19 @@ function readWorkspaceFile(workspace: string, ref: string): { text: string; sha2
     if (!stat.isFile()) return { reason: 'source_unverified' };
     if (stat.size > MAX_FILE_BYTES) return { reason: 'source_too_large' };
     const buffer = readFileSync(realFile);
-    return { text: buffer.toString('utf8'), sha256: createHash('sha256').update(buffer).digest('hex') };
+    return { text: buffer.toString('utf8'), sha256: createHash('sha256').update(buffer).digest('hex'), relPath: relative(realRoot, realFile).split(sep).join('/') };
   } catch {
     return { reason: 'source_unverified' };
   }
+}
+
+function baselineFileReason(evidence: AcpWritebackEvidence, relPath: string, currentSha: string): string | null {
+  if (!evidence.writeTask) return null;
+  if (typeof evidence.baselineHead !== 'string' || evidence.baselineHead === '') return 'source_executor_written';
+  const blob = Bun.spawnSync(['git', '-C', evidence.workspace, 'show', `${evidence.baselineHead}:${relPath}`], { stdout: 'pipe', stderr: 'pipe' });
+  if (blob.exitCode !== 0) return 'source_executor_written';
+  const baselineSha = createHash('sha256').update(blob.stdout).digest('hex');
+  return baselineSha === currentSha ? null : 'source_executor_written';
 }
 
 function resolveSource(input: {
@@ -311,6 +330,8 @@ function resolveSource(input: {
   if (source.type === 'file') {
     const file = readWorkspaceFile(workspace, source.ref);
     if ('reason' in file) return { ok: false, reason: file.reason };
+    const baseline = baselineFileReason(evidence, file.relPath, file.sha256);
+    if (baseline !== null) return { ok: false, reason: baseline };
     if (quote !== '' && !file.text.includes(quote)) return { ok: false, reason: 'source_quote_mismatch' };
     if (quote === '' && kind !== 'inference') return { ok: false, reason: unverifiedReason };
     return {
@@ -329,6 +350,8 @@ function resolveSource(input: {
     const pathRef = ref.slice('file:'.length).trim();
     const file = readWorkspaceFile(workspace, pathRef);
     if ('reason' in file) return { ok: false, reason: file.reason };
+    const baseline = baselineFileReason(evidence, file.relPath, file.sha256);
+    if (baseline !== null) return { ok: false, reason: baseline };
     if (quote !== '' && !file.text.includes(quote)) return { ok: false, reason: 'source_quote_mismatch' };
     if (quote === '' && kind !== 'inference') return { ok: false, reason: unverifiedReason };
     evidenceText = quote !== '' ? quote : file.text;
@@ -406,13 +429,32 @@ function normalizeProposal(raw: unknown, kernel: MemoryKernel, projectId: string
   return { ok: true, kind, content, subject, recipient, owner, observedAt, proposalId, source, hash };
 }
 
+function ownerEvidenceMatches(owner: string, content: string): boolean {
+  const lead = '(?:^|[，,。；;：:\s])';
+  if (owner === 'user') return new RegExp(`${lead}(?:我|我们)(?:已|已经)?(?:答应|承诺|说好|约好|保证|答应过|承诺过)`, 'u').test(content);
+  if (owner === 'agent') return new RegExp(`${lead}(?:助手|智能体|Cog|cog|agent|Agent)(?:已|已经)?(?:答应|承诺|说好|约好|保证|答应过|承诺过)`, 'u').test(content);
+  if (owner === 'third-party') {
+    const match = new RegExp(`${lead}([\p{Script=Han}]{2,4})(?:已|已经)?(?:答应|承诺|说好|约好|保证|答应过|承诺过)`, 'u').exec(content);
+    if (!match) return false;
+    return !['我们', '你们', '他们', '她们', '我', '你', '他', '她'].includes(match[1]!);
+  }
+  return false;
+}
+
+function claimSupported(content: string, evidence: string): boolean {
+  const normalizedContent = content.replace(/\s+/gu, ' ').trim();
+  const normalizedEvidence = evidence.replace(/\s+/gu, ' ').trim();
+  return normalizedContent !== '' && normalizedEvidence.includes(normalizedContent);
+}
+
 function verifyProposal(input: {
   proposal: NormalizedProposal;
   workspace: string;
   evidence: AcpWritebackEvidence;
+  nowMs: number;
 }): ResolvedSource | Rejection {
-  const { proposal, workspace, evidence } = input;
-  const { kind, content, subject, recipient, source } = proposal;
+  const { proposal, workspace, evidence, nowMs } = input;
+  const { kind, content, subject, recipient, observedAt, source } = proposal;
   const resolved = resolveSource({ source, kind, workspace, evidence });
   if ('ok' in resolved) return resolved;
   if (kind !== 'inference' && (resolved.verification === 'agent_session_report' || resolved.quote === '')) return { ok: false, reason: kind === 'fact' ? 'fact_unverified' : kind === 'commitment' ? 'commitment_unverified' : 'state_unverified' };
@@ -424,6 +466,11 @@ function verifyProposal(input: {
   if (kind === 'commitment') {
     if (!content.includes(recipient)) return { ok: false, reason: 'recipient_mismatch' };
     if (verificationText !== null && !verificationText.includes(recipient)) return { ok: false, reason: 'recipient_mismatch' };
+    if (!ownerEvidenceMatches(proposal.owner, content)) return { ok: false, reason: 'owner_unverified' };
+  }
+  if (kind === 'state') {
+    const observedMs = observedAt === null ? Number.NaN : Date.parse(observedAt);
+    if (!Number.isFinite(observedMs) || Math.abs(observedMs - nowMs) > 120_000) return { ok: false, reason: 'state_observed_at_unverified' };
   }
   if (kind === 'inference' && subject !== '') {
     if (!content.includes(subject)) return { ok: false, reason: 'subject_mismatch' };
@@ -446,6 +493,7 @@ function verifyProposal(input: {
   } else if (verificationText !== null && NEGATION_RE.test(verificationText)) {
     return { ok: false, reason: 'negation_mismatch' };
   }
+  if (kind !== 'inference' && (verificationText === null || !claimSupported(content, verificationText))) return { ok: false, reason: 'claim_unsupported' };
   return resolved;
 }
 
@@ -462,6 +510,63 @@ function sourceTypeForKind(kind: AcpWritebackKind): 'verified_fact' | 'llm_infer
   return 'external_tool';
 }
 
+interface ExistingWritebackEvent {
+  eventId: string;
+  text: string;
+  metadata: Record<string, unknown>;
+}
+
+function writebackEventId(hash: string): string {
+  return `evt-${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+}
+
+function findWritebackEvent(kernel: MemoryKernel, projectId: string, hash: string): ExistingWritebackEvent | undefined {
+  try {
+    const row = kernel.eventStore.getDatabase().query("SELECT event_id, payload_json FROM memory_events WHERE project_id = ? AND event_type = 'RAW_EVENT_RECORDED' AND json_extract(payload_json, '$.metadata.writebackProposalHash') = ? ORDER BY global_seq LIMIT 1").get(projectId, hash) as { event_id?: string; payload_json?: string } | undefined;
+    if (!row?.event_id) return undefined;
+    const payload = JSON.parse(row.payload_json ?? '{}') as { text?: string; metadata?: Record<string, unknown> };
+    return { eventId: row.event_id, text: String(payload.text ?? ''), metadata: payload.metadata ?? {} };
+  } catch {
+    return undefined;
+  }
+}
+
+function eventCompiled(kernel: MemoryKernel, eventId: string): boolean {
+  try {
+    const db = kernel.factStore.getDatabase();
+    if (db.query('SELECT 1 AS hit FROM facts WHERE neuron_id = ? LIMIT 1').get(eventId)) return true;
+    return Boolean(db.query('SELECT 1 AS hit FROM compiled_events WHERE neuron_id = ? LIMIT 1').get(eventId));
+  } catch {
+    return false;
+  }
+}
+
+function compileWritebackEvent(kernel: MemoryKernel, projectId: string, event: ExistingWritebackEvent): 'compiled' | 'compile_failed' {
+  const kind = typeof event.metadata.writebackKind === 'string' && ACP_WRITEBACK_KINDS.includes(event.metadata.writebackKind as AcpWritebackKind) ? event.metadata.writebackKind as AcpWritebackKind : 'inference';
+  const tags = Array.isArray(event.metadata.tags) ? event.metadata.tags.filter((tag): tag is string => typeof tag === 'string') : ['acp-writeback'];
+  const provenance = event.metadata.writebackProvenance && typeof event.metadata.writebackProvenance === 'object' ? event.metadata.writebackProvenance as Record<string, unknown> : {};
+  const sourceRef = typeof provenance.sourceRef === 'string' ? provenance.sourceRef : '';
+  const sourceAt = typeof provenance.sourceAt === 'string' ? provenance.sourceAt : null;
+  try {
+    kernel.compileMemory({
+      content: event.text,
+      projectId,
+      createdAt: typeof provenance.verifiedAt === 'number' ? provenance.verifiedAt : Date.now(),
+      type: kind === 'state' ? 'agent_observation' : 'agent_finding',
+      sourceType: sourceTypeForKind(kind),
+      tags,
+      sourceEventId: event.eventId,
+      sourceRefs: [{ eventId: event.eventId, sourceType: 'acp_writeback', ...(sourceRef ? { sourcePath: sourceRef } : {}), ...(sourceAt ? { recordId: sourceAt } : {}) }],
+      importanceLevel: 'normal',
+    }, event.eventId);
+    try { kernel.eventStore.setEventMetadata(event.eventId, { writebackCompileStatus: 'compiled' }); } catch {}
+    return 'compiled';
+  } catch {
+    try { kernel.eventStore.setEventMetadata(event.eventId, { writebackCompileStatus: 'compile_failed' }); } catch {}
+    return 'compile_failed';
+  }
+}
+
 export function applyAcpWriteback(input: {
   kernel: MemoryKernel;
   projectId: string;
@@ -476,10 +581,45 @@ export function applyAcpWriteback(input: {
   now?: () => number;
 }): AcpWritebackOutcome {
   const now = input.now ?? Date.now;
-  const outcome: AcpWritebackOutcome = { accepted: 0, rejected: 0, duplicate: 0, lines: [] };
+  const outcome: AcpWritebackOutcome = { accepted: 0, rejected: 0, duplicate: 0, uncompiled: 0, recovered: 0, lines: [] };
   const reject = (kind: string, reason: string): void => {
     outcome.rejected += 1;
     outcome.lines.push(`- ${kind} rejected reason=${reason}`);
+  };
+  const recoverExisting = (existing: ExistingWritebackEvent, proposal: NormalizedProposal): void => {
+    const provenance = existing.metadata.writebackProvenance && typeof existing.metadata.writebackProvenance === 'object' ? existing.metadata.writebackProvenance as Record<string, unknown> : {};
+    const kind = typeof existing.metadata.writebackKind === 'string' && ACP_WRITEBACK_KINDS.includes(existing.metadata.writebackKind as AcpWritebackKind) ? existing.metadata.writebackKind as AcpWritebackKind : proposal.kind;
+    const sourceType = typeof provenance.sourceType === 'string' && SOURCE_TYPES.includes(provenance.sourceType as AcpWritebackSourceType) ? provenance.sourceType as AcpWritebackSourceType : proposal.source.type;
+    const sourceRef = typeof provenance.sourceRef === 'string' ? provenance.sourceRef : cleanWritebackText(proposal.source.ref, 300);
+    const verification = typeof provenance.verification === 'string' ? provenance.verification : kind === 'inference' ? 'agent_session_report' : 'recovered';
+    let compileStatus: 'compiled' | 'compile_failed';
+    if (existing.metadata.writebackCompileStatus === 'compiled' || eventCompiled(input.kernel, existing.eventId)) {
+      compileStatus = 'compiled';
+      try { input.kernel.eventStore.setEventMetadata(existing.eventId, { writebackCompileStatus: 'compiled' }); } catch {}
+    } else {
+      compileStatus = compileWritebackEvent(input.kernel, input.projectId, existing);
+    }
+    let ledgerSynced = true;
+    try {
+      input.ledger.append({
+        proposalHash: proposal.hash,
+        proposalId: proposal.proposalId,
+        taskId: input.taskId,
+        status: 'accepted',
+        kind,
+        eventId: existing.eventId,
+        sourceType,
+        sourceRef,
+        verification,
+        compileStatus,
+        ...(compileStatus === 'compile_failed' ? { reason: 'compile_failed' } : {}),
+      });
+    } catch {
+      ledgerSynced = false;
+    }
+    outcome.recovered += 1;
+    if (compileStatus === 'compile_failed') outcome.uncompiled += 1;
+    outcome.lines.push(`- ${kind} recovered event=${existing.eventId} source=${sourceType}:${sourceRef} verification=${verification} compile=${compileStatus}${ledgerSynced ? '' : ' ledger=unsynced'}`);
   };
   const blocks: string[] = [];
   for (const match of input.resultText.matchAll(BLOCK_RE)) blocks.push(match[1] ?? '');
@@ -514,6 +654,13 @@ export function applyAcpWriteback(input: {
     try {
       const existing = input.ledger.acceptedHash(proposal.hash);
       if (existing) {
+        if (existing.compileStatus === 'compile_failed') {
+          const failedEvent = findWritebackEvent(input.kernel, input.projectId, proposal.hash);
+          if (failedEvent) {
+            recoverExisting(failedEvent, proposal);
+            continue;
+          }
+        }
         outcome.duplicate += 1;
         outcome.lines.push(`- ${proposal.kind} duplicate event=${existing.eventId ?? 'unknown'}`);
         try {
@@ -525,12 +672,17 @@ export function applyAcpWriteback(input: {
       reject(proposal.kind, 'writeback_ledger_error');
       continue;
     }
-    const verified = verifyProposal({ proposal, workspace: input.workspace, evidence: input.evidence });
+    const existingEvent = findWritebackEvent(input.kernel, input.projectId, proposal.hash);
+    if (existingEvent) {
+      recoverExisting(existingEvent, proposal);
+      continue;
+    }
+    const at = now();
+    const verified = verifyProposal({ proposal, workspace: input.workspace, evidence: input.evidence, nowMs: at });
     if ('ok' in verified) {
       reject(proposal.kind, verified.reason);
       continue;
     }
-    const at = now();
     const cleanContent = cleanWritebackText(proposal.content, 1000);
     const cleanSubject = cleanWritebackText(proposal.subject, 80);
     const cleanRecipient = cleanWritebackText(proposal.recipient, 80);
@@ -547,6 +699,7 @@ export function applyAcpWriteback(input: {
       sourceAt: verified.sourceAt,
       verification: verified.verification,
       verifiedAt: at,
+      ...(proposal.kind === 'state' ? { hostObservedAt: new Date(at).toISOString() } : {}),
       ...(verified.fileSha256 ? { fileSha256: verified.fileSha256 } : {}),
       ...(verified.evidenceText !== null ? { evidenceDigest: createHash('sha256').update(verified.evidenceText).digest('hex') } : {}),
       subject: cleanSubject,
@@ -558,9 +711,23 @@ export function applyAcpWriteback(input: {
       sessionId: input.sessionId ?? null,
     };
     const tags = [`agent:${input.agentId}`, 'acp-writeback', `writeback:${proposal.kind}`];
-    let eventId: string;
+    const eventId = writebackEventId(proposal.hash);
+    const metadata: Record<string, unknown> = {
+      sourceAgent: input.agentId,
+      tags,
+      sourceType: sourceTypeForKind(proposal.kind),
+      writebackKind: proposal.kind,
+      writebackProposalHash: proposal.hash,
+      ...(proposal.proposalId ? { writebackProposalId: proposal.proposalId } : {}),
+      writebackTaskId: input.taskId,
+      writebackAgent: input.agent,
+      writebackSessionId: input.sessionId ?? null,
+      writebackProvenance: provenance,
+      writebackCompileStatus: 'pending',
+    };
     try {
-      const event = input.kernel.recordRawEvent({
+      input.kernel.recordRawEvent({
+        eventId,
         projectId: input.projectId,
         workspaceId: input.projectId,
         threadId: `acp-writeback:${input.projectId}`,
@@ -571,37 +738,18 @@ export function applyAcpWriteback(input: {
         content: stored,
         occurredAt: observedAt ? Date.parse(observedAt) : at,
         sourceId: `${input.agentId}:acp-writeback`,
-        metadata: {
-          sourceAgent: input.agentId,
-          tags,
-          sourceType: sourceTypeForKind(proposal.kind),
-          writebackKind: proposal.kind,
-          writebackProposalHash: proposal.hash,
-          ...(proposal.proposalId ? { writebackProposalId: proposal.proposalId } : {}),
-          writebackTaskId: input.taskId,
-          writebackAgent: input.agent,
-          writebackSessionId: input.sessionId ?? null,
-          writebackProvenance: provenance,
-        },
+        metadata,
       });
-      eventId = event.eventId;
     } catch {
+      const raced = findWritebackEvent(input.kernel, input.projectId, proposal.hash);
+      if (raced) {
+        recoverExisting(raced, proposal);
+        continue;
+      }
       reject(proposal.kind, 'ledger_write_failed');
       continue;
     }
-    try {
-      input.kernel.compileMemory({
-        content: stored,
-        projectId: input.projectId,
-        createdAt: at,
-        type: proposal.kind === 'state' ? 'agent_observation' : 'agent_finding',
-        sourceType: sourceTypeForKind(proposal.kind),
-        tags,
-        sourceEventId: eventId,
-        sourceRefs: [{ eventId, sourceType: 'acp_writeback', sourcePath: cleanRef, contentHash: proposal.hash, ...(verified.sourceAt ? { recordId: verified.sourceAt } : {}) }],
-        importanceLevel: 'normal',
-      }, eventId);
-    } catch {}
+    const compileStatus = compileWritebackEvent(input.kernel, input.projectId, { eventId, text: stored, metadata });
     let ledgerSynced = true;
     try {
       input.ledger.append({
@@ -614,12 +762,15 @@ export function applyAcpWriteback(input: {
         sourceType: proposal.source.type,
         sourceRef: cleanRef,
         verification: verified.verification,
+        compileStatus,
+        ...(compileStatus === 'compile_failed' ? { reason: 'compile_failed' } : {}),
       });
     } catch {
       ledgerSynced = false;
     }
     outcome.accepted += 1;
-    outcome.lines.push(`- ${proposal.kind} accepted event=${eventId} source=${proposal.source.type}:${cleanRef} verification=${verified.verification}${ledgerSynced ? '' : ' ledger=unsynced'}`);
+    if (compileStatus === 'compile_failed') outcome.uncompiled += 1;
+    outcome.lines.push(`- ${proposal.kind} accepted event=${eventId} source=${proposal.source.type}:${cleanRef} verification=${verified.verification} compile=${compileStatus}${ledgerSynced ? '' : ' ledger=unsynced'}`);
   }
   return outcome;
 }

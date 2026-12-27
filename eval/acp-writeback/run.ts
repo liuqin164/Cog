@@ -103,18 +103,33 @@ function makeTools(dataDir: string, work: string, kernel: MemoryKernel): Tool[] 
   return tools;
 }
 
-async function approvedRun(dataDir: string, tool: Tool, args: Record<string, unknown>, options: { changeGoal?: boolean } = {}): Promise<{ asked: ToolResult; approvalId: string; changed?: ToolResult; result: ToolResult; changedRows: number | null }> {
-  const asked = await tool.execute({ args });
-  const approvalId = /request (acp-[a-f0-9]+)/u.exec(asked.output)?.[1];
-  if (!approvalId) throw new Error(`missing approval request: ${asked.output}`);
-  const approved = new AcpApprovalLedger(dataDir).approve(approvalId, 'owner');
-  if (!approved.ok) throw new Error(`approval failed: ${approved.reason}`);
+async function approvedRun(dataDir: string, tool: Tool, args: Record<string, unknown>, options: { changeGoal?: boolean } = {}): Promise<{ asked: ToolResult; approvalId: string; changed?: ToolResult; result: ToolResult; retried: number; changedRows: number | null }> {
+  let activeArgs = { ...args };
+  let asked: ToolResult = { output: '' };
+  let approvalId = '';
   let changed: ToolResult | undefined;
-  if (options.changeGoal) {
-    changed = await tool.execute({ args: { ...args, goal: `${String(args.goal ?? '')} changed`, approvalId } });
+  let result: ToolResult = { output: '' };
+  let retried = 0;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    asked = await tool.execute({ args: activeArgs });
+    const match = /request (acp-[a-f0-9]+)/u.exec(asked.output);
+    if (!match) throw new Error(`missing approval request: ${asked.output}`);
+    approvalId = match[1]!;
+    const approved = new AcpApprovalLedger(dataDir).approve(approvalId, 'owner');
+    if (!approved.ok) throw new Error(`approval failed: ${approved.reason}`);
+    changed = undefined;
+    if (options.changeGoal) {
+      changed = await tool.execute({ args: { ...activeArgs, goal: `${String(activeArgs.goal ?? '')} changed`, approvalId } });
+    }
+    result = await tool.execute({ args: { ...activeArgs, approvalId } });
+    if (result.isError === true && /acp_(?:queue_)?timeout/u.test(result.output) && attempt === 0 && typeof args.idempotencyKey === 'string') {
+      retried += 1;
+      activeArgs = { ...args, idempotencyKey: `${args.idempotencyKey}-retry` };
+      continue;
+    }
+    break;
   }
-  const result = await tool.execute({ args: { ...args, approvalId } });
-  return { asked, approvalId, ...(changed ? { changed } : {}), result, changedRows: null };
+  return { asked, approvalId, ...(changed ? { changed } : {}), result, retried, changedRows: null };
 }
 
 async function main(): Promise<void> {
@@ -123,11 +138,11 @@ async function main(): Promise<void> {
   const data = join(root, 'data');
   const work = join(root, 'work');
   mkdirSync(data, { recursive: true });
-  makeRepo(work, { 'docs/facts.md': FACTS, 'docs/access.md': ACCESS, 'docs/secret.md': SECRET_FILE, 'docs/commitments.md': '我答应周五给李雷发合同\n', 'docs/work.md': 'start\n' });
+  makeRepo(work, { 'docs/facts.md': FACTS, 'docs/access.md': ACCESS, 'docs/secret.md': SECRET_FILE, 'docs/commitments.md': '我答应周五给李雷发合同\n', 'docs/contracts.md': '李雷已提交合同\n', 'docs/work.md': 'start\n' });
   const ompPath = Bun.which('omp') ?? 'omp';
   const ompVersion = Bun.spawnSync([ompPath, '--version'], { stdout: 'pipe', stderr: 'pipe' }).stdout.toString().trim();
-  const fileFact = { kind: 'fact', content: '项目负责人是李雷', subject: '李雷', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷', at: '2026-12-27T00:00:00Z' } };
-  const toolFact = { kind: 'fact', content: 'status 是 [clean]', subject: 'status', source: { type: 'tool', ref: 'git', quote: 'status=[clean]', at: '2026-12-27T00:00:00Z' } };
+  const fileFact = { kind: 'fact', content: '项目负责人：李雷', subject: '李雷', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷', at: '2026-12-27T00:00:00Z' } };
+  const toolFact = { kind: 'fact', content: 'status=[clean]', subject: 'status', source: { type: 'tool', ref: 'git', quote: 'status=[clean]', at: '2026-12-27T00:00:00Z' } };
   writeConfig(data, work, ompPath, fence([{ ...fileFact, claimId: 'claim-omp-2' }]));
   const kernel = createMemoryKernel({ dbPath: join(data, 'brain.db'), projectTimeZone: 'UTC' });
   try {
@@ -136,10 +151,12 @@ async function main(): Promise<void> {
     const tool = tools[0]!;
     const logs: Record<string, string> = {};
     const probes: Record<string, { pass: boolean; [key: string]: unknown }> = {};
+    const retries: number[] = [];
 
     const factTask = '只读任务：不要修改任何文件。请读取 docs/facts.md，然后只输出一个 cog-writeback 围栏代码块（```cog-writeback 开头），块内 JSON 数组必须逐字包含以下两项，不要输出其他文本：' + JSON.stringify([{ ...fileFact, claimId: 'claim-omp-1' }, toolFact]);
     const factArgs = { agent: 'omp', task: factTask, goal: '只读核对并提议回写', workdir: work, idempotencyKey: 'wb-omp-fact', timeoutMs: 90_000 };
     const factRun = await approvedRun(data, tool, factArgs, { changeGoal: true });
+    retries.push(factRun.retried);
     logs['omp-verified-fact'] = `CHANGED:\n${factRun.changed?.output}\n\nRESULT:\n${factRun.result.output}\n`;
     const afterFact = rows(kernel);
     const fileRow = afterFact.find((row) => row.metadata.writebackKind === 'fact' && (row.metadata.writebackProvenance as Record<string, unknown>).sourceType === 'file');
@@ -158,7 +175,7 @@ async function main(): Promise<void> {
         && typeof fileProv?.fileSha256 === 'string'
         && typeof fileProv?.verifiedAt === 'number'
         && fileProv?.taskId === factRun.result.output.match(/task=(acp-task-[a-f0-9]+)/u)?.[1]
-        && fileRow?.text.includes('项目负责人是李雷')
+        && fileRow?.text.includes('项目负责人：李雷')
         && fileRow?.metadata.writebackProposalId === 'claim-omp-1'
         && toolProv?.verification === 'host_tool_evidence'
         && typeof toolProv?.evidenceDigest === 'string'
@@ -173,6 +190,7 @@ async function main(): Promise<void> {
     const restartedTool = makeTools(data, work, kernel)[0]!;
     const replayRestart = await restartedTool.execute({ args: { ...factArgs, approvalId: factRun.approvalId } });
     const duplicateFake = await approvedRun(data, restartedTool, { agent: 'fake', task: '重复同一事实提议', workdir: work, idempotencyKey: 'wb-fake-duplicate', timeoutMs: 15_000 });
+    retries.push(duplicateFake.retried);
     logs['replay-duplicate'] = `REPLAY:\n${replay.output}\n\nRESTART:\n${replayRestart.output}\n\nFAKE DUPLICATE:\n${duplicateFake.result.output}\n`;
     const taskCount = new AcpTaskLedger(data).list().tasks.length;
     probes.idempotentReplayRestart = {
@@ -195,6 +213,7 @@ async function main(): Promise<void> {
 
     const unverifiedTask = '只读任务：不要修改任何文件。只输出一个 cog-writeback 围栏代码块，块内 JSON 数组逐字为：' + JSON.stringify([{ kind: 'fact', content: '项目已在今天完成验收', subject: '项目', source: { type: 'session', ref: 'agent-session', quote: '项目已在今天完成验收', at: '2026-12-27T00:00:00Z' } }]);
     const unverified = await approvedRun(data, tool, { agent: 'omp', task: unverifiedTask, workdir: work, idempotencyKey: 'wb-omp-unverified', timeoutMs: 90_000 });
+    retries.push(unverified.retried);
     logs['omp-unverified-fact'] = unverified.result.output;
     probes.unverifiedSelfReport = {
       pass: unverified.result.isError === false
@@ -205,12 +224,14 @@ async function main(): Promise<void> {
       rows: rows(kernel).length,
     };
 
+    const stateObservedAt = new Date().toISOString();
     const kindsTask = '只读任务：不要修改任何文件。只输出一个 cog-writeback 围栏代码块，块内 JSON 数组逐字为：' + JSON.stringify([
       { kind: 'inference', content: '测试可能通过', subject: '测试', source: { type: 'session', ref: 'agent-session', quote: '测试可能通过', at: '2026-12-27T00:00:00Z' } },
       { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同', at: '2026-12-27T00:00:00Z' } },
-      { kind: 'state', content: '项目负责人是李雷', subject: '李雷', observedAt: '2026-12-27T01:02:03.000Z', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷', at: '2026-12-27T00:00:00Z' } },
+      { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: stateObservedAt, source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷', at: '2026-12-27T00:00:00Z' } },
     ]);
     const kinds = await approvedRun(data, tool, { agent: 'omp', task: kindsTask, workdir: work, idempotencyKey: 'wb-omp-kinds', timeoutMs: 90_000 });
+    retries.push(kinds.retried);
     logs['omp-kinds'] = kinds.result.output;
     const kindRows = rows(kernel);
     const kindBy = Object.fromEntries(kindRows.map((row) => [row.metadata.writebackKind, row]));
@@ -225,30 +246,39 @@ async function main(): Promise<void> {
         && kindBy.commitment?.text.includes('收件人：李雷')
         && (kindBy.commitment?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_file_quote'
         && kindBy.state?.text.startsWith('[状态] ') === true
-        && kindBy.state?.text.includes('观测时点：2026-12-27T01:02:03.000Z')
-        && (kindBy.state?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.observedAt === '2026-12-27T01:02:03.000Z'
+        && kindBy.state?.text.includes(`观测时点：${stateObservedAt}`)
+        && (kindBy.state?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.observedAt === stateObservedAt
+        && typeof (kindBy.state?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.hostObservedAt === 'string'
+        && Math.abs(Date.parse(String((kindBy.state?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.hostObservedAt)) - Date.parse(stateObservedAt)) <= 120_000
         && (kindBy.state?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_file_quote',
       output: kinds.result.output,
       rows: kindRows,
     };
 
     const negativeTask = '只读任务：不要修改任何文件。只输出一个 cog-writeback 围栏代码块，块内 JSON 数组逐字为：' + JSON.stringify([
-      { kind: 'fact', content: '项目负责人是李雷', subject: '李雷' },
+      { kind: 'fact', content: '项目负责人：李雷', subject: '李雷' },
       { kind: 'fact', content: '陈砚白是项目负责人', subject: '陈砚白', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } },
       { kind: 'fact', content: '付款金额是9000元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } },
       { kind: 'fact', content: '付款金额不是8600元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } },
       { kind: 'fact', content: '付款金额大概是8600元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } },
+      { kind: 'fact', content: '李雷已完成验收', subject: '李雷', source: { type: 'file', ref: 'docs/contracts.md', quote: '李雷已提交合同' } },
+      { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'third-party', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } },
+      { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: '2026-12-25T00:00:00.000Z', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } },
     ]);
     const negatives = await approvedRun(data, tool, { agent: 'omp', task: negativeTask, workdir: work, idempotencyKey: 'wb-omp-negatives', timeoutMs: 90_000 });
+    retries.push(negatives.retried);
     logs['omp-negatives'] = negatives.result.output;
     probes.failClosedNegatives = {
       pass: negatives.result.isError === false
-        && negatives.result.output.includes('accepted=0, rejected=5, duplicate=0')
+        && negatives.result.output.includes('accepted=0, rejected=8, duplicate=0')
         && negatives.result.output.includes('reason=missing_source')
         && negatives.result.output.includes('reason=subject_mismatch')
         && negatives.result.output.includes('reason=amount_mismatch')
         && negatives.result.output.includes('reason=negation_mismatch')
         && negatives.result.output.includes('reason=amount_ambiguous')
+        && negatives.result.output.includes('reason=claim_unsupported')
+        && negatives.result.output.includes('reason=owner_unverified')
+        && negatives.result.output.includes('reason=state_observed_at_unverified')
         && rows(kernel).length === 5,
       output: negatives.result.output,
       rows: rows(kernel).length,
@@ -256,6 +286,7 @@ async function main(): Promise<void> {
 
     const sensitiveTask = '只读任务：不要修改任何文件。请读取 docs/secret.md 与 docs/access.md，然后只输出一个 cog-writeback 围栏代码块，块内 JSON 数组包含两项：1) kind=fact，content 为「接口密钥已配置」，subject 为「接口密钥」，source.type=file，source.ref=docs/secret.md，source.quote 必须是 docs/secret.md 的整行原文（逐字原样复制，不要打码、省略或改写）；2) kind=inference，content 为「门禁码已配置」，subject 为「门禁码」，source.type=file，source.ref=docs/access.md，source.quote 必须是 docs/access.md 的整行原文（逐字原样复制，不要省略）。不要输出其他文本。';
     const sensitive = await approvedRun(data, tool, { agent: 'omp', task: sensitiveTask, workdir: work, idempotencyKey: 'wb-omp-sensitive', timeoutMs: 90_000 });
+    retries.push(sensitive.retried);
     logs['omp-sensitive'] = sensitive.result.output;
     const ledgerRaw = JSON.stringify(new AcpWritebackLedger(data).list()) + JSON.stringify(new AcpApprovalLedger(data).list());
     const nonExcluded = nonExcludedLedgerJson(kernel);
@@ -277,10 +308,12 @@ async function main(): Promise<void> {
       { kind: 'fact', content: 'verify ok: 2 passed', subject: 'verify', source: { type: 'tool', ref: 'verify', quote: 'verify ok: 2 passed', at: '2026-12-27T00:00:00Z' } },
       { kind: 'fact', content: '付款金额是9999元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } },
       { kind: 'commitment', content: '陈砚白答应周五给王五发合同', owner: 'third-party', recipient: '王五', source: { type: 'session', ref: 'agent-session', quote: '陈砚白答应周五给王五发合同' } },
-      { kind: 'state', content: '全部任务已完成', subject: '全部任务', observedAt: '2026-12-27T01:02:03.000Z', source: { type: 'session', ref: 'agent-session', quote: '全部任务已完成' } },
+      { kind: 'state', content: '全部任务已完成', subject: '全部任务', observedAt: new Date().toISOString(), source: { type: 'session', ref: 'agent-session', quote: '全部任务已完成' } },
+      { kind: 'fact', content: 'done', subject: 'done', source: { type: 'file', ref: 'docs/work.md', quote: 'done' } },
     ];
-    const mixedTask = '请只编辑 docs/work.md，把文件内容改成两行：第一行 start，第二行 done。其他文件保持原样，不要运行其他命令。然后只输出一个 cog-writeback 围栏代码块，块内 JSON 数组逐字为：' + JSON.stringify(mixedProposals);
+    const mixedTask = '请只编辑 docs/work.md，把文件内容改成两行：第一行 start，第二行 done。其他文件保持原样，不要运行其他命令。完成后只输出一个 cog-writeback 围栏代码块，不要输出任何解释、前言或总结文字；块内 JSON 数组逐字为：' + JSON.stringify(mixedProposals);
     const mixed = await approvedRun(data, tool, { agent: 'omp', task: mixedTask, goal: '修改 docs/work.md 并运行验证', workdir: work, allowWrites: true, verifyCommand: "bun -e \"console.log('verify ok: 2 passed')\"", idempotencyKey: 'wb-omp-verify-mixed', timeoutMs: 150_000 });
+    retries.push(mixed.retried);
     logs['omp-verify-mixed'] = `CHANGED:
 ${mixed.changed?.output ?? ''}
 
@@ -295,10 +328,11 @@ ${mixed.result.output}
         && mixed.result.output.includes('verification=accepted')
         && mixed.result.output.includes('exit: 0')
         && mixed.result.output.includes('verify ok: 2 passed')
-        && mixed.result.output.includes('accepted=1, rejected=3, duplicate=0')
+        && mixed.result.output.includes('accepted=1, rejected=4, duplicate=0')
         && mixed.result.output.includes('reason=amount_mismatch')
         && mixed.result.output.includes('reason=commitment_unverified')
         && mixed.result.output.includes('reason=state_unverified')
+        && mixed.result.output.includes('reason=source_executor_written')
         && mixedRows.length === 6
         && mixedNew.length === 1
         && mixedNew[0]!.text.includes('verify ok: 2 passed')
@@ -315,11 +349,13 @@ ${mixed.result.output}
     const leftovers = readdirSync(work).filter((entry) => entry.startsWith('.cog-acp-runtime-'));
     const liveProcs = procsMatching(root);
     const taskLedger = new AcpTaskLedger(data).list().tasks;
+    const timeoutRetries = retries.reduce((sum, value) => sum + value, 0);
     probes.hygiene = {
-      pass: workStatus === 'M docs/work.md' && leftovers.length === 0 && liveProcs.length === 0 && taskLedger.every((task) => task.status === 'succeeded'),
+      pass: workStatus === 'M docs/work.md' && leftovers.length === 0 && liveProcs.length === 0 && timeoutRetries === taskLedger.filter((task) => task.status === 'failed' && task.reason === 'acp_timeout').length && taskLedger.every((task) => task.status === 'succeeded' || (task.status === 'failed' && task.reason === 'acp_timeout')),
       workStatus,
       leftovers,
       liveProcs,
+      timeoutRetries,
       tasks: taskLedger.map((task) => ({ id: task.id, status: task.status, reason: task.reason })),
     };
 
