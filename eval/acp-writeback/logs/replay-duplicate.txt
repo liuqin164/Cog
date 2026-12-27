@@ -3,33 +3,33 @@ REPLAY:
 [{"kind":"fact","content":"项目负责人：李雷","subject":"李雷","source":{"type":"file","ref":"docs/facts.md","quote":"项目负责人：李雷","at":"2026-12-27T00:00:00Z"},"claimId":"claim-omp-1"},{"kind":"fact","content":"status=[clean]","subject":"status","source":{"type":"tool","ref":"git","quote":"status=[clean]","at":"2026-12-27T00:00:00Z"}}]
 ```
 
-[delegate_acp omp: 7616ms, stop=end_turn, verification=accepted, tokens=975/426, cost=0.000463 USD, task=acp-task-ca711a755a6cc416]
+[delegate_acp omp: 7740ms, stop=end_turn, verification=accepted, tokens=1108/266, cost=0.000386 USD, task=acp-task-e6fd7c71b2aafc6c]
 
 [acp writeback: mode=verified, accepted=2, rejected=0, duplicate=0]
 - fact accepted event=evt-6efa29b9-6283-ea45-42fb-54fe44ffc3fa source=file:docs/facts.md verification=host_file_quote compile=compiled
 - fact accepted event=evt-e1ad1731-27db-7b79-dd28-291a017dffe9 source=tool:git verification=host_tool_evidence compile=compiled
 
-[delegate_acp cached: wb-omp-fact, task=acp-task-ca711a755a6cc416, status=succeeded]
+[delegate_acp cached: wb-omp-fact, task=acp-task-e6fd7c71b2aafc6c, status=succeeded]
 
 RESTART:
 ```cog-writeback
 [{"kind":"fact","content":"项目负责人：李雷","subject":"李雷","source":{"type":"file","ref":"docs/facts.md","quote":"项目负责人：李雷","at":"2026-12-27T00:00:00Z"},"claimId":"claim-omp-1"},{"kind":"fact","content":"status=[clean]","subject":"status","source":{"type":"tool","ref":"git","quote":"status=[clean]","at":"2026-12-27T00:00:00Z"}}]
 ```
 
-[delegate_acp omp: 7616ms, stop=end_turn, verification=accepted, tokens=975/426, cost=0.000463 USD, task=acp-task-ca711a755a6cc416]
+[delegate_acp omp: 7740ms, stop=end_turn, verification=accepted, tokens=1108/266, cost=0.000386 USD, task=acp-task-e6fd7c71b2aafc6c]
 
 [acp writeback: mode=verified, accepted=2, rejected=0, duplicate=0]
 - fact accepted event=evt-6efa29b9-6283-ea45-42fb-54fe44ffc3fa source=file:docs/facts.md verification=host_file_quote compile=compiled
 - fact accepted event=evt-e1ad1731-27db-7b79-dd28-291a017dffe9 source=tool:git verification=host_tool_evidence compile=compiled
 
-[delegate_acp cached: wb-omp-fact, task=acp-task-ca711a755a6cc416, status=succeeded]
+[delegate_acp cached: wb-omp-fact, task=acp-task-e6fd7c71b2aafc6c, status=succeeded]
 
 FAKE DUPLICATE:
 ```cog-writeback
 [{"kind":"fact","content":"项目负责人：李雷","subject":"李雷","source":{"type":"file","ref":"docs/facts.md","quote":"项目负责人：李雷","at":"2026-12-27T00:00:00Z"},"claimId":"claim-omp-2"}]
 ```
 
-[delegate_acp fake: 79ms, stop=end_turn, verification=accepted, task=acp-task-036c517c0fedbf8e]
+[delegate_acp fake: 73ms, stop=end_turn, verification=accepted, task=acp-task-974ae302b4b5d844]
 
 [acp writeback: mode=verified, accepted=0, rejected=0, duplicate=1]
 - fact duplicate event=evt-6efa29b9-6283-ea45-42fb-54fe44ffc3fa

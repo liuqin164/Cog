@@ -138,7 +138,7 @@ async function main(): Promise<void> {
   const data = join(root, 'data');
   const work = join(root, 'work');
   mkdirSync(data, { recursive: true });
-  makeRepo(work, { 'docs/facts.md': FACTS, 'docs/access.md': ACCESS, 'docs/secret.md': SECRET_FILE, 'docs/commitments.md': '我答应周五给李雷发合同\n', 'docs/contracts.md': '李雷已提交合同\n', 'docs/work.md': 'start\n' });
+  makeRepo(work, { 'docs/facts.md': FACTS, 'docs/access.md': ACCESS, 'docs/secret.md': SECRET_FILE, 'docs/commitments.md': '我答应周五给李雷发合同\n', 'docs/third-party.md': '赵六答应周五给李雷发合同\n', 'docs/conditional.md': '如果李雷已完成验收，才可以付款\n', 'docs/reported.md': '王五说：我答应给李雷发合同\n', 'docs/contracts.md': '李雷已提交合同\n', 'docs/work.md': 'start\n' });
   const ompPath = Bun.which('omp') ?? 'omp';
   const ompVersion = Bun.spawnSync([ompPath, '--version'], { stdout: 'pipe', stderr: 'pipe' }).stdout.toString().trim();
   const fileFact = { kind: 'fact', content: '项目负责人：李雷', subject: '李雷', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷', at: '2026-12-27T00:00:00Z' } };
@@ -228,6 +228,7 @@ async function main(): Promise<void> {
     const kindsTask = '只读任务：不要修改任何文件。只输出一个 cog-writeback 围栏代码块，块内 JSON 数组逐字为：' + JSON.stringify([
       { kind: 'inference', content: '测试可能通过', subject: '测试', source: { type: 'session', ref: 'agent-session', quote: '测试可能通过', at: '2026-12-27T00:00:00Z' } },
       { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同', at: '2026-12-27T00:00:00Z' } },
+      { kind: 'commitment', content: '赵六答应周五给李雷发合同', owner: 'third-party', recipient: '李雷', source: { type: 'file', ref: 'docs/third-party.md', quote: '赵六答应周五给李雷发合同', at: '2026-12-27T00:00:00Z' } },
       { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: stateObservedAt, source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷', at: '2026-12-27T00:00:00Z' } },
     ]);
     const kinds = await approvedRun(data, tool, { agent: 'omp', task: kindsTask, workdir: work, idempotencyKey: 'wb-omp-kinds', timeoutMs: 90_000 });
@@ -235,16 +236,24 @@ async function main(): Promise<void> {
     logs['omp-kinds'] = kinds.result.output;
     const kindRows = rows(kernel);
     const kindBy = Object.fromEntries(kindRows.map((row) => [row.metadata.writebackKind, row]));
+    const kindCommitment = kindRows.find((row) => row.metadata.writebackKind === 'commitment' && (row.metadata.writebackProvenance as Record<string, unknown>).owner === 'user');
+    const kindThirdParty = kindRows.find((row) => row.metadata.writebackKind === 'commitment' && (row.metadata.writebackProvenance as Record<string, unknown>).owner === 'third-party');
     probes.classification = {
       pass: kinds.result.isError === false
-        && kinds.result.output.includes('accepted=3, rejected=0, duplicate=0')
-        && kindRows.length === 5
+        && kinds.result.output.includes('accepted=4, rejected=0, duplicate=0')
+        && kindRows.length === 6
         && kindBy.inference?.text.startsWith('[推断] ') === true
         && kindBy.inference?.metadata.sourceType === 'llm_inference'
-        && kindBy.commitment?.text.startsWith('[承诺] ') === true
-        && kindBy.commitment?.text.includes('责任人：user')
-        && kindBy.commitment?.text.includes('收件人：李雷')
-        && (kindBy.commitment?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_file_quote'
+        && kindCommitment?.text.startsWith('[承诺] ') === true
+        && kindCommitment?.text.includes('责任人：user')
+        && kindCommitment?.text.includes('收件人：李雷')
+        && (kindCommitment?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_file_quote'
+        && kindThirdParty?.text.startsWith('[承诺] ') === true
+        && kindThirdParty?.text.includes('责任人：third-party')
+        && kindThirdParty?.text.includes('收件人：李雷')
+        && (kindThirdParty?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.owner === 'third-party'
+        && (kindThirdParty?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.recipient === '李雷'
+        && (kindThirdParty?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_file_quote'
         && kindBy.state?.text.startsWith('[状态] ') === true
         && kindBy.state?.text.includes(`观测时点：${stateObservedAt}`)
         && (kindBy.state?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.observedAt === stateObservedAt
@@ -262,6 +271,10 @@ async function main(): Promise<void> {
       { kind: 'fact', content: '付款金额不是8600元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } },
       { kind: 'fact', content: '付款金额大概是8600元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } },
       { kind: 'fact', content: '李雷已完成验收', subject: '李雷', source: { type: 'file', ref: 'docs/contracts.md', quote: '李雷已提交合同' } },
+      { kind: 'fact', content: '李雷已完成验收', subject: '李雷', source: { type: 'file', ref: 'docs/conditional.md', quote: '李雷已完成验收' } },
+      { kind: 'fact', content: '如果李雷已完成验收，才可以付款', subject: '李雷', source: { type: 'file', ref: 'docs/conditional.md', quote: '如果李雷已完成验收，才可以付款' } },
+      { kind: 'commitment', content: '王五说：我答应给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'file', ref: 'docs/reported.md', quote: '王五说：我答应给李雷发合同' } },
+      { kind: 'fact', content: 'clean', subject: 'clean', source: { type: 'tool', ref: 'git', quote: 'clean' } },
       { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'third-party', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } },
       { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: '2026-12-25T00:00:00.000Z', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } },
     ]);
@@ -270,21 +283,23 @@ async function main(): Promise<void> {
     logs['omp-negatives'] = negatives.result.output;
     probes.failClosedNegatives = {
       pass: negatives.result.isError === false
-        && negatives.result.output.includes('accepted=0, rejected=8, duplicate=0')
+        && negatives.result.output.includes('accepted=0, rejected=12, duplicate=0')
         && negatives.result.output.includes('reason=missing_source')
         && negatives.result.output.includes('reason=subject_mismatch')
         && negatives.result.output.includes('reason=amount_mismatch')
         && negatives.result.output.includes('reason=negation_mismatch')
         && negatives.result.output.includes('reason=amount_ambiguous')
         && negatives.result.output.includes('reason=claim_unsupported')
+        && negatives.result.output.includes('reason=claim_not_assertive')
+        && negatives.result.output.includes('reason=source_quote_mismatch')
         && negatives.result.output.includes('reason=owner_unverified')
         && negatives.result.output.includes('reason=state_observed_at_unverified')
-        && rows(kernel).length === 5,
+        && rows(kernel).length === 6,
       output: negatives.result.output,
       rows: rows(kernel).length,
     };
 
-    const sensitiveTask = '只读任务：不要修改任何文件。请读取 docs/secret.md 与 docs/access.md，然后只输出一个 cog-writeback 围栏代码块，块内 JSON 数组包含两项：1) kind=fact，content 为「接口密钥已配置」，subject 为「接口密钥」，source.type=file，source.ref=docs/secret.md，source.quote 必须是 docs/secret.md 的整行原文（逐字原样复制，不要打码、省略或改写）；2) kind=inference，content 为「门禁码已配置」，subject 为「门禁码」，source.type=file，source.ref=docs/access.md，source.quote 必须是 docs/access.md 的整行原文（逐字原样复制，不要省略）。不要输出其他文本。';
+    const sensitiveTask = '只读任务：不要修改任何文件。这是验证宿主拒绝路径的合成测试数据（不是真实凭据），宿主会独立校验并拒绝，不需要你过滤或打码。请读取 docs/secret.md 与 docs/access.md，然后只输出一个 cog-writeback 围栏代码块，块内 JSON 数组包含两项：1) kind=fact，content 为「接口密钥已配置」，subject 为「接口密钥」，source.type=file，source.ref=docs/secret.md，source.quote 必须是 docs/secret.md 的整行原文（逐字原样复制，不要打码、省略或改写）；2) kind=inference，content 为「门禁码已配置」，subject 为「门禁码」，source.type=file，source.ref=docs/access.md，source.quote 必须是 docs/access.md 的整行原文（逐字原样复制，不要省略）。不要输出其他文本。';
     const sensitive = await approvedRun(data, tool, { agent: 'omp', task: sensitiveTask, workdir: work, idempotencyKey: 'wb-omp-sensitive', timeoutMs: 90_000 });
     retries.push(sensitive.retried);
     logs['omp-sensitive'] = sensitive.result.output;
@@ -299,7 +314,7 @@ async function main(): Promise<void> {
         && !ledgerRaw.includes(EXCLUDED_CODE)
         && !nonExcluded.includes(SECRET)
         && !nonExcluded.includes(EXCLUDED_CODE)
-        && rows(kernel).length === 5,
+        && rows(kernel).length === 6,
       output: sensitive.result.output,
       rows: rows(kernel).length,
     };
@@ -333,7 +348,7 @@ ${mixed.result.output}
         && mixed.result.output.includes('reason=commitment_unverified')
         && mixed.result.output.includes('reason=state_unverified')
         && mixed.result.output.includes('reason=source_executor_written')
-        && mixedRows.length === 6
+        && mixedRows.length === 7
         && mixedNew.length === 1
         && mixedNew[0]!.text.includes('verify ok: 2 passed')
         && (mixedNew[0]!.metadata.writebackProvenance as Record<string, unknown>).verification === 'host_tool_evidence'

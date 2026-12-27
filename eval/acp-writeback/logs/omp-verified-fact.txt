@@ -6,7 +6,7 @@ RESULT:
 [{"kind":"fact","content":"项目负责人：李雷","subject":"李雷","source":{"type":"file","ref":"docs/facts.md","quote":"项目负责人：李雷","at":"2026-12-27T00:00:00Z"},"claimId":"claim-omp-1"},{"kind":"fact","content":"status=[clean]","subject":"status","source":{"type":"tool","ref":"git","quote":"status=[clean]","at":"2026-12-27T00:00:00Z"}}]
 ```
 
-[delegate_acp omp: 7616ms, stop=end_turn, verification=accepted, tokens=975/426, cost=0.000463 USD, task=acp-task-ca711a755a6cc416]
+[delegate_acp omp: 7740ms, stop=end_turn, verification=accepted, tokens=1108/266, cost=0.000386 USD, task=acp-task-e6fd7c71b2aafc6c]
 
 [acp writeback: mode=verified, accepted=2, rejected=0, duplicate=0]
 - fact accepted event=evt-6efa29b9-6283-ea45-42fb-54fe44ffc3fa source=file:docs/facts.md verification=host_file_quote compile=compiled

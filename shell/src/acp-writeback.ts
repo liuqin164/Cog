@@ -22,8 +22,9 @@ const AMOUNT_CUE_RE = /(?:房贷|房租|月供|工资|收入|存款|欠款|借�
 const AMBIGUOUS_AMOUNT_RE = /(?:大约|大概|左右|可能|也许|似乎|估计|不确定|若干|超过|不到|至少|约(?=\s*[¥￥$0-9零一二三四五六七八九十百千万亿两]))/u;
 const NEGATION_RE = /(?:不是|并非|不在|不会|不能|不要|不可|不存在|不包含|不通过|未通过|不同意|不答应|没有|没能|未被|未能|未完成|未收到|未付款|未回复|未确认|未发生|尚未|从未|无法|无效|无变化|无改动|取消|失败|拒绝|否认|禁止|\bfailed\b|\bfailure\b|\bnot\b|\bnever\b|\brejected\b|\bdenied\b|\bcancell?ed\b)/iu;
 const NEGATION_AMBIGUOUS_RE = /(?:可能不|可能没|可能未|也许不|也许没|也许未|大概不|大概没|大概未|不确定|不清楚|是否|有没有|[?？])/u;
+const NON_ASSERTIVE_RE = /(?:如果|假如|假设|假使|倘若|要是|若是|只要|只有|除非|一旦|万一|即使|哪怕|无论|不管|不论|的话)|(?:例如|比如|譬如|举例|示例|例子|诸如)|[?？]|(?:说|称|表示|声称|转述|写道)(?:[：:，,\s]|我|他|她|他们|她们)|据.{1,8}(?:说|称|报道)|(?:听说|据说|据称|据报道)|(?:可能|也许|或许|大概|似乎|大约|估计|疑似)|(?:^|[^A-Za-z])(?:if|unless|maybe|perhaps|allegedly|reportedly|according to|for example|such as|e\.g\.)(?![A-Za-z])|(?:said|says|claimed)\s/iu;
 
-export const ACP_WRITEBACK_GUIDE = 'Proposals are recorded only from one fenced block: ```cog-writeback\\n[{"kind":"fact|inference|commitment|state","content":"...","subject":"...","source":{"type":"session|tool|file|observation","ref":"...","quote":"...","at":"ISO time"},"owner":"user|agent|third-party","recipient":"...","observedAt":"ISO time"}]\\n```. fact, commitment and state each require a host-verifiable source (file relative path inside workspace, or tool/observation ref git|verify|task) with an exact quote from that source; session-only or unquoted entries are rejected as fact_unverified/commitment_unverified/state_unverified. For fact, commitment and state the content must be the atomic claim contained verbatim in the verified quote; extra predicates are rejected as claim_unsupported. Only inference may use session-only self-report and it is always labeled as inference. commitment additionally requires owner, recipient, and the recipient must appear in content and quote; owner must be evidenced by the promise wording (first-person 我答应 for user, named person 答应 for third-party, 助手/Cog/agent for agent) or rejected as owner_unverified. state additionally requires subject and observedAt ISO time within 120 seconds of host verification time. In a write task, files created or modified by the executor are rejected as source_executor_written. Host evidence text for tool/observation quotes: git="git workspace=<path> head=<sha> status=<status or [clean]> diff=<stat or [none]>"; verify="verify workspace=<path> command=<cmd> exit=<code> output=<text>"; task="task task=<id> agent=<name> workspace=<path> session=<id> startedAt=<iso> finishedAt=<iso>". Each entry is verified on its own source; verifyCommand exit 0 does not upgrade other claims. Missing source, subject/recipient mismatch, unclear amount or negation semantics are rejected. No credentials or excluded content. Prose outside the block is never recorded.';
+export const ACP_WRITEBACK_GUIDE = 'Proposals are recorded only from one fenced block: ```cog-writeback\\n[{"kind":"fact|inference|commitment|state","content":"...","subject":"...","source":{"type":"session|tool|file|observation","ref":"...","quote":"...","at":"ISO time"},"owner":"user|agent|third-party","recipient":"...","observedAt":"ISO time"}]\\n```. fact, commitment and state each require a host-verifiable source (file relative path inside workspace, or tool/observation ref git|verify|task) with a quote equal to one complete source line (file, or one complete verify output line) or one complete structured field or line (git|verify|task) from that source; session-only, partial-quote or unquoted entries are rejected as fact_unverified/commitment_unverified/state_unverified or source_quote_mismatch. For fact, commitment and state the content must equal the complete quoted unit verbatim; extra predicates or truncated claims are rejected as claim_unsupported, and conditionals, reported speech, examples, questions or hedges are rejected as claim_not_assertive. Only inference may use session-only self-report and it is always labeled as inference. commitment additionally requires owner, recipient, and the recipient must appear in content and quote; owner must be evidenced at the start of the promise sentence (first-person 我答应 for user, named person 答应 for third-party, 助手/Cog/agent for agent) or rejected as owner_unverified. state additionally requires subject and observedAt ISO time within 120 seconds of host verification time. In a write task, files created or modified by the executor are rejected as source_executor_written. Host evidence text for tool/observation quotes: git="git workspace=<path> head=<sha> status=<status or [clean]> diff=<stat or [none]>"; verify="verify workspace=<path> command=<cmd> exit=<code> output=<text>"; task="task task=<id> agent=<name> workspace=<path> session=<id> startedAt=<iso> finishedAt=<iso>". Each entry is verified on its own source; verifyCommand exit 0 does not upgrade other claims. Missing source, subject/recipient mismatch, unclear amount or negation semantics are rejected. No credentials or excluded content. Prose outside the block is never recorded.';
 
 export interface AcpWritebackEvidence {
   taskId: string;
@@ -245,11 +246,22 @@ function amountsMatch(content: string, evidence: string): 'none' | 'ambiguous' |
   return 'ok';
 }
 
-function gitEvidenceText(evidence: AcpWritebackEvidence): string | null {
+function gitEvidenceFields(evidence: AcpWritebackEvidence): string[] | null {
   if (evidence.gitHead === undefined) return null;
   const status = evidence.gitStatus && evidence.gitStatus.trim() !== '' ? evidence.gitStatus.trim() : '[clean]';
   const diff = evidence.gitDiffStat && evidence.gitDiffStat.trim() !== '' ? evidence.gitDiffStat.trim() : '[none]';
-  return `git workspace=${evidence.workspace} head=${evidence.gitHead} status=${status} diff=${diff}`;
+  return [`git workspace=${evidence.workspace}`, `head=${evidence.gitHead}`, `status=${status}`, `diff=${diff}`];
+}
+
+function gitEvidenceText(evidence: AcpWritebackEvidence): string | null {
+  const fields = gitEvidenceFields(evidence);
+  return fields === null ? null : fields.join(' ');
+}
+
+function verifyEvidenceFields(evidence: AcpWritebackEvidence): string[] | null {
+  if (evidence.verifyCommand === undefined || evidence.verifyExit === undefined) return null;
+  const output = (evidence.verifyOutput ?? '').split(/\r?\n/u).map((line) => line.trim()).filter((line) => line !== '');
+  return [`verify workspace=${evidence.workspace}`, `command=${evidence.verifyCommand}`, `exit=${evidence.verifyExit}`, ...output];
 }
 
 function verifyEvidenceText(evidence: AcpWritebackEvidence): string | null {
@@ -257,8 +269,8 @@ function verifyEvidenceText(evidence: AcpWritebackEvidence): string | null {
   return `verify workspace=${evidence.workspace} command=${evidence.verifyCommand} exit=${evidence.verifyExit} output=${evidence.verifyOutput ?? ''}`;
 }
 
-function taskEvidenceText(evidence: AcpWritebackEvidence): string {
-  const parts = [
+function taskEvidenceFields(evidence: AcpWritebackEvidence): string[] {
+  return [
     `task task=${evidence.taskId}`,
     `agent=${evidence.agent}`,
     `workspace=${evidence.workspace}`,
@@ -266,9 +278,12 @@ function taskEvidenceText(evidence: AcpWritebackEvidence): string {
     ...(evidence.startedAt !== undefined ? [`startedAt=${new Date(evidence.startedAt).toISOString()}`] : []),
     ...(evidence.finishedAt !== undefined ? [`finishedAt=${new Date(evidence.finishedAt).toISOString()}`] : []),
   ];
+}
+
+function taskEvidenceText(evidence: AcpWritebackEvidence): string {
   const git = gitEvidenceText(evidence);
   const verify = verifyEvidenceText(evidence);
-  return [parts.join(' '), ...(git ? [git] : []), ...(verify ? [verify] : [])].join('\n');
+  return [taskEvidenceFields(evidence).join(' '), ...(git ? [git] : []), ...(verify ? [verify] : [])].join('\n');
 }
 
 function evidenceForRef(ref: string, evidence: AcpWritebackEvidence): string | null {
@@ -276,6 +291,31 @@ function evidenceForRef(ref: string, evidence: AcpWritebackEvidence): string | n
   if (ref === 'verify') return verifyEvidenceText(evidence);
   if (ref === 'task') return taskEvidenceText(evidence);
   return null;
+}
+
+function evidenceUnitsForRef(ref: string, evidence: AcpWritebackEvidence): string[] | null {
+  if (ref === 'git') {
+    const fields = gitEvidenceFields(evidence);
+    return fields === null ? null : [...fields, fields.join(' ')];
+  }
+  if (ref === 'verify') {
+    const fields = verifyEvidenceFields(evidence);
+    const full = verifyEvidenceText(evidence);
+    return fields === null || full === null ? null : [...fields, full];
+  }
+  if (ref === 'task') {
+    const fields = taskEvidenceFields(evidence);
+    return [fields.join(' '), ...fields, taskEvidenceText(evidence)];
+  }
+  return null;
+}
+
+function normalizeClaimText(value: string): string {
+  return value.replace(/\s+/gu, ' ').trim();
+}
+
+function fileLineUnits(text: string): string[] {
+  return text.split(/\r?\n/u).map(normalizeClaimText).filter((line) => line !== '');
 }
 
 function readWorkspaceFile(workspace: string, ref: string): { text: string; sha256: string; relPath: string } | { reason: string } {
@@ -332,7 +372,7 @@ function resolveSource(input: {
     if ('reason' in file) return { ok: false, reason: file.reason };
     const baseline = baselineFileReason(evidence, file.relPath, file.sha256);
     if (baseline !== null) return { ok: false, reason: baseline };
-    if (quote !== '' && !file.text.includes(quote)) return { ok: false, reason: 'source_quote_mismatch' };
+    if (quote !== '' && !fileLineUnits(file.text).includes(normalizeClaimText(quote))) return { ok: false, reason: 'source_quote_mismatch' };
     if (quote === '' && kind !== 'inference') return { ok: false, reason: unverifiedReason };
     return {
       verification: quote !== '' ? 'host_file_quote' : 'host_file_exists',
@@ -352,15 +392,16 @@ function resolveSource(input: {
     if ('reason' in file) return { ok: false, reason: file.reason };
     const baseline = baselineFileReason(evidence, file.relPath, file.sha256);
     if (baseline !== null) return { ok: false, reason: baseline };
-    if (quote !== '' && !file.text.includes(quote)) return { ok: false, reason: 'source_quote_mismatch' };
+    if (quote !== '' && !fileLineUnits(file.text).includes(normalizeClaimText(quote))) return { ok: false, reason: 'source_quote_mismatch' };
     if (quote === '' && kind !== 'inference') return { ok: false, reason: unverifiedReason };
     evidenceText = quote !== '' ? quote : file.text;
     fileSha256 = file.sha256;
     ref = `file:${pathRef}`;
   } else {
     const full = evidenceForRef(ref, evidence);
-    if (full === null) return { ok: false, reason: 'source_unverified' };
-    if (quote !== '' && !full.includes(quote)) return { ok: false, reason: 'source_quote_mismatch' };
+    const units = evidenceUnitsForRef(ref, evidence);
+    if (full === null || units === null) return { ok: false, reason: 'source_unverified' };
+    if (quote !== '' && !units.some((unit) => normalizeClaimText(unit) === normalizeClaimText(quote))) return { ok: false, reason: 'source_quote_mismatch' };
     if (quote === '' && kind !== 'inference') return { ok: false, reason: unverifiedReason };
     evidenceText = quote !== '' ? quote : full;
   }
@@ -430,21 +471,20 @@ function normalizeProposal(raw: unknown, kernel: MemoryKernel, projectId: string
 }
 
 function ownerEvidenceMatches(owner: string, content: string): boolean {
-  const lead = '(?:^|[，,。；;：:\s])';
-  if (owner === 'user') return new RegExp(`${lead}(?:我|我们)(?:已|已经)?(?:答应|承诺|说好|约好|保证|答应过|承诺过)`, 'u').test(content);
-  if (owner === 'agent') return new RegExp(`${lead}(?:助手|智能体|Cog|cog|agent|Agent)(?:已|已经)?(?:答应|承诺|说好|约好|保证|答应过|承诺过)`, 'u').test(content);
+  const promise = '(?:已|已经)?(?:答应|承诺|说好|约好|保证)';
+  if (owner === 'user') return new RegExp(`^(?:我|我们)${promise}`, 'u').test(content);
+  if (owner === 'agent') return new RegExp(`^(?:助手|智能体|Cog|cog|agent|Agent)${promise}`, 'u').test(content);
   if (owner === 'third-party') {
-    const match = new RegExp(`${lead}([\p{Script=Han}]{2,4})(?:已|已经)?(?:答应|承诺|说好|约好|保证|答应过|承诺过)`, 'u').exec(content);
+    const match = new RegExp(`^([\\p{Script=Han}]{2,4})${promise}`, 'u').exec(content);
     if (!match) return false;
-    return !['我们', '你们', '他们', '她们', '我', '你', '他', '她'].includes(match[1]!);
+    return !['我们', '你们', '他们', '她们', '我', '你', '他', '她', '助手', '智能体'].includes(match[1]!);
   }
   return false;
 }
 
 function claimSupported(content: string, evidence: string): boolean {
-  const normalizedContent = content.replace(/\s+/gu, ' ').trim();
-  const normalizedEvidence = evidence.replace(/\s+/gu, ' ').trim();
-  return normalizedContent !== '' && normalizedEvidence.includes(normalizedContent);
+  const normalizedContent = normalizeClaimText(content);
+  return normalizedContent !== '' && normalizedContent === normalizeClaimText(evidence);
 }
 
 function verifyProposal(input: {
@@ -493,6 +533,7 @@ function verifyProposal(input: {
   } else if (verificationText !== null && NEGATION_RE.test(verificationText)) {
     return { ok: false, reason: 'negation_mismatch' };
   }
+  if (kind !== 'inference' && verificationText !== null && NON_ASSERTIVE_RE.test(verificationText)) return { ok: false, reason: 'claim_not_assertive' };
   if (kind !== 'inference' && (verificationText === null || !claimSupported(content, verificationText))) return { ok: false, reason: 'claim_unsupported' };
   return resolved;
 }

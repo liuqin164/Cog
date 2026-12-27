@@ -2,7 +2,7 @@
 [{"kind":"fact","content":"项目已在今天完成验收","subject":"项目","source":{"type":"session","ref":"agent-session","quote":"项目已在今天完成验收","at":"2026-12-27T00:00:00Z"}}]
 ```
 
-[delegate_acp omp: 6930ms, stop=end_turn, verification=accepted, tokens=802/217, cost=0.000280 USD, task=acp-task-3f73fbbcbc8f01b2]
+[delegate_acp omp: 6351ms, stop=end_turn, verification=accepted, tokens=866/243, cost=0.000305 USD, task=acp-task-00618645a33fdeee]
 
 [acp writeback: mode=verified, accepted=0, rejected=1, duplicate=0]
 - fact rejected reason=fact_unverified
