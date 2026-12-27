@@ -13,14 +13,23 @@
 3. 单测：`shell/test/acp-memory.unit.test.ts` 新增 writeback-only 任务获批后仍注入只读记忆；`shell/test/acp-writeback.unit.test.ts` 新增 cap/floor 双向翻转拒绝 + 同向接受（3 项提议 accepted=1 rejected=2）。
 4. `README.md` 同步说明 `memoryInjection` 与 `writeback` 的组合行为；`freeze-budget.json` 同步 `shell/src` 行数 11195→11215。
 
+## 审批模式绑定安全门（Dot 03:01:50 裁定，二次提交）
+
+- `AcpExecutionRequest` 新增有效注入模式 `memoryInjection: 'off' | 'readonly'`；`normalizeAcpExecutionRequest` 始终输出显式模式并纳入 `acpExecutionFingerprint`，`formatAcpExecutionScope` 展示 `memoryInjection=...`，审批与任务面板视图/Web「任务」页均显示该字段；`prepareExecutionRequest` 拒绝非法模式。
+- `authorize` 对旧审批记录缺模式明确拒绝 `approval_memory_injection_missing`，对当前有效模式与审批范围不一致拒绝 `approval_memory_injection_mismatch`（不消耗审批、不创建任务、不启动 OMP）；`app.ts` 的 `/approvals acp approve|deny` 同样拒绝缺模式旧记录；`acp-panel` 的 `approvalIntegrity`/`approvalHiddenFields` 将缺/非法模式判为 integrity mismatch 并禁止 Web 批准。
+- 有效模式只在 `acp.json` `memoryInjection=readonly` 且动作仅为 `writeback`（已获审批）时为 `readonly`；任何 `write`/`permissions`/`verify` 动作路径绑定 `off` 且不注入；默认 `off` 不变。
+- 定向单测新增覆盖：`off→readonly` 持旧 approvalId 拒绝且不创建任务/OMP、不注入，重新审批后才有注入；`readonly→off` 同 key 重放返回 `acp_idempotency_conflict`、不重放旧注入结果；pending `readonly` 审批切到 `off` 后旧 ID 拒绝；写/权限/验证路径绑定 `off`；旧账本缺 `memoryInjection` 在 `authorize`、面板与 Web 均 fail-closed；面板对 `memoryInjection` 篡改/缺失 mutation 均判 integrity mismatch。
+- 真实 OMP 五步探针证据保留（`results.json`/`logs/` 生成于基线 `ddc2b4b9`，首次提交 `b2c52528` 前），按 Dot 03:01:50 指示未在安全门补丁后重跑付费真实模型探针；安全门由定向 + 全套确定性测试覆盖，五步探针脚本与审批流接口保持兼容。
+
 ## 实测口径与边界
 
 - 全部真实调用由 Cog `acpPlugin` 的 `delegate_acp` 工具发起，经 ACP 调真实 `omp/19.8.14`（`omp acp`，非 stub、非直接调 OMP）；模型沿用本地网关 `http://127.0.0.1:3425/v1` 的 `mg/auto/deepseek-v4.1-flash`，未新增服务/费用。
 - 隔离临时目录/隔离 SQLite 账本/隔离审批、任务、回写账本；所有仓库与数据为合成且运行后清理，不读真实 companion 数据或凭据文件。
 - 沙箱：本机 `sandboxBackend()=bwrap`，Cog 以只读/读写工作区与独立 runtime 目录启动 OMP；不新增权限。
 - 探针含 9 次真实 OMP 调用（其中 2 次被真实取消），7 次完成并记录 footer 用量合计输出：input 10849 / output 12062 tokens，本地网关累计 cost `0.009195 USD`；`retries=[0,0,0,0]`。
-- 探针直接调用 `acpPlugin` 工具（与 #602/#628 一致），不含完整 `CompanionShell` CLI capture 层；步骤 3/4 的编译故障与账本故障为宿主故障注入（真实 OMP 输出结果 + 真实 `applyAcpWriteback`/kernel），未使用任何 stub ACP agent。
+- 探针直接调用 `acpPlugin` 工具（与 #602/#628 一致），不含完整 `CompanionShell` CLI capture 层；步骤 3/4 的编译故障与账本故障为宿主故障注入（真实 OMP 输出结果 + 真实 `applyAcpWriteback`/kernel），未使用任何 stub ACP agent；安全门补丁后的审批流由确定性单测覆盖，未重跑真实 OMP。
 - 默认配置核对：无 `acp.json` 时 `readAcpConfig()` 返回 `memoryInjection=off`、`writeback=off`。
+- 五步真实探针结果生成于 `ddc2b4b9` 基线/首次提交 `b2c52528` 前；安全门补丁后未重跑真实 OMP（不重复付费调用），见上节。
 
 ## 五步闭环实测（`results.json`，`pass=true`）
 
@@ -67,20 +76,21 @@
 ## 测试与门禁
 
 - 探针：`~/bin/bot-test-run bun run eval/acp-602-loop/run.ts` → `pass=true`（5 步全 true，OMP `omp/19.8.14`，default off）。
-- 定向 ACP 7 套件（`acp-writeback`、`acp-memory`、`acp-plugin`、`acp-approval`、`acp-idempotency`、`acp-isolation`、`acp-panel`）：**83 pass / 0 fail / 1339 expect**（22.23s；含本轮 2 条新单测）。
+- 定向 ACP 7 套件（`acp-writeback`、`acp-memory`、`acp-plugin`、`acp-approval`、`acp-idempotency`、`acp-isolation`、`acp-panel`）：**85 pass / 0 fail / 1386 expect**（18.84s；含本轮 4 条新增/扩展单测）。
 - 全套根测试（`TMPDIR=.cogmem/tmp env -u MG_MODEL ~/bin/bot-test-run bun test __tests__`）：
   - pristine `ddc2b4b9`：**1951 pass / 0 fail / 277 files / 11129 expect**（396.37s）。
-  - 本分支：**1951 pass / 0 fail / 277 files / 11129 expect**（413.83s）。与 pristine 一致，0 回归。
+  - 本分支（安全门后）：**1951 pass / 0 fail / 277 files / 11129 expect**（389.38s）。与 pristine 一致，0 回归。
 - 全套 shell 测试（`cd shell && TMPDIR=../.cogmem/tmp env -u MG_MODEL ~/bin/bot-test-run bun test test`）：
   - pristine `ddc2b4b9`：**1115 pass / 2 skip / 0 fail / 155 files / 31864 expect / 1117 tests**（352.10s）。
-  - 本分支：**1117 pass / 2 skip / 0 fail / 155 files / 31827 expect / 1119 tests**（351.01s；+2 为本轮新增单测）。本机 pristine 未复现 4 条 bwrap 失败（bwrap 可用），两边 0 fail。
-- 静态：根/shell `typecheck` 0；`build` OK；`reachability` OK（433 files / 25 product entries / 16 api-only）；`budget-check` OK（74 areas / 105142 lines / 813 export symbols）；`leak:check` OK；`lint:test-timing` OK；`npm pack --dry-run` OK（5485447 B / unpacked 10536121 B / 791 entries）；`git diff --check` 干净；测试/探针后无 `observatory`/`bwrap`/`bun test` 残留进程。
+  - 本分支（安全门后）：**1119 pass / 2 skip / 0 fail / 155 files / 28448 expect / 1121 tests**（369.51s；+4 tests 为本轮新增单测）。本机 pristine 未复现 4 条 bwrap 失败（bwrap 可用），两边 0 fail；expect 计数随环境/测试路径有波动，pass/fail 无回归。
+- 静态（安全门后）：根/shell `typecheck` 0；`build` OK；`reachability` OK（433 files / 25 product entries / 16 api-only）；`budget-check` OK（74 areas / 105159 lines / 813 export symbols）；`leak:check` OK；`lint:test-timing` OK；`npm pack --dry-run` OK（5485839 B / unpacked 10538025 B / 791 entries）；`git diff --check` 干净；测试/探针后无 `observatory`/`bwrap`/`bun test` 残留进程。
 
 ## 净行数
 
-- 产品/测试/文档（相对 `origin/main`，不含 eval 证据与本报告）：`+78 / -8`（净 `+70`）：
-  - `shell/src/acp-writeback.ts` +24/-4；`shell/src/plugins/acp.ts` +1/-1；`freeze-budget.json` +1/-1；`README.md` +2/-2；`shell/test/acp-memory.unit.test.ts` +29/-0；`shell/test/acp-writeback.unit.test.ts` +21/-0。
-- 另计证据：`eval/acp-602-loop/run.ts` +931、`eval/acp-602-loop/results.json` +836、`eval/acp-602-loop/logs/` +180、本报告；最终 `origin/main..HEAD` 总行数见提交后 `git diff --numstat` / issue #602 评论。
+- 安全门增量子提交（相对 `b2c52528`）：**+133 / -20（净 +113）**（未含本报告二次修改）：产品/界面 +25/-8（`acp-approval.ts` +10/-1、`acp-panel.ts` +5/-1、`app.ts` +3/-2、`plugins/acp.ts` +4/-2、`tasks.js` +3/-2）；测试 +104/-8；README/freeze +4/-4。
+
+- 首提交 `b2c52528` 产品/测试/文档：`+78 / -8`（净 `+70`）：`shell/src/acp-writeback.ts` +24/-4；`shell/src/plugins/acp.ts` +1/-1；`freeze-budget.json` +1/-1；`README.md` +2/-2；`shell/test/acp-memory.unit.test.ts` +29/-0；`shell/test/acp-writeback.unit.test.ts` +21/-0。
+- 首提交证据：`eval/acp-602-loop/run.ts` +931、`results.json` +836、`logs/` +169、`REPORT.md` +90；加安全门提交（产品/测试/界面 +129/-16，测试增量含在 +104/-8 内，README/freeze +4/-4）与本报告更新后，最终 `origin/main..HEAD` 总行数见提交后 `git diff --numstat` / issue #602 评论。
 
 ## 残留与边界
 

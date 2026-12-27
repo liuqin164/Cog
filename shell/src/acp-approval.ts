@@ -6,6 +6,10 @@ import { redactCredentialText } from './plugins/credential-vault.ts';
 
 export type AcpApprovalAction = 'write' | 'permissions' | 'verify' | 'writeback';
 export type AcpApprovalStatus = 'pending' | 'approved' | 'consumed' | 'denied' | 'expired';
+export type AcpMemoryInjectionMode = 'off' | 'readonly';
+export function isAcpMemoryInjectionMode(value: unknown): value is AcpMemoryInjectionMode {
+  return value === 'off' || value === 'readonly';
+}
 export const ACP_ENVELOPE_FIELDS = ['agent', 'task', 'goal', 'fences', 'workdir', 'actions', 'verifyCommand', 'allowPermissions', 'resultFormat', 'deadlineAt'] as const;
 export type AcpEnvelopeField = (typeof ACP_ENVELOPE_FIELDS)[number];
 
@@ -28,6 +32,7 @@ export interface AcpExecutionRequest {
   actions: AcpApprovalAction[];
   verifyCommand: string | null;
   allowPermissions: boolean;
+  memoryInjection?: AcpMemoryInjectionMode;
   resultFormat?: string;
   deadlineAt?: string | null;
   hiddenFields?: AcpEnvelopeField[];
@@ -126,6 +131,7 @@ export function normalizeAcpExecutionRequest(input: AcpExecutionRequest): AcpExe
     actions: ACP_APPROVAL_ACTIONS.filter((action) => input.actions.includes(action)),
     verifyCommand: typeof input.verifyCommand === 'string' && input.verifyCommand.trim() !== '' ? input.verifyCommand.trim() : null,
     allowPermissions: input.allowPermissions === true,
+    memoryInjection: input.memoryInjection === 'readonly' ? 'readonly' : 'off',
     resultFormat: typeof input.resultFormat === 'string' && input.resultFormat.trim() !== '' ? input.resultFormat.trim() : ACP_DEFAULT_RESULT_FORMAT,
     deadlineAt: normalizeDeadlineAt(input.deadlineAt),
     ...(hiddenFields.length > 0 ? { hiddenFields } : {}),
@@ -137,7 +143,7 @@ export function acpExecutionFingerprint(input: AcpExecutionRequest): string {
 }
 
 export function formatAcpExecutionScope(scope: AcpExecutionRequest): string {
-  return `agent=${scope.agent} · actions=${scope.actions.join(',')} · allowPermissions=${scope.allowPermissions ? 'true' : 'false'} · workdir=${scope.workdir} · task=${scope.task} · goal=${scope.goal} · fences=${JSON.stringify(scope.fences)} · verifyCommand=${scope.verifyCommand ?? '(none)'} · resultFormat=${scope.resultFormat ?? ACP_DEFAULT_RESULT_FORMAT} · deadlineAt=${scope.deadlineAt ?? '(none)'}${scope.hiddenFields && scope.hiddenFields.length > 0 ? ` · hiddenFields=${scope.hiddenFields.join(',')}` : ''}`;
+  return `agent=${scope.agent} · actions=${scope.actions.join(',')} · memoryInjection=${isAcpMemoryInjectionMode(scope.memoryInjection) ? scope.memoryInjection : 'invalid'} · allowPermissions=${scope.allowPermissions ? 'true' : 'false'} · workdir=${scope.workdir} · task=${scope.task} · goal=${scope.goal} · fences=${JSON.stringify(scope.fences)} · verifyCommand=${scope.verifyCommand ?? '(none)'} · resultFormat=${scope.resultFormat ?? ACP_DEFAULT_RESULT_FORMAT} · deadlineAt=${scope.deadlineAt ?? '(none)'}${scope.hiddenFields && scope.hiddenFields.length > 0 ? ` · hiddenFields=${scope.hiddenFields.join(',')}` : ''}`;
 }
 
 function normalizeActions(input: unknown): AcpApprovalAction[] | undefined {
@@ -164,6 +170,7 @@ function prepareExecutionRequest(input: AcpExecutionRequest): { scope: AcpExecut
   if (input.resultFormat !== undefined && typeof input.resultFormat !== 'string') return undefined;
   if (input.deadlineAt !== undefined && input.deadlineAt !== null && typeof input.deadlineAt !== 'string') return undefined;
   if (typeof input.deadlineAt === 'string' && input.deadlineAt.trim() !== '' && parseAcpDeadlineAt(input.deadlineAt) === null) return undefined;
+  if (input.memoryInjection !== undefined && !isAcpMemoryInjectionMode(input.memoryInjection)) return undefined;
   const actions = normalizeActions(input.actions);
   if (!actions) return undefined;
   const workdir = canonicalWorkspace(input.workdir);
@@ -386,6 +393,8 @@ export class AcpApprovalLedger {
     if (approval.status === 'consumed') return reject('approval_already_used');
     if (approval.status === 'expired') return reject('approval_expired');
     if (!approval.scope || !approval.requestHash) return reject('approval_request_mismatch');
+    if (!isAcpMemoryInjectionMode(approval.scope.memoryInjection)) return reject('approval_memory_injection_missing');
+    if (approval.scope.memoryInjection !== scope.memoryInjection) return reject('approval_memory_injection_mismatch');
     if (approval.scope.task !== scope.task) return reject('approval_task_mismatch');
     if (approval.scope.workdir !== scope.workdir) return reject('approval_workspace_mismatch');
     if (approval.scope.actions.length !== scope.actions.length || approval.scope.actions.some((action, index) => action !== scope.actions[index])) return reject('approval_actions_mismatch');

@@ -374,21 +374,23 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
           const formatCleanRaw = cleanDelegateText(rawFormat, options);
           if (formatCleanRaw.trim() === '' && rawFormat.trim() !== '') hiddenFields.add('resultFormat');
           const cleanFormat = cleanField('resultFormat', formatCleanRaw, 500).trim() || ACP_DEFAULT_RESULT_FORMAT;
+          const requestedActionList = [...(allowWrites ? ['write'] : []), ...(args?.allowPermissions === true ? ['permissions'] : []), ...(cleanVerify ? ['verify'] : []), ...(writebackEnabled ? ['writeback'] : [])] as AcpApprovalAction[];
+          const memoryEnabled = config.memoryInjection === 'readonly' && requestedActionList.every((action) => action === 'writeback');
           const executionRequest = normalizeAcpExecutionRequest({
             agent: name,
             task: cleanTask,
             goal: cleanGoal,
             fences: cleanFences,
             workdir: sandboxWorkspace,
-            actions: [...(allowWrites ? ['write'] : []), ...(args?.allowPermissions === true ? ['permissions'] : []), ...(cleanVerify ? ['verify'] : []), ...(writebackEnabled ? ['writeback'] : [])] as AcpApprovalAction[],
+            actions: requestedActionList,
             verifyCommand: cleanVerify || null,
             allowPermissions: args?.allowPermissions === true,
+            memoryInjection: memoryEnabled ? 'readonly' : 'off',
             resultFormat: cleanFormat,
             deadlineAt,
             hiddenFields: [...hiddenFields],
           });
           const requestedActions = executionRequest.actions;
-          const memoryEnabled = config.memoryInjection === 'readonly' && requestedActions.every((action) => action === 'writeback');
           const requestHash = acpExecutionFingerprint(executionRequest);
           const keyHash = keyRaw ? acpIdempotencyHash(keyRaw) : null;
           const keyLabel = keyRaw ? cleanDelegateText(keyRaw, options).slice(0, 200) : null;

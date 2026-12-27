@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACP_APPROVAL_TTL_MS, ACP_REQUEST_TTL_MS, AcpApprovalLedger, acpExecutionFingerprint, type AcpExecutionRequest } from '../src/acp-approval.ts';
+import { ACP_APPROVAL_TTL_MS, ACP_REQUEST_TTL_MS, AcpApprovalLedger, acpExecutionFingerprint, formatAcpExecutionScope, type AcpExecutionRequest } from '../src/acp-approval.ts';
 import { acpPlugin } from '../src/plugins/acp.ts';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
@@ -296,6 +296,30 @@ describe('ACP owner approval (#625)', () => {
     }
   }, 20_000);
 
+  test('binds effective memory injection mode and rejects legacy approvals', () => {
+    const s = setup();
+    const base: AcpExecutionRequest = { agent: 'fake', task: '只读回写', goal: '', fences: [], workdir: s.work, actions: ['writeback'], verifyCommand: null, allowPermissions: false, memoryInjection: 'off' };
+    const off = s.ledger.request({ request: base, requestedBy: 'model' });
+    if (!off.ok) throw new Error(off.reason);
+    expect(off.approval.scope.memoryInjection).toBe('off');
+    expect(off.approval.requestHash).toBe(acpExecutionFingerprint(base));
+    expect(formatAcpExecutionScope(off.approval.scope)).toContain('memoryInjection=off');
+    expect(acpExecutionFingerprint({ ...base, memoryInjection: 'readonly' })).not.toBe(off.approval.requestHash);
+    expect(s.ledger.approve(off.approval.id, 'owner').ok).toBe(true);
+    const mismatch = s.ledger.authorize({ approvalId: off.approval.id, request: { ...base, memoryInjection: 'readonly' } });
+    expect(mismatch).toEqual({ ok: false, reason: 'approval_memory_injection_mismatch' });
+    expect(s.ledger.get(off.approval.id)?.status).toBe('approved');
+    const ledgerPath = join(s.data, 'acp-approvals.json');
+    const legacy = JSON.parse(readFileSync(ledgerPath, 'utf8')) as { approvals: Array<{ id: string; scope?: Record<string, unknown> }> };
+    const entry = legacy.approvals.find((item) => item.id === off.approval.id);
+    if (!entry?.scope) throw new Error('missing legacy scope');
+    delete entry.scope.memoryInjection;
+    writeFileSync(ledgerPath, JSON.stringify(legacy));
+    const missing = s.ledger.authorize({ approvalId: off.approval.id, request: base });
+    expect(missing).toEqual({ ok: false, reason: 'approval_memory_injection_missing' });
+    expect(s.ledger.get(off.approval.id)?.status).toBe('approved');
+  });
+
   test('owner approval commands list, approve, deny and record decisions', async () => {
     const dir = makeTempDir('acp-approval-command-');
     const repo = join(dir, 'repo');
@@ -311,10 +335,10 @@ describe('ACP owner approval (#625)', () => {
       const listed = await shell.runCommand('approvals', 'acp list');
       expect(listed.text).toContain(id);
       expect(listed.text).toContain('pending');
-      for (const field of ['agent=fake', 'actions=write,permissions,verify', 'allowPermissions=true', 'task=修复 target.txt', 'goal=只改 target.txt', 'fences=["only target.txt"]', 'verifyCommand=bun -e "process.exit(0)"', 'resultFormat=summary plus evidence', 'deadlineAt=(none)']) expect(listed.text).toContain(field);
+      for (const field of ['agent=fake', 'actions=write,permissions,verify', 'memoryInjection=off', 'allowPermissions=true', 'task=修复 target.txt', 'goal=只改 target.txt', 'fences=["only target.txt"]', 'verifyCommand=bun -e "process.exit(0)"', 'resultFormat=summary plus evidence', 'deadlineAt=(none)']) expect(listed.text).toContain(field);
       const approved = await shell.runCommand('approvals', `acp approve ${id}`);
       expect(approved.text).toContain('已批准');
-      for (const field of ['agent=fake', 'actions=write,permissions,verify', 'goal=只改 target.txt', 'fences=["only target.txt"]', 'verifyCommand=bun -e "process.exit(0)"', 'resultFormat=summary plus evidence', 'deadlineAt=(none)']) expect(approved.text).toContain(field);
+      for (const field of ['agent=fake', 'actions=write,permissions,verify', 'memoryInjection=off', 'goal=只改 target.txt', 'fences=["only target.txt"]', 'verifyCommand=bun -e "process.exit(0)"', 'resultFormat=summary plus evidence', 'deadlineAt=(none)']) expect(approved.text).toContain(field);
       expect(shell.acpApprovals.get(id)?.status).toBe('approved');
       expect(shell.acpApprovals.get(id)?.approvedBy).toBe('owner');
       const again = await shell.runCommand('approvals', `acp approve ${id}`);

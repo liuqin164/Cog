@@ -1,4 +1,4 @@
-import { ACP_APPROVAL_TTL_MS, ACP_ENVELOPE_FIELDS, ACP_REQUEST_TTL_MS, acpExecutionFingerprint, acpTaskBinding, AcpApprovalLedger, isCanonicalAcpHiddenFields, type AcpApprovalRecord, type AcpExecutionRequest } from './acp-approval.ts';
+import { ACP_APPROVAL_TTL_MS, ACP_ENVELOPE_FIELDS, ACP_REQUEST_TTL_MS, acpExecutionFingerprint, acpTaskBinding, AcpApprovalLedger, isAcpMemoryInjectionMode, isCanonicalAcpHiddenFields, type AcpApprovalRecord, type AcpExecutionRequest } from './acp-approval.ts';
 import { AcpTaskLedger, requestAcpTaskCancel, type AcpTaskRecord } from './acp-tasks.ts';
 import type { ObservatoryTaskFace } from 'cogmem';
 
@@ -36,6 +36,7 @@ function approvalHiddenFields(approval: AcpApprovalRecord, safe: (text: string) 
   };
   inspect('agent', scope.agent);
   inspect('task', scope.task);
+  if (!isAcpMemoryInjectionMode(scope.memoryInjection)) fields.add('memoryInjection');
   inspect('goal', scope.goal, true);
   inspect('workdir', scope.workdir);
   inspect('resultFormat', scope.resultFormat);
@@ -66,6 +67,7 @@ function approvalIntegrity(approval: AcpApprovalRecord): boolean {
   try {
     const scope = approval.scope as Partial<AcpExecutionRequest> | undefined;
     if (!scope || typeof scope !== 'object') return false;
+    if (!isAcpMemoryInjectionMode(scope.memoryInjection)) return false;
     if (!isCanonicalAcpHiddenFields(scope.hiddenFields)) return false;
     if (typeof approval.requestedAt !== 'number' || !Number.isFinite(approval.requestedAt)) return false;
     if (typeof approval.expiresAt !== 'number' || !Number.isFinite(approval.expiresAt)) return false;
@@ -146,6 +148,7 @@ export function acpTaskPanelFace(options: AcpTaskPanelFaceOptions): ObservatoryT
       fences: Array.isArray(scope?.fences) ? scope.fences.map((fence) => safe(String(fence ?? ''))) : [],
       workspace: safe(String(approval.workspace ?? '')),
       actions: Array.isArray(approval.actions) ? approval.actions.map((action) => safe(String(action))) : [],
+      memoryInjection: isAcpMemoryInjectionMode(scope?.memoryInjection) ? scope.memoryInjection : null,
       verifyCommand: safe(typeof scope?.verifyCommand === 'string' ? scope.verifyCommand : ''),
       allowPermissions: scope?.allowPermissions === true,
       resultFormat: safe(typeof scope?.resultFormat === 'string' ? scope.resultFormat : ''),
@@ -195,6 +198,7 @@ export function acpTaskPanelFace(options: AcpTaskPanelFaceOptions): ObservatoryT
       fences: Array.isArray(scope?.fences) ? scope.fences.map((fence) => safe(String(fence ?? ''))) : [],
       workspace: safe(String(task.workspace ?? '')),
       actions: Array.isArray(task.actions) ? task.actions.map((action) => safe(String(action))) : [],
+      memoryInjection: isAcpMemoryInjectionMode(scope?.memoryInjection) ? scope.memoryInjection : null,
       verifyCommand: safe(typeof scope?.verifyCommand === 'string' ? scope.verifyCommand : ''),
       allowPermissions: scope?.allowPermissions === true,
       resultFormat: safe(typeof scope?.resultFormat === 'string' ? scope.resultFormat : ''),

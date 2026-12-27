@@ -42,7 +42,7 @@ import { webChannelPlugin } from './channels/web.ts';
 import { browserPlugin, readBrowserConfig, writeBrowserConfig, BROWSER_BACKENDS } from './plugins/browser.ts';
 import { cleanDelegateText, acpPlugin, readAcpConfig } from './plugins/acp.ts';
 import { acpTaskPanelFace } from './acp-panel.ts';
-import { AcpApprovalLedger, formatAcpExecutionScope } from './acp-approval.ts';
+import { AcpApprovalLedger, formatAcpExecutionScope, isAcpMemoryInjectionMode, type AcpApprovalRecord } from './acp-approval.ts';
 import { AcpTaskLedger, formatAcpTaskRecord } from './acp-tasks.ts';
 import { telegramChannelPlugin } from './channels/telegram.ts';
 import { ChannelRegistry } from './channels/registry.ts';
@@ -1825,7 +1825,8 @@ export class CompanionShell implements ShellControl, AttachShell {
       for (const task of tasks.slice(-10)) lines.push(formatAcpTaskRecord(task));
       return { text: lines.join('\n'), receipt: true, data: { approvals, decisions, tasks } };
     }
-    const result = action === 'approve' ? this.acpApprovals.approve(id ?? '', 'owner') : this.acpApprovals.deny(id ?? '', 'owner');
+    const guard = (entry: AcpApprovalRecord): boolean | string => isAcpMemoryInjectionMode(entry.scope?.memoryInjection) ? true : 'approval_memory_injection_missing';
+    const result = action === 'approve' ? this.acpApprovals.approve(id ?? '', 'owner', guard) : this.acpApprovals.deny(id ?? '', 'owner', guard);
     if (!result.ok) return { text: `未${action === 'approve' ? '批准' : '拒绝'} ${id ?? ''}：${result.reason}`, receipt: true };
     return {
       text: action === 'approve'

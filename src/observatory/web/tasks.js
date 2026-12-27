@@ -204,6 +204,7 @@ function approvalEnvelope(a) {
   const rows = [
     [T('来源', '出所', 'Source'), `ACP · ${a.agent || '—'}`],
     [T('动作', '操作', 'Actions'), (a.actions || []).join(', ') || T('无', 'なし', 'none')],
+    [T('记忆注入', '記憶注入', 'Memory injection'), a.memoryInjection || T('无效/缺失', '無効/欠落', 'invalid/missing')],
     [T('工作区', '作業空間', 'Workspace'), a.workspace || '—'],
     [T('目标', '目標', 'Goal'), a.goal || '—'],
     [T('围栏', 'フェンス', 'Fences'), (a.fences || []).length > 0 ? a.fences.join('\n') : T('无', 'なし', 'none')],
@@ -219,7 +220,7 @@ function approvalCard(a) {
   const pending = a.status === 'pending';
   const tampered = a.integrity !== 'ok';
   const hiddenFieldNames = Array.isArray(a.hiddenFields) ? a.hiddenFields : ['envelope'];
-  const hiddenFields = hiddenFieldNames.filter((field) => typeof field === 'string' && ['agent', 'task', 'goal', 'fences', 'workdir', 'actions', 'verifyCommand', 'allowPermissions', 'resultFormat', 'deadlineAt'].includes(field));
+  const hiddenFields = hiddenFieldNames.filter((field) => typeof field === 'string' && ['agent', 'task', 'goal', 'fences', 'workdir', 'actions', 'verifyCommand', 'allowPermissions', 'memoryInjection', 'resultFormat', 'deadlineAt'].includes(field));
   const hidden = hiddenFieldNames.length > 0;
   const hiddenFieldText = hiddenFields.length > 0 ? hiddenFields.join(', ') : T('未知字段', '不明なフィールド', 'unknown field');
   const body = [
@@ -320,7 +321,7 @@ function taskCard(task) {
       el('strong', { text: task.taskPreview || task.id }),
       el('span', { class: `task-badge status-${task.cancelled ? 'cancelled' : task.status}`, text: statusLabel(task) }),
     ]),
-    el('p', { class: 'task-meta', text: `${task.id} · ${T('来源', '出所', 'Source')} ACP · ${task.agent || '—'} · ${T('动作', '操作', 'Actions')} ${(task.actions || []).join(', ') || T('无', 'なし', 'none')}` }),
+    el('p', { class: 'task-meta', text: `${task.id} · ${T('来源', '出所', 'Source')} ACP · ${task.agent || '—'} · ${T('动作', '操作', 'Actions')} ${(task.actions || []).join(', ') || T('无', 'なし', 'none')} · ${T('记忆注入', '記憶注入', 'Memory injection')} ${task.memoryInjection || T('无效/缺失', '無効/欠落', 'invalid/missing')}` }),
     el('p', { class: 'task-meta', text: `${T('开始', '開始', 'Started')} ${when(task.startedAt)} · ${task.finishedAt ? `${T('结束', '終了', 'Finished')} ${when(task.finishedAt)}` : `${T('更新', '更新', 'Updated')} ${when(task.updatedAt)}`} · ${T('截止', '期限', 'Deadline')} ${task.deadlineAt || T('未指定（无）', '未指定（なし）', 'not specified (none)')}` }),
     el('p', { class: 'task-meta', text: `${T('工作区', '作業空間', 'Workspace')}: ${task.workspace || '—'}` }),
     el('p', { class: 'task-meta', text: `${T('验证命令（配置）', '検証コマンド（設定）', 'Verify command (configured)')}: ${task.verifyCommand || T('无', 'なし', 'none')} · ${T('结果格式', '結果形式', 'Result format')}: ${task.resultFormat || T('未指定', '未指定', 'not specified')} · ${T('允许权限请求', '権限リクエスト許可', 'Permissions allowed')}: ${task.allowPermissions ? T('是', 'はい', 'yes') : T('否', 'いいえ', 'no')}` }),

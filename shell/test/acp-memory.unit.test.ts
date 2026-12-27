@@ -6,6 +6,7 @@ import { createMemoryKernel, KernelAgentMemoryBackend, type MemoryKernel } from 
 import { acpPlugin } from '../src/plugins/acp.ts';
 import { buildReadOnlyMemoryContext } from '../src/acp-memory.ts';
 import { AcpApprovalLedger } from '../src/acp-approval.ts';
+import { AcpTaskLedger } from '../src/acp-tasks.ts';
 import { makeTempDir } from './helpers.ts';
 
 const NOW = Date.UTC(2026, 11, 26, 0, 0, 0);
@@ -263,6 +264,8 @@ describe('ACP read-only memory injection (#602)', () => {
     const asked = await tools[0]!.execute({ args: base });
     const approvalId = /request (acp-[a-f0-9]+)/u.exec(asked.output)?.[1];
     expect(approvalId).toBeTruthy();
+    expect(asked.output).toContain('memoryInjection=off');
+    expect(new AcpApprovalLedger(dataDir, () => NOW).get(approvalId!)?.scope.memoryInjection).toBe('off');
     expect(new AcpApprovalLedger(dataDir, () => NOW).approve(approvalId!, 'owner').ok).toBe(true);
     const result = await tools[0]!.execute({ args: { ...base, approvalId, idempotencyKey: 'perm-1' } });
     expect(result.isError).toBe(false);
@@ -288,12 +291,79 @@ describe('ACP read-only memory injection (#602)', () => {
       const asked = await tools[0]!.execute({ args: base });
       const approvalId = /request (acp-[a-f0-9]+)/u.exec(asked.output)?.[1];
       expect(approvalId).toBeTruthy();
+      expect(asked.output).toContain('memoryInjection=readonly');
+      expect(new AcpApprovalLedger(dataDir, () => NOW).get(approvalId!)?.scope.memoryInjection).toBe('readonly');
       expect(new AcpApprovalLedger(dataDir, () => NOW).approve(approvalId!, 'owner').ok).toBe(true);
       const result = await tools[0]!.execute({ args: { ...base, approvalId, idempotencyKey: 'wb-memory-1' } });
       expect(result.isError).toBe(false);
       expect(result.output).toContain('[acp memory: readonly,');
       expect(result.output).toContain('给李雷发合同');
       expect(result.output).toContain('recipient=李雷');
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('effective memory injection mode is bound to approvals and legacy approvals fail closed', async () => {
+    const dir = makeTempDir('acp-memory-mode-bind-');
+    const dataDir = join(dir, 'data');
+    const work = join(dir, 'work');
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(work, { recursive: true });
+    const kernel = createMemoryKernel({ dbPath: join(dataDir, 'memory.sqlite'), projectTimeZone: 'UTC' });
+    try {
+      await seed(kernel);
+      await kernel.extractStructuredMemories({ projectId: 'p', now: NOW });
+      kernel.commitments.compile({ projectId: 'p', now: NOW });
+      const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+      acpPlugin({ dataDir, workspace: work, kernel, projectId: 'p', agentId: 'seed', now: () => NOW }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+      const approvals = new AcpApprovalLedger(dataDir, () => NOW);
+      const setConfig = (memoryInjection: 'off' | 'readonly') => writeFileSync(join(dataDir, 'acp.json'), JSON.stringify({ allowedWorkspaces: [work], memoryInjection, writeback: 'verified', agents: { fake: { command: process.execPath, args: ['-e', ECHO_AGENT] } } }));
+      const base = { agent: 'fake', task: '根据记忆回答：我答应什么时候给李雷发合同？', workdir: work, timeoutMs: 10_000, idempotencyKey: 'mode-bind-1' };
+      setConfig('off');
+      const offAsked = await tools[0]!.execute({ args: base });
+      const offId = /request (acp-[a-f0-9]+)/u.exec(offAsked.output)?.[1] ?? '';
+      expect(offAsked.output).toContain('owner_approval_required');
+      expect(offAsked.output).toContain('memoryInjection=off');
+      expect(approvals.get(offId)?.scope.memoryInjection).toBe('off');
+      expect(approvals.approve(offId, 'owner').ok).toBe(true);
+      setConfig('readonly');
+      const mismatch = await tools[0]!.execute({ args: { ...base, approvalId: offId } });
+      expect(mismatch.isError).toBe(true);
+      expect(mismatch.output).toContain('approval_memory_injection_mismatch');
+      expect(mismatch.output).not.toContain('[acp memory:');
+      expect(new AcpTaskLedger(dataDir, () => NOW).list().tasks).toHaveLength(0);
+      expect(approvals.get(offId)?.status).toBe('approved');
+      const roAsked = await tools[0]!.execute({ args: base });
+      const roId = /request (acp-[a-f0-9]+)/u.exec(roAsked.output)?.[1] ?? '';
+      expect(roId).not.toBe('');
+      expect(roAsked.output).toContain('memoryInjection=readonly');
+      expect(approvals.get(roId)?.scope.memoryInjection).toBe('readonly');
+      expect(approvals.approve(roId, 'owner').ok).toBe(true);
+      const roRun = await tools[0]!.execute({ args: { ...base, approvalId: roId } });
+      expect(roRun.isError).toBe(false);
+      expect(roRun.output).toContain('[acp memory: readonly,');
+      expect(roRun.output).toContain('给李雷发合同');
+      setConfig('off');
+      const noReplay = await tools[0]!.execute({ args: base });
+      expect(noReplay.isError).toBe(true);
+      expect(noReplay.output).toContain('acp_idempotency_conflict');
+      expect(noReplay.output).not.toContain('[acp memory:');
+      expect(new AcpTaskLedger(dataDir, () => NOW).list().tasks).toHaveLength(1);
+      setConfig('readonly');
+      const pending = await tools[0]!.execute({ args: { ...base, idempotencyKey: 'mode-bind-2' } });
+      const pendingId = /request (acp-[a-f0-9]+)/u.exec(pending.output)?.[1] ?? '';
+      expect(approvals.approve(pendingId, 'owner').ok).toBe(true);
+      setConfig('off');
+      const shrink = await tools[0]!.execute({ args: { ...base, idempotencyKey: 'mode-bind-2', approvalId: pendingId } });
+      expect(shrink.isError).toBe(true);
+      expect(shrink.output).toContain('approval_memory_injection_mismatch');
+      expect(new AcpTaskLedger(dataDir, () => NOW).list().tasks).toHaveLength(1);
+      setConfig('readonly');
+      const writeAsked = await tools[0]!.execute({ args: { agent: 'fake', task: '修改文件', workdir: work, allowWrites: true, verifyCommand: 'true', idempotencyKey: 'mode-bind-write' } });
+      const writeId = /request (acp-[a-f0-9]+)/u.exec(writeAsked.output)?.[1] ?? '';
+      expect(writeAsked.output).toContain('memoryInjection=off');
+      expect(approvals.get(writeId)?.scope.memoryInjection).toBe('off');
     } finally {
       kernel.close();
     }

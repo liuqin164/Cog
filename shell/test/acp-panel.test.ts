@@ -28,8 +28,8 @@ function makeFace(dataDir: string, options: { now?: () => number; sanitize?: (te
 
 type ApprovalEntry = { scope: AcpExecutionRequest; requestHash: string; workspace: string; actions: string[]; taskHash: string; taskPreview: string; expiresAt: number };
 type HostEvidenceView = { git: { ok: boolean; changed: boolean; head: string; baselineHead: string | null; status: string; diffStat: string } | null; verify: { command: string; exit: number | null; ok: boolean; output: string } | null };
-type ApprovalView = { id: string; status: string; integrity: string; agent: string; verifyCommand: string; actions: string[]; taskPreview: string; task: string; hiddenFields: string[]; requestedBy: string; reason: string | null };
-type TaskView = { id: string; status: string; cancelled: boolean; partialWrite?: boolean; reviewedBy?: string; reason?: string | null; actions?: string[]; resultFormat?: string; result: { verification: string; isError: boolean; hostEvidence: HostEvidenceView | null } | null };
+type ApprovalView = { id: string; status: string; integrity: string; agent: string; memoryInjection?: string | null; verifyCommand: string; actions: string[]; taskPreview: string; task: string; hiddenFields: string[]; requestedBy: string; reason: string | null };
+type TaskView = { id: string; status: string; cancelled: boolean; partialWrite?: boolean; reviewedBy?: string; reason?: string | null; actions?: string[]; memoryInjection?: string | null; resultFormat?: string; result: { verification: string; isError: boolean; hostEvidence: HostEvidenceView | null } | null };
 
 const AGENT_SCRIPT = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){setTimeout(()=>{console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:process.env.REPLY??'ok'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));},+process.env.DELAY);}});`;
 
@@ -57,7 +57,7 @@ describe('ACP task panel face', () => {
     if (!requested.ok) throw new Error(requested.reason);
     const id = requested.approval.id;
     const listed = face.list() as { approvals: Array<Record<string, unknown>> };
-    expect(listed.approvals[0]).toMatchObject({ id, status: 'pending', integrity: 'ok', agent: 'stub', verifyCommand: 'bun -e "process.exit(0)"', actions: ['write', 'permissions', 'verify'], hiddenFields: [], task: '修复 target.txt' });
+    expect(listed.approvals[0]).toMatchObject({ id, status: 'pending', integrity: 'ok', agent: 'stub', memoryInjection: 'off', verifyCommand: 'bun -e "process.exit(0)"', actions: ['write', 'permissions', 'verify'], hiddenFields: [], task: '修复 target.txt' });
 
     const ledgerPath = join(dataDir, 'acp-approvals.json');
     const original = readFileSync(ledgerPath, 'utf8');
@@ -68,6 +68,8 @@ describe('ACP task panel face', () => {
       (entry) => { entry.scope.fences = ['only target.txt', 'extra']; },
       (entry) => { entry.scope.workdir = dataDir; },
       (entry) => { entry.scope.actions = ['write']; },
+      (entry) => { entry.scope.memoryInjection = 'readonly'; },
+      (entry) => { delete entry.scope.memoryInjection; },
       (entry) => { entry.scope.verifyCommand = 'bun -e "process.exit(1)"'; },
       (entry) => { entry.scope.allowPermissions = false; },
       (entry) => { entry.scope.resultFormat = 'changed'; },
@@ -165,8 +167,8 @@ describe('ACP task panel face', () => {
     expect(face.cancelTask({ id: fastTask.id })).toMatchObject({ ok: true, id: fastTask.id, alreadyFinished: true, cancelled: false, status: 'succeeded' });
     expect(readFileSync(join(dataDir, 'acp-tasks.json'), 'utf8')).toBe(before);
     expect(face.cancelTask({ id: 'acp-task-missing' })).toEqual({ ok: false, error: 'unknown_task' });
-    const view = face.list() as { tasks: Array<{ id: string; cancelled: boolean; status: string }> };
-    expect(view.tasks.find((task) => task.id === slowTask.id)).toMatchObject({ cancelled: true, status: 'failed' });
+    const view = face.list() as { tasks: Array<{ id: string; cancelled: boolean; status: string; memoryInjection?: string | null }> };
+    expect(view.tasks.find((task) => task.id === slowTask.id)).toMatchObject({ cancelled: true, status: 'failed', memoryInjection: 'off' });
     const orphan = tasks.begin({ keyHash: null, keyLabel: null, scope: finalFast.scope, taskPreview: '孤儿任务' });
     expect(face.cancelTask({ id: orphan.id })).toEqual({ ok: false, error: 'task_not_active', id: orphan.id, status: 'running' });
     expect(tasks.get(orphan.id)?.status).toBe('running');
