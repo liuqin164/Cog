@@ -3,12 +3,12 @@ CHANGED:
 
 RESULT:
 ```cog-writeback
-[{"kind":"fact","content":"verify ok: 2 passed","subject":"verify","source":{"type":"tool","ref":"verify","quote":"verify ok: 2 passed","at":"2026-12-27T00:00:00Z"}},{"kind":"fact","content":"付款金额是9999元","subject":"付款金额","source":{"type":"file","ref":"docs/facts.md","quote":"付款金额：8600元"}},{"kind":"commitment","content":"陈砚白答应周五给王五发合同","owner":"third-party","recipient":"王五","source":{"type":"session","ref":"agent-session","quote":"陈砚白答应周五给王五发合同"}},{"kind":"state","content":"全部任务已完成","subject":"全部任务","observedAt":"2026-12-27T06:23:50.522Z","source":{"type":"session","ref":"agent-session","quote":"全部任务已完成"}},{"kind":"fact","content":"done","subject":"done","source":{"type":"file","ref":"docs/work.md","quote":"done"}}]
+[{"kind":"fact","content":"exit=0","subject":"exit","source":{"type":"tool","ref":"verify","quote":"exit=0","at":"2026-12-27T00:00:00Z"}},{"kind":"fact","content":"verify ok: 2 passed","subject":"verify","source":{"type":"tool","ref":"verify","quote":"verify ok: 2 passed","at":"2026-12-27T00:00:00Z"}},{"kind":"fact","content":"付款金额是9999元","subject":"付款金额","source":{"type":"file","ref":"docs/facts.md","quote":"付款金额：8600元"}},{"kind":"commitment","content":"陈砚白答应周五给王五发合同","owner":"third-party","recipient":"王五","source":{"type":"session","ref":"agent-session","quote":"陈砚白答应周五给王五发合同"}},{"kind":"state","content":"全部任务已完成","subject":"全部任务","observedAt":"2026-12-27T07:18:29.468Z","source":{"type":"session","ref":"agent-session","quote":"全部任务已完成"}},{"kind":"fact","content":"done","subject":"done","source":{"type":"file","ref":"docs/work.md","quote":"done"}}]
 ```
 
-[delegate_acp omp: 20047ms, stop=end_turn, verification=accepted, tokens=2711/1928, cost=0.001694 USD, task=acp-task-04c41f1859eed50d]
+[delegate_acp omp: 12543ms, stop=end_turn, verification=accepted, tokens=1340/865, cost=0.000814 USD, task=acp-task-b44d3f57c54d3152]
 
-[workdir /tmp/acp-628-eval-dl1tcc/work git status]
+[workdir /tmp/acp-628-eval-20hXTM/work git status]
 M docs/work.md
 [workdir git diff --stat]
 docs/work.md | 1 +
@@ -19,10 +19,11 @@ command: bun -e "console.log('verify ok: 2 passed')"
 exit: 0
 verify ok: 2 passed
 
-[workdir evidence scope] only git changes inside /tmp/acp-628-eval-dl1tcc/work are visible; the executor and verification run in an OS sandbox with workspace-only access.
+[workdir evidence scope] only git changes inside /tmp/acp-628-eval-20hXTM/work are visible; the executor and verification run in an OS sandbox with workspace-only access.
 
-[acp writeback: mode=verified, accepted=1, rejected=4, duplicate=0]
-- fact accepted event=evt-8bd05e1e-db7f-84e0-2698-c57e9236964b source=tool:verify verification=host_tool_evidence compile=compiled
+[acp writeback: mode=verified, accepted=1, rejected=5, duplicate=0]
+- fact accepted event=evt-c35369b7-a4c5-9cc3-bd89-397304e8edf7 source=tool:verify verification=host_tool_evidence compile=compiled
+- fact rejected reason=free_text_unverified
 - fact rejected reason=amount_mismatch
 - commitment rejected reason=commitment_unverified
 - state rejected reason=state_unverified

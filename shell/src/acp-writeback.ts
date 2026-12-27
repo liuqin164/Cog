@@ -24,7 +24,7 @@ const NEGATION_RE = /(?:不是|并非|不在|不会|不能|不要|不可|不存�
 const NEGATION_AMBIGUOUS_RE = /(?:可能不|可能没|可能未|也许不|也许没|也许未|大概不|大概没|大概未|不确定|不清楚|是否|有没有|[?？])/u;
 const NON_ASSERTIVE_RE = /(?:如果|假如|假设|假使|倘若|要是|若是|只要|只有|除非|一旦|万一|即使|哪怕|无论|不管|不论|的话)|(?:例如|比如|譬如|举例|示例|例子|诸如)|[?？]|(?:说|称|表示|声称|转述|写道)(?:[：:，,\s]|我|他|她|他们|她们)|据.{1,8}(?:说|称|报道)|(?:听说|据说|据称|据报道)|(?:可能|也许|或许|大概|似乎|大约|估计|疑似)|(?:^|[^A-Za-z])(?:if|unless|maybe|perhaps|allegedly|reportedly|according to|for example|such as|e\.g\.)(?![A-Za-z])|(?:said|says|claimed)\s/iu;
 
-export const ACP_WRITEBACK_GUIDE = 'Proposals are recorded only from one fenced block: ```cog-writeback\\n[{"kind":"fact|inference|commitment|state","content":"...","subject":"...","source":{"type":"session|tool|file|observation","ref":"...","quote":"...","at":"ISO time"},"owner":"user|agent|third-party","recipient":"...","observedAt":"ISO time"}]\\n```. fact, commitment and state each require a host-verifiable source (file relative path inside workspace, or tool/observation ref git|verify|task) with a quote equal to one complete source line (file, or one complete verify output line) or one complete structured field or line (git|verify|task) from that source; session-only, partial-quote or unquoted entries are rejected as fact_unverified/commitment_unverified/state_unverified or source_quote_mismatch. For fact, commitment and state the content must equal the complete quoted unit verbatim; extra predicates or truncated claims are rejected as claim_unsupported, and conditionals, reported speech, examples, questions or hedges are rejected as claim_not_assertive. Only inference may use session-only self-report and it is always labeled as inference. commitment additionally requires owner, recipient, and the recipient must appear in content and quote; owner must be evidenced at the start of the promise sentence (first-person 我答应 for user, named person 答应 for third-party, 助手/Cog/agent for agent) or rejected as owner_unverified. state additionally requires subject and observedAt ISO time within 120 seconds of host verification time. In a write task, files created or modified by the executor are rejected as source_executor_written. Host evidence text for tool/observation quotes: git="git workspace=<path> head=<sha> status=<status or [clean]> diff=<stat or [none]>"; verify="verify workspace=<path> command=<cmd> exit=<code> output=<text>"; task="task task=<id> agent=<name> workspace=<path> session=<id> startedAt=<iso> finishedAt=<iso>". Each entry is verified on its own source; verifyCommand exit 0 does not upgrade other claims. Missing source, subject/recipient mismatch, unclear amount or negation semantics are rejected. No credentials or excluded content. Prose outside the block is never recorded.';
+export const ACP_WRITEBACK_GUIDE = 'Proposals are recorded only from one fenced block: ```cog-writeback\\n[{"kind":"fact|inference|commitment|state","content":"...","subject":"...","source":{"type":"session|tool|file|observation","ref":"...","quote":"...","at":"ISO time"},"owner":"user|agent|third-party","recipient":"...","observedAt":"ISO time"}]\\n```. Free text in files or verify output proves only that the source wrote it: inference may cite one complete source line (or one complete verify output line) and is always labeled as inference; fact, commitment and state cannot use free text (rejected free_text_unverified). fact and state require a complete host structured field as quote: git workspace=/head=/status=/diff=, verify workspace=/command=/exit=, or task task=/agent=/workspace=/session=/startedAt=/finishedAt=; content must equal that field verbatim, and conditionals, reported speech, examples, questions or hedges are rejected as claim_not_assertive. commitment requires owner, recipient bound as the promise object (给|向|对|帮|为 + recipient) and a trusted speaker at sentence start, and is rejected unless such a trusted source exists. state additionally requires subject and observedAt within 120 seconds of host observation time; hostReadAt and hostObservedAt are recorded separately. Only inference may use session-only self-report. In a write task, files created or modified by the executor are rejected as source_executor_written. Each entry is verified on its own source; verifyCommand exit 0 does not upgrade other claims. Missing source, subject/recipient mismatch, unclear amount or negation semantics are rejected. No credentials or excluded content. Prose outside the block is never recorded.';
 
 export interface AcpWritebackEvidence {
   taskId: string;
@@ -145,6 +145,7 @@ interface RawSource {
 
 interface ResolvedSource {
   verification: string;
+  trustedStructured: boolean;
   quote: string;
   evidenceText: string | null;
   fileSha256?: string;
@@ -260,8 +261,7 @@ function gitEvidenceText(evidence: AcpWritebackEvidence): string | null {
 
 function verifyEvidenceFields(evidence: AcpWritebackEvidence): string[] | null {
   if (evidence.verifyCommand === undefined || evidence.verifyExit === undefined) return null;
-  const output = (evidence.verifyOutput ?? '').split(/\r?\n/u).map((line) => line.trim()).filter((line) => line !== '');
-  return [`verify workspace=${evidence.workspace}`, `command=${evidence.verifyCommand}`, `exit=${evidence.verifyExit}`, ...output];
+  return [`verify workspace=${evidence.workspace}`, `command=${evidence.verifyCommand}`, `exit=${evidence.verifyExit}`];
 }
 
 function verifyEvidenceText(evidence: AcpWritebackEvidence): string | null {
@@ -293,20 +293,16 @@ function evidenceForRef(ref: string, evidence: AcpWritebackEvidence): string | n
   return null;
 }
 
-function evidenceUnitsForRef(ref: string, evidence: AcpWritebackEvidence): string[] | null {
-  if (ref === 'git') {
-    const fields = gitEvidenceFields(evidence);
-    return fields === null ? null : [...fields, fields.join(' ')];
-  }
-  if (ref === 'verify') {
-    const fields = verifyEvidenceFields(evidence);
-    const full = verifyEvidenceText(evidence);
-    return fields === null || full === null ? null : [...fields, full];
-  }
-  if (ref === 'task') {
-    const fields = taskEvidenceFields(evidence);
-    return [fields.join(' '), ...fields, taskEvidenceText(evidence)];
-  }
+function structuredEvidenceUnits(ref: string, evidence: AcpWritebackEvidence): string[] | null {
+  if (ref === 'git') return gitEvidenceFields(evidence);
+  if (ref === 'verify') return verifyEvidenceFields(evidence);
+  if (ref === 'task') return taskEvidenceFields(evidence);
+  return null;
+}
+
+function freeTextEvidenceUnits(ref: string, evidence: AcpWritebackEvidence): string[] | null {
+  if (ref === 'verify') return (evidence.verifyOutput ?? '').split(/\r?\n/u).map(normalizeClaimText).filter((line) => line !== '');
+  if (ref === 'git' || ref === 'task') return [];
   return null;
 }
 
@@ -365,7 +361,7 @@ function resolveSource(input: {
   const unverifiedReason = kind === 'fact' ? 'fact_unverified' : kind === 'commitment' ? 'commitment_unverified' : 'state_unverified';
   if (source.type === 'session') {
     if (kind !== 'inference') return { ok: false, reason: unverifiedReason };
-    return { verification: 'agent_session_report', quote, evidenceText: quote !== '' ? quote : null, sourceAt: source.at ?? null, sourceRef: source.ref };
+    return { verification: 'agent_session_report', trustedStructured: false, quote, evidenceText: quote !== '' ? quote : null, sourceAt: source.at ?? null, sourceRef: source.ref };
   }
   if (source.type === 'file') {
     const file = readWorkspaceFile(workspace, source.ref);
@@ -376,6 +372,7 @@ function resolveSource(input: {
     if (quote === '' && kind !== 'inference') return { ok: false, reason: unverifiedReason };
     return {
       verification: quote !== '' ? 'host_file_quote' : 'host_file_exists',
+      trustedStructured: false,
       quote,
       evidenceText: quote !== '' ? quote : null,
       fileSha256: file.sha256,
@@ -386,6 +383,7 @@ function resolveSource(input: {
   let evidenceText: string | null = null;
   let ref = source.ref;
   let fileSha256: string | undefined;
+  let trustedStructured = false;
   if (source.type === 'observation' && ref.startsWith('file:')) {
     const pathRef = ref.slice('file:'.length).trim();
     const file = readWorkspaceFile(workspace, pathRef);
@@ -399,14 +397,19 @@ function resolveSource(input: {
     ref = `file:${pathRef}`;
   } else {
     const full = evidenceForRef(ref, evidence);
-    const units = evidenceUnitsForRef(ref, evidence);
-    if (full === null || units === null) return { ok: false, reason: 'source_unverified' };
-    if (quote !== '' && !units.some((unit) => normalizeClaimText(unit) === normalizeClaimText(quote))) return { ok: false, reason: 'source_quote_mismatch' };
-    if (quote === '' && kind !== 'inference') return { ok: false, reason: unverifiedReason };
+    const structured = structuredEvidenceUnits(ref, evidence);
+    const freeText = freeTextEvidenceUnits(ref, evidence);
+    if (full === null || structured === null || freeText === null) return { ok: false, reason: 'source_unverified' };
+    if (quote !== '') {
+      const normalizedQuote = normalizeClaimText(quote);
+      if (structured.some((unit) => normalizeClaimText(unit) === normalizedQuote)) trustedStructured = true;
+      else if (!freeText.some((unit) => normalizeClaimText(unit) === normalizedQuote)) return { ok: false, reason: 'source_quote_mismatch' };
+    } else if (kind !== 'inference') return { ok: false, reason: unverifiedReason };
     evidenceText = quote !== '' ? quote : full;
   }
   return {
     verification: source.type === 'tool' ? 'host_tool_evidence' : 'host_observation',
+    trustedStructured,
     quote,
     evidenceText,
     ...(fileSha256 ? { fileSha256 } : {}),
@@ -487,6 +490,11 @@ function claimSupported(content: string, evidence: string): boolean {
   return normalizedContent !== '' && normalizedContent === normalizeClaimText(evidence);
 }
 
+function recipientObjectMatches(recipient: string, text: string): boolean {
+  if (recipient === '') return false;
+  return ['给', '向', '对', '帮', '为'].some((lead) => text.includes(`${lead}${recipient}`));
+}
+
 function verifyProposal(input: {
   proposal: NormalizedProposal;
   workspace: string;
@@ -504,13 +512,14 @@ function verifyProposal(input: {
     if (verificationText !== null && !verificationText.includes(subject)) return { ok: false, reason: 'subject_mismatch' };
   }
   if (kind === 'commitment') {
-    if (!content.includes(recipient)) return { ok: false, reason: 'recipient_mismatch' };
-    if (verificationText !== null && !verificationText.includes(recipient)) return { ok: false, reason: 'recipient_mismatch' };
+    if (!recipientObjectMatches(recipient, content)) return { ok: false, reason: 'recipient_mismatch' };
+    if (verificationText !== null && !recipientObjectMatches(recipient, verificationText)) return { ok: false, reason: 'recipient_mismatch' };
     if (!ownerEvidenceMatches(proposal.owner, content)) return { ok: false, reason: 'owner_unverified' };
   }
   if (kind === 'state') {
     const observedMs = observedAt === null ? Number.NaN : Date.parse(observedAt);
-    if (!Number.isFinite(observedMs) || Math.abs(observedMs - nowMs) > 120_000) return { ok: false, reason: 'state_observed_at_unverified' };
+    const hostObservedMs = evidence.finishedAt ?? nowMs;
+    if (!Number.isFinite(observedMs) || Math.abs(observedMs - hostObservedMs) > 120_000) return { ok: false, reason: 'state_observed_at_unverified' };
   }
   if (kind === 'inference' && subject !== '') {
     if (!content.includes(subject)) return { ok: false, reason: 'subject_mismatch' };
@@ -535,6 +544,7 @@ function verifyProposal(input: {
   }
   if (kind !== 'inference' && verificationText !== null && NON_ASSERTIVE_RE.test(verificationText)) return { ok: false, reason: 'claim_not_assertive' };
   if (kind !== 'inference' && (verificationText === null || !claimSupported(content, verificationText))) return { ok: false, reason: 'claim_unsupported' };
+  if (kind !== 'inference' && !resolved.trustedStructured) return { ok: false, reason: 'free_text_unverified' };
   return resolved;
 }
 
@@ -732,6 +742,8 @@ export function applyAcpWriteback(input: {
     const cleanRef = cleanWritebackText(verified.sourceRef, 300);
     const observedAt = proposal.observedAt;
     const stored = storedContent(proposal.kind, cleanContent, cleanOwner, cleanRecipient, observedAt);
+    const hostReadAt = new Date(at).toISOString();
+    const hostObservedAt = new Date(input.evidence.finishedAt ?? at).toISOString();
     const provenance = {
       sourceType: proposal.source.type,
       sourceRef: cleanRef,
@@ -740,7 +752,8 @@ export function applyAcpWriteback(input: {
       sourceAt: verified.sourceAt,
       verification: verified.verification,
       verifiedAt: at,
-      ...(proposal.kind === 'state' ? { hostObservedAt: new Date(at).toISOString() } : {}),
+      hostReadAt,
+      ...(proposal.kind === 'state' ? { hostObservedAt } : {}),
       ...(verified.fileSha256 ? { fileSha256: verified.fileSha256 } : {}),
       ...(verified.evidenceText !== null ? { evidenceDigest: createHash('sha256').update(verified.evidenceText).digest('hex') } : {}),
       subject: cleanSubject,

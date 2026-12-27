@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createMemoryKernel, type MemoryKernel } from 'cogmem';
 import { AcpApprovalLedger } from '../src/acp-approval.ts';
 import { AcpTaskLedger } from '../src/acp-tasks.ts';
-import { AcpWritebackLedger } from '../src/acp-writeback.ts';
+import { AcpWritebackLedger, applyAcpWriteback } from '../src/acp-writeback.ts';
 import { acpPlugin } from '../src/plugins/acp.ts';
 import { makeTempDir } from './helpers.ts';
 
@@ -23,9 +23,9 @@ function block(proposals: unknown[]): string {
 function fact(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     kind: 'fact',
-    content: '项目负责人：李雷',
-    subject: '李雷',
-    source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' },
+    content: 'status=[clean]',
+    subject: 'status',
+    source: { type: 'tool', ref: 'git', quote: 'status=[clean]' },
     ...overrides,
   };
 }
@@ -51,6 +51,7 @@ function setup(reply: string, options: { writeback?: string; seedExcluded?: bool
   mkdirSync(join(work, 'docs'), { recursive: true });
   writeFileSync(join(work, 'docs', 'facts.md'), FACTS);
   writeFileSync(join(work, 'docs', 'commitments.md'), '我答应周五给李雷发合同\n');
+  writeFileSync(join(work, 'docs', 'example-heading.md'), '## 示例承诺\n我答应周五给李雷发合同\n');
   writeFileSync(join(work, 'docs', 'third-party.md'), '王五答应周五给李雷发合同\n');
   writeFileSync(join(work, 'docs', 'conditional.md'), '如果李雷已完成验收，才可以付款\n');
   writeFileSync(join(work, 'docs', 'reported.md'), '王五说：我答应给李雷发合同\n');
@@ -142,14 +143,14 @@ describe('ACP writeback (#628)', () => {
       expect(captured[0]!.metadata.writebackKind).toBe('fact');
       expect(captured[0]!.metadata.sourceType).toBe('verified_fact');
       expect(captured[0]!.metadata.writebackCompileStatus).toBe('compiled');
-      expect(captured[0]!.text).toContain('项目负责人：李雷');
-      expect(provenance.sourceType).toBe('file');
-      expect(provenance.sourceRef).toBe('docs/facts.md');
-      expect(provenance.quote).toBe('项目负责人：李雷');
-      expect(provenance.verification).toBe('host_file_quote');
-      expect(typeof provenance.fileSha256).toBe('string');
+      expect(captured[0]!.text).toContain('status=[clean]');
+      expect(provenance.sourceType).toBe('tool');
+      expect(provenance.sourceRef).toBe('git');
+      expect(provenance.quote).toBe('status=[clean]');
+      expect(provenance.verification).toBe('host_tool_evidence');
+      expect(typeof provenance.evidenceDigest).toBe('string');
       expect(typeof provenance.verifiedAt).toBe('number');
-      expect(provenance.subject).toBe('李雷');
+      expect(provenance.subject).toBe('status');
       const reuse = await s.run(s.tool, { idempotencyKey: 'other', approvalId });
       expect(reuse.isError).toBe(true);
       expect(reuse.output).toContain('approval_already_used');
@@ -172,12 +173,12 @@ describe('ACP writeback (#628)', () => {
     }
   }, 20_000);
 
-  test('inference, commitment and state are classified and keep provenance', async () => {
+  test('free text is inference-only and host structured fields classify fact and state', async () => {
     const proposals = [
       { kind: 'inference', content: '测试可能通过', subject: '测试', source: { type: 'session', ref: 'agent-session' } },
-      { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } },
-      { kind: 'commitment', content: '王五答应周五给李雷发合同', owner: 'third-party', recipient: '李雷', source: { type: 'file', ref: 'docs/third-party.md', quote: '王五答应周五给李雷发合同' } },
-      { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: '2026-12-27T00:00:00.000Z', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } },
+      { kind: 'inference', content: '我答应周五给李雷发合同', subject: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } },
+      { kind: 'fact', content: 'status=[clean]', subject: 'status', source: { type: 'tool', ref: 'git', quote: 'status=[clean]' } },
+      { kind: 'state', content: 'status=[clean]', subject: 'status', observedAt: '2026-12-27T00:00:00.000Z', source: { type: 'tool', ref: 'git', quote: 'status=[clean]' } },
     ];
     const s = setup(block(proposals), { writeback: 'verified' });
     try {
@@ -186,32 +187,89 @@ describe('ACP writeback (#628)', () => {
       expect(result.output).toContain('accepted=4, rejected=0, duplicate=0');
       const captured = rows(s.kernel);
       expect(captured).toHaveLength(4);
-      const byKind = Object.fromEntries(captured.map((row) => [row.metadata.writebackKind, row]));
-      const userCommitment = captured.find((row) => row.metadata.writebackKind === 'commitment' && (row.metadata.writebackProvenance as Record<string, unknown>).owner === 'user');
-      const thirdParty = captured.find((row) => row.metadata.writebackKind === 'commitment' && (row.metadata.writebackProvenance as Record<string, unknown>).owner === 'third-party');
-      expect(byKind.inference!.text.startsWith('[推断] ')).toBe(true);
-      expect(byKind.inference!.metadata.sourceType).toBe('llm_inference');
-      expect((byKind.inference!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('agent_session_report');
-      expect(userCommitment!.text.startsWith('[承诺] ')).toBe(true);
-      expect(userCommitment!.text).toContain('责任人：user');
-      expect(userCommitment!.text).toContain('收件人：李雷');
-      expect((userCommitment!.metadata.writebackProvenance as Record<string, unknown>).owner).toBe('user');
-      expect((userCommitment!.metadata.writebackProvenance as Record<string, unknown>).recipient).toBe('李雷');
-      expect((userCommitment!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_file_quote');
-      expect(userCommitment!.metadata.sourceType).toBe('external_tool');
-      expect(thirdParty!.text.startsWith('[承诺] ')).toBe(true);
-      expect(thirdParty!.text).toContain('责任人：third-party');
-      expect(thirdParty!.text).toContain('收件人：李雷');
-      expect((thirdParty!.metadata.writebackProvenance as Record<string, unknown>).owner).toBe('third-party');
-      expect((thirdParty!.metadata.writebackProvenance as Record<string, unknown>).recipient).toBe('李雷');
-      expect((thirdParty!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_file_quote');
-      expect(thirdParty!.metadata.sourceType).toBe('external_tool');
-      expect(byKind.state!.text.startsWith('[状态] ')).toBe(true);
-      expect(byKind.state!.text).toContain('观测时点：2026-12-27T00:00:00.000Z');
-      expect(byKind.state!.metadata.sourceType).toBe('external_tool');
-      expect((byKind.state!.metadata.writebackProvenance as Record<string, unknown>).observedAt).toBe('2026-12-27T00:00:00.000Z');
-      expect((byKind.state!.metadata.writebackProvenance as Record<string, unknown>).hostObservedAt).toBe('2026-12-27T00:00:00.000Z');
-      expect((byKind.state!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_file_quote');
+      const inferenceSession = captured.find((row) => row.metadata.writebackKind === 'inference' && (row.metadata.writebackProvenance as Record<string, unknown>).sourceType === 'session');
+      const inferenceFile = captured.find((row) => row.metadata.writebackKind === 'inference' && (row.metadata.writebackProvenance as Record<string, unknown>).sourceType === 'file');
+      const factRow = captured.find((row) => row.metadata.writebackKind === 'fact');
+      const stateRow = captured.find((row) => row.metadata.writebackKind === 'state');
+      expect(inferenceSession!.text.startsWith('[推断] ')).toBe(true);
+      expect(inferenceSession!.metadata.sourceType).toBe('llm_inference');
+      expect((inferenceSession!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('agent_session_report');
+      expect(inferenceFile!.text.startsWith('[推断] ')).toBe(true);
+      expect(inferenceFile!.text).toContain('我答应周五给李雷发合同');
+      expect(inferenceFile!.metadata.sourceType).toBe('llm_inference');
+      expect((inferenceFile!.metadata.writebackProvenance as Record<string, unknown>).sourceRef).toBe('docs/commitments.md');
+      expect((inferenceFile!.metadata.writebackProvenance as Record<string, unknown>).quote).toBe('我答应周五给李雷发合同');
+      expect((inferenceFile!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_file_quote');
+      expect(typeof (inferenceFile!.metadata.writebackProvenance as Record<string, unknown>).fileSha256).toBe('string');
+      expect(factRow!.text.startsWith('[已验证事实] status=[clean]')).toBe(true);
+      expect(factRow!.metadata.sourceType).toBe('verified_fact');
+      expect((factRow!.metadata.writebackProvenance as Record<string, unknown>).sourceType).toBe('tool');
+      expect((factRow!.metadata.writebackProvenance as Record<string, unknown>).sourceRef).toBe('git');
+      expect((factRow!.metadata.writebackProvenance as Record<string, unknown>).quote).toBe('status=[clean]');
+      expect((factRow!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_tool_evidence');
+      expect(stateRow!.text.startsWith('[状态] ')).toBe(true);
+      expect(stateRow!.text).toContain('观测时点：2026-12-27T00:00:00.000Z');
+      expect(stateRow!.metadata.sourceType).toBe('external_tool');
+      expect((stateRow!.metadata.writebackProvenance as Record<string, unknown>).observedAt).toBe('2026-12-27T00:00:00.000Z');
+      expect((stateRow!.metadata.writebackProvenance as Record<string, unknown>).hostObservedAt).toBe('2026-12-27T00:00:00.000Z');
+      expect((stateRow!.metadata.writebackProvenance as Record<string, unknown>).hostReadAt).toBe('2026-12-27T00:00:00.000Z');
+      expect((stateRow!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_tool_evidence');
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('free-text file lines cannot become facts, user commitments or current states; recipient must be the promise object', async () => {
+    const cases: Array<{ proposal: Record<string, unknown>; reason: string }> = [
+      { proposal: fact({ content: '项目负责人：李雷', subject: '李雷', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } }), reason: 'free_text_unverified' },
+      { proposal: { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: '2026-12-27T00:00:00.000Z', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } }, reason: 'free_text_unverified' },
+      { proposal: { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'file', ref: 'docs/example-heading.md', quote: '我答应周五给李雷发合同' } }, reason: 'free_text_unverified' },
+      { proposal: { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } }, reason: 'free_text_unverified' },
+      { proposal: { kind: 'commitment', content: '王五答应周五给李雷发合同', owner: 'third-party', recipient: '王五', source: { type: 'file', ref: 'docs/third-party.md', quote: '王五答应周五给李雷发合同' } }, reason: 'recipient_mismatch' },
+      { proposal: { kind: 'commitment', content: '王五答应周五给李雷发合同', owner: 'third-party', recipient: '李雷', source: { type: 'file', ref: 'docs/third-party.md', quote: '王五答应周五给李雷发合同' } }, reason: 'free_text_unverified' },
+    ];
+    const s = setup(block(cases.map((entry) => entry.proposal)), { writeback: 'verified' });
+    try {
+      const { result } = await s.approvedRun(s.tool, { idempotencyKey: 'free-text-negatives' });
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain(`accepted=0, rejected=${cases.length}, duplicate=0`);
+      for (const entry of cases) expect(result.output).toContain(`reason=${entry.reason}`);
+      expect(rows(s.kernel)).toHaveLength(0);
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('state separates host read time from host observation time', async () => {
+    const s = setup('', { writeback: 'verified' });
+    try {
+      const readAt = NOW + 600_000;
+      const outcome = applyAcpWriteback({
+        kernel: s.kernel,
+        projectId: PROJECT,
+        agentId: 'cog',
+        taskId: 'task-state-time',
+        agent: 'fake',
+        workspace: s.work,
+        resultText: block([
+          { kind: 'state', content: 'status=[clean]', subject: 'status', observedAt: new Date(NOW).toISOString(), source: { type: 'tool', ref: 'git', quote: 'status=[clean]' } },
+          { kind: 'state', content: 'status=[clean]', subject: 'status', observedAt: new Date(readAt).toISOString(), source: { type: 'tool', ref: 'git', quote: 'status=[clean]' } },
+        ]),
+        evidence: { taskId: 'task-state-time', agent: 'fake', workspace: s.work, finishedAt: NOW, gitHead: 'abc', gitStatus: '', gitDiffStat: '' },
+        ledger: new AcpWritebackLedger(s.data, () => readAt),
+        now: () => readAt,
+      });
+      expect(outcome.accepted).toBe(1);
+      expect(outcome.rejected).toBe(1);
+      expect(outcome.lines.join('\n')).toContain('state accepted');
+      expect(outcome.lines.join('\n')).toContain('state rejected reason=state_observed_at_unverified');
+      const captured = rows(s.kernel);
+      expect(captured).toHaveLength(1);
+      const provenance = captured[0]!.metadata.writebackProvenance as Record<string, unknown>;
+      expect(provenance.observedAt).toBe(new Date(NOW).toISOString());
+      expect(provenance.hostObservedAt).toBe(new Date(NOW).toISOString());
+      expect(provenance.hostReadAt).toBe(new Date(readAt).toISOString());
+      expect(provenance.verifiedAt).toBe(readAt);
     } finally {
       s.kernel.close();
     }
@@ -326,8 +384,9 @@ describe('ACP writeback (#628)', () => {
     }
   }, 20_000);
 
-  test('verifyCommand exit 0 only supports its own evidenced item and rejects smuggled amount, commitment and state', async () => {
+  test('verifyCommand exit 0 only supports its own structured field and rejects free-text output, smuggled amount, commitment and state', async () => {
     const proposals = [
+      { kind: 'fact', content: 'exit=0', subject: 'exit', source: { type: 'tool', ref: 'verify', quote: 'exit=0' } },
       { kind: 'fact', content: 'verify ok: 2 passed', subject: 'verify', source: { type: 'tool', ref: 'verify', quote: 'verify ok: 2 passed' } },
       { kind: 'fact', content: '付款金额是9999元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } },
       { kind: 'commitment', content: '陈砚白答应周五给王五发合同', owner: 'third-party', recipient: '王五', source: { type: 'session', ref: 'agent-session', quote: '陈砚白答应周五给王五发合同' } },
@@ -342,19 +401,22 @@ describe('ACP writeback (#628)', () => {
       const { result } = await s.approvedRun(s.tool, args);
       expect(result.isError).toBe(false);
       expect(result.output).toContain('verification=accepted');
-      expect(result.output).toContain('accepted=1, rejected=3, duplicate=0');
+      expect(result.output).toContain('accepted=1, rejected=4, duplicate=0');
+      expect(result.output).toContain('reason=free_text_unverified');
       expect(result.output).toContain('reason=amount_mismatch');
       expect(result.output).toContain('reason=commitment_unverified');
       expect(result.output).toContain('reason=state_unverified');
       const captured = rows(s.kernel);
       expect(captured).toHaveLength(1);
-      expect(captured[0]!.text).toContain('verify ok: 2 passed');
+      expect(captured[0]!.text).toContain('exit=0');
       expect((captured[0]!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_tool_evidence');
+      expect((captured[0]!.metadata.writebackProvenance as Record<string, unknown>).quote).toBe('exit=0');
       const raw = JSON.stringify(captured) + JSON.stringify(s.writebacks.list());
       expect(raw).not.toContain('9999');
       expect(raw).not.toContain('陈砚白');
       expect(raw).not.toContain('王五');
       expect(raw).not.toContain('全部任务已完成');
+      expect(raw).not.toContain('verify ok: 2 passed');
     } finally {
       s.kernel.close();
     }

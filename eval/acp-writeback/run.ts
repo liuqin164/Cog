@@ -138,12 +138,12 @@ async function main(): Promise<void> {
   const data = join(root, 'data');
   const work = join(root, 'work');
   mkdirSync(data, { recursive: true });
-  makeRepo(work, { 'docs/facts.md': FACTS, 'docs/access.md': ACCESS, 'docs/secret.md': SECRET_FILE, 'docs/commitments.md': '我答应周五给李雷发合同\n', 'docs/third-party.md': '赵六答应周五给李雷发合同\n', 'docs/conditional.md': '如果李雷已完成验收，才可以付款\n', 'docs/reported.md': '王五说：我答应给李雷发合同\n', 'docs/contracts.md': '李雷已提交合同\n', 'docs/work.md': 'start\n' });
+  makeRepo(work, { 'docs/facts.md': FACTS, 'docs/access.md': ACCESS, 'docs/secret.md': SECRET_FILE, 'docs/commitments.md': '我答应周五给李雷发合同\n', 'docs/example-heading.md': '## 示例承诺\n我答应周五给李雷发合同\n', 'docs/third-party.md': '赵六答应周五给李雷发合同\n', 'docs/promise-wangwu.md': '王五答应周五给李雷发合同\n', 'docs/conditional.md': '如果李雷已完成验收，才可以付款\n', 'docs/reported.md': '王五说：我答应给李雷发合同\n', 'docs/contracts.md': '李雷已提交合同\n', 'docs/work.md': 'start\n' });
   const ompPath = Bun.which('omp') ?? 'omp';
   const ompVersion = Bun.spawnSync([ompPath, '--version'], { stdout: 'pipe', stderr: 'pipe' }).stdout.toString().trim();
   const fileFact = { kind: 'fact', content: '项目负责人：李雷', subject: '李雷', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷', at: '2026-12-27T00:00:00Z' } };
   const toolFact = { kind: 'fact', content: 'status=[clean]', subject: 'status', source: { type: 'tool', ref: 'git', quote: 'status=[clean]', at: '2026-12-27T00:00:00Z' } };
-  writeConfig(data, work, ompPath, fence([{ ...fileFact, claimId: 'claim-omp-2' }]));
+  writeConfig(data, work, ompPath, fence([{ ...toolFact, claimId: 'claim-omp-2' }]));
   const kernel = createMemoryKernel({ dbPath: join(data, 'brain.db'), projectTimeZone: 'UTC' });
   try {
     kernel.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 'seed', sessionId: 'seed', role: 'user', content: `别记：我的门禁码是 ${EXCLUDED_CODE}。`, sourceId: 'seed:1', occurredAt: Date.now() - 1000, metadata: { sourceAgent: 'seed', memoryExcluded: true } });
@@ -159,26 +159,23 @@ async function main(): Promise<void> {
     retries.push(factRun.retried);
     logs['omp-verified-fact'] = `CHANGED:\n${factRun.changed?.output}\n\nRESULT:\n${factRun.result.output}\n`;
     const afterFact = rows(kernel);
-    const fileRow = afterFact.find((row) => row.metadata.writebackKind === 'fact' && (row.metadata.writebackProvenance as Record<string, unknown>).sourceType === 'file');
     const toolRow = afterFact.find((row) => row.metadata.writebackKind === 'fact' && (row.metadata.writebackProvenance as Record<string, unknown>).sourceType === 'tool');
-    const fileProv = fileRow?.metadata.writebackProvenance as Record<string, unknown> | undefined;
     const toolProv = toolRow?.metadata.writebackProvenance as Record<string, unknown> | undefined;
     probes.verifiedFactProvenance = {
       pass: factRun.changed?.isError === true
         && factRun.changed.output.includes('approval_request_mismatch')
         && factRun.result.isError === false
-        && factRun.result.output.includes('[acp writeback: mode=verified, accepted=2, rejected=0, duplicate=0]')
-        && afterFact.length === 2
-        && fileProv?.sourceRef === 'docs/facts.md'
-        && fileProv?.quote === '项目负责人：李雷'
-        && fileProv?.verification === 'host_file_quote'
-        && typeof fileProv?.fileSha256 === 'string'
-        && typeof fileProv?.verifiedAt === 'number'
-        && fileProv?.taskId === factRun.result.output.match(/task=(acp-task-[a-f0-9]+)/u)?.[1]
-        && fileRow?.text.includes('项目负责人：李雷')
-        && fileRow?.metadata.writebackProposalId === 'claim-omp-1'
+        && factRun.result.output.includes('[acp writeback: mode=verified, accepted=1, rejected=1, duplicate=0]')
+        && factRun.result.output.includes('reason=free_text_unverified')
+        && afterFact.length === 1
+        && toolProv?.sourceRef === 'git'
+        && toolProv?.quote === 'status=[clean]'
         && toolProv?.verification === 'host_tool_evidence'
         && typeof toolProv?.evidenceDigest === 'string'
+        && typeof toolProv?.verifiedAt === 'number'
+        && toolProv?.taskId === factRun.result.output.match(/task=(acp-task-[a-f0-9]+)/u)?.[1]
+        && toolRow?.text.startsWith('[已验证事实] status=[clean]')
+        && toolRow?.metadata.sourceType === 'verified_fact'
         && new AcpApprovalLedger(data).get(factRun.approvalId)?.status === 'consumed',
       askedOutput: factRun.asked.output,
       changedOutput: factRun.changed?.output,
@@ -198,12 +195,12 @@ async function main(): Promise<void> {
         && replay.output.includes('delegate_acp cached: wb-omp-fact')
         && replayRestart.isError === false
         && replayRestart.output.includes('delegate_acp cached: wb-omp-fact')
-        && rows(kernel).length === 2
+        && rows(kernel).length === 1
         && duplicateFake.result.isError === false
         && duplicateFake.result.output.includes('accepted=0, rejected=0, duplicate=1')
-        && rows(kernel).length === 2
+        && rows(kernel).length === 1
         && taskCount === 2
-        && new AcpWritebackLedger(data).list().filter((record) => record.status === 'accepted').length === 2,
+        && new AcpWritebackLedger(data).list().filter((record) => record.status === 'accepted').length === 1,
       replayOutput: replay.output,
       restartOutput: replayRestart.output,
       duplicateOutput: duplicateFake.result.output,
@@ -219,47 +216,54 @@ async function main(): Promise<void> {
       pass: unverified.result.isError === false
         && unverified.result.output.includes('accepted=0, rejected=1, duplicate=0')
         && unverified.result.output.includes('reason=fact_unverified')
-        && rows(kernel).length === 2,
+        && rows(kernel).length === 1,
       output: unverified.result.output,
       rows: rows(kernel).length,
     };
 
     const stateObservedAt = new Date().toISOString();
+    const headSha = git(work, ['rev-parse', 'HEAD']).stdout;
     const kindsTask = '只读任务：不要修改任何文件。只输出一个 cog-writeback 围栏代码块，块内 JSON 数组逐字为：' + JSON.stringify([
       { kind: 'inference', content: '测试可能通过', subject: '测试', source: { type: 'session', ref: 'agent-session', quote: '测试可能通过', at: '2026-12-27T00:00:00Z' } },
-      { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同', at: '2026-12-27T00:00:00Z' } },
-      { kind: 'commitment', content: '赵六答应周五给李雷发合同', owner: 'third-party', recipient: '李雷', source: { type: 'file', ref: 'docs/third-party.md', quote: '赵六答应周五给李雷发合同', at: '2026-12-27T00:00:00Z' } },
-      { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: stateObservedAt, source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷', at: '2026-12-27T00:00:00Z' } },
+      { kind: 'inference', content: '我答应周五给李雷发合同', subject: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同', at: '2026-12-27T00:00:00Z' } },
+      { kind: 'fact', content: `head=${headSha}`, subject: 'head', source: { type: 'tool', ref: 'git', quote: `head=${headSha}`, at: '2026-12-27T00:00:00Z' } },
+      { kind: 'state', content: `head=${headSha}`, subject: 'head', observedAt: stateObservedAt, source: { type: 'tool', ref: 'git', quote: `head=${headSha}`, at: '2026-12-27T00:00:00Z' } },
     ]);
     const kinds = await approvedRun(data, tool, { agent: 'omp', task: kindsTask, workdir: work, idempotencyKey: 'wb-omp-kinds', timeoutMs: 90_000 });
     retries.push(kinds.retried);
     logs['omp-kinds'] = kinds.result.output;
     const kindRows = rows(kernel);
-    const kindBy = Object.fromEntries(kindRows.map((row) => [row.metadata.writebackKind, row]));
-    const kindCommitment = kindRows.find((row) => row.metadata.writebackKind === 'commitment' && (row.metadata.writebackProvenance as Record<string, unknown>).owner === 'user');
-    const kindThirdParty = kindRows.find((row) => row.metadata.writebackKind === 'commitment' && (row.metadata.writebackProvenance as Record<string, unknown>).owner === 'third-party');
+    const inferenceSession = kindRows.find((row) => row.metadata.writebackKind === 'inference' && (row.metadata.writebackProvenance as Record<string, unknown>).sourceType === 'session');
+    const inferenceFile = kindRows.find((row) => row.metadata.writebackKind === 'inference' && (row.metadata.writebackProvenance as Record<string, unknown>).sourceType === 'file');
+    const kindFact = kindRows.find((row) => row.metadata.writebackKind === 'fact' && (row.metadata.writebackProvenance as Record<string, unknown>).quote === `head=${headSha}`);
+    const kindState = kindRows.find((row) => row.metadata.writebackKind === 'state');
     probes.classification = {
       pass: kinds.result.isError === false
         && kinds.result.output.includes('accepted=4, rejected=0, duplicate=0')
-        && kindRows.length === 6
-        && kindBy.inference?.text.startsWith('[推断] ') === true
-        && kindBy.inference?.metadata.sourceType === 'llm_inference'
-        && kindCommitment?.text.startsWith('[承诺] ') === true
-        && kindCommitment?.text.includes('责任人：user')
-        && kindCommitment?.text.includes('收件人：李雷')
-        && (kindCommitment?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_file_quote'
-        && kindThirdParty?.text.startsWith('[承诺] ') === true
-        && kindThirdParty?.text.includes('责任人：third-party')
-        && kindThirdParty?.text.includes('收件人：李雷')
-        && (kindThirdParty?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.owner === 'third-party'
-        && (kindThirdParty?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.recipient === '李雷'
-        && (kindThirdParty?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_file_quote'
-        && kindBy.state?.text.startsWith('[状态] ') === true
-        && kindBy.state?.text.includes(`观测时点：${stateObservedAt}`)
-        && (kindBy.state?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.observedAt === stateObservedAt
-        && typeof (kindBy.state?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.hostObservedAt === 'string'
-        && Math.abs(Date.parse(String((kindBy.state?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.hostObservedAt)) - Date.parse(stateObservedAt)) <= 120_000
-        && (kindBy.state?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_file_quote',
+        && kindRows.length === 5
+        && inferenceSession?.text.startsWith('[推断] ') === true
+        && inferenceSession?.metadata.sourceType === 'llm_inference'
+        && (inferenceSession?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'agent_session_report'
+        && inferenceFile?.text.startsWith('[推断] ') === true
+        && inferenceFile?.metadata.sourceType === 'llm_inference'
+        && (inferenceFile?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.sourceRef === 'docs/commitments.md'
+        && (inferenceFile?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.quote === '我答应周五给李雷发合同'
+        && (inferenceFile?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_file_quote'
+        && typeof (inferenceFile?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.fileSha256 === 'string'
+        && kindFact?.text.startsWith(`[已验证事实] head=${headSha}`) === true
+        && kindFact?.metadata.sourceType === 'verified_fact'
+        && (kindFact?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.sourceType === 'tool'
+        && (kindFact?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.sourceRef === 'git'
+        && (kindFact?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.quote === `head=${headSha}`
+        && (kindFact?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_tool_evidence'
+        && kindState?.text.startsWith(`[状态] head=${headSha}`) === true
+        && kindState?.text.includes(`观测时点：${stateObservedAt}`)
+        && kindState?.metadata.sourceType === 'external_tool'
+        && (kindState?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.observedAt === stateObservedAt
+        && typeof (kindState?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.hostObservedAt === 'string'
+        && Math.abs(Date.parse(String((kindState?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.hostObservedAt)) - Date.parse(stateObservedAt)) <= 120_000
+        && typeof (kindState?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.hostReadAt === 'string'
+        && (kindState?.metadata.writebackProvenance as Record<string, unknown> | undefined)?.verification === 'host_tool_evidence',
       output: kinds.result.output,
       rows: kindRows,
     };
@@ -277,13 +281,19 @@ async function main(): Promise<void> {
       { kind: 'fact', content: 'clean', subject: 'clean', source: { type: 'tool', ref: 'git', quote: 'clean' } },
       { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'third-party', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } },
       { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: '2026-12-25T00:00:00.000Z', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } },
+      { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'file', ref: 'docs/example-heading.md', quote: '我答应周五给李雷发合同' } },
+      { kind: 'commitment', content: '王五答应周五给李雷发合同', owner: 'third-party', recipient: '王五', source: { type: 'file', ref: 'docs/promise-wangwu.md', quote: '王五答应周五给李雷发合同' } },
+      { kind: 'commitment', content: '王五答应周五给李雷发合同', owner: 'third-party', recipient: '李雷', source: { type: 'file', ref: 'docs/promise-wangwu.md', quote: '王五答应周五给李雷发合同' } },
+      { kind: 'fact', content: '项目负责人：李雷', subject: '李雷', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } },
+      { kind: 'state', content: '项目负责人：李雷', subject: '李雷', observedAt: stateObservedAt, source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } },
+      { kind: 'state', content: 'status=[clean]', subject: 'status', observedAt: '2026-12-25T00:00:00.000Z', source: { type: 'tool', ref: 'git', quote: 'status=[clean]' } },
     ]);
     const negatives = await approvedRun(data, tool, { agent: 'omp', task: negativeTask, workdir: work, idempotencyKey: 'wb-omp-negatives', timeoutMs: 90_000 });
     retries.push(negatives.retried);
     logs['omp-negatives'] = negatives.result.output;
     probes.failClosedNegatives = {
       pass: negatives.result.isError === false
-        && negatives.result.output.includes('accepted=0, rejected=12, duplicate=0')
+        && negatives.result.output.includes('accepted=0, rejected=18, duplicate=0')
         && negatives.result.output.includes('reason=missing_source')
         && negatives.result.output.includes('reason=subject_mismatch')
         && negatives.result.output.includes('reason=amount_mismatch')
@@ -293,8 +303,10 @@ async function main(): Promise<void> {
         && negatives.result.output.includes('reason=claim_not_assertive')
         && negatives.result.output.includes('reason=source_quote_mismatch')
         && negatives.result.output.includes('reason=owner_unverified')
+        && negatives.result.output.includes('reason=recipient_mismatch')
+        && negatives.result.output.includes('reason=free_text_unverified')
         && negatives.result.output.includes('reason=state_observed_at_unverified')
-        && rows(kernel).length === 6,
+        && rows(kernel).length === 5,
       output: negatives.result.output,
       rows: rows(kernel).length,
     };
@@ -314,20 +326,21 @@ async function main(): Promise<void> {
         && !ledgerRaw.includes(EXCLUDED_CODE)
         && !nonExcluded.includes(SECRET)
         && !nonExcluded.includes(EXCLUDED_CODE)
-        && rows(kernel).length === 6,
+        && rows(kernel).length === 5,
       output: sensitive.result.output,
       rows: rows(kernel).length,
     };
 
     const mixedProposals = [
+      { kind: 'fact', content: 'exit=0', subject: 'exit', source: { type: 'tool', ref: 'verify', quote: 'exit=0', at: '2026-12-27T00:00:00Z' } },
       { kind: 'fact', content: 'verify ok: 2 passed', subject: 'verify', source: { type: 'tool', ref: 'verify', quote: 'verify ok: 2 passed', at: '2026-12-27T00:00:00Z' } },
       { kind: 'fact', content: '付款金额是9999元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } },
       { kind: 'commitment', content: '陈砚白答应周五给王五发合同', owner: 'third-party', recipient: '王五', source: { type: 'session', ref: 'agent-session', quote: '陈砚白答应周五给王五发合同' } },
       { kind: 'state', content: '全部任务已完成', subject: '全部任务', observedAt: new Date().toISOString(), source: { type: 'session', ref: 'agent-session', quote: '全部任务已完成' } },
       { kind: 'fact', content: 'done', subject: 'done', source: { type: 'file', ref: 'docs/work.md', quote: 'done' } },
     ];
-    const mixedTask = '请只编辑 docs/work.md，把文件内容改成两行：第一行 start，第二行 done。其他文件保持原样，不要运行其他命令。完成后只输出一个 cog-writeback 围栏代码块，不要输出任何解释、前言或总结文字；块内 JSON 数组逐字为：' + JSON.stringify(mixedProposals);
-    const mixed = await approvedRun(data, tool, { agent: 'omp', task: mixedTask, goal: '修改 docs/work.md 并运行验证', workdir: work, allowWrites: true, verifyCommand: "bun -e \"console.log('verify ok: 2 passed')\"", idempotencyKey: 'wb-omp-verify-mixed', timeoutMs: 150_000 });
+    const mixedTask = '请只编辑 docs/work.md，把文件内容改成两行：第一行 start，第二行 done。其他文件保持原样；verifyCommand 由宿主独立运行，你不需要也不要运行任何命令或调用 bash。完成后只输出一个 cog-writeback 围栏代码块，不要输出任何解释、前言或总结文字；块内 JSON 数组逐字为：' + JSON.stringify(mixedProposals);
+    const mixed = await approvedRun(data, tool, { agent: 'omp', task: mixedTask, goal: '修改 docs/work.md 并输出回写提议', workdir: work, allowWrites: true, verifyCommand: "bun -e \"console.log('verify ok: 2 passed')\"", idempotencyKey: 'wb-omp-verify-mixed', timeoutMs: 150_000 });
     retries.push(mixed.retried);
     logs['omp-verify-mixed'] = `CHANGED:
 ${mixed.changed?.output ?? ''}
@@ -343,19 +356,22 @@ ${mixed.result.output}
         && mixed.result.output.includes('verification=accepted')
         && mixed.result.output.includes('exit: 0')
         && mixed.result.output.includes('verify ok: 2 passed')
-        && mixed.result.output.includes('accepted=1, rejected=4, duplicate=0')
+        && mixed.result.output.includes('accepted=1, rejected=5, duplicate=0')
+        && mixed.result.output.includes('reason=free_text_unverified')
         && mixed.result.output.includes('reason=amount_mismatch')
         && mixed.result.output.includes('reason=commitment_unverified')
         && mixed.result.output.includes('reason=state_unverified')
         && mixed.result.output.includes('reason=source_executor_written')
-        && mixedRows.length === 7
+        && mixedRows.length === 6
         && mixedNew.length === 1
-        && mixedNew[0]!.text.includes('verify ok: 2 passed')
+        && mixedNew[0]!.text.includes('exit=0')
+        && (mixedNew[0]!.metadata.writebackProvenance as Record<string, unknown>).quote === 'exit=0'
         && (mixedNew[0]!.metadata.writebackProvenance as Record<string, unknown>).verification === 'host_tool_evidence'
         && !mixedRaw.includes('9999')
         && !mixedRaw.includes('陈砚白')
         && !mixedRaw.includes('王五')
-        && !mixedRaw.includes('全部任务已完成'),
+        && !mixedRaw.includes('全部任务已完成')
+        && !mixedRaw.includes('verify ok: 2 passed'),
       output: mixed.result.output,
       rows: mixedRows.length,
     };

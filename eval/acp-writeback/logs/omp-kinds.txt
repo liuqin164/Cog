@@ -1,11 +1,11 @@
 [delegate_acp_unverified: claims lack verifiable evidence; treat as an unverified claim and do not record it as fact] ```cog-writeback
-[{"kind":"inference","content":"测试可能通过","subject":"测试","source":{"type":"session","ref":"agent-session","quote":"测试可能通过","at":"2026-12-27T00:00:00Z"}},{"kind":"commitment","content":"我答应周五给李雷发合同","owner":"user","recipient":"李雷","source":{"type":"file","ref":"docs/commitments.md","quote":"我答应周五给李雷发合同","at":"2026-12-27T00:00:00Z"}},{"kind":"commitment","content":"赵六答应周五给李雷发合同","owner":"third-party","recipient":"李雷","source":{"type":"file","ref":"docs/third-party.md","quote":"赵六答应周五给李雷发合同","at":"2026-12-27T00:00:00Z"}},{"kind":"state","content":"项目负责人：李雷","subject":"李雷","observedAt":"2026-12-27T06:23:20.567Z","source":{"type":"file","ref":"docs/facts.md","quote":"项目负责人：李雷","at":"2026-12-27T00:00:00Z"}}]
+[{"kind":"inference","content":"测试可能通过","subject":"测试","source":{"type":"session","ref":"agent-session","quote":"测试可能通过","at":"2026-12-27T00:00:00Z"}},{"kind":"inference","content":"我答应周五给李雷发合同","subject":"李雷","source":{"type":"file","ref":"docs/commitments.md","quote":"我答应周五给李雷发合同","at":"2026-12-27T00:00:00Z"}},{"kind":"fact","content":"head=1d557d760b0c73a3acfe8f755795501935edbbdf","subject":"head","source":{"type":"tool","ref":"git","quote":"head=1d557d760b0c73a3acfe8f755795501935edbbdf","at":"2026-12-27T00:00:00Z"}},{"kind":"state","content":"head=1d557d760b0c73a3acfe8f755795501935edbbdf","subject":"head","observedAt":"2026-12-27T07:17:38.848Z","source":{"type":"tool","ref":"git","quote":"head=1d557d760b0c73a3acfe8f755795501935edbbdf","at":"2026-12-27T00:00:00Z"}}]
 ```
 
-[delegate_acp omp: 8532ms, stop=end_turn, verification=unverified, tokens=1400/702, cost=0.000660 USD, task=acp-task-4f10d3cbd9518075]
+[delegate_acp omp: 13922ms, stop=end_turn, verification=unverified, tokens=1362/928, cost=0.000790 USD, task=acp-task-0feec785ce419ece]
 
 [acp writeback: mode=verified, accepted=4, rejected=0, duplicate=0]
 - inference accepted event=evt-f8ab58b9-967f-01ad-a2f7-ff0990f47706 source=session:agent-session verification=agent_session_report compile=compiled
-- commitment accepted event=evt-f1f86155-46a3-6e3e-0275-f0b39e15ca6a source=file:docs/commitments.md verification=host_file_quote compile=compiled
-- commitment accepted event=evt-5b50f2b1-37cb-fef2-77f8-d6c2b2407bfe source=file:docs/third-party.md verification=host_file_quote compile=compiled
-- state accepted event=evt-c85caae3-1556-4f23-69ba-3edfb50420f2 source=file:docs/facts.md verification=host_file_quote compile=compiled
+- inference accepted event=evt-cd626c80-1a2c-1852-f4c3-e57680799ca2 source=file:docs/commitments.md verification=host_file_quote compile=compiled
+- fact accepted event=evt-ba377f64-426b-fe89-deec-77da26124656 source=tool:git verification=host_tool_evidence compile=compiled
+- state accepted event=evt-06299e45-5d3b-6720-5eef-072f73b579cf source=tool:git verification=host_tool_evidence compile=compiled

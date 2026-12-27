@@ -23,7 +23,7 @@
 ]
 ```
 
-[delegate_acp omp: 12512ms, stop=end_turn, verification=accepted, tokens=1291/701, cost=0.000676 USD, task=acp-task-b9bf899237a5f0d4]
+[delegate_acp omp: 21527ms, stop=end_turn, verification=accepted, tokens=1468/2348, cost=0.001690 USD, task=acp-task-8782e68430f588db]
 
 [acp writeback: mode=verified, accepted=0, rejected=2, duplicate=0]
 - proposal rejected reason=credential_content
