@@ -4,7 +4,7 @@ import type { MemoryKernel } from '../src/factory.js';
 import type { AgentRecallResult } from '../src/agent/AgentMemoryTypes.js';
 import type { MemorySourceRef } from '../src/types/index.js';
 import { lifeSensitivityMetadata } from '../src/security/LifeSensitivity.js';
-import { recognizeCommitments } from '../src/commitment/CommitmentRecognition.js';
+import { namedPeopleInText, recognizeCommitments } from '../src/commitment/CommitmentRecognition.js';
 
 const PROJECT = 'recipient-recall';
 const AGENT = 'companion';
@@ -148,6 +148,31 @@ describe('commitment recipient recall (#608)', () => {
       } finally {
         kernel.close();
       }
+    }
+  });
+
+  test('plain object queries fabricate no person names and keep their commitment sources', async () => {
+    expect(namedPeopleInText('周报交了吗？')).toEqual([]);
+    expect(namedPeopleInText('周末去哪？')).toEqual([]);
+    expect(namedPeopleInText('周边有什么交通设施？')).toEqual([]);
+    expect(namedPeopleInText('花箱搬进仓库了吗？')).toEqual([]);
+    expect(namedPeopleInText('陈思远什么时候把样书寄过去？')).toEqual(['陈思远']);
+    expect(namedPeopleInText('方老师的生日是哪天？')).toEqual(['方老师']);
+    expect(namedPeopleInText('我答应什么时候给李雷发合同？')).toEqual(['李雷']);
+    const { kernel, backend } = setup();
+    try {
+      await say(backend, '明天上午十点提醒我交周报。', T, 'weekly-open');
+      await say(backend, '周报我已经交了。', T + 1000, 'weekly-done');
+      await say(backend, '我答应方老师，下周四前把珍本清单发过去。', T + 2000, 'other-open');
+      kernel.commitments.compile({ projectId: PROJECT, now: T + 3000 });
+      const report = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '周报交了吗？', limit: 8, now: T + 4000 });
+      expect(report.items.some((item) => item.text.includes('明天上午十点提醒我交周报'))).toBe(true);
+      expect(report.items.some((item) => item.text.includes('周报我已经交了'))).toBe(true);
+      const other = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '王医生答应我什么了？', limit: 8, now: T + 4000 });
+      expect(commitmentItems(other)).toHaveLength(0);
+      expect(other.items.some((item) => item.text.includes('方老师') || item.text.includes('珍本清单'))).toBe(false);
+    } finally {
+      kernel.close();
     }
   });
 
