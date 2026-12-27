@@ -176,6 +176,32 @@ describe('commitment recipient recall (#608)', () => {
     }
   });
 
+  test('explicit person names keep recall scoped across mixed recipients', async () => {
+    expect(namedPeopleInText('李雷交周报了吗？')).toEqual(['李雷']);
+    expect(namedPeopleInText('李雷发合同了吗？')).toEqual(['李雷']);
+    expect(namedPeopleInText('陈思远交周报了吗？')).toEqual(['陈思远']);
+    expect(namedPeopleInText('今天李雷答应我什么了？')).toEqual(['李雷']);
+    expect(namedPeopleInText('小王发了吗？')).toEqual(['小王']);
+    expect(namedPeopleInText('李雷在吗？')).toEqual(['李雷']);
+    const { kernel, backend } = setup();
+    try {
+      await say(backend, '我答应李雷，明天下午三点交周报。', T, 'li-open');
+      await say(backend, '我答应陈思远，后天下午三点交周报。', T + 1000, 'chen-open');
+      kernel.commitments.compile({ projectId: PROJECT, now: T + 2000 });
+      const li = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '李雷交周报了吗？', limit: 8, now: T + 3000, candidateBudget: 512 });
+      expect(li.items.some((item) => item.text.includes('收件人：李雷') && item.text.includes('明天下午三点交周报'))).toBe(true);
+      expect(li.items.some((item) => item.text.includes('陈思远') || item.text.includes('后天下午三点交周报'))).toBe(false);
+      const chen = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '陈思远交周报了吗？', limit: 8, now: T + 3000, candidateBudget: 512 });
+      expect(chen.items.some((item) => item.text.includes('收件人：陈思远') && item.text.includes('后天下午三点交周报'))).toBe(true);
+      expect(chen.items.some((item) => item.text.includes('李雷') || item.text.includes('明天下午三点交周报'))).toBe(false);
+      const ask = backend.recall({ agentId: AGENT, projectId: PROJECT, query: '今天李雷答应我什么了？', limit: 8, now: T + 3000, candidateBudget: 512 });
+      expect(ask.items.some((item) => item.text.includes('收件人：李雷'))).toBe(true);
+      expect(ask.items.some((item) => item.text.includes('陈思远'))).toBe(false);
+    } finally {
+      kernel.close();
+    }
+  });
+
   test('follow-up state changes fail closed when any source reference is missing or unsafe', async () => {
     for (const variant of unsafeRefs) {
       const { kernel, backend } = setup();
