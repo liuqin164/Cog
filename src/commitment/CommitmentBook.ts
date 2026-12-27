@@ -195,8 +195,9 @@ function ownerMatches(owner: CommitmentOwner, event: MemoryEvent): boolean { con
 function sameCloseTask(left: BasePromise, right: BasePromise): boolean { if (samePromiseContent(left.content, right.content)) return true;
   return samePromiseContent(left.recipient ? left.content.split(left.recipient).join('') : left.content, right.recipient ? right.content.split(right.recipient).join('') : right.content);
 }
-function recipientAllowsClose(promise: BasePromise, text: string, open: BasePromise[]): boolean { const named = new Set(namedPeopleInText(text));
-  for (const other of open) if (other.recipient && text.includes(other.recipient)) named.add(other.recipient);
+function recipientAllowsClose(promise: BasePromise, text: string, open: BasePromise[]): boolean { const candidates = new Set(namedPeopleInText(text)); const named = new Set<string>(); const spans: [number, number][] = [];
+  for (const other of open) if (other.recipient && text.includes(other.recipient)) candidates.add(other.recipient);
+  for (const name of [...candidates].sort((a, b) => b.length - a.length)) for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1)) if (!spans.some(([from, to]) => i >= from && i + name.length <= to)) { spans.push([i, i + name.length]); named.add(name); }
   const competing = open.some((other) => other !== promise && sameCloseTask(other, promise));
   if (named.size > 0) {
     if (promise.recipient) return named.has(promise.recipient);

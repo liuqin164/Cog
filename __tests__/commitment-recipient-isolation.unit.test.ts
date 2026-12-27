@@ -6,6 +6,7 @@ import { makeTempDir } from './helpers/tmp.js';
 const PROJECT = 'recipient-isolation';
 const T = Date.parse('2028-06-05T02:00:00Z');
 const OPEN = ['我答应方老师，下周四前把珍本清单发过去。', '我答应唐叔，下周四前把珍本清单发过去。'];
+const PREFIX_OPEN = ['我答应陈思远，下周四前把珍本清单发过去。', '我答应陈思，下周四前把珍本清单发过去。'];
 
 function append(k: MemoryKernel, text: string, occurredAt: number) {
   return k.recordRawEvent({
@@ -125,19 +126,83 @@ describe('commitment recipient isolation (#635)', () => {
     k.close();
   });
 
+  test('prefix-similar recipient names isolate completion and cancellation', () => {
+    for (const [evidence, status] of [['珍本清单已经发给陈思远了。', 'completed'], ['陈思远的珍本清单不用做了。', 'cancelled']] as const) {
+      const { k, ids } = openBook(PREFIX_OPEN);
+      const ev = append(k, evidence, T + 60_000);
+      expect(k.commitments.compile({ projectId: PROJECT, now: T + 60_000 }).closed).toBe(1);
+      const after = snapshot(k, T + 60_000);
+      expect(after['陈思远']!.status).toBe(status);
+      expect(after['陈思远']!.refs).toContain(ids[0]!);
+      expect(after['陈思远']!.refs).toContain(ev.eventId);
+      expect(after['陈思']).toEqual({ status: 'pending', refs: [ids[1]!] });
+      expect(k.commitments.compile({ projectId: PROJECT, now: T + 61_000 }).closed).toBe(0);
+      expect(snapshot(k, T + 61_000)['陈思']).toEqual({ status: 'pending', refs: [ids[1]!] });
+      k.close();
+    }
+  });
+
+  test('prefix-similar recipient names isolate batch text close', () => {
+    const completed = openBook(PREFIX_OPEN);
+    const done = append(completed.k, '陈思远那份都做完了', T + 60_000);
+    expect(completed.k.commitments.completeBatchFromText({ projectId: PROJECT, text: '陈思远那份都做完了', evidenceEventId: done.eventId, now: T + 60_000 }).status).toBe('completed');
+    expect(snapshot(completed.k, T + 60_000)['陈思远']!.status).toBe('completed');
+    expect(snapshot(completed.k, T + 60_000)['陈思远']!.refs).toContain(done.eventId);
+    expect(snapshot(completed.k, T + 60_000)['陈思']).toEqual({ status: 'pending', refs: [completed.ids[1]!] });
+    completed.k.close();
+
+    const cancelled = openBook(PREFIX_OPEN);
+    const cancel = append(cancelled.k, '陈思远那两件都不用做了', T + 60_000);
+    expect(cancelled.k.commitments.cancelBatchFromText({ projectId: PROJECT, text: '陈思远那两件都不用做了', evidenceEventId: cancel.eventId, now: T + 60_000 }).status).toBe('cancelled');
+    expect(snapshot(cancelled.k, T + 60_000)['陈思远']!.status).toBe('cancelled');
+    expect(snapshot(cancelled.k, T + 60_000)['陈思远']!.refs).toContain(cancel.eventId);
+    expect(snapshot(cancelled.k, T + 60_000)['陈思']).toEqual({ status: 'pending', refs: [cancelled.ids[1]!] });
+    cancelled.k.close();
+  });
+
+  test('prefix-similar recipient names isolate recurring series cancellation', () => {
+    const k = createMemoryKernel({ dbPath: ':memory:', projectTimeZone: 'Asia/Shanghai' });
+    append(k, '每周一上午九点给陈思远发周报。', T);
+    append(k, '每周一上午九点给陈思发周报。', T + 1000);
+    expect(k.commitments.compile({ projectId: PROJECT, now: T + 10_000 }).opened).toBe(2);
+    const ev = append(k, '陈思远的周报以后都不交了。', T + 60_000);
+    expect(k.commitments.changeRecurrenceFromText({ projectId: PROJECT, text: '陈思远的周报以后都不交了。', evidenceEventId: ev.eventId, now: T + 60_000 }).status).toBe('cancelled');
+    const after = snapshot(k, T + 60_000);
+    expect(after['陈思远']!.status).toBe('cancelled');
+    expect(after['陈思远']!.refs).toContain(ev.eventId);
+    expect(after['陈思']!.status).not.toBe('cancelled');
+    k.close();
+  });
+
+  test('two explicitly named prefix-similar recipients both close normally', () => {
+    const { k, ids } = openBook(PREFIX_OPEN);
+    const done = append(k, '珍本清单已经发给陈思和陈思远了。', T + 60_000);
+    expect(k.commitments.compile({ projectId: PROJECT, now: T + 60_000 }).closed).toBe(2);
+    const after = snapshot(k, T + 60_000);
+    for (const [recipient, id] of [['陈思远', ids[0]!], ['陈思', ids[1]!]] as const) {
+      expect(after[recipient]!.status).toBe('completed');
+      expect(after[recipient]!.refs).toContain(id);
+      expect(after[recipient]!.refs).toContain(done.eventId);
+    }
+    k.close();
+  });
+
   test('recipient isolation persists across restart with real SQLite', () => {
-    const dbPath = join(makeTempDir('cogmem-recipient-isolation-'), 'memory.sqlite');
-    const first = createMemoryKernel({ dbPath, projectTimeZone: 'Asia/Shanghai' });
-    const ids = OPEN.map((text, index) => append(first, text, T + index * 1000).eventId);
-    expect(first.commitments.compile({ projectId: PROJECT, now: T + 10_000 }).opened).toBe(2);
-    append(first, '珍本清单已经发给方老师了。', T + 60_000);
-    expect(first.commitments.compile({ projectId: PROJECT, now: T + 60_000 }).closed).toBe(1);
-    first.close();
-    const second = createMemoryKernel({ dbPath, projectTimeZone: 'Asia/Shanghai' });
-    expect(second.commitments.compile({ projectId: PROJECT, now: T + 61_000 }).closed).toBe(0);
-    const after = snapshot(second, T + 61_000);
-    expect(after['方老师']!.status).toBe('completed');
-    expect(after['唐叔']).toEqual({ status: 'pending', refs: [ids[1]!] });
-    second.close();
+    for (const [texts, evidence] of [[OPEN, '珍本清单已经发给方老师了。'], [PREFIX_OPEN, '珍本清单已经发给陈思远了。']] as const) {
+      const dbPath = join(makeTempDir('cogmem-recipient-isolation-'), 'memory.sqlite');
+      const first = createMemoryKernel({ dbPath, projectTimeZone: 'Asia/Shanghai' });
+      const ids = texts.map((text, index) => append(first, text, T + index * 1000).eventId);
+      expect(first.commitments.compile({ projectId: PROJECT, now: T + 10_000 }).opened).toBe(2);
+      const ev = append(first, evidence, T + 60_000);
+      expect(first.commitments.compile({ projectId: PROJECT, now: T + 60_000 }).closed).toBe(1);
+      first.close();
+      const second = createMemoryKernel({ dbPath, projectTimeZone: 'Asia/Shanghai' });
+      expect(second.commitments.compile({ projectId: PROJECT, now: T + 61_000 }).closed).toBe(0);
+      const after = snapshot(second, T + 61_000);
+      expect(after[texts === OPEN ? '方老师' : '陈思远']!.status).toBe('completed');
+      expect(after[texts === OPEN ? '方老师' : '陈思远']!.refs).toContain(ev.eventId);
+      expect(after[texts === OPEN ? '唐叔' : '陈思']).toEqual({ status: 'pending', refs: [ids[1]!] });
+      second.close();
+    }
   });
 });
