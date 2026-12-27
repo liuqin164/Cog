@@ -3,7 +3,7 @@
 - 基线 `main`：`1187b533090a5fe703451ab62592d93aff858ba9`（开工时 `git ls-remote origin main` 一致）
 - 工作分支：`feat/631-memory-accuracy-baseline`（base `1187b533`，不合并 main）
 - 本轮改动：仅新增 `eval/memory-accuracy-baseline/` 评测证据与找回的历史百日语料/评分脚本；产品与测试代码 0 行改动。
-- 结论：历史百日合成长测（2000 轮 / 2675 次模型调用 / 约 6.8h）无法原样精确复跑（原始 DB/transcript/eval-results 缺失，day1–57 serving 路由已关闭且后端身份无直接证据），**历史基数与当前 head 不可直接比较，不计算提升数字**。当前 head 以隔离合成语料上的固定题集真实模型回归基线呈现；发现 1 条可复现召回层回归（`q29 周报交了吗？`）与既有更新冲突/定向沉淀探针失败，详见第 4 节。
+- 结论：历史百日合成长测（2000 轮 / 2675 次模型调用 / 总 prompt 29,760,512 tokens；`run.log` 日 wall 去重约 7.09h、累计调用延迟约 9.10h）无法原样精确复跑（原始 DB/transcript/eval-results 缺失，day1–57 serving 路由已关闭且后端身份无直接证据），**历史基数与当前 head 不可直接比较，不计算提升数字**。本轮未跑 100 天全量 live（scope gap，见第 5 节），当前 head 只提供隔离合成语料上的固定题集真实模型回归基线；发现 1 条可复现召回层回归（`q29 周报交了吗？`）与既有更新冲突/定向沉淀探针失败，详见第 4 节。
 
 ## 1. 找回的历史评测资产（只读核对，来源路径保留）
 
@@ -13,7 +13,7 @@
 | --- | --- | --- | --- |
 | persona100 百日高密度模拟/重放（2026-12-17，`e558512f` / `a2719f26`） | 100 模拟日 2027-05-01→08-08，2411 用户轮；2400 日常轮为本地确定性耳语适配器，真实 DeepSeek 仅检查点/附件/复问 | day10 13/13、day20 14/14、day30 16/16、day40 16/16、day50 16/16、day60 17/17；修后重放 day70/80/90/100 均 17/17；excluded=2 不召回；地点边仅 `凤起门店:3`；承诺 opened=6/closed=5 | 仅 `~/omp-cog/REPORT.md` 记录；原夹具/脚本/逐题分母未找到 → **不可比**，且不是百日真实模型端到端准确率 |
 | 真实 DeepSeek 3 天高密度样本（2026-12-17，`a2719f26` / `88462275`） | 莫岚（宁波「潮汐」书店），2027-09-01→03，22 轮/日，66 轮全部真实模型；修后 72 次调用、665,141ms（11.1min）、0 失败、单调用 min/avg/max 4.160/9.056/19.789s | 承诺 3 条（opened 3/closed 2）、goal 截止显示正确、地点边仅 `鄞州门店:2`、excludedCount=1 且探针不召回；其余判定见 `~/omp-cog/REPORT.md` 2026-12-17 03:14 节 | 原 `/tmp/real3day-summary.json` 与脚本已不存在；逐题分母未归档 → **真实模型样本仅作历史记录，不可比** |
-| long100 百日合成长测（2026-12-19/20，`omp/cog-loop` HEAD `b90a52a2`） | 100 天 × 20 轮 = 2000 轮；每日新进程重启；`persona-long100`；`Asia/Shanghai`；seed `mulberry32(20280601 + day*977)`；66 探针 + 300 埋点；`auto/deepseek-v4.1-flash`；day1–57 请求 `opencode-go/deepseek-v4.1-flash`（后关闭，网关称实际 `nvidia/z-ai/glm-5.3-flash`，无直接证据），day58–100 serving `group/auto-deepseek-v4-1-flash`；embedding `Xenova/bge-base-zh-v1.5` | live 2000/0 错误；2675 调用；均延迟 12244.1ms（p50 11028/p95 25399）；token/轮 15384.2（prompt 14880.3/completion 503.9），总 29,760,512/1,007,874；live 探针 61/66=92.4%（P58 真未命中；P13/P16/P24 修复前历史已定向复测 HIT；P65 stale 误报）；离线 66 探针 off 召回 58/66 答对 56/66，on 60/66/58/66，md 64/66/61/66，拒答 8/8；300 埋点 raw 精确 263/300、raw 文本 299/300、上下文 299/300、sediment 15/300、md 300/300；沉淀准确率 5/6，锚点 10978/10978（全部 340653/340653）；md 18292 字符/~8759 tokens | 脚本/日志/报告在 `~/omp-cog/long100-20261219/`，已按原样收入本分支 `eval/memory-accuracy-baseline/long100/`（仅改相对 import）；`/tmp/cog-long100-20261219` 的 transcript/probes/DB/eval-results/md 已缺失，无 DB 快照可离线重评；完整重跑约 6.8h/2675 调用/29.8M prompt tokens（按当前网关价约 $5 量级），本轮不运行 → **不可与当前 head 比较** |
+| long100 百日合成长测（2026-12-19/20，`omp/cog-loop` HEAD `b90a52a2`） | 100 天 × 20 轮 = 2000 轮；每日新进程重启；`persona-long100`；`Asia/Shanghai`；seed `mulberry32(20280601 + day*977)`；66 探针 + 300 埋点；`auto/deepseek-v4.1-flash`；day1–57 请求 `opencode-go/deepseek-v4.1-flash`（后关闭，网关称实际 `nvidia/z-ai/glm-5.3-flash`，无直接证据），day58–100 serving `group/auto-deepseek-v4-1-flash`；embedding `Xenova/bge-base-zh-v1.5` | live 2000/0 错误；2675 调用；均延迟 12244.1ms（p50 11028/p95 25399）；token/轮 15384.2（prompt 14880.3/completion 503.9），总 29,760,512/1,007,874；live 探针 61/66=92.4%（P58 真未命中；P13/P16/P24 修复前历史已定向复测 HIT；P65 stale 误报）；离线 66 探针 off 召回 58/66 答对 56/66，on 60/66/58/66，md 64/66/61/66，拒答 8/8；300 埋点 raw 精确 263/300、raw 文本 299/300、上下文 299/300、sediment 15/300、md 300/300；沉淀准确率 5/6，锚点 10978/10978（全部 340653/340653）；md 18292 字符/~8759 tokens；`run.log` 日 wall 去重 25,535s≈7.09h（105 行简单求和 27,914s≈7.75h），累计调用延迟约 9.10h | 脚本/日志/报告在 `~/omp-cog/long100-20261219/`，已按原样收入本分支 `eval/memory-accuracy-baseline/long100/`（仅改相对 import）；`/tmp/cog-long100-20261219` 的 transcript/probes/DB/eval-results/md 已缺失，无 DB 快照可离线重评；完整重跑需 2675 调用/29,760,512 prompt tokens（FINAL-REPORT；当前网关价约 $5 量级）且票面禁新增费用，本轮不运行 → **不可与当前 head 比较** |
 
 历史脚本 sha256（`~/omp-cog/long100-20261219/` 原件）：
 `corpus.ts da206ac8…662c527`、`common.ts 1de934ac…5ce81e`、`harness.ts 790c6895…cdfc4e0`、`evaluate.ts 1811aa4e…8a6d9`、`md-baseline.ts 1a0a9e5c…500fc8`、`FINAL-REPORT.md 3621cb02…6be35`。
@@ -34,7 +34,7 @@
 
 ## 3. 三层分项表（当前 head，固定分母）
 
-### 3.1 写入层（抽取/落账/来源/时间锚点）—— extraction-recall，90 天，278 轮，真实模型
+### 3.1 写入层（抽取/落账/来源/时间锚点）—— extraction-recall，90 天，278 轮，真实模型混合管线（规则快路径 + 6/14 成功模型批次）
 
 | 项目 | 固定分母 | 命中 | 漏/错/污染 | 延迟 | 输入/输出 token | 条件/证据 |
 | --- | ---: | ---: | --- | --- | --- | --- |
@@ -52,31 +52,32 @@
 
 ### 3.2 召回层（正确事实、旧事实/跨人误召回、top-k/缺失）—— extraction-recall + sediment-ab，真实模型
 
-| 评测/臂 | 固定分母 | 候选池命中 | 最终上下文命中 | 旧值/禁用值进入上下文 | top-k/缺失 | 延迟 | 输入/输出 token | 证据 |
-| --- | ---: | ---: | ---: | ---: | --- | --- | --- | --- |
-| extraction-recall（非排除题） | 45 题 | 44/45 (97.8%) | 44/45 (97.8%) | 0 题 | top-64 池 / top-8 上下文；缺 `q29 周报交了吗？` | 48×2 次 recall 合计 30,393ms，均 633.2ms | 无模型（检索）；回答 token 见 3.3 | `extraction-recall.json` `.recall.summary` |
-| 其中 correction | 8 题 | 8/8 | 8/8 | 0 题 | 0 | — | — | 按类别 |
-| 其中 same-name（相似干扰） | 2 题 | 2/2 | 2/2 | 0 题 | 0 | — | — | 按类别 |
-| 其中 third-party（承诺归属） | 3 题 | 3/3 | 3/3 | 0 题 | 0 | — | — | 按类别 |
-| 其中 schedule（相对/提醒时间） | 6 题 | 5/6 | 5/6 | 0 题 | 缺 q29 | — | — | 按类别 |
-| sediment-ab off（raw recall） | 48 题 | 45/48 (93.8%) | 48/48 (100%) | 4 题（q03/q09/q10/q47，`lin_old`/`周予安`） | rawRecallHit 45/48 | 查询合计 46,589ms（两臂共享检索） | 模型 off：48 调用 / 7,743 prompt / 3,303 completion；on：51 / 42,080 / 4,251 | `sediment-ab-rules.json` `.ab.off/.ab.on` |
-| sediment-ab on（rules 沉淀） | 48 题 | 45/48 (93.8%) | 48/48 (100%) | 2 题（q09/q10 `周予安`） | 同上 | 同上 | 同上 | 同上 |
-| scorecard Family A（无模型 rule_only） | 24 场景 | 24/24 | — | 0 | 0 | p95 173.2ms | 无模型；context 139.2 tokens/turn | `scorecard.json` |
-| scorecard Family B 旧新矛盾（无模型） | 24 场景 | 当前真值 24/24 | — | stale 泄漏 0/24 | 0 | p95 196.1ms | context 124.7 tokens/turn | `scorecard.json` `.currentTruth` |
-| scorecard Family C host path（无模型） | 24 场景 | items 24/24 / plan 24/24 | — | stale 0/24（items 与 plan 同） | 0 | p95 54.0ms | context 124.7 tokens/turn | `.hostPath/.hostPathMarked` |
-| scorecard 跨 host 作用域（无模型） | 24 场景 | 24/24 | — | stale 0/24 | 0 | p95 101.8ms | context 36.0 tokens/turn | `.crossHost` |
-| 历史 long100 离线 66 探针（不可比） | 66 题/臂 | off 58/66、on 60/66、md 64/66 | — | 见历史报告 | — | recall 均 757.4ms（300 埋点） | off 581.7/—、on 2484.6/—、md 12040.6/— prompt 均值 | `~/omp-cog/long100-20261219/eval-rerun.log` |
+| 评测/臂 | 固定分母 | 候选池命中 | 最终上下文命中 | 旧值/禁用值进入上下文（forbiddenContext） | 回答含禁用值（forbiddenAnswer） | top-k/缺失 | 延迟 | 输入/输出 token | 证据 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | --- |
+| extraction-recall（非排除题） | 45 题 | 44/45 (97.8%) | 44/45 (97.8%) | 0/48 题 | 0/48 题 | top-64 池 / top-8 上下文；缺 `q29 周报交了吗？` | 48 题 × 2 次 recall 合计 30,393ms；每题目均 633.2ms（单次调用约 316.6ms） | 无模型（检索）；回答 token 见 3.3 | `extraction-recall.json` `.recall.summary` |
+| 其中 correction | 8 题 | 8/8 | 8/8 | 0 | 0 | 0 | — | — | 按类别 |
+| 其中 same-name（相似干扰） | 2 题 | 2/2 | 2/2 | 0 | 0 | 0 | — | — | 按类别 |
+| 其中 third-party（承诺归属） | 3 题 | 3/3 | 3/3 | 0 | 0 | 0 | — | — | 按类别 |
+| 其中 schedule（相对/提醒时间） | 6 题 | 5/6 | 5/6 | 0 | 0 | 缺 q29 | — | — | 按类别 |
+| sediment-ab off（raw recall） | 48 题 | 45/48 (93.8%) | 48/48 (100%) | 11/48（q03,q04,q05,q06,q09,q10,q28,q40,q41,q44,q47） | 4/48（q03,q09,q10,q47） | rawRecallHit 45/48 | 查询合计 46,589ms（两臂共享检索） | 主 48 题：48 调用 / 7,743 prompt / 3,303 completion（均 161.3 / 68.8） | `sediment-ab-rules.json` `.ab.off.results` / `.model.off` |
+| sediment-ab on（rules 沉淀） | 48 题 | 45/48 (93.8%) | 48/48 (100%) | 11/48（同左，q03,q04,q05,q06,q09,q10,q28,q40,q41,q44,q47） | 2/48（q09,q10） | 同上 | 同上 | 主 48 题：39,269 / 3,993（均 818.1 / 83.2）；另 3 定向 probe 2,811 / 258；合计 51 调用 42,080 / 4,251（均 825.1 / 83.4） | `.ab.on.results` / `.model.on` / `.targetedProbes` |
+| scorecard Family A（无模型 rule_only） | 24 场景 | 24/24 | — | 0/24（stale 泄漏） | —（未分列） | 0 | p95 173.2ms | 无模型；context 139.2 tokens/turn | `scorecard.json` `.recall[agent_backend]` |
+| scorecard Family B 旧新矛盾（无模型） | 24 场景 | 当前真值 24/24 | — | 0/24（stale 泄漏） | —（未分列） | 0 | p95 196.1ms | context 124.7 tokens/turn | `scorecard.json` `.currentTruth[agent_backend]` |
+| scorecard Family C host path（无模型） | 24 场景 | items 24/24 / plan 24/24 | — | 0/24（stale 泄漏，items 与 plan 同） | —（未分列） | 0 | p95 54.0ms | context 124.7 tokens/turn | `.hostPath/.hostPathMarked` |
+| scorecard 跨 host 作用域（无模型） | 24 场景 | 24/24 | — | 0/24（stale 泄漏） | —（未分列） | 0 | p95 101.8ms | context 36.0 tokens/turn | `.crossHost` |
+| 历史 long100 离线 66 探针（不可比） | 66 题/臂 | off 58/66、on 60/66、md 64/66 | — | 见历史报告 | 见历史报告 | — | recall 均 757.4ms（300 埋点） | off 581.7/—、on 2484.6/—、md 12040.6/— prompt 均值 | `~/omp-cog/long100-20261219/eval-rerun.log` |
 
-- 跨项目/跨人隔离：extraction-recall 的 same-name 2/2 通过；scorecard crossHost 24/24 且 stale 0；608 负例 3/3（不同收件人/同名非承诺/生日同名）均不注入无关承诺上下文。没有独立的“跨项目固定题”真实模型题集，历史 long100 也未给该项独立分母 → 标注缺项；本轮不把同义代理当该分母。
+- sediment-ab 口径：`forbiddenContext` 按 `.ab.*.results[*].forbiddenContext` 统计，两臂均 11/48（q03,q04,q05,q06,q09,q10,q28,q40,q41,q44,q47）；`forbiddenAnswer` off 4/48（q03,q09,q10,q47）、on 2/48（q09,q10）。rules 臂未减少 raw 上下文中的旧值/禁用值，只把回答正确率从 44/48 提到 46/48。
+- 跨项目/跨人隔离：extraction-recall 的 same-name 2/2 通过；scorecard crossHost 24/24 且 stale 0；608 负例 3/3 检查通过（context 为空；`neg_other_recipient` 的回答仍复述了无关方老师承诺，当前断言只禁止误归王医生，见第 5 节）。没有独立的“跨项目固定题”真实模型题集，历史 long100 也未给该项独立分母 → 标注缺项；本轮不把同义代理当该分母。
 
 ### 3.3 回答/使用层（事实使用、更新纠正、承诺≠完成、未知拒猜）—— 真实模型 + 确定性行为探针
 
 | 评测/臂 | 固定分母 | 答对/通过 | 更新纠正 | 承诺≠完成 | 未知/排除拒猜 | 延迟 | 输入/输出 token | 证据 |
 | --- | ---: | ---: | --- | --- | --- | --- | --- | --- |
-| extraction-recall | 48 题（含 3 排除） | 47/48 (97.9%)；非排除 44/45 (97.8%) | correction 8/8 | third-party 3/3 | 排除 3/3；回答含禁用值 0 题 | 48 回答调用合计 110,994ms，均 2,312ms；q29 失败 | 7,970 / 3,005（均 166.0 / 62.6） | `extraction-recall.json` |
-| sediment-ab off | 48 题 | 44/48 (91.7%) | 失败 q03（lin_old）、q09/q10（周予安）、q47（lin_old） | 3/3 排除 | 排除 3/3 | 48 调用合计 100,028ms，均 2,084ms | 7,743 / 3,303（均 161.3 / 68.8） | `sediment-ab-rules.json` |
-| sediment-ab on (rules) | 48 题 | 46/48 (95.8%) | 失败 q09/q10（周予安旧值仍在上下文） | 过期专项 `oldSuperseded/activeHasNew/no-old-current` 断言通过；负例探针通过 | 排除 3/3 | 51 调用合计 87,034ms，均 1,707ms；总 66.8s | 42,080 / 4,251（均 825.1 / 83.4） | 同上 |
-| 608-recipient 真模型探针 | 8 场景（正 5/负 3） | 8/8；正例 5/5（内容+期限+收件人+出处），负例 3/3（无无关承诺注入/无错配/拒答） | 完成/开放承诺与三字姓名/亲属称谓 | `fang_completed` 完成 vs `fang_open` 开放均过 | 负例拒答 3/3 | 8 场景合计 104,188ms（qMs 43,345 + turnMs 60,843）；单场景 9.2–21.2s | 28 调用 / 184,704 入 / 7,830 出 | `608-probe.json` |
+| extraction-recall | 48 题（含 3 排除） | 47/48 (97.9%)；非排除 44/45 (97.8%) | correction 8/8 | third-party 3/3 | 排除 3/3；回答含禁用值 0/48 | 48 回答调用合计 110,994ms，均 2,312ms；q29 失败 | 7,970 / 3,005（均 166.0 / 62.6） | `extraction-recall.json` |
+| sediment-ab off | 48 题 | 44/48 (91.7%) | 失败 q03（lin_old）、q09/q10（周予安）、q47（lin_old） | 3/3 排除 | 排除 3/3；回答含禁用值 4/48（见 3.2） | 48 调用合计 100,028ms，均 2,084ms | 7,743 / 3,303（均 161.3 / 68.8） | `sediment-ab-rules.json` |
+| sediment-ab on (rules) | 48 题 | 46/48 (95.8%) | 失败 q09/q10（周予安旧值仍在上下文与回答） | 过期专项 `oldSuperseded/activeHasNew/no-old-current` 断言通过；负例探针通过 | 排除 3/3；回答含禁用值 2/48（见 3.2） | 主 48 题合计 81,847ms（均 1,705ms）；另 3 定向 probe 2,043ms；总 51 调用 87,034ms（均 1,707ms），总 66.8s | 主 48 题 39,269 / 3,993（均 818.1 / 83.2）；另 3 定向 probe 2,811 / 258；51 总 42,080 / 4,251（均 825.1 / 83.4） | 同上（`.model.on` 含 3 定向 probe） |
+| 608-recipient 真模型探针 | 8 场景（正 5/负 3） | 8/8；正例 5/5（内容+期限+收件人+出处），负例 3/3（context 为空/无错配/拒答） | 完成/开放承诺与三字姓名/亲属称谓 | `fang_completed` 完成 vs `fang_open` 开放均过 | 负例拒答 3/3 | 8 场景合计 104,188ms（qMs 43,345 + turnMs 60,843）；单场景 9.2–21.2s | 28 调用 / 184,704 入 / 7,830 出 | `608-probe.json` |
 | behavior 确定性行为（无模型） | 17 场景 | 17/17（record 4/surface 5/withhold 4/correct 4） | `correct-*` 4/4 | `surface-commitment-*` / once / snooze 通过 | withhold 4/4 | 4.28s 总计（无 LLM 延迟） | 无模型 | `behavior.json` |
 | continuity 确定性（无模型） | 6 场景 | 5/6；30 天长会话通过（recall_lane 593/600=98.8%，max_request_tokens 1382/1411，min_budget 96.0%）；forget 0 磁盘命中；night catch-up 1 Dream/1 trace/2 snapshots；budget pause 与 SIGKILL 通过；emergence feedback FAIL（见 P1） | — | emergence 失败 | — | wall 341.7s（30 天 338.5s） | 无模型；ScriptedProvider | `results/continuity/{results.md,results.json}` |
 | 历史 long100 live 探针（不可比） | 66 题 | 61/66=92.4%；拒答 8/8；P58 缺方老师 | 含 P13/P14/P22/P34/P64/P65 | 含 P06/P07/P12/P18/P19/P28/P36/P58/P62 | 含 P10/P11/P16/P24/P53/P59/P60/P61 | 均 12,244ms/轮 | 15,384 token/轮 | `~/omp-cog/long100-20261219/FINAL-REPORT.md` |
@@ -99,8 +100,8 @@
    - 定位（单一不变量）：`kernel.commitments.compile` 把“交周报”落为承诺后，`AgentRecallEngine.withoutUnrelatedCommitmentSources` 调用 `namedPeopleInText("周报交了吗？")` 得到假人名 `周报交`，随后把作为承诺开/关来源的 raw 条目全部过滤。实测 `namedPeopleInText` 还有同型假阳性：`周末去哪？→周末去`、`周边有什么交通设施？→周边有`、`花箱搬进仓库了吗？→花箱`。`src/commitment/CommitmentRecognition.ts` 的 `PERSON_NAME` 对“姓+1–2 汉字+宽泛动词/助词前瞻”过宽。
    - 可复现反例：直接对同一 90 天合成库 `backend.recall({query:'周报交了吗？', limit:8, now:finalTime, candidateBudget:512})`，在 `commitments.compile` 前返回 3 条 `raw_ledger_text_fallback`（含两条金标）；调用 `commitments.compile` 后只剩 1 条 Pulse2 邻近填充句。`eval/extraction-recall/run.ts --extraction off --no-answers` 同样复现（排除抽取噪声）。
    - 最小修法（单一不变量）：收窄查询侧人名识别——`namedPeopleInText`/`withoutUnrelatedCommitmentSources` 的候选必须落在真实人名边界（如 `的/是/在/负责/答应/…` 或已存在于承诺收件人/content 的姓名），不接受“姓+普通词+动词/助词”的伪姓名；保留 608 的 `方老师/王医生/陈思远/林晓梅/外婆` 与 `李雷` 通过。回归测试需同时覆盖 q29 与上述 3 个假阳性串及 608 负例，修后复测 extraction-recall + 608 probe。
-2. **P2 回答/召回层：旧事实 `周予安` 仍进入上下文/答案（main 既有，`sediment-ab` rules 2/48）**
-   - 证据：off 与 on 均 `q09 云栖计划现在谁负责？`/`q10 云计划谁在负责？` 答错，`forbiddenContext`/`forbiddenAnswer` 都含 `周予安`；期望 `苏晚晴`（`d40-owner-fix` 已更正）。历史代码与 #627 记录同口径；不是本轮引入。
+2. **P2 回答/召回层：旧值仍进入上下文（两臂 11/48）与答案（off 4/48、on 2/48）（main 既有）**
+   - 证据：`sediment-ab-rules.json` 原始字段 `.ab.off.results[*].forbiddenContext` 与 `.ab.on.results[*].forbiddenContext` 两臂均 11/48（q03,q04,q05,q06,q09,q10,q28,q40,q41,q44,q47；如 q04 仍含旧地址“新港区/创意园B栋”、q28 仍含旧“周二”提醒，但回答未使用旧值）；`forbiddenAnswer` off 4/48（q03,q09,q10,q47，`lin_old`/`周予安`）、on 2/48（q09,q10，`周予安`）。q09/q10 期望 `苏晚晴`（`d40-owner-fix` 已更正）。历史代码与 #627 记录同口径；不是本轮引入。
    - 最小修法：沿用单一不变量“同一 scope 的更正值在其生效时间后压过旧值”，在 recall/answer 上下文组装前后统一过滤旧值（不是改测试真值，也不新增机制）；补 q09/q10 定向回归。
 3. **P2 定向沉淀探针：rules 臂 `probe-entity` / `probe-recipient` 0/2（`probe-timeline` 1/1；main 既有）**
    - 证据：`sediment-ab-rules.json` `.targetedProbes`：entity 期望“视觉规范”答无记录；recipient 期望“周四/设计稿”答无记录；timeline 通过。`608-recipient` 真 shell 8/8 表明承诺收件人链路在 shell 路径正常，缺口在 rules 沉淀 lane 的实体/收件人句沉淀；作为后续单点修，不与 #631 基线混改。
@@ -114,17 +115,18 @@
 
 ## 5. 不可比声明、未运行项与边界
 
-- **未运行**：long100 2000 轮实时复跑（约 2675 调用 / 6.8h / 29.8M prompt tokens；原 DB/transcript 不在，且 day1–57 路由已关闭、serving 无直接证据）；#602 真实 OMP 发布门本轮不做；90 天 `extraction-recall` 的 model 抽取臂有 8/14 调用错误但已跑完。
-- **不可比**：历史 long100 61/66 与当前 head 90 天/8 场景/行为/scorecard 数字分属不同语料、天数、模型 serving 与 harness；不得相减、不得写提升百分比。历史 persona100 重放与真实 3 天样本也必须分列。
-- **模型/数据边界**：当前真实模型表只使用隔离合成 90 天语料（278 轮）与 8 场景定向；不冒充百日全量真实模型评测。extraction 的 q29 反例独立于抽取失败（`--extraction off` 也复现）。模型本身非确定（temperature 0.1 仍可能波动）；608 的 `neg_same_name_nonpromise` 回复夹带一个“compatibility”词噪声但检查项全过（拒答/无无关承诺）。
+- **范围缺口（scope gap）**：本轮未跑 100 天全量 live：原始 `/tmp/cog-long100-20261219`（DB/transcript/eval-results/探针快照）缺失，day1–57 路由已关闭且 serving 无直接证据，且成本为 2675 次调用 / 29,760,512 prompt tokens（FINAL-REPORT；`run.log` 日 wall 去重约 7.09h、累计调用延迟约 9.10h），票面禁新增费用。本轮只提供当前 head 可用固定题集基线（90 天 extraction-recall 278 轮/48 问、48 问 sediment-ab、608 8 场景等），明确为 scope gap，不能替代 100 天/2000 轮/66 探针百日真实模型评测；不把 90 天结果当作百日结果或计算提升数字。
+- **未运行/不可比**：long100 2000 轮实时复跑未执行；#602 真实 OMP 发布门本轮不做；90 天 `extraction-recall` 的 model 抽取臂有 8/14 调用错误但已跑完。历史 long100 61/66 与当前 head 90 天/8 场景/行为/scorecard 数字分属不同语料、天数、模型 serving 与 harness；不得相减、不得写提升百分比。历史 persona100 重放与真实 3 天样本也必须分列。
+- **模型/数据边界**：当前真实模型表只使用隔离合成 90 天语料（278 轮）与 8 场景定向；不冒充百日全量真实模型评测。extraction-recall 写层是规则快路径 + 6/14 成功模型批次的混合管线，不是干净全模型抽取；q29 反例独立于抽取失败（`--extraction off` 也复现）。模型本身非确定（temperature 0.1 仍可能波动）；608 的 `neg_same_name_nonpromise` 回复夹带一个“compatibility”词噪声但检查项全过（拒答/无无关承诺）。
+- **元数据/探针边界**：`608-probe.json`、`behavior.json`、`scorecard.json` 缺 head/时间/模型元数据；608 的“真实模型”由命令默认配置与 28 调用/184,704 入/7,830 出统计支撑，JSON 无 serving model/head/time；behavior/scorecard 为无模型确定性。608 负例 `neg_other_recipient` context 为空且检查通过，但最终回答主动复述无关的方老师承诺（当前断言只禁止误归王医生）；若验收标准把回答中出现无关承诺也算跨人泄露，应加强探针断言。
 - **未改测试真值/未泄露答案**：未改 `corpus.ts`/query 金标/评分阈值；未把答案写入产品代码；未新增产品机制。
 
 ## 6. 全套测试与 CI
 
 - 根全套：`TMPDIR="$PWD/.cogmem/tmp" env -u MG_MODEL ~/bin/bot-test-run bun test __tests__` → **1951 pass / 0 fail / 277 files / 11129 expect**（419.90s）。
 - Shell 全套：`cd shell && TMPDIR="$PWD/../.cogmem/tmp" env -u MG_MODEL ~/bin/bot-test-run bun test test` → **1114 pass / 2 skip / 1 fail / 30717 expect / 1117 tests / 155 files**（384.53s）；唯一失败为 `telegram-channel.test.ts:844`（错误通知文案与当前 `mg_gateway_error: 503 provider down` 文案不符），同文件定向重跑 `23 pass / 0 fail`（27.96s）；既有 4 条 bwrap 本轮未复现。本轮未改产品/测试代码，该失败与本轮改动无关。
-- 静态：根 typecheck 0、shell typecheck 0、build 0、`leak:check` OK、`git diff --check` 0；测试/评测后无 observatory/bwrap/测试 bun 残留进程。
-- 净行数：+14141 / -0（净 +14141；产品/测试 0；long100 找回脚本+说明 2073、本轮结果 11926、本报告 142）。
+- 静态：根 typecheck 0、shell typecheck 0、build 0、`leak:check` OK、修复两处结果 md 的 EOF 空行后 `git diff --check` exit 0（含 1187b533..HEAD）；测试/评测后无 observatory/bwrap/测试 bun 残留进程。
+- 净行数：+14148 / -0（净 +14148；产品/测试 0；long100 找回脚本 2014 + 说明 61、本轮结果 11929、本报告 144）。
 - CI：推送后核验（最终 HEAD 精确结论见 worker_done/issue）。
 
 ## 7. 证据路径

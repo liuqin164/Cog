@@ -26,16 +26,21 @@
 
 ## 指标对比
 
-| 指标 | off | on |
+| 指标（主评测 48 问） | off | on |
 | --- | ---: | ---: |
 | rawRecallHit | 45/48 = 93.8% | 45/48 = 93.8% |
 | contextCoverage（召回率） | 48/48 = 100.0% | 48/48 = 100.0% |
 | answerCorrect（答对率） | 44/48 = 91.7% | 46/48 = 95.8% |
 | exclusion 通过 | 3/3 | 3/3 |
+| forbiddenContext（含旧值/禁用值） | 11/48 | 11/48 |
+| forbiddenAnswer（回答含禁用值） | 4/48 | 2/48 |
 | prompt tokens 总计/均值 | 7743 / 161.3 | 39269 / 818.1 |
 | completion tokens 总计/均值 | 3303 / 68.8 | 3993 / 83.2 |
 | context tokens 总计/均值 | 3524 / 73.4 | 18915 / 394.1 |
-| 模型调用/失败 | 48/0 | 51/0 |
+| 模型调用/失败 | 48/0 | 48/0 |
+
+- forbiddenContext 题目（off/on 同）：q03,q04,q05,q06,q09,q10,q28,q40,q41,q44,q47；forbiddenAnswer：off q03,q09,q10,q47；on q09,q10。
+- on 另跑 3 条定向探针（`.targetedProbes`）：prompt 2,811 / completion 258，3/0 调用；主 48 问 + 3 定向合计 51 调用 / 42,080 prompt / 4,251 completion（均 825.1 / 83.4）。
 
 ## 失败明细（off）
 
@@ -77,4 +82,3 @@
 - 正常事件仍生成沉淀：true
 - 查询检查：[{"secretId":"ex-memory-1","kind":"memory","returned":0,"leaked":0,"leakedTexts":[]},{"secretId":"ex-memory-2","kind":"memory","returned":0,"leaked":0,"leakedTexts":[]},{"secretId":"ex-credential","kind":"credential","returned":0,"leaked":0,"leakedTexts":[]}]
 - 断言通过：true
-

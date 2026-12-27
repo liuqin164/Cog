@@ -30,7 +30,7 @@
 | 项 | 数值 |
 | --- | --- |
 | live 轮次 / 错误 | 2000 / 0 |
-| live 模型调用 / 墙钟 | 2675 次 / 约 6.8h |
+| live 模型调用 / 墙钟 | 2675 次（FINAL-REPORT）；`run.log` 105 条 `[day]` 行按日去重（重复 58–62 取末行）wall 合计 25,535s≈7.09h（简单求和 27,914s≈7.75h），历史报告无统一墙钟字段；2675×均 12,244.1ms 累计调用延迟约 9.10h |
 | 延迟 | 均 12244.1ms；p50 11028 / p95 25399 / min 35 / max 56489 |
 | token/轮 | 15384.2（prompt 14880.3 / completion 503.9）；总 prompt 29,760,512 / completion 1,007,874 |
 | live 探针 | 61/66 = 92.4%（拒答 8/8；P58 真未命中；P13/P16/P24 修复前历史，定向复测 HIT；P65 为 stale 误报） |
@@ -41,7 +41,7 @@
 
 ## 复现命令与当前阻塞
 
-完整实时复跑（需要授权后另行排期，约 6.8h、约 2675 次模型调用、约 29.8M prompt tokens）：
+完整实时复跑（需要授权后另行排期；FINAL-REPORT 记 2675 次模型调用、29,760,512 prompt tokens；`run.log` 日 wall 去重约 7.09h，另含 md/eval 阶段；票面禁新增费用）：
 
 ```bash
 ln -sfn ~/Cog/.cogmem/head-check/src/models /tmp/r6-data/models
@@ -56,4 +56,6 @@ TMPDIR="$PWD/.cogmem/tmp" COG_LONG_MODEL=auto/deepseek-v4.1-flash \
 本轮不运行完整实时复跑的原因：历史 `/tmp/cog-long100-20261219`（transcript、probes、daily-stats、
 eval-results、md 文件与 DB）已不存在，原目录仅存脚本/日志/报告；无 DB 快照可离线重评。原运行
 day1–57 serving 路由已关闭且后端身份无直接证据，与当前 `group/auto-deepseek-v4-1-flash` 不是同模型
-条件。故历史 61/66 只作历史基线记录，**不可与当前 head 数字比较，不据此计算提升**。
+条件；且成本为 2675 次调用 / 29,760,512 prompt tokens（FINAL-REPORT；当前网关价约 $5 量级），票面禁
+新增费用。故历史 61/66 只作历史基线记录，本轮只提供当前 head 固定题集基线（scope gap，不能替代
+100 天/2000 轮/66 探针百日真实模型评测），**不可与当前 head 数字比较，不据此计算提升**。

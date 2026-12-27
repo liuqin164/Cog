@@ -50,4 +50,3 @@
 ### 逐条失败样例
 
 - `q29` [schedule] 周报交了吗？ → pool=false ctx=false correct=false forbiddenCtx= forbiddenAns= missing=已经交|已交|交了|完成了；reply=记忆片段里没有关于周报是否提交的记录，我不记得。
-
