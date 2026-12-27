@@ -173,7 +173,7 @@ export class ResidentTick {
       const decision = allowed ? this.shell.emergence!.decide(at) : undefined;
       if (due) this.runKernelWakeTick(at);
       if (decision) {
-        if (decision.candidates.every((item) => item.source !== undefined)) { const gated = await this.shell.proactivity.admit(decision.candidates.map((item) => ({ id: item.id, text: item.text, reason: item.reason, source: item.source, urgent: item.source === 'commitment' || item.source === 'wake-intention' || item.source === 'prospective-memory', observedAt: item.observedAt })), at); decision.candidates.splice(0, decision.candidates.length, ...(gated.admitted as typeof decision.candidates)); if (decision.candidates.length === 0) return; }
+        if (decision.candidates.every((item) => item.source !== undefined)) { const gated = await this.shell.proactivity.admit(decision.candidates.map((item) => ({ id: item.id, text: item.text, reason: item.reason, source: item.source, urgent: item.source === 'commitment' || item.source === 'wake-intention' || item.source === 'prospective-memory', observedAt: item.observedAt })), at); decision.candidates.splice(0, decision.candidates.length, ...(gated.admitted.map((item) => item.source === 'proactivity-summary' ? { ...item, id: `surfacing:ledger:${item.id}`, source: 'ledger' as const } : item) as typeof decision.candidates)); if (decision.candidates.length === 0) return; }
         const absent = this.shell.statusFace.shouldHoldForAbsence();
         const urgent = decision.candidates.every((item) => item.source === 'wake-intention' || item.source === 'prospective-memory');
         const userState = quiet ? (urgent ? 'in-conversation' : 'night-dnd') : absent ? 'idle' : 'in-conversation';
