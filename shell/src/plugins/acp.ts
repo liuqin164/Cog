@@ -388,7 +388,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
             hiddenFields: [...hiddenFields],
           });
           const requestedActions = executionRequest.actions;
-          const memoryEnabled = config.memoryInjection === 'readonly' && requestedActions.length === 0;
+          const memoryEnabled = config.memoryInjection === 'readonly' && requestedActions.every((action) => action === 'writeback');
           const requestHash = acpExecutionFingerprint(executionRequest);
           const keyHash = keyRaw ? acpIdempotencyHash(keyRaw) : null;
           const keyLabel = keyRaw ? cleanDelegateText(keyRaw, options).slice(0, 200) : null;

@@ -20,6 +20,8 @@ const DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u;
 const AMOUNT_RE = /(?:[¥￥$]\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:万|千|百)?\s*(?:美元|美金|元|块|欧元|日元|RMB|CNY|USD)|[零一二三四五六七八九十百千万亿两]+\s*(?:万|千|百)?\s*(?:美元|美金|元|块))/giu;
 const AMOUNT_CUE_RE = /(?:房贷|房租|月供|工资|收入|存款|欠款|借款|付款|金额|报价|总价|费用|价格|预算|成本|还款|余额)[^0-9]{0,6}(\d+(?:\.\d+)?)\s*(万|千|百)?\s*(元|块)?/gu;
 const AMBIGUOUS_AMOUNT_RE = /(?:大约|大概|左右|可能|也许|似乎|估计|不确定|若干|超过|不到|至少|约(?=\s*[¥￥$0-9零一二三四五六七八九十百千万亿两]))/u;
+const AMOUNT_CAP_RE = /(?:上限|最高|最多|封顶|不超过)/u;
+const AMOUNT_FLOOR_RE = /(?:下限|最低|最少|不少于|不低于)/u;
 const NEGATION_RE = /(?:不是|并非|不在|不会|不能|不要|不可|不存在|不包含|不通过|未通过|不同意|不答应|没有|没能|未被|未能|未完成|未收到|未付款|未回复|未确认|未发生|尚未|从未|无法|无效|无变化|无改动|取消|失败|拒绝|否认|禁止|\bfailed\b|\bfailure\b|\bnot\b|\bnever\b|\brejected\b|\bdenied\b|\bcancell?ed\b)/iu;
 const NEGATION_AMBIGUOUS_RE = /(?:可能不|可能没|可能未|也许不|也许没|也许未|大概不|大概没|大概未|不确定|不清楚|是否|有没有|[?？])/u;
 const NON_ASSERTIVE_RE = /(?:如果|假如|假设|假使|倘若|要是|若是|只要|只有|除非|一旦|万一|即使|哪怕|无论|不管|不论|的话)|(?:例如|比如|譬如|举例|示例|例子|诸如)|[?？]|(?:说|称|表示|声称|转述|写道)(?:[：:，,\s]|我|他|她|他们|她们)|据.{1,8}(?:说|称|报道)|(?:听说|据说|据称|据报道)|(?:可能|也许|或许|大概|似乎|大约|估计|疑似)|(?:^|[^A-Za-z])(?:if|unless|maybe|perhaps|allegedly|reportedly|according to|for example|such as|e\.g\.)(?![A-Za-z])|(?:said|says|claimed)\s/iu;
@@ -221,7 +223,17 @@ function canonicalizeAmount(raw: string): string {
   return `${Number(value.toFixed(6))}:${unit}`;
 }
 
-function amountMatches(text: string): Array<{ value: string; start: number; end: number }> {
+function amountBound(text: string, match: { start: number; end: number }): 'cap' | 'floor' | 'none' | 'both' {
+  const window = text.slice(Math.max(0, match.start - 12), Math.min(text.length, match.end + 12));
+  const cap = AMOUNT_CAP_RE.test(window);
+  const floor = AMOUNT_FLOOR_RE.test(window);
+  if (cap && floor) return 'both';
+  if (cap) return 'cap';
+  if (floor) return 'floor';
+  return 'none';
+}
+
+function amountMatches(text: string): Array<{ value: string; start: number; end: number; bound: 'cap' | 'floor' | 'none' | 'both' }> {
   const out: Array<{ value: string; start: number; end: number }> = [];
   for (const match of text.matchAll(AMOUNT_RE)) {
     const start = match.index ?? 0;
@@ -231,19 +243,26 @@ function amountMatches(text: string): Array<{ value: string; start: number; end:
     const start = match.index ?? 0;
     out.push({ value: canonicalizeAmount(`${match[1]}${match[2] ?? ''}元`), start, end: start + match[0].length });
   }
-  return out.filter((entry, index, array) => array.findIndex((other) => other.start === entry.start && other.value === entry.value) === index);
+  return out.filter((entry, index, array) => array.findIndex((other) => other.start === entry.start && other.value === entry.value) === index)
+    .map((entry) => ({ ...entry, bound: amountBound(text, entry) }));
 }
 
 function ambiguousAmount(text: string, matches: Array<{ start: number; end: number }>): boolean {
   return matches.some((match) => AMBIGUOUS_AMOUNT_RE.test(text.slice(Math.max(0, match.start - 10), Math.min(text.length, match.end + 10))));
 }
 
-function amountsMatch(content: string, evidence: string): 'none' | 'ambiguous' | 'mismatch' | 'ok' {
+function amountsMatch(content: string, evidence: string): 'none' | 'ambiguous' | 'mismatch' | 'bound_mismatch' | 'ok' {
   const contentAmounts = amountMatches(content);
   if (contentAmounts.length === 0) return 'none';
   const evidenceAmounts = amountMatches(evidence);
   if (ambiguousAmount(content, contentAmounts) || ambiguousAmount(evidence, evidenceAmounts)) return 'ambiguous';
-  if (evidenceAmounts.length === 0 || contentAmounts.some((entry) => !evidenceAmounts.some((other) => other.value === entry.value))) return 'mismatch';
+  if (contentAmounts.some((entry) => entry.bound === 'both') || evidenceAmounts.some((entry) => entry.bound === 'both')) return 'ambiguous';
+  if (evidenceAmounts.length === 0) return 'mismatch';
+  for (const entry of contentAmounts) {
+    const sameValue = evidenceAmounts.filter((other) => other.value === entry.value);
+    if (sameValue.length === 0) return 'mismatch';
+    if (!sameValue.some((other) => other.bound === entry.bound)) return 'bound_mismatch';
+  }
   return 'ok';
 }
 
@@ -532,6 +551,7 @@ function verifyProposal(input: {
     const compared = amountsMatch(content, verificationText);
     if (compared === 'ambiguous') return { ok: false, reason: 'amount_ambiguous' };
     if (compared === 'mismatch') return { ok: false, reason: 'amount_mismatch' };
+    if (compared === 'bound_mismatch') return { ok: false, reason: 'amount_bound_mismatch' };
   }
   const contentNegated = NEGATION_RE.test(content);
   if (contentNegated) {

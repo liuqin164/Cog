@@ -270,6 +270,35 @@ describe('ACP read-only memory injection (#602)', () => {
     expect(result.output).not.toContain('[acp memory:');
   });
 
+  test('writeback-only tasks still receive readonly memory injection after owner approval', async () => {
+    const dir = makeTempDir('acp-memory-writeback-');
+    const dataDir = join(dir, 'data');
+    const work = join(dir, 'work');
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(work, { recursive: true });
+    writeFileSync(join(dataDir, 'acp.json'), JSON.stringify({ allowedWorkspaces: [work], memoryInjection: 'readonly', writeback: 'verified', agents: { fake: { command: process.execPath, args: ['-e', ECHO_AGENT] } } }));
+    const kernel = createMemoryKernel({ dbPath: join(dataDir, 'memory.sqlite'), projectTimeZone: 'UTC' });
+    try {
+      await seed(kernel);
+      await kernel.extractStructuredMemories({ projectId: 'p', now: NOW });
+      kernel.commitments.compile({ projectId: 'p', now: NOW });
+      const tools: Array<{ execute(input: { args: Record<string, unknown> }): Promise<{ output: string; isError?: boolean }> }> = [];
+      acpPlugin({ dataDir, workspace: work, kernel, projectId: 'p', agentId: 'seed', now: () => NOW }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined);
+      const base = { agent: 'fake', task: '根据记忆回答：我答应什么时候给李雷发合同？', workdir: work, timeoutMs: 10_000 };
+      const asked = await tools[0]!.execute({ args: base });
+      const approvalId = /request (acp-[a-f0-9]+)/u.exec(asked.output)?.[1];
+      expect(approvalId).toBeTruthy();
+      expect(new AcpApprovalLedger(dataDir, () => NOW).approve(approvalId!, 'owner').ok).toBe(true);
+      const result = await tools[0]!.execute({ args: { ...base, approvalId, idempotencyKey: 'wb-memory-1' } });
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('[acp memory: readonly,');
+      expect(result.output).toContain('给李雷发合同');
+      expect(result.output).toContain('recipient=李雷');
+    } finally {
+      kernel.close();
+    }
+  });
+
   test('readonly commitment injection stays inside project, agent and safe sources', async () => {
     const dir = makeTempDir('acp-memory-scope-');
     const kernel = createMemoryKernel({ dbPath: join(dir, 'memory.sqlite'), projectTimeZone: 'UTC' });

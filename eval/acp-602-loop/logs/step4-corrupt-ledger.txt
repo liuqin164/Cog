@@ -1,0 +1,2 @@
+RESULT:
+delegate_acp_rejected: writeback_ledger_unusable: acp_writeback_ledger_corrupt: invalid_json

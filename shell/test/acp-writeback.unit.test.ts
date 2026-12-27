@@ -58,6 +58,7 @@ function setup(reply: string, options: { writeback?: string; seedExcluded?: bool
   writeFileSync(join(work, 'docs', 'reported-plain.md'), '王五说我答应给李雷发合同\n');
   writeFileSync(join(work, 'docs', 'example.md'), '例如：李雷已提交合同\n');
   writeFileSync(join(work, 'docs', 'contracts.md'), '李雷已提交合同\n');
+  writeFileSync(join(work, 'docs', 'budget.md'), '预算上限：15000元\n预算下限：8000元\n');
   writeFileSync(join(work, 'docs', 'work.md'), 'start\n');
   git(work, ['init', '-q']);
   git(work, ['add', '.']);
@@ -270,6 +271,26 @@ describe('ACP writeback (#628)', () => {
       expect(provenance.hostObservedAt).toBe(new Date(NOW).toISOString());
       expect(provenance.hostReadAt).toBe(new Date(readAt).toISOString());
       expect(provenance.verifiedAt).toBe(readAt);
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('amount bounds cannot flip between cap and floor', async () => {
+    const proposals = [
+      { kind: 'inference', content: '预算下限是15000元', subject: '预算', source: { type: 'file', ref: 'docs/budget.md', quote: '预算上限：15000元' } },
+      { kind: 'inference', content: '预算上限是8000元', subject: '预算', source: { type: 'file', ref: 'docs/budget.md', quote: '预算下限：8000元' } },
+      { kind: 'inference', content: '预算上限是15000元', subject: '预算', source: { type: 'file', ref: 'docs/budget.md', quote: '预算上限：15000元' } },
+    ];
+    const s = setup(block(proposals), { writeback: 'verified' });
+    try {
+      const { result } = await s.approvedRun(s.tool, { idempotencyKey: 'bounds' });
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('accepted=1, rejected=2, duplicate=0');
+      expect(result.output).toContain('reason=amount_bound_mismatch');
+      const captured = rows(s.kernel);
+      expect(captured).toHaveLength(1);
+      expect(captured[0]!.text).toContain('预算上限是15000元');
     } finally {
       s.kernel.close();
     }
