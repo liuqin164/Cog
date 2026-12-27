@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { redactSecretText, type MemoryKernel } from 'cogmem';
 import { buildReadOnlyMemoryContext, type AcpMemoryInjection } from '../acp-memory.ts';
 import { ACP_DEFAULT_RESULT_FORMAT, AcpApprovalLedger, acpExecutionFingerprint, acpTaskBinding, formatAcpExecutionScope, normalizeAcpExecutionRequest, parseAcpDeadlineAt, type AcpApprovalAction, type AcpExecutionRequest } from '../acp-approval.ts';
-import { AcpTaskLedger, acpIdempotencyHash, acpWorkspaceCleanUnchanged, acpWorkspaceSnapshot, removeAcpRuntimeDir, type AcpTaskRecord, type AcpTaskStatus } from '../acp-tasks.ts';
+import { AcpTaskLedger, acpIdempotencyHash, acpWorkspaceCleanUnchanged, acpWorkspaceSnapshot, registerAcpTaskCancel, removeAcpRuntimeDir, type AcpHostEvidence, type AcpTaskRecord, type AcpTaskStatus } from '../acp-tasks.ts';
 import { ACP_WRITEBACK_GUIDE, AcpWritebackLedger, applyAcpWriteback } from '../acp-writeback.ts';
 import { redactCredentialText } from './credential-vault.ts';
 import type { NativePlugin } from './host.ts';
@@ -202,7 +202,7 @@ async function runAcp(config: AcpAgentConfig, envelope: Record<string, unknown>,
   }
 }
 
-function cleanDelegateText(value: string, options: { kernel?: MemoryKernel; projectId?: string }): string {
+export function cleanDelegateText(value: string, options: { kernel?: MemoryKernel; projectId?: string }): string {
   let out = redactCredentialText(redactSecretText(value).text).text;
   if (options.kernel && options.projectId) {
     try {
@@ -415,6 +415,8 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
           } catch (error) {
             return { output: `delegate_acp_rejected: ${error instanceof Error ? error.message : String(error)}`, isError: true };
           }
+          const taskAbort = new AbortController();
+          const unregisterTaskAbort = registerAcpTaskCancel(options.dataDir, task.id, () => taskAbort.abort());
           const rejectTask = (output: string, status: AcpTaskStatus, reason: string, partialWrite?: boolean): ToolResult => {
             let full = output;
             if (status === 'needs_review') full += `\n\n[acp task ${task.id} status=needs_review${partialWrite ? ' partialWrite=true' : ''}; inspect git status/diff in ${task.workspace} and run /approvals acp reviewed ${task.id}; no automatic replay]`;
@@ -470,11 +472,12 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                   const controller = new AbortController();
                   const cancelAfterMs = Number(args?.cancelAfterMs);
                   const cancelTimer = Number.isFinite(cancelAfterMs) && cancelAfterMs > 0 ? setTimeout(() => controller.abort(), Math.min(cancelAfterMs, timeoutMs)) : undefined;
-                  const runSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+                  const runSignal = signal ? AbortSignal.any([signal, controller.signal, taskAbort.signal]) : AbortSignal.any([controller.signal, taskAbort.signal]);
                   try {
                     result = await withSlot(options.dataDir, config.maxConcurrent, timeoutMs, () => runAcp(agentConfig, envelope, timeoutMs, workdir, executionRequest.allowPermissions, runSignal, sandboxedAgent, sandboxWorkspace), runSignal);
+                    if (taskAbort.signal.aborted) throw new Error('acp_cancelled');
                   } finally {
-                    if (cancelTimer) clearTimeout(cancelTimer);
+                    clearTimeout(cancelTimer);
                   }
                 } finally {
                   removeAcpRuntimeDir(task.workspace, task.runtimeDir);
@@ -541,6 +544,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                 const usageNote = result.usage ? `, tokens=${result.usage.inputTokens ?? 0}/${result.usage.outputTokens ?? 0}` : '';
                 const costNote = typeof result.cost?.amount === 'number' ? `, cost=${result.cost.amount.toFixed(6)}${result.cost.currency ? ` ${result.cost.currency}` : ''}` : '';
                 const memoryNote = memory ? `\n\n[acp memory: readonly, items=${memory.provenance.length}, tokens=${memory.tokens}, retrieval=${memory.retrievalMs}ms, sources=${memory.provenance.map((entry) => `${entry.kind}:${entry.eventId ?? entry.id}`).join(',') || 'none'}]` : '';
+                if (taskAbort.signal.aborted) throw new Error('acp_cancelled');
                 let writebackNote = '';
                 if (writebackEnabled) {
                   try {
@@ -575,8 +579,12 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                     writebackNote = `\n\n[acp writeback: mode=verified, accepted=0, rejected=1, duplicate=0]\n- block rejected reason=writeback_failed: ${message}`;
                   }
                 }
+                const hostEvidence: AcpHostEvidence = {};
+                if (hostGit) hostEvidence.git = { ok: true, changed: workdirChanged, head: hostGit.head, baselineHead: task.workspaceStart?.head ?? null, status: hostGit.status, diffStat: hostGit.diffStat };
+                if (hostVerify) hostEvidence.verify = { command: hostVerify.command, exit: hostVerify.exit, ok: hostVerify.exit === 0, output: hostVerify.output };
+                if (taskAbort.signal.aborted) throw new Error('acp_cancelled');
                 const output = `${finalUnverified ? '[delegate_acp_unverified: claims lack verifiable evidence; treat as an unverified claim and do not record it as fact] ' : ''}${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${finalUnverified ? 'unverified' : accepted ? 'accepted' : 'rejected'}${usageNote}${costNote}, task=${task.id}]${evidence}${verifyEvidence}${scopeNote}${memoryNote}${writebackNote}`;
-                tasks.complete(task.id, { status: 'succeeded', reason: finalUnverified ? 'verification_unverified' : 'verification_accepted', result: { output, isError: false } });
+                tasks.complete(task.id, { status: 'succeeded', reason: finalUnverified ? 'verification_unverified' : 'verification_accepted', result: { output, isError: false }, ...(Object.keys(hostEvidence).length > 0 ? { hostEvidence } : {}) });
                 return { output, isError: false };
               } catch (error) {
                 last = error instanceof Error ? error : new Error(String(error));
@@ -592,7 +600,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
             }
             return rejectTask(`delegate_acp_failed: ${errorMessage}`, 'failed', errorMessage, false);
           };
-          const promise = runTask();
+          const promise = runTask().finally(unregisterTaskAbort);
           if (keyHash) {
             const ikey = inflightKey(options.dataDir, keyHash);
             inflight.set(ikey, promise);

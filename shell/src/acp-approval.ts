@@ -255,10 +255,14 @@ export class AcpApprovalLedger {
     return { ok: true, approval, created: true };
   }
 
-  approve(id: string, who = 'owner'): { ok: true; approval: AcpApprovalRecord } | { ok: false; reason: string } {
+  approve(id: string, who = 'owner', guard?: (approval: AcpApprovalRecord) => boolean | string): { ok: true; approval: AcpApprovalRecord } | { ok: false; reason: string } {
     const data = this.read();
     const approval = data.approvals.find((entry) => entry.id === id);
     if (!approval) return { ok: false, reason: 'unknown_approval' };
+    if (guard) {
+      const verdict = guard(approval);
+      if (verdict !== true) return { ok: false, reason: typeof verdict === 'string' ? verdict : 'approval_request_mismatch' };
+    }
     const at = this.now();
     if (this.expire(data, approval, who)) {
       this.write(data);
@@ -285,10 +289,14 @@ export class AcpApprovalLedger {
     return { ok: true, approval };
   }
 
-  deny(id: string, who = 'owner'): { ok: true; approval: AcpApprovalRecord } | { ok: false; reason: string } {
+  deny(id: string, who = 'owner', guard?: (approval: AcpApprovalRecord) => boolean | string): { ok: true; approval: AcpApprovalRecord } | { ok: false; reason: string } {
     const data = this.read();
     const approval = data.approvals.find((entry) => entry.id === id);
     if (!approval) return { ok: false, reason: 'unknown_approval' };
+    if (guard) {
+      const verdict = guard(approval);
+      if (verdict !== true) return { ok: false, reason: typeof verdict === 'string' ? verdict : 'approval_request_mismatch' };
+    }
     const at = this.now();
     if (this.expire(data, approval, who)) {
       this.write(data);

@@ -8,13 +8,13 @@
     "exportSymbols": "Named exports of the package public entry point src/public.ts as resolved by the TypeScript checker, including export * barrels and type-only exports."
   },
   "lines": {
-    "shell/src": 10845,
+    "shell/src": 11146,
     "shell/src/attach": 457,
     "shell/src/channels": 1690,
     "shell/src/embedding": 840,
     "shell/src/install": 2495,
     "shell/src/model": 547,
-    "shell/src/plugins": 6137,
+    "shell/src/plugins": 6145,
     "shell/src/probes": 179,
     "shell/src/state": 2707,
     "shell/src/tui": 2806,
@@ -54,7 +54,7 @@
     "src/migrations": 2931,
     "src/models": 420,
     "src/observability": 628,
-    "src/observatory": 6063,
+    "src/observatory": 6505,
     "src/occasion": 179,
     "src/ontology": 10,
     "src/person": 721,
@@ -87,7 +87,7 @@
   "commands": 28,
   "states": 6,
   "tables": 90,
-  "exportSymbols": 812,
+  "exportSymbols": 813,
   "apiOnly": [
     "src/agent/MemoryUsageReceipt.ts",
     "src/agent/SessionWorkingState.ts",

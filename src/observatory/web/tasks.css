@@ -1,0 +1,59 @@
+.tasks-root { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 26px; }
+.tasks-header { padding: 22px 26px 6px; }
+.tasks-header h2 { margin: 0 0 4px; font-family: var(--serif); font-size: 20px; }
+.tasks-header p { margin: 0; color: var(--ink-3); font-size: 13px; }
+.tasks-section { margin: 18px 26px 0; }
+.tasks-section h3 { margin: 0 0 8px; font-family: var(--serif); font-size: 16px; }
+.tasks-section h4 { margin: 14px 0 6px; font-size: 12px; letter-spacing: .08em; color: var(--ink-3); font-weight: 500; }
+.task-card { margin: 10px 0; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius); }
+.task-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.task-head strong { min-width: 0; overflow-wrap: anywhere; }
+.task-badge { flex: none; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--ink-3); border: 1px solid var(--line); }
+.task-badge.status-running { color: var(--sky); background: var(--sky-soft); border-color: var(--sky); }
+.task-badge.status-succeeded, .task-badge.approval-approved, .task-badge.result-verified, .task-badge.result-git_evidence { color: var(--teal); background: var(--teal-soft); border-color: var(--teal); }
+.task-badge.status-failed, .task-badge.status-cancelled, .task-badge.approval-denied, .task-badge.result-rejected { color: var(--coral); background: var(--coral-soft); border-color: var(--coral); }
+.task-badge.status-needs_review, .task-badge.approval-pending, .task-badge.result-unverified { color: var(--gold); background: var(--gold-soft); border-color: var(--gold); }
+.task-badge.status-reviewed, .task-badge.approval-consumed { color: var(--lav); background: var(--lav-soft); border-color: var(--lav); }
+.task-badge.result-accepted { color: var(--ink-2); background: var(--panel-2); border-color: var(--line); }
+.task-badge.approval-expired { color: var(--ink-3); background: var(--panel-2); border-color: var(--line); }
+.task-meta { margin: 6px 0 0; color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
+.task-warn { margin: 8px 0 0; padding: 7px 10px; border-radius: 8px; background: var(--gold-soft); border: 1px solid var(--gold); color: var(--gold); font-size: 12px; overflow-wrap: anywhere; }
+.task-ok { margin: 8px 0 0; color: var(--teal); font-size: 12px; }
+.task-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.task-actions button, .tasks-token button { padding: 7px 12px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--panel-2); color: var(--ink); font: inherit; cursor: pointer; }
+.task-actions .primary { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
+.task-actions .danger { border-color: var(--coral); color: var(--coral); }
+.task-actions button:disabled { opacity: .45; cursor: not-allowed; }
+.task-result { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--bg-soft); border: 1px solid var(--line-soft); }
+.task-result.unverified { border-color: var(--gold); }
+.task-result.rejected { border-color: var(--coral); }
+.task-result.verified, .task-result.git_evidence { border-color: var(--teal); }
+.task-result-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.task-result-text { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; color: var(--ink-2); max-height: 280px; overflow-y: auto; }
+.task-scope { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-soft); border: 1px solid var(--line-soft); }
+.task-scope-label { font-size: 11px; color: var(--ink-3); }
+.task-scope-text { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+.task-envelope { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 10px 0 0; font-size: 12px; }
+.task-envelope dt { color: var(--ink-3); }
+.task-envelope dd { margin: 0; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-host-evidence { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-soft); font-size: 11px; color: var(--ink-2); }
+.task-host-evidence code { display: block; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
+.task-empty { margin: 8px 0; color: var(--ink-3); font-size: 13px; }
+.approval-card { border-color: var(--gold); }
+.approval-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.approval-row-text { min-width: 0; color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
+.tasks-token { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 26px; }
+.tasks-token input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--bg-soft); color: var(--ink); font: inherit; }
+.tasks-token-help { flex-basis: 100%; margin: 0; color: var(--ink-3); font-size: 11px; overflow-wrap: anywhere; }
+.tasks-error { margin: 12px 26px; color: var(--coral); font-size: 13px; overflow-wrap: anywhere; }
+.tasks-notice { margin: 12px 26px; color: var(--teal); font-size: 13px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .tasks-header { padding: 14px 12px 4px; }
+  .tasks-section { margin: 14px 12px 0; }
+  .tasks-token { margin: 12px; }
+  .tasks-error, .tasks-notice { margin: 10px 12px; }
+  .task-card { padding: 12px; }
+  .task-envelope { grid-template-columns: minmax(0, 1fr); }
+  .task-envelope dt { margin-top: 4px; }
+  .task-result-text { max-height: 200px; }
+}

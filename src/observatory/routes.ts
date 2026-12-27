@@ -24,6 +24,7 @@ export interface ObservatoryRouteOptions {
   credentials?: ObservatoryCredentialFace;
   candidates?: ObservatoryCandidateFace;
   channels?: ObservatoryChannelFace;
+  tasks?: ObservatoryTaskFace;
   uiSlots?: () => ObservatoryUiSlot[];
   companionName?: () => string;
   companionAvatar?: () => string;
@@ -106,6 +107,21 @@ export interface ObservatoryChannelFace {
   start(id: string, ref: string): { ok: boolean; channel?: ObservatoryChannelCard; error?: string };
   disconnect(id: string): { ok: boolean; channel?: ObservatoryChannelCard; error?: string };
 }
+export interface ObservatoryTaskActionResult {
+  ok: boolean;
+  error?: string;
+  approval?: unknown;
+  id?: string;
+  status?: string;
+  alreadyFinished?: boolean;
+  cancelRequested?: boolean;
+  cancelled?: boolean;
+}
+export interface ObservatoryTaskFace {
+  list(): unknown;
+  decideApproval(input: { id: string; decision: 'approve' | 'deny'; requestHash: string }): ObservatoryTaskActionResult;
+  cancelTask(input: { id: string }): ObservatoryTaskActionResult;
+}
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/observatory/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/token-store.js': { file: 'token-store.js', type: 'text/javascript; charset=utf-8' },
@@ -115,6 +131,8 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/observatory/profile.js': { file: 'profile.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/search.js': { file: 'search.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/sediments.js': { file: 'sediments.js', type: 'text/javascript; charset=utf-8' },
+  '/observatory/tasks.js': { file: 'tasks.js', type: 'text/javascript; charset=utf-8' },
+  '/observatory/tasks.css': { file: 'tasks.css', type: 'text/css; charset=utf-8' },
   '/observatory/channels.css': { file: 'channels.css', type: 'text/css; charset=utf-8' },
   '/observatory/three.bundle.js': { file: 'three.bundle.js', type: 'text/javascript; charset=utf-8' },
   '/observatory/three.LICENSE': { file: 'three.LICENSE', type: 'text/plain; charset=utf-8' },
@@ -551,6 +569,43 @@ export function createObservatoryRoutes(
       } catch (error) {
         return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500, acceptEncoding);
       }
+    }
+    const taskRead = url.pathname === '/observatory/tasks';
+    const taskApproval = url.pathname === '/observatory/tasks/approval';
+    const taskCancel = url.pathname === '/observatory/tasks/cancel';
+    if (taskRead || taskApproval || taskCancel) {
+      if (taskRead && request.method !== 'GET' && request.method !== 'HEAD') {
+        return new Response('method_not_allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
+      }
+      if (!taskRead && request.method !== 'POST') {
+        return new Response('method_not_allowed', { status: 405, headers: { allow: 'POST' } });
+      }
+      if (!options.tasks) return jsonResponse({ error: 'tasks_unavailable' }, 404, acceptEncoding);
+      if (taskRead) {
+        if (!options.token) return jsonResponse({ error: 'observatory_write_token_unavailable' }, 403, acceptEncoding);
+        if (!observatoryTokensMatch(options.token, request.headers.get(OBSERVATORY_TOKEN_HEADER))) {
+          return jsonResponse({ error: 'invalid_observatory_token' }, 403, acceptEncoding);
+        }
+        return jsonResponse(options.tasks.list(), 200, acceptEncoding);
+      }
+      const refused = refuseWrite(request, options.token, acceptEncoding);
+      if (refused) return refused;
+      const body = await readJsonBody(request);
+      if (!body) return jsonResponse({ error: 'invalid_json' }, 400, acceptEncoding);
+      if (taskApproval) {
+        const id = typeof body.id === 'string' ? body.id.trim() : '';
+        const requestHash = typeof body.requestHash === 'string' ? body.requestHash.trim() : '';
+        const decision = body.decision;
+        if (id === '' || requestHash === '' || (decision !== 'approve' && decision !== 'deny')) {
+          return jsonResponse({ error: 'invalid_approval_decision' }, 400, acceptEncoding);
+        }
+        const result = options.tasks.decideApproval({ id, decision, requestHash });
+        return jsonResponse(result, result.ok ? 200 : 409, acceptEncoding);
+      }
+      const id = typeof body.id === 'string' ? body.id.trim() : '';
+      if (id === '') return jsonResponse({ error: 'task_id_required' }, 400, acceptEncoding);
+      const result = options.tasks.cancelTask({ id });
+      return jsonResponse(result, result.ok ? 200 : 409, acceptEncoding);
     }
     if (request.method !== 'GET' && request.method !== 'HEAD' && !(url.pathname === '/observatory/goal' && request.method === 'POST')) {
       return new Response('method_not_allowed: this endpoint is read-only', { status: 405, headers: { allow: 'GET, HEAD' } });

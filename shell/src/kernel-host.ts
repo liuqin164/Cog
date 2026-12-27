@@ -9,6 +9,7 @@ import {
   MemoryObservatory,
   readObservatoryToken,
   type MemoryKernel,
+  type ObservatoryTaskFace,
 } from 'cogmem';
 import { readMemoryUsage } from './memory.ts';
 export interface HttpGoalFace {
@@ -39,6 +40,7 @@ export interface HttpFaceOptions {
   tracePath?: string;
   credentials?: HttpCredentialFace;
   channels?: HttpChannelFace;
+  tasks?: ObservatoryTaskFace;
   companionName?: () => string;
   companionAvatar?: () => string;
   goal?: HttpGoalFace;
@@ -85,6 +87,7 @@ async function openObservatory(
   credentials?: HttpCredentialFace,
   channels?: HttpChannelFace,
   goal?: HttpGoalFace,
+  tasks?: ObservatoryTaskFace,
   ui?: { life?: () => unknown; emotion?: () => unknown; profile?: { versions(): unknown[]; entries(): unknown[]; rollback(input: { version: number; reason?: string }): unknown }; search?: (input: { query: string; limit?: number; offset?: number; projectId?: string; agent?: string }) => unknown; sediments?: { list(input: { projectId?: string; layer?: string; status?: string; scope?: string; limit?: number }): unknown[] }; slots: () => Array<{ id: string; label: string; script: string; style?: string; group?: 'chat' | 'memory' | 'settings' }>; name: () => string; avatar: () => string },
 ): Promise<{ db: Database; handle: (request: Request, remoteAddress?: string) => Promise<Response | null> } | undefined> {
   if (!dbPath || dbPath === ':memory:' || dbPath.startsWith('file:')) return undefined;
@@ -108,6 +111,7 @@ async function openObservatory(
       credentials,
       channels,
       goal,
+      tasks,
       life: ui?.life,
       emotion: ui?.emotion, profile: ui?.profile, search: ui?.search,
       sediments: { list: (input) => (kernel as any).sedimentStore ? (kernel as any).sedimentStore.listAll ? (kernel as any).sedimentStore.listAll(input) : [] : [] },
@@ -128,11 +132,12 @@ export async function startKernelHttpFace(kernel: unknown, options: HttpFaceOpti
       return { status: 'error', message: error instanceof Error ? error.message : String(error) };
     }
   };
-  const observatory = await openObservatory(kernel, kernelHealth().dbPath as string | undefined, options.connectedAgents, options.tracePath, options.credentials, options.channels, options.goal, {
+  const observatory = await openObservatory(kernel, kernelHealth().dbPath as string | undefined, options.connectedAgents, options.tracePath, options.credentials, options.channels, options.goal, options.tasks, {
     slots: () => {
       const slots = [];
       const web = options.webChannel?.()?.uiContribution?.();
       if (web) slots.push(web);
+      if (options.tasks) slots.push({ id: 'tasks', label: '任务', script: '/observatory/tasks.js', style: '/observatory/tasks.css', group: 'chat' as const });
       if (options.channels) slots.push({ id: 'channels', label: '渠道', script: '/observatory/channels.js', style: '/observatory/channels.css', group: 'settings' as const });
       if (options.life) slots.push({ id: 'life', label: '生活', script: '/observatory/life.js', group: 'memory' as const }); if (options.emotion) slots.push({ id: 'emotion', label: '情绪', script: '/observatory/emotion.js', group: 'memory' as const }); if (options.profile) slots.push({ id: 'profile', label: '画像版本', script: '/observatory/profile.js', group: 'memory' as const }); if (options.search) slots.push({ id: 'search', label: '搜索', script: '/observatory/search.js', group: 'memory' as const }); slots.push({ id: 'sediments', label: '沉淀', script: '/observatory/sediments.js', group: 'memory' as const });
       return slots;

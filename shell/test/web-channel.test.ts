@@ -134,7 +134,7 @@ describe('web channel plugin (F12)', () => {
         body: JSON.stringify({ code: pairing.code }),
       });
       expect(await paired.json()).toEqual({ token: TOKEN });
-      const mainViews = ['chat', 'starmap', 'classification', 'soul', 'channels'];
+      const mainViews = ['chat', 'tasks', 'starmap', 'classification', 'soul', 'channels'];
       const navGroups = Object.fromEntries([...shellPage.matchAll(/<div class="nav-group" data-group="([^"]+)">([\s\S]*?)<\/div>/gu)]
         .map((match) => [match[1], match[2]]));
       expect(navGroups.chat).toContain('data-i18n="slot_chat">对话</span>');
@@ -145,13 +145,17 @@ describe('web channel plugin (F12)', () => {
       for (const view of mainViews) {
         expect(navTabs.filter((tab) => tab === view)).toHaveLength(1);
       }
-      expect([...navGroups.chat.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['chat']);
+      expect([...navGroups.chat.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['chat', 'tasks']);
       expect([...navGroups.memory.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['life', 'emotion', 'profile', 'search', 'sediments', 'starmap', 'classification']);
       expect([...navGroups.settings.matchAll(/id="tab-([^"]+)"/gu)].map((match) => match[1])).toEqual(['channels', 'soul']);
       expect(shellPage).toContain('id="nav-toggle"');
       expect(shellPage).not.toContain('class="tabbar"');
       expect(shellPage).not.toContain('<!--ui:tabbar:');
 
+      expect((await fetch(`${base}/observatory/tasks`)).status).toBe(403);
+      const emptyTasks = await fetch(`${base}/observatory/tasks`, { headers: { 'x-observatory-token': TOKEN } });
+      expect(emptyTasks.status).toBe(200);
+      expect(await emptyTasks.json()).toEqual({ tasks: [], approvals: [] });
       const forbidden = await post(base, '/channel/web/send', { text: '你好' }, '');
       expect(forbidden.status).toBe(403);
       expect(forbidden.headers.get('cache-control')).toBe('no-store');

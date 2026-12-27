@@ -11,6 +11,27 @@ export interface AcpTaskResult {
   isError: boolean;
 }
 
+export interface AcpHostGitEvidence {
+  ok: boolean;
+  changed: boolean;
+  head: string;
+  baselineHead: string | null;
+  status: string;
+  diffStat: string;
+}
+
+export interface AcpHostVerifyEvidence {
+  command: string;
+  exit: number | null;
+  ok: boolean;
+  output: string;
+}
+
+export interface AcpHostEvidence {
+  git?: AcpHostGitEvidence;
+  verify?: AcpHostVerifyEvidence;
+}
+
 export interface AcpWorkspaceSnapshot {
   head: string;
   status: string;
@@ -33,6 +54,7 @@ export interface AcpTaskRecord {
   updatedAt: number;
   finishedAt?: number;
   result?: AcpTaskResult;
+  hostEvidence?: AcpHostEvidence;
   reason?: string;
   partialWrite?: boolean;
   reviewedAt?: number;
@@ -55,6 +77,23 @@ interface AcpTaskLedgerFile {
 
 export const ACP_TASK_HOST_ID = randomBytes(8).toString('hex');
 const MAX_TASKS = 200;
+const taskCancels = new Map<string, () => void>();
+function taskCancelKey(dataDir: string, taskId: string): string {
+  return `${dataDir}\0${taskId}`;
+}
+export function registerAcpTaskCancel(dataDir: string, taskId: string, cancel: () => void): () => void {
+  const key = taskCancelKey(dataDir, taskId);
+  taskCancels.set(key, cancel);
+  return () => {
+    if (taskCancels.get(key) === cancel) taskCancels.delete(key);
+  };
+}
+export function requestAcpTaskCancel(dataDir: string, taskId: string): boolean {
+  const cancel = taskCancels.get(taskCancelKey(dataDir, taskId));
+  if (!cancel) return false;
+  cancel();
+  return true;
+}
 
 export function acpIdempotencyHash(key: string): string {
   return createHash('sha256').update(key).digest('hex');
@@ -107,6 +146,26 @@ function isWorkspaceSnapshot(value: unknown): value is AcpWorkspaceSnapshot {
   return typeof snapshot.head === 'string' && typeof snapshot.status === 'string' && typeof snapshot.ignored === 'boolean';
 }
 
+function isHostEvidence(value: unknown): value is AcpHostEvidence {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const evidence = value as Record<string, unknown>;
+  if (evidence.git !== undefined) {
+    const git = evidence.git;
+    if (!git || typeof git !== 'object' || Array.isArray(git)) return false;
+    const entry = git as Record<string, unknown>;
+    if (typeof entry.ok !== 'boolean' || typeof entry.changed !== 'boolean' || typeof entry.head !== 'string' || typeof entry.status !== 'string' || typeof entry.diffStat !== 'string') return false;
+    if (entry.baselineHead !== null && typeof entry.baselineHead !== 'string') return false;
+  }
+  if (evidence.verify !== undefined) {
+    const verify = evidence.verify;
+    if (!verify || typeof verify !== 'object' || Array.isArray(verify)) return false;
+    const entry = verify as Record<string, unknown>;
+    if (typeof entry.command !== 'string' || typeof entry.ok !== 'boolean' || typeof entry.output !== 'string') return false;
+    if (entry.exit !== null && typeof entry.exit !== 'number') return false;
+  }
+  return true;
+}
+
 function isTaskRecord(value: unknown): value is AcpTaskRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const task = value as Record<string, unknown>;
@@ -117,6 +176,7 @@ function isTaskRecord(value: unknown): value is AcpTaskRecord {
   if (!Array.isArray(task.actions)) return false;
   if (!task.scope || typeof task.scope !== 'object' || Array.isArray(task.scope)) return false;
   if (task.workspaceStart !== undefined && task.workspaceStart !== null && !isWorkspaceSnapshot(task.workspaceStart)) return false;
+  if (task.hostEvidence !== undefined && !isHostEvidence(task.hostEvidence)) return false;
   return true;
 }
 
@@ -248,13 +308,14 @@ export class AcpTaskLedger {
     return task;
   }
 
-  complete(id: string, patch: { status: AcpTaskStatus; result?: AcpTaskResult; reason?: string; partialWrite?: boolean }): AcpTaskRecord | undefined {
+  complete(id: string, patch: { status: AcpTaskStatus; result?: AcpTaskResult; hostEvidence?: AcpHostEvidence; reason?: string; partialWrite?: boolean }): AcpTaskRecord | undefined {
     const data = this.read();
     const task = data.tasks.find((entry) => entry.id === id);
     if (!task) return undefined;
     const at = this.now();
     task.status = patch.status;
     if (patch.result) task.result = patch.result;
+    if (patch.hostEvidence !== undefined) task.hostEvidence = patch.hostEvidence;
     if (patch.reason !== undefined) task.reason = patch.reason;
     if (patch.partialWrite !== undefined) task.partialWrite = patch.partialWrite;
     task.finishedAt = at;

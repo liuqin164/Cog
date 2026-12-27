@@ -800,6 +800,7 @@ export {
   readJsonBody,
   refuseWrite,
 } from './observatory/routes.js';
+export type { ObservatoryTaskFace } from './observatory/routes.js';
 export { ensureObservatoryPairingCode, mintObservatoryPairingCode, readObservatoryToken } from './observatory/token.js';
 export {
   buildGate,
