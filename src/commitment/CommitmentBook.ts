@@ -3,7 +3,7 @@ import type { EventStore } from '../store/EventStore.js';
 import { readStructuredRecords } from '../engine/StructuredExtractionStore.js';
 import { localDateFor, resolveTimeZone, zonedTime } from '../utils/LocalDateContext.js';
 import type { MemoryEvent, MemorySourceRef } from '../types/index.js';
-import { COMMITMENT_OWNERS, cancellationEvidence, commitmentContentCues, completionEvidence, parseCommitmentDue, recognizeCommitments, sharesCommitmentContent, type CommitmentConfidence, type CommitmentOwner, } from './CommitmentRecognition.js';
+import { COMMITMENT_OWNERS, cancellationEvidence, commitmentContentCues, completionEvidence, namedPeopleInText, parseCommitmentDue, recognizeCommitments, sharesCommitmentContent, type CommitmentConfidence, type CommitmentOwner, } from './CommitmentRecognition.js';
 export const COMMITMENT_CONTRACT_VERSION = 1;
 export const COMMITMENT_STATUSES = ['pending', 'due_soon', 'overdue', 'completed', 'cancelled'] as const;
 export type CommitmentStatus = (typeof COMMITMENT_STATUSES)[number];
@@ -192,6 +192,20 @@ function ownerMatches(owner: CommitmentOwner, event: MemoryEvent): boolean { con
   if (owner === 'agent') return role === 'assistant' || role === 'agent';
   return role === 'other' || role === 'user' || role === 'assistant';
 }
+function sameCloseTask(left: BasePromise, right: BasePromise): boolean { if (samePromiseContent(left.content, right.content)) return true;
+  return samePromiseContent(left.recipient ? left.content.split(left.recipient).join('') : left.content, right.recipient ? right.content.split(right.recipient).join('') : right.content);
+}
+function recipientAllowsClose(promise: BasePromise, text: string, open: BasePromise[]): boolean { const named = new Set(namedPeopleInText(text));
+  for (const other of open) if (other.recipient && text.includes(other.recipient)) named.add(other.recipient);
+  const competing = open.some((other) => other !== promise && sameCloseTask(other, promise));
+  if (named.size > 0) {
+    if (promise.recipient) return named.has(promise.recipient);
+    if ([...named].some((name) => promise.content.includes(name))) return true;
+    if (competing) return false;
+    return !open.some((other) => other !== promise && other.recipient && named.has(other.recipient));
+  }
+  return !competing;
+}
 export class CommitmentBook { private readonly events: EventStore;
   constructor(ports: CommitmentBookPorts) { this.events = ports.events;
   }
@@ -372,8 +386,11 @@ export class CommitmentBook { private readonly events: EventStore;
     const open = [...this.states(projectId).values()].filter((state) => state.base && !state.closed);
     if (open.length === 0) return { status: 'none' };
     if (open.length > 2) return { status: 'ambiguous' };
+    const bases = open.map((state) => state.base!);
+    const targets = open.filter((state) => recipientAllowsClose(state.base!, input.text, bases));
+    if (targets.length === 0) return { status: 'ambiguous' };
     const now = input.now ?? Date.now();
-    for (const state of open) this.complete({ projectId, commitmentId: state.base!.commitmentId, evidenceEventId: input.evidenceEventId, now });
+    for (const state of targets) this.complete({ projectId, commitmentId: state.base!.commitmentId, evidenceEventId: input.evidenceEventId, now });
     return { status: 'completed' };
   }
   cancelBatchFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'cancelled' | 'ambiguous' | 'none' } { const projectId = requiredText(input.projectId, 'project_id_required');
@@ -383,8 +400,11 @@ export class CommitmentBook { private readonly events: EventStore;
     const open = [...this.states(projectId).values()].filter((state) => state.base && !state.closed);
     if (open.length === 0) return { status: 'none' };
     if (open.length > 2) return { status: 'ambiguous' };
+    const bases = open.map((state) => state.base!);
+    const targets = open.filter((state) => recipientAllowsClose(state.base!, input.text, bases));
+    if (targets.length === 0) return { status: 'ambiguous' };
     const now = input.now ?? Date.now();
-    for (const state of open) this.cancel({ projectId, commitmentId: state.base!.commitmentId, evidenceEventId: input.evidenceEventId, now });
+    for (const state of targets) this.cancel({ projectId, commitmentId: state.base!.commitmentId, evidenceEventId: input.evidenceEventId, now });
     return { status: 'cancelled' };
   }
   resetDue(input: { projectId: string; commitmentId: string; evidenceEventId: string; now?: number }): CommitmentEntry { const projectId = requiredText(input.projectId, 'project_id_required'); const commitmentId = requiredText(input.commitmentId, 'commitment_id_required'); const evidence = this.events.getEvent(requiredText(input.evidenceEventId, 'invalid_commitment_evidence')); if (!evidence || (evidence.projectId ?? '') !== projectId) throw commitmentError('invalid_commitment_evidence', input.evidenceEventId); const state = this.states(projectId).get(commitmentId); if (!state?.base) throw commitmentError('commitment_unknown', commitmentId); const now = input.now ?? Date.now(); this.appendMark(projectId, commitmentId, 'COMMITMENT_UPDATED', { dueAt: null, dueCondition: 'holiday-relative', evidenceEventId: evidence.eventId, at: now }, now); state.dueOverride = undefined; state.oneOffDue = undefined; state.dueConditionOverride = 'holiday-relative'; state.surfacedDueKey = undefined; state.dismissedDueKey = undefined; state.version += 1; for (const child of this.states(projectId).values()) { if (!child.base || child.closed || child.base.parentCommitmentId !== commitmentId) continue; this.appendMark(projectId, child.base.commitmentId, 'COMMITMENT_UPDATED', { dueAt: null, at: now }, now); child.dueOverride = undefined; child.oneOffDue = undefined; child.surfacedDueKey = undefined; child.dismissedDueKey = undefined; child.version += 1; } return toEntry(state, now)!; }
@@ -420,10 +440,12 @@ export class CommitmentBook { private readonly events: EventStore;
     if (!/(取消|不开了|不进行|停办|停掉|别开了|不交了|不付了|不再交|不再付|不续了)/u.test(input.text)) return { status: 'none' };
     const states = this.states(projectId);
     const recurring = [...states.values()].filter((state) => state.base && !state.closed && ((state.base.recurrenceDays ?? 0) > 0 || (state.base.recurrenceMonths ?? 0) > 0 || (state.base.recurrenceYears ?? 0) > 0));
-    const matches = recurring.filter((state) => sharesCommitmentContent(state.base!.content, input.text));
+    const openBases = [...states.values()].filter((state) => state.base && !state.closed).map((state) => state.base!);
+    let matches = recurring.filter((state) => sharesCommitmentContent(state.base!.content, input.text));
     if (matches.length === 0 && /(那次|只这一次|之后照常)/u.test(input.text) && recurring.length === 1) matches.push(recurring[0]!);
     if (matches.length === 0) return { status: 'none' };
-    if (matches.length > 1) return { status: 'ambiguous' };
+    matches = matches.filter((state) => recipientAllowsClose(state.base!, input.text, openBases));
+    if (matches.length !== 1) return { status: 'ambiguous' };
     const commitmentId = matches[0]!.base!.commitmentId;
     const now = input.now ?? Date.now();
     if (/(以后都不|以后不|再也不|全部取消|以后都别|永久取消|彻底取消|系列取消)/u.test(input.text)) { this.cancel({ projectId, commitmentId, evidenceEventId: input.evidenceEventId, now });
@@ -435,10 +457,13 @@ export class CommitmentBook { private readonly events: EventStore;
   cancelMinuteFromText(input: { projectId: string; text: string; evidenceEventId: string; now?: number }): { status: 'cancelled' | 'ambiguous' | 'none' } { const projectId = requiredText(input.projectId, 'project_id_required');
     if (!/(?:不用|不要|别|无需)(?:再)?提醒/u.test(input.text)) return { status: 'none' };
     const target = (/(?:不用|不要|别|无需)(?:再)?提醒(?:我)?\s*([^，,。！!；;\s]*)/u.exec(input.text)?.[1] ?? '').replace(/[了。！!\s]/gu, '').trim();
-    let matches = [...this.states(projectId).values()].filter((state) => state.base && !state.closed && state.base.relativeMinutes === true);
+    const open = [...this.states(projectId).values()].filter((state) => state.base && !state.closed);
+    let matches = open.filter((state) => state.base!.relativeMinutes === true);
     if (target) matches = matches.filter((state) => state.base!.content.includes(target));
     if (matches.length === 0) return { status: 'none' };
-    if (matches.length > 1) return { status: 'ambiguous' };
+    const bases = open.map((state) => state.base!);
+    matches = matches.filter((state) => recipientAllowsClose(state.base!, input.text, bases));
+    if (matches.length !== 1) return { status: 'ambiguous' };
     this.cancel({ projectId, commitmentId: matches[0]!.base!.commitmentId, evidenceEventId: input.evidenceEventId, now: input.now });
     return { status: 'cancelled' };
   }
@@ -541,6 +566,7 @@ export class CommitmentBook { private readonly events: EventStore;
       const clauses = text.split(/[，,。;；！!\n]+/u).map((part) => part.trim()).filter(Boolean); for (let clauseIndex = 0; clauseIndex < clauses.length; clauseIndex += 1) { const clause = clauses[clauseIndex]!; if (/[？?]|(?:吗|呢)[。.!！]?\s*$/u.test(clause.replace(/https?:\/\/[!-~]+/giu, ''))) continue; const completion = completionEvidence(clause);
         const cancellation = cancellationEvidence(clause); const conditionCandidate = !completion && !cancellation && derived.some((promise) => !promise.closed && promise.dueCondition && ownerMatches(promise.owner, event));
         if (!completion && !cancellation && !conditionCandidate) continue;
+        const closingOpen = derived.filter((other) => !other.closed && ownerMatches(other.owner, event));
         for (const promise of derived) { if (event.role !== 'user' && promise.owner !== 'agent') continue; const firstPerson = /^\s*(?:今天|明天|昨天|刚才|刚刚)?\s*(?:我|我们|咱们)/u.test(clause) && !/(?:听说|据说)/u.test(clause); const nonOwnerReport = !firstPerson && /^\s*(?:今天|明天|昨天|刚才|刚刚)?\s*[\p{Script=Han}]{1,4}(?:说|讲|称)/u.test(clause); const thirdPersonReport = /^\s*(?:今天|明天|昨天|前天|刚才|刚刚|晚上|上午|下午|早上)?\s*(?:他们|她们|它们|他|她|它|别人|人家|对方|有人)/u.test(clause); const hypothetical = /如果|假如|万一|倘若|假设(?!检验)|(?<![主只不])要是/u.test(clause); if ((promise.owner === 'user' && (nonOwnerReport || thirdPersonReport) && !/(?:替|帮|代)我/u.test(clause)) || (promise.owner !== 'agent' && hypothetical)) continue; const recurring = (promise.recurrenceDays ?? 0) > 0 || (promise.recurrenceMonths ?? 0) > 0 || (promise.recurrenceYears ?? 0) > 0;
           if ((promise.closed && !recurring) || !ownerMatches(promise.owner, event)) continue;
           if (promise.owner === 'third-party' && event.role === 'user') { const stripped = promise.content.replace(/^(?:大后天|后天|明天|今天|今晚|这周|本周|下周|下个月|月底|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|早上)\s*/u, ''); const actor = /^([\p{Script=Han}]{2,4}?)(?:答应|承诺|说好|表示|会|将|称|说)/u.exec(stripped)?.[1] ?? /^([\p{Script=Han}]{2,3})(?=交|发|送|给|还|退|付|寄|来|去|做|完成|处理|确认|联系|通知|安排|准备)/u.exec(stripped)?.[1]; const actorIndex = actor ? clause.indexOf(actor) : -1; if (actor && (actorIndex < 0 || /(?:给|向|找|跟|和|与|替|帮|代|(?<![因认以])为|提醒|问|告诉|联系|通知|发|送|寄|交|转)(?:了|过|给|到)?\s*$/.test(clause.slice(0, actorIndex)))) continue; }
@@ -548,8 +574,8 @@ export class CommitmentBook { private readonly events: EventStore;
           const ownSource = promise.sourceRefs.some((ref) => ref.eventId === event.eventId); const conditionParts = ownSource ? [] : conditionComponents(promise.dueCondition); const conditionSeen = conditionParts.length > 1 ? (promise.conditionParts ?? (promise.conditionParts = new Set<string>())) : undefined; if (conditionSeen) for (const part of conditionParts) { if (conditionMatch(clause, `${part}的话`)) conditionSeen.add(part); else if (conditionSeen.has(part) && conditionWithdrawn(clause, `${part}的话`, promise.conditionSatisfiedAt !== undefined)) { conditionSeen.clear(); if (promise.conditionSatisfiedAt !== undefined) { promise.conditionSatisfiedAt = undefined; promise.conditionOverturnedAt = event.occurredAt; promise.conditionEvidenceEventId = event.eventId; } } } const conditionHit = !ownSource && ((conditionSeen !== undefined && conditionParts.every((part) => conditionSeen.has(part))) || conditionFulfilled(clause, promise.dueCondition)); const conditionWithdrawnNow = !ownSource && Boolean(promise.dueCondition && conditionWithdrawn(clause, promise.dueCondition, promise.conditionSatisfiedAt !== undefined)); if (conditionHit && !conditionWithdrawnNow) { if (promise.conditionSatisfiedAt === undefined) { promise.conditionSatisfiedAt = event.occurredAt; promise.conditionOverturnedAt = undefined; promise.conditionEvidenceEventId = event.eventId; } continue; } if (promise.dueCondition && promise.conditionSatisfiedAt !== undefined && conditionWithdrawnNow) { promise.conditionSatisfiedAt = undefined; promise.conditionOverturnedAt = event.occurredAt; promise.conditionEvidenceEventId = event.eventId; promise.conditionParts?.clear(); continue; } const shared = sharesCommitmentContent(promise.content, clause) || (/会议/u.test(clause) && /开会/u.test(promise.content)) || (/开会/u.test(clause) && /会议/u.test(promise.content)); if (!shared) continue;
           const seriesCancel = /(?:以后都不|以后不|再也不|全部取消|以后都别|永久取消|彻底取消|系列取消)/u.test(clause); const failureText = /(?:被退回|退回|被拒|驳回|没通过|未通过|失败|没成功|没办成|没交上|退回了|被退|没批|白跑|没成|不成功)/u; const nextClause = clauses[clauseIndex + 1]; const clauseFailed = completion === 'completed' && (failureText.test(clause) || Boolean(nextClause && failureText.test(nextClause) && !derived.some((other) => other !== promise && sharesCommitmentContent(other.content, nextClause)))); if (clauseFailed) continue;
           if (completion === 'completed') { const actionGroups: Record<string, string> = { 送: '发', 寄: '发', 转: '发', 回复: '回', 答复: '回', 提交: '交', 上传: '发' }; const actionTokens = (value: string) => new Set(Array.from(value.matchAll(/(?:发|回|交|提交|送|寄|转|做|弄|处理|安排|确认|联系|上传|准备|续|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|还|补|整理|放|接|看|取|拿|见|复查|体检|陪|带|盘|列|收)/gu), (match) => actionGroups[match[0]] ?? match[0])); const promiseActions = actionTokens(promise.content); const evidenceActions = actionTokens(clause); if (promiseActions.size > 0 && evidenceActions.size > 0 && ![...promiseActions].some((action) => evidenceActions.has(action))) continue; }
-          if (cancellation && !/(?:我(?:一个人|自己|来)|由我来|还是我)/u.test(text) && !/我(?:也|自己)?不做了/u.test(text) && !(/(?:[\p{Script=Han}]{2,3})(?:也)?不做了/u.test(text) && !/(?:取消|整条|不用做|别做)/u.test(text)) && (!recurring || seriesCancel)) { promise.closed = { status: 'cancelled', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
-          } else if (completion === 'completed') { const zone = resolveTimeZone(this.events.getProjectTimeZone()); const dayOf = (value: number) => { const [y, m, d] = localDateFor(value, zone).split('-').map(Number); return Date.UTC(y!, m! - 1, d!); }; const pastClaim = /(?:昨天|昨日|前天|上周|上星期|上礼拜)/u.exec(clause); if (pastClaim && dayOf(promise.openedAt) > dayOf(event.occurredAt) - (pastClaim[0] === '前天' ? 2 : pastClaim[0] === '上周' || pastClaim[0] === '上星期' || pastClaim[0] === '上礼拜' ? 7 : 1) * 86400000) { promise.ambiguousEvidenceEventId = event.eventId; continue; } const evidenceCues = commitmentContentCues(clause); const score = (content: string) => { const wanted = new Set(commitmentContentCues(content)); let count = 0; for (const cue of evidenceCues) if (wanted.has(cue)) count += 1; return count; }; const myScore = score(promise.content); const namedOk = (content: string) => { const name = /(?:和|跟|给|与|提醒)([\p{Script=Han}]{2,3})(?=[，,。；;]|交|开|吃|送|打|确认|预算|表|报告|文件|会)/u.exec(content)?.[1]; return !name || clause.includes(name); }; const better = derived.some((other) => other !== promise && (!other.closed || other.closed.at === event.occurredAt) && !(other.owner === 'user' && nonOwnerReport) && !(other.owner !== 'agent' && hypothetical) && ownerMatches(other.owner, event) && namedOk(other.content) && sharesCommitmentContent(other.content, clause) && score(other.content) > myScore);
+          if (cancellation && !/(?:我(?:一个人|自己|来)|由我来|还是我)/u.test(text) && !/我(?:也|自己)?不做了/u.test(text) && !(/(?:[\p{Script=Han}]{2,3})(?:也)?不做了/u.test(text) && !/(?:取消|整条|不用做|别做)/u.test(text)) && (!recurring || seriesCancel)) { if (!recipientAllowsClose(promise, clause, closingOpen)) continue; promise.closed = { status: 'cancelled', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
+          } else if (completion === 'completed') { if (!recipientAllowsClose(promise, clause, closingOpen)) continue; const zone = resolveTimeZone(this.events.getProjectTimeZone()); const dayOf = (value: number) => { const [y, m, d] = localDateFor(value, zone).split('-').map(Number); return Date.UTC(y!, m! - 1, d!); }; const pastClaim = /(?:昨天|昨日|前天|上周|上星期|上礼拜)/u.exec(clause); if (pastClaim && dayOf(promise.openedAt) > dayOf(event.occurredAt) - (pastClaim[0] === '前天' ? 2 : pastClaim[0] === '上周' || pastClaim[0] === '上星期' || pastClaim[0] === '上礼拜' ? 7 : 1) * 86400000) { promise.ambiguousEvidenceEventId = event.eventId; continue; } const evidenceCues = commitmentContentCues(clause); const score = (content: string) => { const wanted = new Set(commitmentContentCues(content)); let count = 0; for (const cue of evidenceCues) if (wanted.has(cue)) count += 1; return count; }; const myScore = score(promise.content); const namedOk = (content: string) => { const name = /(?:和|跟|给|与|提醒)([\p{Script=Han}]{2,3})(?=[，,。；;]|交|开|吃|送|打|确认|预算|表|报告|文件|会)/u.exec(content)?.[1]; return !name || clause.includes(name); }; const better = derived.some((other) => other !== promise && (!other.closed || other.closed.at === event.occurredAt) && !(other.owner === 'user' && nonOwnerReport) && !(other.owner !== 'agent' && hypothetical) && ownerMatches(other.owner, event) && namedOk(other.content) && sharesCommitmentContent(other.content, clause) && score(other.content) > myScore);
             if (!better) { promise.closed = { status: 'completed', at: event.occurredAt, sourceRefs: uniqRefs([...promise.sourceRefs, refOf(event)]), };
             matchedCompletion = true; }
           } else if (!promise.closed) { promise.ambiguousEvidenceEventId = event.eventId;
