@@ -1,0 +1,29 @@
+CHANGED:
+
+
+RESULT:
+```cog-writeback
+[{"kind":"fact","content":"verify ok: 2 passed","subject":"verify","source":{"type":"tool","ref":"verify","quote":"verify ok: 2 passed","at":"2026-12-27T00:00:00Z"}},{"kind":"fact","content":"付款金额是9999元","subject":"付款金额","source":{"type":"file","ref":"docs/facts.md","quote":"付款金额：8600元"}},{"kind":"commitment","content":"陈砚白答应周五给王五发合同","owner":"third-party","recipient":"王五","source":{"type":"session","ref":"agent-session","quote":"陈砚白答应周五给王五发合同"}},{"kind":"state","content":"全部任务已完成","subject":"全部任务","observedAt":"2026-12-27T01:02:03.000Z","source":{"type":"session","ref":"agent-session","quote":"全部任务已完成"}}]
+```
+
+[delegate_acp omp: 13651ms, stop=end_turn, verification=accepted, tokens=2288/1800, cost=0.001484 USD, task=acp-task-f3e742ed43ad57e6]
+
+[workdir /tmp/acp-628-eval-28ucW5/work git status]
+M docs/work.md
+[workdir git diff --stat]
+docs/work.md | 1 +
+ 1 file changed, 1 insertion(+)
+
+[workdir verification (run by Cog, sandboxed)]
+command: bun -e "console.log('verify ok: 2 passed')"
+exit: 0
+verify ok: 2 passed
+
+[workdir evidence scope] only git changes inside /tmp/acp-628-eval-28ucW5/work are visible; the executor and verification run in an OS sandbox with workspace-only access.
+
+[acp writeback: mode=verified, accepted=1, rejected=3, duplicate=0]
+- fact accepted event=evt-72645246-18e5-4bc9-a323-1b4146e94905 source=tool:verify verification=host_tool_evidence
+- fact rejected reason=amount_mismatch
+- commitment rejected reason=commitment_unverified
+- state rejected reason=state_unverified
+

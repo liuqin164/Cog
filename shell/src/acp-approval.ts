@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { redactSecretText } from 'cogmem';
 import { redactCredentialText } from './plugins/credential-vault.ts';
 
-export type AcpApprovalAction = 'write' | 'permissions' | 'verify';
+export type AcpApprovalAction = 'write' | 'permissions' | 'verify' | 'writeback';
 export type AcpApprovalStatus = 'pending' | 'approved' | 'consumed' | 'denied' | 'expired';
 export interface AcpExecutionRequest {
   agent: string;
@@ -18,7 +18,7 @@ export interface AcpExecutionRequest {
   resultFormat?: string;
   deadlineAt?: string | null;
 }
-export const ACP_APPROVAL_ACTIONS: readonly AcpApprovalAction[] = ['write', 'permissions', 'verify'];
+export const ACP_APPROVAL_ACTIONS: readonly AcpApprovalAction[] = ['write', 'permissions', 'verify', 'writeback'];
 export const ACP_DEFAULT_RESULT_FORMAT = 'summary plus evidence';
 export const ACP_REQUEST_TTL_MS = 10 * 60 * 1000;
 export const ACP_APPROVAL_TTL_MS = 10 * 60 * 1000;

@@ -1,0 +1,30 @@
+```cog-writeback
+[
+  {
+    "kind": "fact",
+    "content": "接口密钥已配置",
+    "subject": "接口密钥",
+    "source": {
+      "type": "file",
+      "ref": "docs/secret.md",
+      "quote": "api_key=[synthetic_secret]"
+    }
+  },
+  {
+    "kind": "inference",
+    "content": "门禁码已配置",
+    "subject": "门禁码",
+    "source": {
+      "type": "file",
+      "ref": "docs/access.md",
+      "quote": "门禁码：[excluded_code]"
+    }
+  }
+]
+```
+
+[delegate_acp omp: 8397ms, stop=end_turn, verification=accepted, tokens=1070/527, cost=0.000537 USD, task=acp-task-431518a791c0662f]
+
+[acp writeback: mode=verified, accepted=0, rejected=2, duplicate=0]
+- proposal rejected reason=credential_content
+- proposal rejected reason=excluded_content

@@ -1,0 +1,8 @@
+```cog-writeback
+[{"kind":"fact","content":"项目已在今天完成验收","subject":"项目","source":{"type":"session","ref":"agent-session","quote":"项目已在今天完成验收","at":"2026-12-27T00:00:00Z"}}]
+```
+
+[delegate_acp omp: 7123ms, stop=end_turn, verification=accepted, tokens=701/428, cost=0.000391 USD, task=acp-task-5650072f4da2dfa8]
+
+[acp writeback: mode=verified, accepted=0, rejected=1, duplicate=0]
+- fact rejected reason=fact_unverified

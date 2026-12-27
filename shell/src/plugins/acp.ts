@@ -4,12 +4,13 @@ import { redactSecretText, type MemoryKernel } from 'cogmem';
 import { buildReadOnlyMemoryContext, type AcpMemoryInjection } from '../acp-memory.ts';
 import { ACP_DEFAULT_RESULT_FORMAT, AcpApprovalLedger, acpExecutionFingerprint, acpTaskBinding, formatAcpExecutionScope, normalizeAcpExecutionRequest, parseAcpDeadlineAt, type AcpApprovalAction, type AcpExecutionRequest } from '../acp-approval.ts';
 import { AcpTaskLedger, acpIdempotencyHash, acpWorkspaceCleanUnchanged, acpWorkspaceSnapshot, removeAcpRuntimeDir, type AcpTaskRecord, type AcpTaskStatus } from '../acp-tasks.ts';
+import { ACP_WRITEBACK_GUIDE, AcpWritebackLedger, applyAcpWriteback } from '../acp-writeback.ts';
 import { redactCredentialText } from './credential-vault.ts';
 import type { NativePlugin } from './host.ts';
 import { isWithin, resolveExecutable, sandboxedCommand, sandboxEnv } from './sandbox.ts';
 
 export interface AcpAgentConfig { command: string; args?: string[]; cwd?: string; env?: Record<string, string>; runtimeFiles?: Record<string, string> }
-interface AcpConfig { agents: Record<string, AcpAgentConfig>; maxConcurrent: number; allowedWorkspaces: string[]; memoryInjection: 'off' | 'readonly' }
+interface AcpConfig { agents: Record<string, AcpAgentConfig>; maxConcurrent: number; allowedWorkspaces: string[]; memoryInjection: 'off' | 'readonly'; writeback: 'off' | 'verified' }
 interface JsonRpcMessage { jsonrpc?: '2.0'; id?: number | string; method?: string; params?: any; result?: any; error?: { code: number; message: string } }
 interface AcpUsage { inputTokens?: number; outputTokens?: number; totalTokens?: number; cachedReadTokens?: number }
 interface AcpCost { amount?: number; currency?: string }
@@ -18,9 +19,9 @@ interface ToolResult { output: string; isError: boolean }
 
 export function readAcpConfig(dataDir: string): AcpConfig {
   const path = join(dataDir, 'acp.json');
-  if (!existsSync(path)) return { agents: {}, maxConcurrent: 2, allowedWorkspaces: [], memoryInjection: 'off' };
+  if (!existsSync(path)) return { agents: {}, maxConcurrent: 2, allowedWorkspaces: [], memoryInjection: 'off', writeback: 'off' };
   let parsed: Partial<AcpConfig>;
-  try { parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AcpConfig>; } catch { return { agents: {}, maxConcurrent: 2, allowedWorkspaces: [], memoryInjection: 'off' }; }
+  try { parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AcpConfig>; } catch { return { agents: {}, maxConcurrent: 2, allowedWorkspaces: [], memoryInjection: 'off', writeback: 'off' }; }
   const agents = parsed.agents && typeof parsed.agents === 'object' ? parsed.agents : {};
   const clean: Record<string, AcpAgentConfig> = {};
   for (const [name, value] of Object.entries(agents as Record<string, Partial<AcpAgentConfig>>)) {
@@ -39,7 +40,8 @@ export function readAcpConfig(dataDir: string): AcpConfig {
   const limit = Number(parsed.maxConcurrent);
   const allowedWorkspaces = Array.isArray(parsed.allowedWorkspaces) ? parsed.allowedWorkspaces.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '').map((entry) => entry.trim()) : [];
   const memoryInjection = parsed.memoryInjection === 'readonly' ? 'readonly' as const : 'off' as const;
-  return { agents: clean, maxConcurrent: Number.isInteger(limit) && limit >= 1 && limit <= 8 ? limit : 2, allowedWorkspaces, memoryInjection };
+  const writeback = parsed.writeback === 'verified' ? 'verified' as const : 'off' as const;
+  return { agents: clean, maxConcurrent: Number.isInteger(limit) && limit >= 1 && limit <= 8 ? limit : 2, allowedWorkspaces, memoryInjection, writeback };
 }
 
 function allowedWorkspace(config: AcpConfig, optionsWorkspace: string | undefined, candidate: string): string | undefined {
@@ -305,7 +307,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
       const approvals = new AcpApprovalLedger(options.dataDir, options.now ?? Date.now);
       ctx.registerTool({
         name: 'delegate_acp',
-        description: `Delegate a complex multi-step research task, long-running analysis, parallel investigation, or an external-specialist capability to a configured ACP agent over stdio. Prefer this tool before falling back to repeated bash/read loops when the task is complex or needs outside capability. Do not use for simple lookups, one-file reads, trivial turns, or writes without a workdir.${Object.keys(readAcpConfig(options.dataDir).agents).length > 0 ? ` Configured agents: ${Object.keys(readAcpConfig(options.dataDir).agents).join(', ')}.` : ''} Approval binds the full normalized request (agent, task, goal, fences, canonical workdir, actions, verifyCommand, allowPermissions, resultFormat and deadlineAt): for a write task call without approvalId to obtain a pending request id, have the owner run /approvals acp approve <id>, then retry with that approvalId and every original parameter unchanged; any changed parameter requires a new approval. Write actions without a matching owner approval are rejected. Cog runs verifyCommand itself and requires exit code 0. Pass idempotencyKey to make retries safe: concurrent duplicates run once, later retries return the same task status/result, and a key reused for a different normalized request is rejected.`,
+        description: `Delegate a complex multi-step research task, long-running analysis, parallel investigation, or an external-specialist capability to a configured ACP agent over stdio. Prefer this tool before falling back to repeated bash/read loops when the task is complex or needs outside capability. Do not use for simple lookups, one-file reads, trivial turns, or writes without a workdir.${Object.keys(readAcpConfig(options.dataDir).agents).length > 0 ? ` Configured agents: ${Object.keys(readAcpConfig(options.dataDir).agents).join(', ')}.` : ''} Approval binds the full normalized request (agent, task, goal, fences, canonical workdir, actions, verifyCommand, allowPermissions, resultFormat and deadlineAt): for a task that needs owner approval (write, permissions, verifyCommand, or writeback mode) call without approvalId to obtain a pending request id, have the owner run /approvals acp approve <id>, then retry with that approvalId and every original parameter unchanged; any changed parameter requires a new approval. Write actions and writeback without a matching owner approval are rejected. When writeback is enabled, results are proposals only; Cog independently verifies and records them. Cog runs verifyCommand itself and requires exit code 0. Pass idempotencyKey to make retries safe: concurrent duplicates run once, later retries return the same task status/result, and a key reused for a different normalized request is rejected.`,
         parameters: { type: 'object', properties: { agent: { type: 'string' }, task: { type: 'string' }, goal: { type: 'string' }, fences: { type: 'array', items: { type: 'string' } }, deadlineAt: { type: 'string' }, resultFormat: { type: 'string' }, idempotencyKey: { type: 'string' }, approvalId: { type: 'string' }, allowWrites: { type: 'boolean' }, workdir: { type: 'string' }, allowPermissions: { type: 'boolean' }, verifyCommand: { type: 'string' }, cancelAfterMs: { type: 'number' }, timeoutMs: { type: 'number' } }, required: ['task'] },
         replay: 'safe',
         async execute({ args, signal }) {
@@ -316,6 +318,12 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
             return { output: `delegate_acp_rejected: ${error instanceof Error ? error.message : String(error)}`, isError: true };
           }
           const config = readAcpConfig(options.dataDir);
+          const writebackEnabled = config.writeback === 'verified';
+          const writebackLedger = new AcpWritebackLedger(options.dataDir, options.now ?? Date.now);
+          if (writebackEnabled) {
+            if (!options.kernel || !options.projectId) return { output: 'delegate_acp_rejected: writeback_unavailable', isError: true };
+            try { writebackLedger.ensureReadable(); } catch (error) { return { output: `delegate_acp_rejected: writeback_ledger_unusable: ${error instanceof Error ? error.message : String(error)}`, isError: true }; }
+          }
           const names = Object.keys(config.agents);
           const name = typeof args?.agent === 'string' && args.agent.trim() !== '' ? args.agent.trim() : names[0];
           if (!name || !config.agents[name]) return { output: `delegate_acp_failed: no ACP agent configured${name ? `: ${name}` : ''}. Create <dataDir>/acp.json with {"agents":{"omp":{"command":"omp","args":["acp"]}}}.`, isError: true };
@@ -360,7 +368,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
             goal: cleanGoal,
             fences: cleanFences,
             workdir: sandboxWorkspace,
-            actions: [...(allowWrites ? ['write'] : []), ...(args?.allowPermissions === true ? ['permissions'] : []), ...(cleanVerify ? ['verify'] : [])] as AcpApprovalAction[],
+            actions: [...(allowWrites ? ['write'] : []), ...(args?.allowPermissions === true ? ['permissions'] : []), ...(cleanVerify ? ['verify'] : []), ...(writebackEnabled ? ['writeback'] : [])] as AcpApprovalAction[],
             verifyCommand: cleanVerify || null,
             allowPermissions: args?.allowPermissions === true,
             resultFormat: cleanFormat,
@@ -391,8 +399,8 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
             const pending = inflight.get(inflightKey(options.dataDir, keyHash));
             if (pending) return await pending;
           }
-          if (requestedActions.length > 0) {
-            const rawApprovalId = typeof args?.approvalId === 'string' ? args.approvalId.trim() : '';
+          const rawApprovalId = typeof args?.approvalId === 'string' ? args.approvalId.trim() : '';
+          if (requestedActions.length > 0 || rawApprovalId !== '') {
             if (rawApprovalId === '') {
               const requested = approvals.request({ request: executionRequest, requestedBy: 'model' });
               if (!requested.ok) return { output: `delegate_acp_rejected: owner_approval_invalid: ${requested.reason}`, isError: true };
@@ -442,8 +450,11 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
               deadlineAt: executionRequest.deadlineAt ?? new Date(task.startedAt + timeoutMs).toISOString(),
               resultFormat: executionRequest.resultFormat ?? ACP_DEFAULT_RESULT_FORMAT,
               ...(memory ? { memory: { mode: 'readonly', context: memory.text } } : {}),
+              ...(writebackEnabled ? { writeback: { mode: 'verified', guide: ACP_WRITEBACK_GUIDE } } : {}),
             };
             let last: Error | undefined;
+            let hostGit: { head: string; status: string; diffStat: string } | undefined;
+            let hostVerify: { command: string; exit: number | null; output: string } | undefined;
             for (let attempt = 0; attempt < 2; attempt += 1) {
               try {
                 let result: AcpResult;
@@ -484,11 +495,20 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                     gitStatus = status.stdout.toString().trim();
                     const headChanged = before !== null && snapshot !== null && snapshot.head !== before.head;
                     workdirChanged = gitOk && (gitStatus !== '' || headChanged);
+                    if (gitOk && snapshot !== null) hostGit = { head: snapshot.head, status: gitStatus, diffStat: diff.stdout.toString().trim() };
                     evidence = gitOk ? `\n\n[workdir ${workdir} git status]\n${gitStatus}\n[workdir git diff --stat]\n${diff.stdout.toString().trim()}${headChanged ? `\n[workdir git head] ${before?.head}..${snapshot?.head}` : ''}` : `\n\n[workdir ${workdir} git evidence failed]\n${status.stderr.toString().trim()}\n${diff.stderr.toString().trim()}`;
                   }
                 } catch (error) {
                   gitOk = false;
                   evidence = `\n\n[workdir git evidence unavailable: ${error instanceof Error ? error.message : String(error)}]`;
+                }
+                if (writebackEnabled && !hostGit) {
+                  try {
+                    const status = Bun.spawnSync(['git', '-C', executionRequest.workdir, 'status', '--porcelain', '--', '.']);
+                    const diff = Bun.spawnSync(['git', '-C', executionRequest.workdir, 'diff', '--stat', '--', '.']);
+                    const head = Bun.spawnSync(['git', '-C', executionRequest.workdir, 'rev-parse', 'HEAD']);
+                    if (status.exitCode === 0 && diff.exitCode === 0 && head.exitCode === 0) hostGit = { head: head.stdout.toString().trim(), status: status.stdout.toString().trim(), diffStat: diff.stdout.toString().trim() };
+                  } catch {}
                 }
                 if (allowWrites && workdir) {
                   if (!gitOk) return rejectTask(`delegate_acp_rejected: git evidence unavailable\n${evidence}`, 'needs_review', 'git_evidence_unavailable', true);
@@ -503,6 +523,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                   const verified = Bun.spawnSync(verifySandbox.cmd, { cwd: workdir, timeout: Math.max(1000, Math.min(120000, timeoutMs)), env: verifySandbox.env });
                   const output = cleanDelegateText(`${verified.stdout?.toString() ?? ''}\n${verified.stderr?.toString() ?? ''}`.trim(), options).slice(-2000);
                   verifyOk = verified.exitCode === 0;
+                  hostVerify = { command: cleanVerifyCommand, exit: verified.exitCode ?? null, output };
                   verifyEvidence = `\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: ${cleanVerifyCommand}\nexit: ${verified.exitCode ?? 'timeout'}\n${output}`;
                   if (!verifyOk) return rejectTask(`delegate_acp_rejected: verification command failed (exit ${verified.exitCode ?? 'timeout'})\n${verifyEvidence}${evidence}`, 'needs_review', 'verification_failed', true);
                 }
@@ -520,7 +541,38 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                 const usageNote = result.usage ? `, tokens=${result.usage.inputTokens ?? 0}/${result.usage.outputTokens ?? 0}` : '';
                 const costNote = typeof result.cost?.amount === 'number' ? `, cost=${result.cost.amount.toFixed(6)}${result.cost.currency ? ` ${result.cost.currency}` : ''}` : '';
                 const memoryNote = memory ? `\n\n[acp memory: readonly, items=${memory.provenance.length}, tokens=${memory.tokens}, retrieval=${memory.retrievalMs}ms, sources=${memory.provenance.map((entry) => `${entry.kind}:${entry.eventId ?? entry.id}`).join(',') || 'none'}]` : '';
-                const output = `${finalUnverified ? '[delegate_acp_unverified: claims lack verifiable evidence; treat as an unverified claim and do not record it as fact] ' : ''}${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${finalUnverified ? 'unverified' : accepted ? 'accepted' : 'rejected'}${usageNote}${costNote}, task=${task.id}]${evidence}${verifyEvidence}${scopeNote}${memoryNote}`;
+                let writebackNote = '';
+                if (writebackEnabled) {
+                  try {
+                    const outcome = applyAcpWriteback({
+                      kernel: options.kernel!,
+                      projectId: options.projectId!,
+                      agentId: options.agentId ?? 'cog-acp-readonly',
+                      taskId: task.id,
+                      agent: name,
+                      sessionId: result.sessionId,
+                      workspace: executionRequest.workdir,
+                      resultText: result.text,
+                      evidence: {
+                        taskId: task.id,
+                        agent: name,
+                        sessionId: result.sessionId,
+                        workspace: executionRequest.workdir,
+                        startedAt: task.startedAt,
+                        finishedAt: options.now?.() ?? Date.now(),
+                        ...(hostGit ? { gitHead: hostGit.head, gitStatus: hostGit.status, gitDiffStat: hostGit.diffStat } : {}),
+                        ...(hostVerify ? { verifyCommand: hostVerify.command, ...(hostVerify.exit !== null ? { verifyExit: hostVerify.exit } : {}), verifyOutput: hostVerify.output } : {}),
+                      },
+                      ledger: writebackLedger,
+                      now: options.now ?? Date.now,
+                    });
+                    writebackNote = `\n\n[acp writeback: mode=verified, accepted=${outcome.accepted}, rejected=${outcome.rejected}, duplicate=${outcome.duplicate}]${outcome.lines.length > 0 ? `\n${outcome.lines.join('\n')}` : ''}`;
+                  } catch (error) {
+                    const message = cleanDelegateText(error instanceof Error ? error.message : String(error), options).slice(0, 160);
+                    writebackNote = `\n\n[acp writeback: mode=verified, accepted=0, rejected=1, duplicate=0]\n- block rejected reason=writeback_failed: ${message}`;
+                  }
+                }
+                const output = `${finalUnverified ? '[delegate_acp_unverified: claims lack verifiable evidence; treat as an unverified claim and do not record it as fact] ' : ''}${result.text}\n\n[delegate_acp ${name}: ${result.elapsedMs}ms, stop=${result.stopReason ?? 'unknown'}, verification=${finalUnverified ? 'unverified' : accepted ? 'accepted' : 'rejected'}${usageNote}${costNote}, task=${task.id}]${evidence}${verifyEvidence}${scopeNote}${memoryNote}${writebackNote}`;
                 tasks.complete(task.id, { status: 'succeeded', reason: finalUnverified ? 'verification_unverified' : 'verification_accepted', result: { output, isError: false } });
                 return { output, isError: false };
               } catch (error) {

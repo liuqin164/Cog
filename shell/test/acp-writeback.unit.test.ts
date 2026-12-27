@@ -1,0 +1,337 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createMemoryKernel, type MemoryKernel } from 'cogmem';
+import { AcpApprovalLedger } from '../src/acp-approval.ts';
+import { AcpTaskLedger } from '../src/acp-tasks.ts';
+import { AcpWritebackLedger } from '../src/acp-writeback.ts';
+import { acpPlugin } from '../src/plugins/acp.ts';
+import { makeTempDir } from './helpers.ts';
+
+const NOW = Date.UTC(2026, 11, 27, 0, 0, 0);
+const PROJECT = 'p';
+const FACTS = '项目负责人：李雷\n付款金额：8600元\n测试状态：通过\n';
+const AGENT = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1'}}));else if(m.method==='session/prompt'){if(process.env.WRITE_FILE)require('node:fs').appendFileSync(process.env.WRITE_FILE,'done\\n');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:process.env.REPLY}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+
+interface ToolResult { output: string; isError?: boolean }
+interface Tool { execute(input: { args: Record<string, unknown>; signal?: AbortSignal }): Promise<ToolResult> }
+
+function block(proposals: unknown[]): string {
+  return `only proposals below\n\`\`\`cog-writeback\n${JSON.stringify(proposals)}\n\`\`\`\n`;
+}
+
+function fact(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    kind: 'fact',
+    content: '项目负责人是李雷',
+    subject: '李雷',
+    source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' },
+    ...overrides,
+  };
+}
+
+function rows(kernel: MemoryKernel): Array<{ eventId: string; text: string; metadata: Record<string, unknown> }> {
+  const raw = kernel.eventStore.getDatabase().query("SELECT event_id, payload_json FROM memory_events WHERE event_type = 'RAW_EVENT_RECORDED' AND COALESCE(json_extract(payload_json, '$.metadata.writebackKind'), '') != '' ORDER BY global_seq").all() as Array<{ event_id: string; payload_json: string }>;
+  return raw.map((row) => {
+    const payload = JSON.parse(row.payload_json) as { text?: string; metadata?: Record<string, unknown> };
+    return { eventId: row.event_id, text: String(payload.text ?? ''), metadata: payload.metadata ?? {} };
+  });
+}
+
+function git(repo: string, args: string[]): void {
+  const result = Bun.spawnSync(['git', '-C', repo, ...args], { stdout: 'pipe', stderr: 'pipe' });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+}
+
+function setup(reply: string, options: { writeback?: string; seedExcluded?: boolean } = {}) {
+  const dir = makeTempDir('acp-writeback-');
+  const data = join(dir, 'data');
+  const work = join(dir, 'work');
+  mkdirSync(data, { recursive: true });
+  mkdirSync(join(work, 'docs'), { recursive: true });
+  writeFileSync(join(work, 'docs', 'facts.md'), FACTS);
+  writeFileSync(join(work, 'docs', 'commitments.md'), '我答应周五给李雷发合同\n');
+  writeFileSync(join(work, 'docs', 'work.md'), 'start\n');
+  git(work, ['init', '-q']);
+  git(work, ['add', '.']);
+  git(work, ['-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'init']);
+  writeFileSync(join(data, 'acp.json'), JSON.stringify({
+    allowedWorkspaces: [work],
+    ...(options.writeback === undefined ? {} : { writeback: options.writeback }),
+    agents: { fake: { command: process.execPath, args: ['-e', AGENT], env: { REPLY: reply } } },
+  }));
+  const kernel = createMemoryKernel({ dbPath: join(data, 'brain.db'), projectTimeZone: 'UTC' });
+  if (options.seedExcluded !== false) {
+    kernel.recordRawEvent({ projectId: PROJECT, workspaceId: PROJECT, threadId: 'seed', sessionId: 'seed', role: 'user', content: '别记：我的门禁码是 482916。', sourceId: 'seed:1', occurredAt: NOW - 1000, metadata: { sourceAgent: 'seed', memoryExcluded: true } });
+  }
+  const makeTools = (): Tool[] => {
+    const tools: Tool[] = [];
+    acpPlugin({ dataDir: data, workspace: work, kernel, projectId: PROJECT, agentId: 'cog', now: () => NOW }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined as never);
+    return tools;
+  };
+  const setReply = (next: string): void => {
+    writeFileSync(join(data, 'acp.json'), JSON.stringify({
+      allowedWorkspaces: [work],
+      ...(options.writeback === undefined ? {} : { writeback: options.writeback }),
+      agents: { fake: { command: process.execPath, args: ['-e', AGENT], env: { REPLY: next } } },
+    }));
+  };
+  const run = (tool: Tool, args: Record<string, unknown> = {}): Promise<ToolResult> => tool.execute({ args: { agent: 'fake', task: '整理报告', workdir: work, timeoutMs: 10_000, ...args } });
+  const approvedRun = async (tool: Tool, args: Record<string, unknown> = {}): Promise<{ first: ToolResult; result: ToolResult; approvalId: string }> => {
+    const first = await run(tool, args);
+    const match = /request (acp-[a-f0-9]+)/u.exec(first.output);
+    if (!match) throw new Error(`missing approval request: ${first.output}`);
+    const approved = new AcpApprovalLedger(data, () => NOW).approve(match[1]!, 'owner');
+    if (!approved.ok) throw new Error(`approval failed: ${approved.reason}`);
+    const result = await run(tool, { ...args, approvalId: match[1]! });
+    return { first, result, approvalId: match[1]! };
+  };
+  return { dir, data, work, kernel, makeTools, tool: makeTools()[0]!, setReply, run, approvedRun, approvals: new AcpApprovalLedger(data, () => NOW), writebacks: new AcpWritebackLedger(data, () => NOW) };
+}
+
+describe('ACP writeback (#628)', () => {
+  test('writeback is off by default and requires owner approval bound to the full request when enabled', async () => {
+    const off = setup(block([fact()]));
+    try {
+      const result = await off.run(off.tool);
+      expect(result.isError).toBe(false);
+      expect(result.output).not.toContain('[acp writeback:');
+      expect(rows(off.kernel)).toHaveLength(0);
+    } finally {
+      off.kernel.close();
+    }
+    const s = setup(block([fact()]), { writeback: 'verified' });
+    try {
+      const asked = await s.run(s.tool, { idempotencyKey: 'wb-approval' });
+      expect(asked.isError).toBe(true);
+      expect(asked.output).toContain('owner_approval_required');
+      expect(asked.output).toContain('actions=writeback');
+      const approvalId = /request (acp-[a-f0-9]+)/u.exec(asked.output)![1]!;
+      expect(s.approvals.get(approvalId)?.actions).toEqual(['writeback']);
+      expect(s.approvals.approve(approvalId, 'owner').ok).toBe(true);
+      expect(rows(s.kernel)).toHaveLength(0);
+      const changedGoal = await s.run(s.tool, { idempotencyKey: 'wb-approval', approvalId, goal: '换个目标' });
+      expect(changedGoal.isError).toBe(true);
+      expect(changedGoal.output).toContain('approval_request_mismatch');
+      expect(rows(s.kernel)).toHaveLength(0);
+      const changedTask = await s.run(s.tool, { idempotencyKey: 'wb-approval', approvalId, task: '换个任务' });
+      expect(changedTask.isError).toBe(true);
+      expect(changedTask.output).toContain('approval_task_mismatch');
+      expect(rows(s.kernel)).toHaveLength(0);
+      writeFileSync(join(s.data, 'acp.json'), JSON.stringify({ allowedWorkspaces: [s.work], writeback: 'off', agents: { fake: { command: process.execPath, args: ['-e', AGENT], env: { REPLY: block([fact()]) } } } }));
+      const toggled = await s.run(s.tool, { idempotencyKey: 'wb-approval', approvalId });
+      expect(toggled.isError).toBe(true);
+      expect(toggled.output).toContain('delegate_acp_rejected: invalid_request');
+      expect(rows(s.kernel)).toHaveLength(0);
+      writeFileSync(join(s.data, 'acp.json'), JSON.stringify({ allowedWorkspaces: [s.work], writeback: 'verified', agents: { fake: { command: process.execPath, args: ['-e', AGENT], env: { REPLY: block([fact()]) } } } }));
+      const ok = await s.run(s.tool, { idempotencyKey: 'wb-approval', approvalId });
+      expect(ok.isError).toBe(false);
+      expect(ok.output).toContain('[acp writeback: mode=verified, accepted=1, rejected=0, duplicate=0]');
+      expect(s.approvals.get(approvalId)?.status).toBe('consumed');
+      const captured = rows(s.kernel);
+      expect(captured).toHaveLength(1);
+      expect(statSync(join(s.data, 'acp-writeback.json')).mode & 0o777).toBe(0o600);
+      const provenance = captured[0]!.metadata.writebackProvenance as Record<string, unknown>;
+      expect(captured[0]!.metadata.writebackKind).toBe('fact');
+      expect(captured[0]!.metadata.sourceType).toBe('verified_fact');
+      expect(captured[0]!.text).toContain('项目负责人是李雷');
+      expect(provenance.sourceType).toBe('file');
+      expect(provenance.sourceRef).toBe('docs/facts.md');
+      expect(provenance.quote).toBe('项目负责人：李雷');
+      expect(provenance.verification).toBe('host_file_quote');
+      expect(typeof provenance.fileSha256).toBe('string');
+      expect(typeof provenance.verifiedAt).toBe('number');
+      expect(provenance.subject).toBe('李雷');
+      const reuse = await s.run(s.tool, { idempotencyKey: 'other', approvalId });
+      expect(reuse.isError).toBe(true);
+      expect(reuse.output).toContain('approval_already_used');
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('unverified self-report is never recorded as fact', async () => {
+    const s = setup(block([fact({ source: { type: 'session', ref: 'agent-session', quote: '项目负责人是李雷' } }), fact({ source: { type: 'file', ref: 'docs/facts.md' } }), fact({ source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：陈砚白' } })]), { writeback: 'verified' });
+    try {
+      const { result } = await s.approvedRun(s.tool, { idempotencyKey: 'unverified' });
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('accepted=0, rejected=3, duplicate=0');
+      expect(result.output).toContain('reason=fact_unverified');
+      expect(result.output).toContain('reason=source_quote_mismatch');
+      expect(rows(s.kernel)).toHaveLength(0);
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('inference, commitment and state are classified and keep provenance', async () => {
+    const proposals = [
+      { kind: 'inference', content: '测试可能通过', subject: '测试', source: { type: 'session', ref: 'agent-session' } },
+      { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } },
+      { kind: 'state', content: '项目负责人是李雷', subject: '李雷', observedAt: '2026-12-27T01:02:03.000Z', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } },
+    ];
+    const s = setup(block(proposals), { writeback: 'verified' });
+    try {
+      const { result } = await s.approvedRun(s.tool, { idempotencyKey: 'kinds' });
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('accepted=3, rejected=0, duplicate=0');
+      const captured = rows(s.kernel);
+      expect(captured).toHaveLength(3);
+      const byKind = Object.fromEntries(captured.map((row) => [row.metadata.writebackKind, row]));
+      expect(byKind.inference!.text.startsWith('[推断] ')).toBe(true);
+      expect(byKind.inference!.metadata.sourceType).toBe('llm_inference');
+      expect((byKind.inference!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('agent_session_report');
+      expect(byKind.commitment!.text.startsWith('[承诺] ')).toBe(true);
+      expect(byKind.commitment!.text).toContain('责任人：user');
+      expect(byKind.commitment!.text).toContain('收件人：李雷');
+      expect((byKind.commitment!.metadata.writebackProvenance as Record<string, unknown>).owner).toBe('user');
+      expect((byKind.commitment!.metadata.writebackProvenance as Record<string, unknown>).recipient).toBe('李雷');
+      expect((byKind.commitment!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_file_quote');
+      expect(byKind.commitment!.metadata.sourceType).toBe('external_tool');
+      expect(byKind.state!.text.startsWith('[状态] ')).toBe(true);
+      expect(byKind.state!.text).toContain('观测时点：2026-12-27T01:02:03.000Z');
+      expect(byKind.state!.metadata.sourceType).toBe('external_tool');
+      expect((byKind.state!.metadata.writebackProvenance as Record<string, unknown>).observedAt).toBe('2026-12-27T01:02:03.000Z');
+      expect((byKind.state!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_file_quote');
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('source, subject, recipient, amount, negation, credential and exclusion counterexamples fail closed', async () => {
+    const secret = 'sk-' + 'a1b2c3d4e5f6g7h8i9j0';
+    const cases: Array<{ proposal: Record<string, unknown>; reason: string }> = [
+      { proposal: { kind: 'fact', content: '项目负责人是李雷', subject: '李雷' }, reason: 'missing_source' },
+      { proposal: fact({ source: { type: 'file', ref: 'docs/missing.md', quote: '项目负责人：李雷' } }), reason: 'source_unverified' },
+      { proposal: fact({ source: { type: 'file', ref: '../outside.md', quote: '项目负责人：李雷' } }), reason: 'source_outside_workspace' },
+      { proposal: fact({ content: '陈砚白是项目负责人', subject: '陈砚白' }), reason: 'subject_mismatch' },
+      { proposal: { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '王五', source: { type: 'file', ref: 'docs/commitments.md', quote: '我答应周五给李雷发合同' } }, reason: 'recipient_mismatch' },
+      { proposal: { kind: 'commitment', content: '我答应周五给李雷发合同', owner: 'user', recipient: '李雷', source: { type: 'session', ref: 'agent-session', quote: '我答应周五给李雷发合同' } }, reason: 'commitment_unverified' },
+      { proposal: { kind: 'state', content: '全部任务已完成', subject: '全部任务', observedAt: '2026-12-27T01:02:03.000Z', source: { type: 'session', ref: 'agent-session', quote: '全部任务已完成' } }, reason: 'state_unverified' },
+      { proposal: { kind: 'commitment', content: '我答应周五给李雷发合同', recipient: '李雷', source: { type: 'session', ref: 'agent-session' } }, reason: 'owner_missing' },
+      { proposal: { kind: 'state', content: '项目负责人是李雷', subject: '李雷', source: { type: 'file', ref: 'docs/facts.md', quote: '项目负责人：李雷' } }, reason: 'state_missing_observed_at' },
+      { proposal: fact({ content: '付款金额是9000元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } }), reason: 'amount_mismatch' },
+      { proposal: fact({ content: '付款金额大概是8600元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } }), reason: 'amount_ambiguous' },
+      { proposal: fact({ content: '付款金额不是8600元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } }), reason: 'negation_mismatch' },
+      { proposal: fact({ content: '付款金额可能未付款', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } }), reason: 'negation_ambiguous' },
+      { proposal: fact({ content: `api_key=${secret}`, subject: 'api_key', source: { type: 'session', ref: 'agent-session' } }), reason: 'credential_content' },
+      { proposal: fact({ content: '门禁码是482916', subject: '门禁码', source: { type: 'session', ref: 'agent-session' } }), reason: 'excluded_content' },
+      { proposal: { kind: 'inference', content: '付款金额是8600元', subject: '付款金额', source: { type: 'session', ref: 'agent-session' } }, reason: 'amount_unverifiable' },
+    ];
+    const s = setup(block(cases.map((entry) => entry.proposal)), { writeback: 'verified' });
+    try {
+      writeFileSync(join(s.dir, 'outside.md'), '项目负责人：李雷\n');
+      const { result } = await s.approvedRun(s.tool, { idempotencyKey: 'negatives' });
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain(`accepted=0, rejected=${cases.length}, duplicate=0`);
+      for (const entry of cases) expect(result.output).toContain(`reason=${entry.reason}`);
+      expect(rows(s.kernel)).toHaveLength(0);
+      const raw = (s.kernel.eventStore.getDatabase().query("SELECT payload_json FROM memory_events WHERE project_id = ?").all(PROJECT) as Array<{ payload_json: string }>).map((row) => row.payload_json).join('\n');
+      expect(raw).not.toContain(secret);
+      const ledgerRaw = JSON.stringify(s.writebacks.list()) + JSON.stringify(s.approvals.list());
+      expect(ledgerRaw).not.toContain(secret);
+      expect(s.writebacks.list().filter((record) => record.status === 'accepted')).toHaveLength(0);
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('tool evidence can verify a fact and mismatched quotes fail closed', async () => {
+    const s = setup(block([
+      fact({ content: 'status 是 [clean]', subject: 'status', source: { type: 'tool', ref: 'git', quote: 'status=[clean]' } }),
+      fact({ content: 'status 是 [clean]', subject: 'status', source: { type: 'tool', ref: 'git', quote: 'status=[dirty]' } }),
+    ]), { writeback: 'verified' });
+    try {
+      const { result } = await s.approvedRun(s.tool, { idempotencyKey: 'tool-source' });
+      expect(result.output).toContain('accepted=1, rejected=1, duplicate=0');
+      expect(result.output).toContain('verification=host_tool_evidence');
+      expect(result.output).toContain('reason=source_quote_mismatch');
+      const captured = rows(s.kernel);
+      expect(captured).toHaveLength(1);
+      expect((captured[0]!.metadata.writebackProvenance as Record<string, unknown>).sourceType).toBe('tool');
+      expect((captured[0]!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_tool_evidence');
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('duplicates, same-key replay and restart reuse the writeback ledger without writing twice', async () => {
+    const s = setup(block([{ ...fact(), claimId: 'claim-1' }, { ...fact(), claimId: 'claim-2' }]), { writeback: 'verified' });
+    try {
+      const first = await s.approvedRun(s.tool, { idempotencyKey: 'dup-key' });
+      expect(first.result.output).toContain('accepted=1, rejected=0, duplicate=1');
+      expect(rows(s.kernel)).toHaveLength(1);
+      expect(rows(s.kernel)[0]!.metadata.writebackProposalId).toBe('claim-1');
+      const replay = await s.run(s.tool, { idempotencyKey: 'dup-key', approvalId: first.approvalId });
+      expect(replay.isError).toBe(false);
+      expect(replay.output).toContain('delegate_acp cached: dup-key');
+      expect(rows(s.kernel)).toHaveLength(1);
+      const restartedTool = s.makeTools()[0]!;
+      const cached = await restartedTool.execute({ args: { agent: 'fake', task: '整理报告', workdir: s.work, idempotencyKey: 'dup-key', timeoutMs: 10_000 } });
+      expect(cached.isError).toBe(false);
+      expect(cached.output).toContain('delegate_acp cached: dup-key');
+      expect(rows(s.kernel)).toHaveLength(1);
+      s.setReply(block([{ ...fact(), claimId: 'claim-2' }]));
+      const second = await s.approvedRun(s.makeTools()[0]!, { idempotencyKey: 'dup-key-2' });
+      expect(second.result.output).toContain('accepted=0, rejected=0, duplicate=1');
+      expect(rows(s.kernel)).toHaveLength(1);
+      expect(new AcpTaskLedger(s.data, () => NOW).list().tasks).toHaveLength(2);
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('verifyCommand exit 0 only supports its own evidenced item and rejects smuggled amount, commitment and state', async () => {
+    const proposals = [
+      { kind: 'fact', content: 'verify ok: 2 passed', subject: 'verify', source: { type: 'tool', ref: 'verify', quote: 'verify ok: 2 passed' } },
+      { kind: 'fact', content: '付款金额是9999元', subject: '付款金额', source: { type: 'file', ref: 'docs/facts.md', quote: '付款金额：8600元' } },
+      { kind: 'commitment', content: '陈砚白答应周五给王五发合同', owner: 'third-party', recipient: '王五', source: { type: 'session', ref: 'agent-session', quote: '陈砚白答应周五给王五发合同' } },
+      { kind: 'state', content: '全部任务已完成', subject: '全部任务', observedAt: '2026-12-27T01:02:03.000Z', source: { type: 'session', ref: 'agent-session', quote: '全部任务已完成' } },
+    ];
+    const s = setup('', { writeback: 'verified' });
+    try {
+      const config = JSON.parse(readFileSync(join(s.data, 'acp.json'), 'utf8')) as { agents: Record<string, unknown> };
+      config.agents.writer = { command: process.execPath, args: ['-e', AGENT], env: { REPLY: block(proposals), WRITE_FILE: 'docs/work.md' } };
+      writeFileSync(join(s.data, 'acp.json'), JSON.stringify(config));
+      const args = { agent: 'writer', task: '修改 docs/work.md 并验证', workdir: s.work, allowWrites: true, verifyCommand: "bun -e \"console.log('verify ok: 2 passed')\"", idempotencyKey: 'verify-mixed' };
+      const { result } = await s.approvedRun(s.tool, args);
+      expect(result.isError).toBe(false);
+      expect(result.output).toContain('verification=accepted');
+      expect(result.output).toContain('accepted=1, rejected=3, duplicate=0');
+      expect(result.output).toContain('reason=amount_mismatch');
+      expect(result.output).toContain('reason=commitment_unverified');
+      expect(result.output).toContain('reason=state_unverified');
+      const captured = rows(s.kernel);
+      expect(captured).toHaveLength(1);
+      expect(captured[0]!.text).toContain('verify ok: 2 passed');
+      expect((captured[0]!.metadata.writebackProvenance as Record<string, unknown>).verification).toBe('host_tool_evidence');
+      const raw = JSON.stringify(captured) + JSON.stringify(s.writebacks.list());
+      expect(raw).not.toContain('9999');
+      expect(raw).not.toContain('陈砚白');
+      expect(raw).not.toContain('王五');
+      expect(raw).not.toContain('全部任务已完成');
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+
+  test('corrupt writeback ledger fails closed before creating a task or writing memory', async () => {
+    const s = setup(block([fact()]), { writeback: 'verified' });
+    try {
+      const noKernel: Tool[] = [];
+      acpPlugin({ dataDir: s.data, workspace: s.work }).apply({ registerTool: (tool: never) => noKernel.push(tool) } as never, undefined as never);
+      const unavailable = await s.run(noKernel[0]!);
+      expect(unavailable.isError).toBe(true);
+      expect(unavailable.output).toContain('delegate_acp_rejected: writeback_unavailable');
+      writeFileSync(join(s.data, 'acp-writeback.json'), '{not json');
+      const result = await s.run(s.tool, { idempotencyKey: 'corrupt' });
+      expect(result.isError).toBe(true);
+      expect(result.output).toContain('delegate_acp_rejected: writeback_ledger_unusable: acp_writeback_ledger_corrupt: invalid_json');
+      expect(new AcpTaskLedger(s.data, () => NOW).list().tasks).toHaveLength(0);
+      expect(s.approvals.list().approvals).toHaveLength(0);
+      expect(rows(s.kernel)).toHaveLength(0);
+    } finally {
+      s.kernel.close();
+    }
+  }, 20_000);
+});

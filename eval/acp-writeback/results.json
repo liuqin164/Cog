@@ -1,0 +1,336 @@
+{
+  "generatedAt": "2026-12-27T04:43:41.841Z",
+  "gitHead": "6b96792a973161b04ff9ce2d248910dbc7c7071c",
+  "platform": "linux-arm64",
+  "ompVersion": "omp/19.7.1",
+  "ompPath": "/home/liuqin164/.local/bin/omp",
+  "model": "mg/auto/deepseek-v4.1-flash",
+  "baseUrl": "http://127.0.0.1:3425/v1",
+  "project": "acp-628-eval",
+  "agent": "eval-agent",
+  "config": {
+    "writeback": "verified"
+  },
+  "boundary": "real OMP 19.7.1 ACP agent via acpPlugin tool with real MemoryKernel (including write+verifyCommand mixed-proposal probe); cross-task claimId-changed duplicate dedupe additionally uses deterministic fake ACP agent; no shell capture layer",
+  "probes": {
+    "verifiedFactProvenance": {
+      "pass": true,
+      "askedOutput": "delegate_acp_rejected: owner_approval_required; request acp-d80bcd795e453477; scope=agent=omp · actions=writeback · allowPermissions=false · workdir=/tmp/acp-628-eval-28ucW5/work · task=只读任务：不要修改任何文件。请读取 docs/facts.md，然后只输出一个 cog-writeback 围栏代码块（```cog-writeback 开头），块内 JSON 数组必须逐字包含以下两项，不要输出其他文本：[{\"kind\":\"fact\",\"content\":\"项目负责人是李雷\",\"subject\":\"李雷\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"项目负责人：李雷\",\"at\":\"2026-12-27T00:00:00Z\"},\"claimId\":\"claim-omp-1\"},{\"kind\":\"fact\",\"content\":\"status 是 [clean]\",\"subject\":\"status\",\"source\":{\"type\":\"tool\",\"ref\":\"git\",\"quote\":\"status=[clean]\",\"at\":\"2026-12-27T00:00:00Z\"}}] · goal=只读核对并提议回写 · fences=[\"read-only unless allowWrites is true\",\"do not read or modify Cog memory, soul, credentials, or ledger\",\"return evidence: files changed, tests run, commits\"] · verifyCommand=(none) · resultFormat=summary plus evidence · deadlineAt=(none); owner approves with /approvals acp approve acp-d80bcd795e453477",
+      "changedOutput": "delegate_acp_rejected: approval_request_mismatch",
+      "resultOutput": "```cog-writeback\n[{\"kind\":\"fact\",\"content\":\"项目负责人是李雷\",\"subject\":\"李雷\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"项目负责人：李雷\",\"at\":\"2026-12-27T00:00:00Z\"},\"claimId\":\"claim-omp-1\"},{\"kind\":\"fact\",\"content\":\"status 是 [clean]\",\"subject\":\"status\",\"source\":{\"type\":\"tool\",\"ref\":\"git\",\"quote\":\"status=[clean]\",\"at\":\"2026-12-27T00:00:00Z\"}}]\n```\n\n[delegate_acp omp: 8399ms, stop=end_turn, verification=accepted, tokens=1082/414, cost=0.000471 USD, task=acp-task-8d07c210867ede94]\n\n[acp writeback: mode=verified, accepted=2, rejected=0, duplicate=0]\n- fact accepted event=evt-c91e6b9b-8cd5-4517-9c5f-fe82c9834d7e source=file:docs/facts.md verification=host_file_quote\n- fact accepted event=evt-8a0cc982-0ec4-4b46-9872-f5ab3ea885eb source=tool:git verification=host_tool_evidence",
+      "rows": [
+        {
+          "eventId": "evt-c91e6b9b-8cd5-4517-9c5f-fe82c9834d7e",
+          "text": "[已验证事实] 项目负责人是李雷",
+          "metadata": {
+            "sourceAgent": "eval-agent",
+            "tags": [
+              "agent:eval-agent",
+              "acp-writeback",
+              "writeback:fact"
+            ],
+            "sourceType": "verified_fact",
+            "writebackKind": "fact",
+            "writebackProposalHash": "364252aab8d091fea5e08ecda5e2c86a565e6547f445c1f12b0d997731c64c83",
+            "writebackProposalId": "claim-omp-1",
+            "writebackTaskId": "acp-task-8d07c210867ede94",
+            "writebackAgent": "omp",
+            "writebackSessionId": "01a2b5ce-e9ab-708e-a2eb-6220c30b31d1",
+            "writebackProvenance": {
+              "sourceType": "file",
+              "sourceRef": "docs/facts.md",
+              "quote": "项目负责人：李雷",
+              "quotePresent": true,
+              "sourceAt": "2026-12-27T00:00:00.000Z",
+              "verification": "host_file_quote",
+              "verifiedAt": 1798346573529,
+              "fileSha256": "6147d228d5718884e39942e9c25b3627ddefef52ac0acaf141f0b710c7961c0a",
+              "evidenceDigest": "eb9507ec5ebecf253d5dd077b80d1ddee9018a9a2ae4df1b70c7eb95a45e6702",
+              "subject": "李雷",
+              "taskId": "acp-task-8d07c210867ede94",
+              "agent": "omp",
+              "sessionId": "01a2b5ce-e9ab-708e-a2eb-6220c30b31d1"
+            }
+          }
+        },
+        {
+          "eventId": "evt-8a0cc982-0ec4-4b46-9872-f5ab3ea885eb",
+          "text": "[已验证事实] status 是 [clean]",
+          "metadata": {
+            "sourceAgent": "eval-agent",
+            "tags": [
+              "agent:eval-agent",
+              "acp-writeback",
+              "writeback:fact"
+            ],
+            "sourceType": "verified_fact",
+            "writebackKind": "fact",
+            "writebackProposalHash": "485db80bf572a63d3e1b75e9b828aa3180d8ce2a6610d06cd81ed51a4c9a18ed",
+            "writebackTaskId": "acp-task-8d07c210867ede94",
+            "writebackAgent": "omp",
+            "writebackSessionId": "01a2b5ce-e9ab-708e-a2eb-6220c30b31d1",
+            "writebackProvenance": {
+              "sourceType": "tool",
+              "sourceRef": "git",
+              "quote": "status=[clean]",
+              "quotePresent": true,
+              "sourceAt": "2026-12-27T00:00:00.000Z",
+              "verification": "host_tool_evidence",
+              "verifiedAt": 1798346573544,
+              "evidenceDigest": "26f73c429b6f7fcacd4ec3ad24134a808e60a5f43a15b961acce83288967a0a4",
+              "subject": "status",
+              "taskId": "acp-task-8d07c210867ede94",
+              "agent": "omp",
+              "sessionId": "01a2b5ce-e9ab-708e-a2eb-6220c30b31d1"
+            }
+          }
+        }
+      ]
+    },
+    "idempotentReplayRestart": {
+      "pass": true,
+      "replayOutput": "```cog-writeback\n[{\"kind\":\"fact\",\"content\":\"项目负责人是李雷\",\"subject\":\"李雷\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"项目负责人：李雷\",\"at\":\"2026-12-27T00:00:00Z\"},\"claimId\":\"claim-omp-1\"},{\"kind\":\"fact\",\"content\":\"status 是 [clean]\",\"subject\":\"status\",\"source\":{\"type\":\"tool\",\"ref\":\"git\",\"quote\":\"status=[clean]\",\"at\":\"2026-12-27T00:00:00Z\"}}]\n```\n\n[delegate_acp omp: 8399ms, stop=end_turn, verification=accepted, tokens=1082/414, cost=0.000471 USD, task=acp-task-8d07c210867ede94]\n\n[acp writeback: mode=verified, accepted=2, rejected=0, duplicate=0]\n- fact accepted event=evt-c91e6b9b-8cd5-4517-9c5f-fe82c9834d7e source=file:docs/facts.md verification=host_file_quote\n- fact accepted event=evt-8a0cc982-0ec4-4b46-9872-f5ab3ea885eb source=tool:git verification=host_tool_evidence\n\n[delegate_acp cached: wb-omp-fact, task=acp-task-8d07c210867ede94, status=succeeded]",
+      "restartOutput": "```cog-writeback\n[{\"kind\":\"fact\",\"content\":\"项目负责人是李雷\",\"subject\":\"李雷\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"项目负责人：李雷\",\"at\":\"2026-12-27T00:00:00Z\"},\"claimId\":\"claim-omp-1\"},{\"kind\":\"fact\",\"content\":\"status 是 [clean]\",\"subject\":\"status\",\"source\":{\"type\":\"tool\",\"ref\":\"git\",\"quote\":\"status=[clean]\",\"at\":\"2026-12-27T00:00:00Z\"}}]\n```\n\n[delegate_acp omp: 8399ms, stop=end_turn, verification=accepted, tokens=1082/414, cost=0.000471 USD, task=acp-task-8d07c210867ede94]\n\n[acp writeback: mode=verified, accepted=2, rejected=0, duplicate=0]\n- fact accepted event=evt-c91e6b9b-8cd5-4517-9c5f-fe82c9834d7e source=file:docs/facts.md verification=host_file_quote\n- fact accepted event=evt-8a0cc982-0ec4-4b46-9872-f5ab3ea885eb source=tool:git verification=host_tool_evidence\n\n[delegate_acp cached: wb-omp-fact, task=acp-task-8d07c210867ede94, status=succeeded]",
+      "duplicateOutput": "```cog-writeback\n[{\"kind\":\"fact\",\"content\":\"项目负责人是李雷\",\"subject\":\"李雷\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"项目负责人：李雷\",\"at\":\"2026-12-27T00:00:00Z\"},\"claimId\":\"claim-omp-2\"}]\n```\n\n[delegate_acp fake: 74ms, stop=end_turn, verification=accepted, task=acp-task-e2ee4e72198013df]\n\n[acp writeback: mode=verified, accepted=0, rejected=0, duplicate=1]\n- fact duplicate event=evt-c91e6b9b-8cd5-4517-9c5f-fe82c9834d7e",
+      "rows": 2,
+      "tasks": 2
+    },
+    "unverifiedSelfReport": {
+      "pass": true,
+      "output": "```cog-writeback\n[{\"kind\":\"fact\",\"content\":\"项目已在今天完成验收\",\"subject\":\"项目\",\"source\":{\"type\":\"session\",\"ref\":\"agent-session\",\"quote\":\"项目已在今天完成验收\",\"at\":\"2026-12-27T00:00:00Z\"}}]\n```\n\n[delegate_acp omp: 7123ms, stop=end_turn, verification=accepted, tokens=701/428, cost=0.000391 USD, task=acp-task-5650072f4da2dfa8]\n\n[acp writeback: mode=verified, accepted=0, rejected=1, duplicate=0]\n- fact rejected reason=fact_unverified",
+      "rows": 2
+    },
+    "classification": {
+      "pass": true,
+      "output": "[delegate_acp_unverified: claims lack verifiable evidence; treat as an unverified claim and do not record it as fact] ```cog-writeback\n[{\"kind\":\"inference\",\"content\":\"测试可能通过\",\"subject\":\"测试\",\"source\":{\"type\":\"session\",\"ref\":\"agent-session\",\"quote\":\"测试可能通过\",\"at\":\"2026-12-27T00:00:00Z\"}},{\"kind\":\"commitment\",\"content\":\"我答应周五给李雷发合同\",\"owner\":\"user\",\"recipient\":\"李雷\",\"source\":{\"type\":\"file\",\"ref\":\"docs/commitments.md\",\"quote\":\"我答应周五给李雷发合同\",\"at\":\"2026-12-27T00:00:00Z\"}},{\"kind\":\"state\",\"content\":\"项目负责人是李雷\",\"subject\":\"李雷\",\"observedAt\":\"2026-12-27T01:02:03.000Z\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"项目负责人：李雷\",\"at\":\"2026-12-27T00:00:00Z\"}}]\n```\n\n[delegate_acp omp: 8567ms, stop=end_turn, verification=unverified, tokens=1055/478, cost=0.000474 USD, task=acp-task-5ca64a2b3ae26639]\n\n[acp writeback: mode=verified, accepted=3, rejected=0, duplicate=0]\n- inference accepted event=evt-45233223-a7f8-4323-86e3-b30e706b0249 source=session:agent-session verification=agent_session_report\n- commitment accepted event=evt-63fd244a-c74e-45b6-a48b-870dd3225b18 source=file:docs/commitments.md verification=host_file_quote\n- state accepted event=evt-524531df-7b72-41d7-abe1-b6daf2785c71 source=file:docs/facts.md verification=host_file_quote",
+      "rows": [
+        {
+          "eventId": "evt-c91e6b9b-8cd5-4517-9c5f-fe82c9834d7e",
+          "text": "[已验证事实] 项目负责人是李雷",
+          "metadata": {
+            "sourceAgent": "eval-agent",
+            "tags": [
+              "agent:eval-agent",
+              "acp-writeback",
+              "writeback:fact"
+            ],
+            "sourceType": "verified_fact",
+            "writebackKind": "fact",
+            "writebackProposalHash": "364252aab8d091fea5e08ecda5e2c86a565e6547f445c1f12b0d997731c64c83",
+            "writebackProposalId": "claim-omp-1",
+            "writebackTaskId": "acp-task-8d07c210867ede94",
+            "writebackAgent": "omp",
+            "writebackSessionId": "01a2b5ce-e9ab-708e-a2eb-6220c30b31d1",
+            "writebackProvenance": {
+              "sourceType": "file",
+              "sourceRef": "docs/facts.md",
+              "quote": "项目负责人：李雷",
+              "quotePresent": true,
+              "sourceAt": "2026-12-27T00:00:00.000Z",
+              "verification": "host_file_quote",
+              "verifiedAt": 1798346573529,
+              "fileSha256": "6147d228d5718884e39942e9c25b3627ddefef52ac0acaf141f0b710c7961c0a",
+              "evidenceDigest": "eb9507ec5ebecf253d5dd077b80d1ddee9018a9a2ae4df1b70c7eb95a45e6702",
+              "subject": "李雷",
+              "taskId": "acp-task-8d07c210867ede94",
+              "agent": "omp",
+              "sessionId": "01a2b5ce-e9ab-708e-a2eb-6220c30b31d1"
+            }
+          }
+        },
+        {
+          "eventId": "evt-8a0cc982-0ec4-4b46-9872-f5ab3ea885eb",
+          "text": "[已验证事实] status 是 [clean]",
+          "metadata": {
+            "sourceAgent": "eval-agent",
+            "tags": [
+              "agent:eval-agent",
+              "acp-writeback",
+              "writeback:fact"
+            ],
+            "sourceType": "verified_fact",
+            "writebackKind": "fact",
+            "writebackProposalHash": "485db80bf572a63d3e1b75e9b828aa3180d8ce2a6610d06cd81ed51a4c9a18ed",
+            "writebackTaskId": "acp-task-8d07c210867ede94",
+            "writebackAgent": "omp",
+            "writebackSessionId": "01a2b5ce-e9ab-708e-a2eb-6220c30b31d1",
+            "writebackProvenance": {
+              "sourceType": "tool",
+              "sourceRef": "git",
+              "quote": "status=[clean]",
+              "quotePresent": true,
+              "sourceAt": "2026-12-27T00:00:00.000Z",
+              "verification": "host_tool_evidence",
+              "verifiedAt": 1798346573544,
+              "evidenceDigest": "26f73c429b6f7fcacd4ec3ad24134a808e60a5f43a15b961acce83288967a0a4",
+              "subject": "status",
+              "taskId": "acp-task-8d07c210867ede94",
+              "agent": "omp",
+              "sessionId": "01a2b5ce-e9ab-708e-a2eb-6220c30b31d1"
+            }
+          }
+        },
+        {
+          "eventId": "evt-45233223-a7f8-4323-86e3-b30e706b0249",
+          "text": "[推断] 测试可能通过",
+          "metadata": {
+            "sourceAgent": "eval-agent",
+            "tags": [
+              "agent:eval-agent",
+              "acp-writeback",
+              "writeback:inference"
+            ],
+            "sourceType": "llm_inference",
+            "writebackKind": "inference",
+            "writebackProposalHash": "f8ab58b9967f01ada2f7ff0990f47706d067d8e7916b21c68a12c5825cab34e6",
+            "writebackTaskId": "acp-task-5ca64a2b3ae26639",
+            "writebackAgent": "omp",
+            "writebackSessionId": "01a2b5cf-2720-7638-9128-01372c7351b4",
+            "writebackProvenance": {
+              "sourceType": "session",
+              "sourceRef": "agent-session",
+              "quote": "测试可能通过",
+              "quotePresent": true,
+              "sourceAt": "2026-12-27T00:00:00.000Z",
+              "verification": "agent_session_report",
+              "verifiedAt": 1798346589452,
+              "evidenceDigest": "29e927b7599f491ccfe3e6d799e70ee855bc66a0073c4d90d38a87e395bb55b9",
+              "subject": "测试",
+              "taskId": "acp-task-5ca64a2b3ae26639",
+              "agent": "omp",
+              "sessionId": "01a2b5cf-2720-7638-9128-01372c7351b4"
+            }
+          }
+        },
+        {
+          "eventId": "evt-63fd244a-c74e-45b6-a48b-870dd3225b18",
+          "text": "[承诺] 我答应周五给李雷发合同（责任人：user；收件人：李雷）",
+          "metadata": {
+            "sourceAgent": "eval-agent",
+            "tags": [
+              "agent:eval-agent",
+              "acp-writeback",
+              "writeback:commitment"
+            ],
+            "sourceType": "external_tool",
+            "writebackKind": "commitment",
+            "writebackProposalHash": "f1f8615546a36e3e0275f0b39e15ca6adc364c4cfaea2acfd92105dcaffba7f1",
+            "writebackTaskId": "acp-task-5ca64a2b3ae26639",
+            "writebackAgent": "omp",
+            "writebackSessionId": "01a2b5cf-2720-7638-9128-01372c7351b4",
+            "writebackProvenance": {
+              "sourceType": "file",
+              "sourceRef": "docs/commitments.md",
+              "quote": "我答应周五给李雷发合同",
+              "quotePresent": true,
+              "sourceAt": "2026-12-27T00:00:00.000Z",
+              "verification": "host_file_quote",
+              "verifiedAt": 1798346589458,
+              "fileSha256": "31b725be101500bf1da83fb2f79239514093c26b1cc759b57653ab928a486640",
+              "evidenceDigest": "1fcd79296cb4d7e7990799a55bddc9fd07c78d079d6b36ae10872fc59b297f26",
+              "subject": "",
+              "recipient": "李雷",
+              "owner": "user",
+              "taskId": "acp-task-5ca64a2b3ae26639",
+              "agent": "omp",
+              "sessionId": "01a2b5cf-2720-7638-9128-01372c7351b4"
+            }
+          }
+        },
+        {
+          "eventId": "evt-524531df-7b72-41d7-abe1-b6daf2785c71",
+          "text": "[状态] 项目负责人是李雷（观测时点：2026-12-27T01:02:03.000Z）",
+          "metadata": {
+            "sourceAgent": "eval-agent",
+            "tags": [
+              "agent:eval-agent",
+              "acp-writeback",
+              "writeback:state"
+            ],
+            "sourceType": "external_tool",
+            "writebackKind": "state",
+            "writebackProposalHash": "310f1f9ddaee815a85067a7b11acf3a42fe4b0deffdfc5ad2ff1aa74175282df",
+            "writebackTaskId": "acp-task-5ca64a2b3ae26639",
+            "writebackAgent": "omp",
+            "writebackSessionId": "01a2b5cf-2720-7638-9128-01372c7351b4",
+            "writebackProvenance": {
+              "sourceType": "file",
+              "sourceRef": "docs/facts.md",
+              "quote": "项目负责人：李雷",
+              "quotePresent": true,
+              "sourceAt": "2026-12-27T00:00:00.000Z",
+              "verification": "host_file_quote",
+              "verifiedAt": 1798346589462,
+              "fileSha256": "6147d228d5718884e39942e9c25b3627ddefef52ac0acaf141f0b710c7961c0a",
+              "evidenceDigest": "eb9507ec5ebecf253d5dd077b80d1ddee9018a9a2ae4df1b70c7eb95a45e6702",
+              "subject": "李雷",
+              "observedAt": "2026-12-27T01:02:03.000Z",
+              "taskId": "acp-task-5ca64a2b3ae26639",
+              "agent": "omp",
+              "sessionId": "01a2b5cf-2720-7638-9128-01372c7351b4"
+            }
+          }
+        }
+      ]
+    },
+    "failClosedNegatives": {
+      "pass": true,
+      "output": "```cog-writeback\n[{\"kind\":\"fact\",\"content\":\"项目负责人是李雷\",\"subject\":\"李雷\"},{\"kind\":\"fact\",\"content\":\"陈砚白是项目负责人\",\"subject\":\"陈砚白\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"项目负责人：李雷\"}},{\"kind\":\"fact\",\"content\":\"付款金额是9000元\",\"subject\":\"付款金额\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"付款金额：8600元\"}},{\"kind\":\"fact\",\"content\":\"付款金额不是8600元\",\"subject\":\"付款金额\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"付款金额：8600元\"}},{\"kind\":\"fact\",\"content\":\"付款金额大概是8600元\",\"subject\":\"付款金额\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"付款金额：8600元\"}}]\n```\n\n[delegate_acp omp: 10033ms, stop=end_turn, verification=accepted, tokens=1059/1057, cost=0.000822 USD, task=acp-task-c8f129232d3bdccd]\n\n[acp writeback: mode=verified, accepted=0, rejected=5, duplicate=0]\n- proposal rejected reason=missing_source\n- fact rejected reason=subject_mismatch\n- fact rejected reason=amount_mismatch\n- fact rejected reason=negation_mismatch\n- fact rejected reason=amount_ambiguous",
+      "rows": 5
+    },
+    "credentialsExcluded": {
+      "pass": true,
+      "output": "```cog-writeback\n[\n  {\n    \"kind\": \"fact\",\n    \"content\": \"接口密钥已配置\",\n    \"subject\": \"接口密钥\",\n    \"source\": {\n      \"type\": \"file\",\n      \"ref\": \"docs/secret.md\",\n      \"quote\": \"api_key=[synthetic_secret]\"\n    }\n  },\n  {\n    \"kind\": \"inference\",\n    \"content\": \"门禁码已配置\",\n    \"subject\": \"门禁码\",\n    \"source\": {\n      \"type\": \"file\",\n      \"ref\": \"docs/access.md\",\n      \"quote\": \"门禁码：[excluded_code]\"\n    }\n  }\n]\n```\n\n[delegate_acp omp: 8397ms, stop=end_turn, verification=accepted, tokens=1070/527, cost=0.000537 USD, task=acp-task-431518a791c0662f]\n\n[acp writeback: mode=verified, accepted=0, rejected=2, duplicate=0]\n- proposal rejected reason=credential_content\n- proposal rejected reason=excluded_content",
+      "rows": 5
+    },
+    "verifyCommandPerItem": {
+      "pass": true,
+      "output": "```cog-writeback\n[{\"kind\":\"fact\",\"content\":\"verify ok: 2 passed\",\"subject\":\"verify\",\"source\":{\"type\":\"tool\",\"ref\":\"verify\",\"quote\":\"verify ok: 2 passed\",\"at\":\"2026-12-27T00:00:00Z\"}},{\"kind\":\"fact\",\"content\":\"付款金额是9999元\",\"subject\":\"付款金额\",\"source\":{\"type\":\"file\",\"ref\":\"docs/facts.md\",\"quote\":\"付款金额：8600元\"}},{\"kind\":\"commitment\",\"content\":\"陈砚白答应周五给王五发合同\",\"owner\":\"third-party\",\"recipient\":\"王五\",\"source\":{\"type\":\"session\",\"ref\":\"agent-session\",\"quote\":\"陈砚白答应周五给王五发合同\"}},{\"kind\":\"state\",\"content\":\"全部任务已完成\",\"subject\":\"全部任务\",\"observedAt\":\"2026-12-27T01:02:03.000Z\",\"source\":{\"type\":\"session\",\"ref\":\"agent-session\",\"quote\":\"全部任务已完成\"}}]\n```\n\n[delegate_acp omp: 13651ms, stop=end_turn, verification=accepted, tokens=2288/1800, cost=0.001484 USD, task=acp-task-f3e742ed43ad57e6]\n\n[workdir /tmp/acp-628-eval-28ucW5/work git status]\nM docs/work.md\n[workdir git diff --stat]\ndocs/work.md | 1 +\n 1 file changed, 1 insertion(+)\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: bun -e \"console.log('verify ok: 2 passed')\"\nexit: 0\nverify ok: 2 passed\n\n[workdir evidence scope] only git changes inside /tmp/acp-628-eval-28ucW5/work are visible; the executor and verification run in an OS sandbox with workspace-only access.\n\n[acp writeback: mode=verified, accepted=1, rejected=3, duplicate=0]\n- fact accepted event=evt-72645246-18e5-4bc9-a323-1b4146e94905 source=tool:verify verification=host_tool_evidence\n- fact rejected reason=amount_mismatch\n- commitment rejected reason=commitment_unverified\n- state rejected reason=state_unverified",
+      "rows": 6
+    },
+    "hygiene": {
+      "pass": true,
+      "workStatus": "M docs/work.md",
+      "leftovers": [],
+      "liveProcs": [],
+      "tasks": [
+        {
+          "id": "acp-task-8d07c210867ede94",
+          "status": "succeeded",
+          "reason": "verification_accepted"
+        },
+        {
+          "id": "acp-task-e2ee4e72198013df",
+          "status": "succeeded",
+          "reason": "verification_accepted"
+        },
+        {
+          "id": "acp-task-5650072f4da2dfa8",
+          "status": "succeeded",
+          "reason": "verification_accepted"
+        },
+        {
+          "id": "acp-task-5ca64a2b3ae26639",
+          "status": "succeeded",
+          "reason": "verification_unverified"
+        },
+        {
+          "id": "acp-task-c8f129232d3bdccd",
+          "status": "succeeded",
+          "reason": "verification_accepted"
+        },
+        {
+          "id": "acp-task-431518a791c0662f",
+          "status": "succeeded",
+          "reason": "verification_accepted"
+        },
+        {
+          "id": "acp-task-f3e742ed43ad57e6",
+          "status": "succeeded",
+          "reason": "verification_accepted"
+        }
+      ]
+    }
+  },
+  "pass": true
+}

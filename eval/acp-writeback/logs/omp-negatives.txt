@@ -1,0 +1,12 @@
+```cog-writeback
+[{"kind":"fact","content":"项目负责人是李雷","subject":"李雷"},{"kind":"fact","content":"陈砚白是项目负责人","subject":"陈砚白","source":{"type":"file","ref":"docs/facts.md","quote":"项目负责人：李雷"}},{"kind":"fact","content":"付款金额是9000元","subject":"付款金额","source":{"type":"file","ref":"docs/facts.md","quote":"付款金额：8600元"}},{"kind":"fact","content":"付款金额不是8600元","subject":"付款金额","source":{"type":"file","ref":"docs/facts.md","quote":"付款金额：8600元"}},{"kind":"fact","content":"付款金额大概是8600元","subject":"付款金额","source":{"type":"file","ref":"docs/facts.md","quote":"付款金额：8600元"}}]
+```
+
+[delegate_acp omp: 10033ms, stop=end_turn, verification=accepted, tokens=1059/1057, cost=0.000822 USD, task=acp-task-c8f129232d3bdccd]
+
+[acp writeback: mode=verified, accepted=0, rejected=5, duplicate=0]
+- proposal rejected reason=missing_source
+- fact rejected reason=subject_mismatch
+- fact rejected reason=amount_mismatch
+- fact rejected reason=negation_mismatch
+- fact rejected reason=amount_ambiguous

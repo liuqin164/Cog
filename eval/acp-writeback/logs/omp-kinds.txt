@@ -1,0 +1,10 @@
+[delegate_acp_unverified: claims lack verifiable evidence; treat as an unverified claim and do not record it as fact] ```cog-writeback
+[{"kind":"inference","content":"测试可能通过","subject":"测试","source":{"type":"session","ref":"agent-session","quote":"测试可能通过","at":"2026-12-27T00:00:00Z"}},{"kind":"commitment","content":"我答应周五给李雷发合同","owner":"user","recipient":"李雷","source":{"type":"file","ref":"docs/commitments.md","quote":"我答应周五给李雷发合同","at":"2026-12-27T00:00:00Z"}},{"kind":"state","content":"项目负责人是李雷","subject":"李雷","observedAt":"2026-12-27T01:02:03.000Z","source":{"type":"file","ref":"docs/facts.md","quote":"项目负责人：李雷","at":"2026-12-27T00:00:00Z"}}]
+```
+
+[delegate_acp omp: 8567ms, stop=end_turn, verification=unverified, tokens=1055/478, cost=0.000474 USD, task=acp-task-5ca64a2b3ae26639]
+
+[acp writeback: mode=verified, accepted=3, rejected=0, duplicate=0]
+- inference accepted event=evt-45233223-a7f8-4323-86e3-b30e706b0249 source=session:agent-session verification=agent_session_report
+- commitment accepted event=evt-63fd244a-c74e-45b6-a48b-870dd3225b18 source=file:docs/commitments.md verification=host_file_quote
+- state accepted event=evt-524531df-7b72-41d7-abe1-b6daf2785c71 source=file:docs/facts.md verification=host_file_quote

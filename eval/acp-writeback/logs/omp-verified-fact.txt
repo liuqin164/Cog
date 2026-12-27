@@ -1,0 +1,14 @@
+CHANGED:
+delegate_acp_rejected: approval_request_mismatch
+
+RESULT:
+```cog-writeback
+[{"kind":"fact","content":"项目负责人是李雷","subject":"李雷","source":{"type":"file","ref":"docs/facts.md","quote":"项目负责人：李雷","at":"2026-12-27T00:00:00Z"},"claimId":"claim-omp-1"},{"kind":"fact","content":"status 是 [clean]","subject":"status","source":{"type":"tool","ref":"git","quote":"status=[clean]","at":"2026-12-27T00:00:00Z"}}]
+```
+
+[delegate_acp omp: 8399ms, stop=end_turn, verification=accepted, tokens=1082/414, cost=0.000471 USD, task=acp-task-8d07c210867ede94]
+
+[acp writeback: mode=verified, accepted=2, rejected=0, duplicate=0]
+- fact accepted event=evt-c91e6b9b-8cd5-4517-9c5f-fe82c9834d7e source=file:docs/facts.md verification=host_file_quote
+- fact accepted event=evt-8a0cc982-0ec4-4b46-9872-f5ab3ea885eb source=tool:git verification=host_tool_evidence
+
