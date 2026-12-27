@@ -4,7 +4,7 @@ import type { SurfacingSource } from './SurfacingCandidates.js';
 
 export const SURFACING_FEEDBACK_CONTRACT_VERSION = 1;
 
-export const SURFACING_FEEDBACK_TYPES = ['wake-intention', 'prospective-memory', 'profile', 'procedure', 'commitment', 'ledger'] as const;
+export const SURFACING_FEEDBACK_TYPES = ['wake-intention', 'prospective-memory', 'profile', 'procedure', 'commitment', 'ledger', 'proactivity-summary'] as const;
 
 export const SURFACING_FEEDBACK_OUTCOMES = ['engaged', 'ignored', 'stopped', 'snoozed'] as const;
 export type SurfacingFeedbackOutcome = (typeof SURFACING_FEEDBACK_OUTCOMES)[number];

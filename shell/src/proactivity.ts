@@ -81,7 +81,7 @@ export class ProactivityFilter {
       ledger.entries.push({ at: now, key, outcome: outcome.outcome, ...(outcome.detail === undefined ? {} : { detail: outcome.detail }) });
     }
     if (outcomes.some((entry) => entry.outcome === 'budget')) {
-      const summaryCandidate = { id: `proactivity-summary:${day}`, text: `今天还有 ${outcomes.length} 条事项想告诉你。`, reason: '合并摘要', source: 'proactivity-summary' as const };
+      const summaryCandidate = { id: `surfacing:proactivity-summary:${day}`, text: `今天还有 ${outcomes.length} 条事项想告诉你。`, reason: '合并摘要', source: 'proactivity-summary' as const };
       if (!ledger.said[this.keyOf(summaryCandidate)]) { ledger.said[this.keyOf(summaryCandidate)] = now; admitted.push(summaryCandidate); ledger.entries.push({ at: now, key: this.keyOf(summaryCandidate), outcome: 'delivered', detail: 'merged summary' }); }
     }
     ledger.entries = ledger.entries.slice(-LEDGER_MAX);

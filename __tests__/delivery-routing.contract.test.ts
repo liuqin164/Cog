@@ -317,6 +317,30 @@ describe('F7 feedback is read from the kernel, not invented', () => {
     expect(downgraded.reasonCode).toBe('not_urgent');
   });
 
+  test('summary and ledger feedback stay isolated in routing and state', () => {
+    const summary = candidate({ source: 'proactivity-summary', confidence: 0.9, candidateId: 'surfacing:proactivity-summary:s1' });
+    const ledger = candidate({ source: 'ledger', confidence: 0.9, candidateId: 'surfacing:ledger:l1' });
+    const route = (projectId: string, item: DeliveryCandidateInput) => kernel.deliveryRouter.route({
+      projectId,
+      candidate: item,
+      occasion: 'private' as const,
+      userState: 'in-conversation' as const,
+      channel,
+      now,
+    });
+    kernel.surfacingFeedback.record({ projectId: 'delivery-ledger-stopped', candidateId: ledger.candidateId, outcome: 'stopped', now });
+    expect(route('delivery-ledger-stopped', summary).decision).toBe('deliver');
+    expect(route('delivery-ledger-stopped', ledger).decision).toBe('suppress');
+    for (let index = 0; index < 3; index += 1) kernel.surfacingFeedback.record({ projectId: 'delivery-summary-feedback', candidateId: summary.candidateId, outcome: 'ignored', now });
+    const afterIgnores = kernel.surfacingFeedback.state({ projectId: 'delivery-summary-feedback', now });
+    expect(afterIgnores.types.find((entry) => entry.type === 'ledger')).toMatchObject({ ignoredCount: 0, level: 0, stopped: false });
+    expect(afterIgnores.types.find((entry) => entry.type === 'proactivity-summary')).toMatchObject({ ignoredCount: 3, level: 1, stopped: false });
+    expect(route('delivery-summary-feedback', ledger).decision).toBe('deliver');
+    kernel.surfacingFeedback.record({ projectId: 'delivery-summary-feedback', candidateId: summary.candidateId, outcome: 'stopped', now });
+    expect(route('delivery-summary-feedback', ledger).decision).toBe('deliver');
+    expect(route('delivery-summary-feedback', summary).decision).toBe('suppress');
+  });
+
   test('the pure router and the kernel face agree when feedback is passed explicitly', () => {
     const profile = candidate({ source: 'profile', confidence: 0.9 });
     const explicit = routeDelivery({

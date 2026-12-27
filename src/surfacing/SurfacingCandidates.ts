@@ -26,7 +26,7 @@ export const SURFACING_CONTRACT_VERSION = 2;
 export const SURFACING_CHANNELS = ['proactive', 'asked'] as const;
 export type SurfacingChannel = (typeof SURFACING_CHANNELS)[number];
 
-export const SURFACING_SOURCES = ['wake-intention', 'prospective-memory', 'profile', 'procedure', 'commitment', 'ledger'] as const;
+export const SURFACING_SOURCES = ['wake-intention', 'prospective-memory', 'profile', 'procedure', 'commitment', 'ledger', 'proactivity-summary'] as const;
 export type SurfacingSource = (typeof SURFACING_SOURCES)[number];
 
 export const SENSITIVITY_TIERS = ['daily', 'private', 'high'] as const;
@@ -295,6 +295,7 @@ const SOURCE_RANK: Readonly<Record<SurfacingSource, number>> = {
   procedure: 3,
   commitment: 4,
   ledger: 5,
+  'proactivity-summary': 6,
 };
 const PROFILE_CONFIDENCE: Readonly<Record<ProfileLedger, number>> = {
   ongoing: 0.9,

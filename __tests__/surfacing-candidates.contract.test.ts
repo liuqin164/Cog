@@ -130,6 +130,7 @@ describe('the frozen lists carry their defined values', () => {
       'procedure',
       'commitment',
       'ledger',
+      'proactivity-summary',
     ]);
   });
 

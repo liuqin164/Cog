@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import type { SurfacingSource } from 'cogmem';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { CompanionShell } from '../src/app.ts';
 import { ProactivityFilter } from '../src/proactivity.ts';
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
 
@@ -91,7 +92,6 @@ test('night shell drops an ordinary candidate and delivers an urgent one', async
 
 test('the daily limit summary delivers through the real resident tick', async () => {
   const day = Date.UTC(2026, 11, 16, 12, 0);
-  const due = day + 3 * 60 * 60_000;
   const dir = makeTempDir('proactivity-summary-');
   const clock = { now: day };
   const shell = makeShell(dir, new ScriptedProvider([{ text: '提醒你一下。', toolCalls: [] }]), { dream: { windowStartHour: 22, windowEndHour: 23, runKernelNight: false, maxEpisodes: 5 }, idleWakeIntervalMs: 24 * 60 * 60_000 }, { now: () => clock.now });
@@ -99,37 +99,64 @@ test('the daily limit summary delivers through the real resident tick', async ()
   shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
   await shell.start();
   try {
-    const texts = [
-      '我 3 小时后把红色雨伞的照片发你',
-      '我 3 小时后把蓝色笔记本带给你',
-      '我 3 小时后把绿色杯子送到你桌上',
-      '我 3 小时后把黄色钥匙交给你',
-    ];
-    for (const [index, text] of texts.entries()) {
-      await shell.backend.rememberTurnWithResult({
-        agentId: shell.config.agentId,
-        projectId: shell.config.projectId,
-        sessionId: shell.config.sessionId,
-        threadId: 'proactivity-summary',
-        turnId: `proactivity-summary-${index}`,
-        userText: text,
-        assistantText: '记下了。',
-        timestamp: day + index,
-        ingestMode: 'immediate_compile',
-      });
-      clock.now = due + 1_000 + index * 3 * 60_000;
-      await shell.tick(clock.now);
-    }
-    const summaryId = 'surfacing:ledger:proactivity-summary:2026-12-16';
+    await deliverDailyLimitSummary(shell, day, clock);
+    const summaryId = 'surfacing:proactivity-summary:2026-12-16';
     const trace = shell.trace.read();
     expect(events).toContainEqual(expect.objectContaining({ id: summaryId, text: '今天还有 1 条事项想告诉你。', strength: 'incidental' }));
     expect(trace).toContainEqual(expect.objectContaining({ kind: 'emergence_run', id: summaryId, ok: true }));
     expect(trace.some((record) => record.kind === 'surfacing_delivery_failed')).toBe(false);
-    expect(shell.backend.surfacingPending({ projectId: shell.config.projectId })).toContainEqual(expect.objectContaining({ candidateId: summaryId, type: 'ledger' }));
+    expect(shell.backend.surfacingPending({ projectId: shell.config.projectId })).toContainEqual(expect.objectContaining({ candidateId: summaryId, type: 'proactivity-summary' }));
   } finally {
     await shell.stop();
   }
 });
+
+test('a stopped ledger source does not stop the daily limit summary', async () => {
+  const day = Date.UTC(2026, 11, 16, 12, 0);
+  const dir = makeTempDir('proactivity-summary-ledger-stop-');
+  const clock = { now: day };
+  const shell = makeShell(dir, new ScriptedProvider([{ text: '提醒你一下。', toolCalls: [] }]), { dream: { windowStartHour: 22, windowEndHour: 23, runKernelNight: false, maxEpisodes: 5 }, idleWakeIntervalMs: 24 * 60 * 60_000 }, { now: () => clock.now });
+  const events: unknown[] = [];
+  shell.host.bus.on('companion_emergence', (event: unknown) => events.push(event));
+  await shell.start();
+  try {
+    shell.backend.recordSurfacingFeedback({ projectId: shell.config.projectId, candidateId: 'surfacing:ledger:stopped-probe', outcome: 'stopped', now: day });
+    await deliverDailyLimitSummary(shell, day, clock);
+    const summaryId = 'surfacing:proactivity-summary:2026-12-16';
+    const state = shell.backend.surfacingFeedbackState({ projectId: shell.config.projectId, now: clock.now });
+    expect(state.stoppedTypes).toEqual(['ledger']);
+    expect(state.types.find((entry) => entry.type === 'proactivity-summary')).toMatchObject({ stopped: false, ignoredCount: 0, level: 0 });
+    expect(events).toContainEqual(expect.objectContaining({ id: summaryId, text: '今天还有 1 条事项想告诉你。', strength: 'incidental' }));
+    expect(shell.backend.surfacingPending({ projectId: shell.config.projectId })).toContainEqual(expect.objectContaining({ candidateId: summaryId, type: 'proactivity-summary' }));
+  } finally {
+    await shell.stop();
+  }
+});
+
+async function deliverDailyLimitSummary(shell: CompanionShell, day: number, clock: { now: number }): Promise<void> {
+  const due = day + 3 * 60 * 60_000;
+  const texts = [
+    '我 3 小时后把红色雨伞的照片发你',
+    '我 3 小时后把蓝色笔记本带给你',
+    '我 3 小时后把绿色杯子送到你桌上',
+    '我 3 小时后把黄色钥匙交给你',
+  ];
+  for (const [index, text] of texts.entries()) {
+    await shell.backend.rememberTurnWithResult({
+      agentId: shell.config.agentId,
+      projectId: shell.config.projectId,
+      sessionId: shell.config.sessionId,
+      threadId: 'proactivity-summary',
+      turnId: `proactivity-summary-${index}`,
+      userText: text,
+      assistantText: '记下了。',
+      timestamp: day + index,
+      ingestMode: 'immediate_compile',
+    });
+    clock.now = due + 1_000 + index * 3 * 60_000;
+    await shell.tick(clock.now);
+  }
+}
 
 test('the resident tick still rejects an unknown surfacing source', async () => {
   const noon = Date.UTC(2026, 11, 14, 12, 0);

@@ -90,6 +90,7 @@ describe('the frozen lists carry their defined values', () => {
       'procedure',
       'commitment',
       'ledger',
+      'proactivity-summary',
     ]);
     expect(SURFACING_FEEDBACK_TYPES).toEqual([...SURFACING_SOURCES]);
   });
