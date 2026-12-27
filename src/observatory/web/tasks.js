@@ -137,8 +137,16 @@ function verificationLabel(verification) {
   if (verification === 'git_evidence') return T('宿主 git 证据', 'ホストの git 証拠', 'Host git evidence');
   if (verification === 'accepted') return T('已受理（无未验证声明）', '受理済み（未検証の主張なし）', 'Accepted (no unverified claims)');
   if (verification === 'unverified') return T('未验证自述', '未検証の自己申告', 'Unverified self-report');
-  if (verification === 'rejected') return T('已拒绝', '拒否済み', 'Rejected');
-  return T('无验证分类', '検証区分なし', 'No verification class');
+  if (verification === 'verification_failed') return T('验证失败', '検証失敗', 'Verification failed');
+  if (verification === 'host_rejected') return T('宿主拒绝', 'ホストが拒否', 'Host rejected');
+  if (verification === 'timeout') return T('超时', 'タイムアウト', 'Timed out');
+  if (verification === 'acp_exit') return T('ACP 异常退出', 'ACP 異常終了', 'ACP exited abnormally');
+  if (verification === 'acp_error') return T('ACP 错误', 'ACP エラー', 'ACP error');
+  if (verification === 'cancelled') return T('已取消', 'キャンセル済み', 'Cancelled');
+  if (verification === 'needs_review') return T('待复核', '要確認', 'Needs review');
+  if (verification === 'reviewed') return T('已复核', '確認済み', 'Reviewed');
+  if (verification === 'failed') return T('执行失败', '実行失敗', 'Execution failed');
+  return T('无结果', '結果なし', 'No result');
 }
 
 function approvalStatusLabel(status) {
@@ -210,8 +218,10 @@ function approvalEnvelope(a) {
 function approvalCard(a) {
   const pending = a.status === 'pending';
   const tampered = a.integrity !== 'ok';
-  const hiddenFields = Array.isArray(a.hiddenFields) ? a.hiddenFields : ['envelope'];
-  const hidden = hiddenFields.length > 0;
+  const hiddenFieldNames = Array.isArray(a.hiddenFields) ? a.hiddenFields : ['envelope'];
+  const hiddenFields = hiddenFieldNames.filter((field) => typeof field === 'string' && ['agent', 'task', 'goal', 'fences', 'workdir', 'actions', 'verifyCommand', 'allowPermissions', 'resultFormat', 'deadlineAt'].includes(field));
+  const hidden = hiddenFieldNames.length > 0;
+  const hiddenFieldText = hiddenFields.length > 0 ? hiddenFields.join(', ') : T('未知字段', '不明なフィールド', 'unknown field');
   const body = [
     el('div', { class: 'task-head' }, [
       el('strong', { text: a.taskPreview || a.id }),
@@ -255,27 +265,48 @@ function resultBox(task) {
   const result = task.result;
   if (!result) return null;
   const host = result.hostEvidence || null;
-  const hostVerify = host && host.verify && host.verify.ok === true ? host.verify : null;
-  const hostGit = host && host.git && host.git.ok === true ? host.git : null;
+  const hostVerify = host && host.verify && typeof host.verify === 'object' ? host.verify : null;
+  const hostGitRecord = host && host.git && typeof host.git === 'object' ? host.git : null;
+  const hostGit = hostGitRecord && hostGitRecord.ok === true ? hostGitRecord : null;
+  const verifyPassed = hostVerify && hostVerify.ok === true && hostVerify.exit === 0 ? hostVerify : null;
+  const exitText = hostVerify ? (hostVerify.exit === null ? T('超时/无退出码', 'タイムアウト/終了コードなし', 'timeout/no exit code') : String(hostVerify.exit)) : '—';
+  const reasonClass = ['timeout', 'acp_exit', 'acp_error', 'cancelled', 'host_rejected', 'needs_review', 'reviewed', 'failed'].includes(result.verification);
   const verificationMethod = hostVerify
-    ? `${T('宿主验证命令', 'ホスト検証コマンド', 'Host verify command')} · ${hostVerify.command} · ${T('退出码', '終了コード', 'exit code')} ${hostVerify.exit ?? '—'}`
+    ? `${T('宿主验证命令', 'ホスト検証コマンド', 'Host verify command')} · ${hostVerify.command} · ${T('退出码', '終了コード', 'exit code')} ${exitText}`
     : hostGit && hostGit.changed
       ? T('宿主 git 证据（结构化记录）', 'ホストの git 証拠（構造化レコード）', 'Host git evidence (structured record)')
-      : T('无宿主结构化验证记录（仅按自述分类）', 'ホストの構造化検証レコードなし（自己申告分類のみ）', 'No structured host verification record (self-report class only)');
+      : result.verification === 'verification_failed'
+        ? T('宿主验证失败（未记录结构化验证详情）', 'ホスト検証の失敗（構造化詳細なし）', 'Host verification failed (no structured detail)')
+        : reasonClass
+          ? T('按 reason 分类（未运行宿主验证命令）', '理由で分類（ホスト検証コマンド未実行）', 'Classified by reason (no host verify command run)')
+          : T('无宿主结构化验证记录（仅按自述分类）', 'ホストの構造化検証レコードなし（自己申告分類のみ）', 'No structured host verification record (self-report class only)');
   const box = [el('div', { class: 'task-result-head' }, [
     el('span', { class: `task-badge result-${result.verification}`, text: verificationLabel(result.verification) }),
     el('span', { class: 'task-meta', text: `${T('来源', '出所', 'Source')}: ACP · ${task.agent || '—'}` }),
     el('span', { class: 'task-meta', text: `${T('验证方式', '検証方式', 'Verification')}: ${verificationMethod}` }),
   ])];
   if (result.verification === 'unverified') box.push(el('p', { class: 'task-warn', text: T('未验证自述：以下内容来自 ACP 智能体，缺少宿主可核验证据，不代表宿主已核验事实。', '未検証の自己申告：以下は ACP エージェントの申告であり、ホストの検証可能な証拠がなく、ホスト確認済みの事実ではありません。', 'Unverified self-report: the text below comes from the ACP agent without host-verifiable evidence; it is not a host-verified fact.') }));
-  if (result.verification === 'verified' && hostVerify) box.push(el('p', { class: 'task-ok', text: T(`宿主验证通过（结构化记录）：命令 ${hostVerify.command}，退出码 ${hostVerify.exit}。`, `ホスト検証に成功（構造化レコード）：コマンド ${hostVerify.command}、終了コード ${hostVerify.exit}。`, `Host verification passed (structured record): command ${hostVerify.command}, exit code ${hostVerify.exit}.`) }));
+  if (result.verification === 'verified' && verifyPassed) box.push(el('p', { class: 'task-ok', text: T(`宿主验证通过（结构化记录）：命令 ${verifyPassed.command}，退出码 ${exitText}。`, `ホスト検証に成功（構造化レコード）：コマンド ${verifyPassed.command}、終了コード ${exitText}。`, `Host verification passed (structured record): command ${verifyPassed.command}, exit code ${exitText}.`) }));
   if (result.verification === 'git_evidence' && hostGit) box.push(el('p', { class: 'task-meta', text: T('宿主记录到工作区 git 改动（结构化记录）；仅证明工作区变化，不验证自述中的测试或其他声明。', 'ホストが作業空間の git 変更を記録しました（構造化レコード）。作業空間の変化のみを示し、自己申告内のテスト等は検証しません。', 'Host recorded workspace git changes (structured record); only proves workspace changes, not claims in the self-report.') }));
   if (result.verification === 'accepted') box.push(el('p', { class: 'task-meta', text: T('按 #628 分类受理：未发现未验证声明；无宿主结构化验证记录（没有退出码为 0 的宿主验证命令，也没有结构化 git 证据），不代表宿主已核验事实。', '#628 分類で受理：未検証の主張はありませんが、ホストの構造化検証レコード（終了コード 0 の検証コマンドや構造化 git 証拠）はなく、ホスト確認済みの事実ではありません。', 'Accepted under #628 classification: no unverified claims found; there is no structured host verification record (no host verify command with exit 0 and no structured git evidence), so this is not a host-verified fact.') }));
-  if (result.verification === 'rejected') box.push(el('p', { class: 'task-warn', text: T('宿主拒绝该结果（见原因与证据）。', 'ホストが結果を拒否しました（理由と証拠を参照）。', 'Host rejected this result (see reason and evidence).') }));
-  if (hostVerify || hostGit) {
+  if (result.verification === 'verification_failed') {
+    const failureText = task.status === 'reviewed'
+      ? (hostVerify ? T(`宿主验证失败：命令 ${hostVerify.command}，退出码 ${exitText}，ok=false；该任务已复核（历史验证记录保留，不构成通过结论）。`, `ホスト検証の失敗：コマンド ${hostVerify.command}、終了コード ${exitText}、ok=false。このタスクは確認済みです（履歴は保持され、合格扱いではありません）。`, `Host verification failed: command ${hostVerify.command}, exit code ${exitText}, ok=false; this task was reviewed (history retained, not a pass).`) : T(`宿主验证失败（reason=${task.reason || 'verification_failed'}；未记录结构化验证详情）；该任务已复核。`, `ホスト検証の失敗（reason=${task.reason || 'verification_failed'}；構造化詳細なし）。このタスクは確認済みです。`, `Host verification failed (reason=${task.reason || 'verification_failed'}; no structured details recorded); this task was reviewed.`))
+      : (hostVerify ? T(`宿主验证失败：命令 ${hostVerify.command}，退出码 ${exitText}，ok=false；结果待复核，不构成通过结论。`, `ホスト検証の失敗：コマンド ${hostVerify.command}、終了コード ${exitText}、ok=false。要確認であり、合格扱いではありません。`, `Host verification failed: command ${hostVerify.command}, exit code ${exitText}, ok=false; needs review and is not a pass.`) : T(`宿主验证失败（reason=${task.reason || 'verification_failed'}；未记录结构化验证详情）；结果待复核。`, `ホスト検証の失敗（reason=${task.reason || 'verification_failed'}；構造化詳細なし）。要確認です。`, `Host verification failed (reason=${task.reason || 'verification_failed'}; no structured details recorded); needs review.`));
+    box.push(el('p', { class: 'task-warn', text: failureText }));
+  }
+  if (result.verification === 'reviewed') box.push(el('p', { class: 'task-meta', text: T(`该任务已复核（reason=${task.reason || '—'}）；保留历史记录，不构成通过结论。`, `このタスクは確認済みです（reason=${task.reason || '—'}）。履歴を保持します。`, `This task was reviewed (reason=${task.reason || '—'}); history retained and not a pass.`) }));
+  if (result.verification === 'host_rejected') box.push(el('p', { class: 'task-warn', text: T(`宿主拒绝该任务或结果（reason=${task.reason || '—'}）。`, `ホストがこのタスクまたは結果を拒否しました（reason=${task.reason || '—'}）。`, `Host rejected this task or result (reason=${task.reason || '—'}).`) }));
+  if (result.verification === 'timeout') box.push(el('p', { class: 'task-warn', text: T(`任务超时（reason=${task.reason || 'acp_timeout'}）；请检查后重试或重新发起。`, `タスクがタイムアウトしました（reason=${task.reason || 'acp_timeout'}）。確認して再試行してください。`, `Task timed out (reason=${task.reason || 'acp_timeout'}); check and retry.`) }));
+  if (result.verification === 'acp_exit') box.push(el('p', { class: 'task-warn', text: T(`ACP 智能体异常退出（reason=${task.reason || '—'}）；请检查 stderr 或执行环境。`, `ACP エージェントが異常終了しました（reason=${task.reason || '—'}）。stderr または実行環境を確認してください。`, `ACP agent exited abnormally (reason=${task.reason || '—'}); check stderr or the execution environment.`) }));
+  if (result.verification === 'acp_error') box.push(el('p', { class: 'task-warn', text: T(`ACP 执行错误（reason=${task.reason || '—'}）；请检查 ACP 智能体或协议输出。`, `ACP 実行エラー（reason=${task.reason || '—'}）。ACP エージェントまたはプロトコル出力を確認してください。`, `ACP execution error (reason=${task.reason || '—'}); check the ACP agent or protocol output.`) }));
+  if (result.verification === 'cancelled') box.push(el('p', { class: 'task-warn', text: T(`任务已取消（reason=acp_cancelled）${task.partialWrite ? '；工作区可能存在部分写入，请复核。' : '。'}`, `タスクはキャンセルされました（reason=acp_cancelled）${task.partialWrite ? '。作業空間に部分書き込みの可能性があるため確認してください。' : '。'}`, `Task cancelled (reason=acp_cancelled)${task.partialWrite ? '; the workspace may contain partial writes, review it.' : '.'}`) }));
+  if (result.verification === 'needs_review') box.push(el('p', { class: 'task-warn', text: T(`任务待人工复核（reason=${task.reason || '—'}）；请检查工作区与证据。`, `タスクは要確認です（reason=${task.reason || '—'}）。作業空間と証拠を確認してください。`, `Task needs manual review (reason=${task.reason || '—'}); inspect the workspace and evidence.`) }));
+  if (result.verification === 'failed') box.push(el('p', { class: 'task-warn', text: T(`任务执行失败（reason=${task.reason || '—'}）；请查看执行输出与原因。`, `タスクの実行に失敗しました（reason=${task.reason || '—'}）。実行出力と理由を確認してください。`, `Task execution failed (reason=${task.reason || '—'}); review the output and reason.`) }));
+  if (hostVerify || hostGitRecord) {
     const lines = [];
-    if (hostVerify) lines.push(`${T('宿主验证命令', 'ホスト検証コマンド', 'Host verify command')}: ${hostVerify.command} · ${T('退出码', '終了コード', 'exit code')}: ${hostVerify.exit ?? '—'}`, ...(hostVerify.output ? [`output:\n${hostVerify.output}`] : []));
-    if (hostGit) lines.push(`git changed: ${hostGit.changed ? 'true' : 'false'} · head: ${hostGit.head || '—'} · baseline: ${hostGit.baselineHead ?? '—'}`, `git status:\n${hostGit.status || '(empty)'}`, `git diff --stat:\n${hostGit.diffStat || '(empty)'}`);
+    if (hostVerify) lines.push(`${T('宿主验证命令', 'ホスト検証コマンド', 'Host verify command')}: ${hostVerify.command} · ${T('退出码', '終了コード', 'exit code')}: ${exitText} · ok=${hostVerify.ok ? 'true' : 'false'}`, ...(hostVerify.output ? [`output:\n${hostVerify.output}`] : []));
+    if (hostGitRecord) lines.push(`git changed: ${hostGitRecord.changed ? 'true' : 'false'} · head: ${hostGitRecord.head || '—'} · baseline: ${hostGitRecord.baselineHead ?? '—'}`, `git status:\n${hostGitRecord.status || '(empty)'}`, `git diff --stat:\n${hostGitRecord.diffStat || '(empty)'}`);
     box.push(el('div', { class: 'task-host-evidence' }, [el('strong', { text: T('宿主结构化验证记录', 'ホストの構造化検証レコード', 'Structured host verification record') }), ...lines.map((line) => el('code', { text: line }))]));
   }
   box.push(el('p', { class: 'task-meta', text: T('执行输出（ACP 自述原文；其中的 marker 不作为宿主结论）', '実行出力（ACP 自己申告の原文；内部マーカーはホスト結論ではありません）', 'Execution output (ACP self-report text; markers inside are not host conclusions)') }));

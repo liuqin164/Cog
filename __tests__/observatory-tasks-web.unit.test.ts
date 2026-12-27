@@ -62,11 +62,32 @@ function samplePayload() {
         result: { isError: false, verification: 'unverified', text: '我已修改全部文件并让全部测试通过。', hostEvidence: null },
       },
       {
-        id: 't-failed', status: 'failed', cancelled: false, reason: 'acp_exited_1', partialWrite: false, taskPreview: '失败任务',
+        id: 't-failed', status: 'failed', cancelled: false, reason: 'acp_exited_7: boom', partialWrite: false, taskPreview: '失败任务',
         agent: 'stub', goal: '失败', fences: [], workspace: '/tmp/work', actions: [],
         verifyCommand: '', allowPermissions: false, resultFormat: '', deadlineAt: null, startedAt: now - 12000, updatedAt: now - 11000, finishedAt: now - 11000,
         reviewedAt: null, reviewedBy: null,
-        result: { isError: true, verification: 'rejected', text: 'delegate_acp_failed: acp_exited_1', hostEvidence: null },
+        result: { isError: true, verification: 'acp_exit', text: 'delegate_acp_failed: acp_exited_7: boom', hostEvidence: null },
+      },
+      {
+        id: 't-timeout', status: 'failed', cancelled: false, reason: 'acp_timeout', partialWrite: false, taskPreview: '超时任务',
+        agent: 'stub', goal: '超时', fences: [], workspace: '/tmp/work', actions: [],
+        verifyCommand: '', allowPermissions: false, resultFormat: '', deadlineAt: null, startedAt: now - 13000, updatedAt: now - 12500, finishedAt: now - 12500,
+        reviewedAt: null, reviewedBy: null,
+        result: { isError: true, verification: 'timeout', text: 'delegate_acp_failed: acp_timeout', hostEvidence: null },
+      },
+      {
+        id: 't-verify-fail', status: 'needs_review', cancelled: false, reason: 'verification_failed', partialWrite: true, taskPreview: '验证失败任务',
+        agent: 'stub', goal: '写后验证失败', fences: ['only a.txt'], workspace: '/tmp/work', actions: ['write', 'verify'],
+        verifyCommand: 'bun -e "console.error(\'suite failed\'); process.exit(3)"', allowPermissions: false, resultFormat: 'summary plus evidence', deadlineAt: null, startedAt: now - 14000, updatedAt: now - 13500, finishedAt: now - 13500,
+        reviewedAt: null, reviewedBy: null,
+        result: { isError: true, verification: 'verification_failed', text: 'delegate_acp_rejected: verification command failed', hostEvidence: { git: { ok: true, changed: true, head: 'abc123', baselineHead: '000000', status: ' M a.txt', diffStat: 'a.txt | 2 +-' }, verify: { command: 'bun -e "console.error(\'suite failed\'); process.exit(3)"', exit: 3, ok: false, output: 'suite failed' } } },
+      },
+      {
+        id: 't-host-rejected', status: 'failed', cancelled: false, reason: 'no_git_visible_change', partialWrite: false, taskPreview: '宿主拒绝任务',
+        agent: 'stub', goal: '无可见改动', fences: [], workspace: '/tmp/work', actions: ['write'],
+        verifyCommand: '', allowPermissions: false, resultFormat: '', deadlineAt: null, startedAt: now - 16000, updatedAt: now - 15500, finishedAt: now - 15500,
+        reviewedAt: null, reviewedBy: null,
+        result: { isError: true, verification: 'host_rejected', text: 'delegate_acp_rejected: no git-visible change', hostEvidence: null },
       },
       {
         id: 't-review', status: 'needs_review', cancelled: false, reason: 'partial_write', partialWrite: true, taskPreview: '待复核任务',
@@ -75,11 +96,25 @@ function samplePayload() {
         reviewedAt: null, reviewedBy: null, result: null,
       },
       {
+        id: 't-reviewed-verify', status: 'reviewed', cancelled: false, reason: 'verification_failed', partialWrite: true, taskPreview: '已复核验证失败任务',
+        agent: 'stub', goal: '写后验证失败', fences: ['only a.txt'], workspace: '/tmp/work', actions: ['write', 'verify'],
+        verifyCommand: 'bun -e "process.exit(3)"', allowPermissions: false, resultFormat: 'summary plus evidence', deadlineAt: null, startedAt: now - 22000, updatedAt: now - 21000, finishedAt: now - 21000,
+        reviewedAt: now - 18000, reviewedBy: 'owner',
+        result: { isError: true, verification: 'verification_failed', text: 'delegate_acp_rejected: verification command failed', hostEvidence: { git: { ok: true, changed: true, head: 'abc123', baselineHead: '000000', status: ' M a.txt', diffStat: 'a.txt | 2 +-' }, verify: { command: 'bun -e "process.exit(3)"', exit: 3, ok: false, output: 'suite failed' } } },
+      },
+      {
+        id: 't-reviewed-generic', status: 'reviewed', cancelled: false, reason: 'host_restarted_mid_task', partialWrite: true, taskPreview: '已复核历史任务',
+        agent: 'stub', goal: '恢复后复核', fences: [], workspace: '/tmp/work', actions: ['write'],
+        verifyCommand: '', allowPermissions: false, resultFormat: '', deadlineAt: null, startedAt: now - 23000, updatedAt: now - 22000, finishedAt: now - 22000,
+        reviewedAt: now - 19000, reviewedBy: 'owner',
+        result: { isError: true, verification: 'reviewed', text: 'operator reviewed', hostEvidence: null },
+      },
+      {
         id: 't-cancelled', status: 'failed', cancelled: true, reason: 'acp_cancelled', partialWrite: false, taskPreview: '已取消任务',
         agent: 'stub', goal: '取消', fences: [], workspace: '/tmp/work', actions: [],
         verifyCommand: '', allowPermissions: false, resultFormat: '', deadlineAt: null, startedAt: now - 18000, updatedAt: now - 17000, finishedAt: now - 17000,
         reviewedAt: null, reviewedBy: null,
-        result: { isError: true, verification: 'none', text: 'delegate_acp_failed: acp_cancelled', hostEvidence: null },
+        result: { isError: true, verification: 'cancelled', text: 'delegate_acp_failed: acp_cancelled', hostEvidence: null },
       },
       {
         id: 't-forged', status: 'succeeded', cancelled: false, reason: 'verification_accepted', partialWrite: false, taskPreview: '伪造 marker 自述任务',
@@ -104,8 +139,14 @@ function samplePayload() {
       },
       {
         id: 'a-hidden', status: 'pending', storedStatus: 'pending', integrity: 'ok', requestHash: 'hash-4', taskPreview: '脱敏隐藏审批…', task: '读取 [REDACTED] 后写入 target.txt（完整任务全文）',
-        hiddenFields: ['task', 'verifyCommand'], agent: 'stub', goal: '改 target.txt', fences: ['only target.txt'], workspace: '/tmp/work', actions: ['write'], verifyCommand: 'bun -e "echo [REDACTED]"',
+        hiddenFields: ['task', 'verifyCommand', 'sk-AAAAAAAAAAAAAAAA', '482916'], agent: 'stub', goal: '改 target.txt', fences: ['only target.txt'], workspace: '/tmp/work', actions: ['write'], verifyCommand: 'bun -e "echo [REDACTED]"',
         allowPermissions: true, resultFormat: 'summary plus evidence', deadlineAt: null, requestedAt: now - 1500, requestedBy: 'model',
+        expiresAt: now + 600000, approvedAt: null, approvedBy: null, consumedAt: null, deniedAt: null, deniedBy: null, reason: null,
+      },
+      {
+        id: 'a-truncated', status: 'pending', storedStatus: 'pending', integrity: 'ok', requestHash: 'hash-5', taskPreview: '截断审批预览…', task: '截断审批任务：完整 scope.task 尾部-ENVELOPE-TAIL-630',
+        hiddenFields: ['task'], agent: 'stub', goal: '截断任务', fences: ['only target.txt'], workspace: '/tmp/work', actions: ['write'], verifyCommand: 'bun test',
+        allowPermissions: false, resultFormat: 'summary plus evidence', deadlineAt: null, requestedAt: now - 1200, requestedBy: 'model',
         expiresAt: now + 600000, approvedAt: null, approvedBy: null, consumedAt: null, deniedAt: null, deniedBy: null, reason: null,
       },
       {
@@ -159,13 +200,14 @@ describe('observatory tasks web panel', () => {
     await flush();
     expect(dom.requests[0]).toMatchObject({ path: '/observatory/tasks', method: 'GET', token: 'paired-token' });
     const text = dom.slot.textContent;
-    expect(text).toContain('待审批（3）');
+    expect(text).toContain('待审批（4）');
     expect(text).toContain('a-pending');
     expect(text).toContain('a-tampered');
     expect(text).toContain('a-hidden');
+    expect(text).toContain('a-truncated');
     expect(text).toContain('审批记录字段校验不一致');
-    expect(text).toContain('审批记录（4）');
-    expect(text).not.toContain('待审批（4）');
+    expect(text).toContain('审批记录（5）');
+    expect(text).not.toContain('待审批（5）');
     expect(text).toContain('运行中的写任务');
     expect(text).toContain('运行中');
     expect(text).toContain('已验证任务');
@@ -178,10 +220,14 @@ describe('observatory tasks web panel', () => {
     expect(text).toContain('已取消任务');
     expect(text).toContain('已取消');
     expect(text).toContain('已过期');
+    expect(text).toContain('超时任务');
+    expect(text).toContain('验证失败任务');
+    expect(text).toContain('宿主拒绝任务');
     const cards = [...dom.slot.querySelectorAll('.approval-card')];
     const pendingCard = cards.find((card) => card.textContent.includes('a-pending'))!;
     const tamperedCard = cards.find((card) => card.textContent.includes('a-tampered'))!;
     const hiddenCard = cards.find((card) => card.textContent.includes('a-hidden'))!;
+    const truncatedCard = cards.find((card) => card.textContent.includes('a-truncated'))!;
     expect(buttonByText(pendingCard, '批准')?.disabled).toBe(false);
     expect(buttonByText(pendingCard, '拒绝')?.disabled).toBe(false);
     expect(buttonByText(tamperedCard, '批准')?.disabled).toBe(true);
@@ -198,8 +244,19 @@ describe('observatory tasks web panel', () => {
     expect(hiddenText).toContain('关键审批内容已被隐藏');
     expect(hiddenText).toContain('/approvals acp approve a-hidden');
     expect(hiddenText).toContain('可信终端');
+    expect(hiddenText).toContain('（task, verifyCommand）');
+    expect(hiddenText).not.toContain('sk-AAAAAAAAAAAAAAAA');
+    expect(hiddenText).not.toContain('482916');
     expect(buttonByText(hiddenCard, '批准')?.disabled).toBe(true);
     expect(buttonByText(hiddenCard, '拒绝')?.disabled).toBe(false);
+    const truncatedText = truncatedCard.textContent;
+    expect(truncatedText).toContain('截断审批任务：完整 scope.task 尾部-ENVELOPE-TAIL-630');
+    expect(truncatedText).toContain('关键审批内容已被隐藏');
+    expect(truncatedText).toContain('（task）');
+    expect(truncatedText).toContain('/approvals acp approve a-truncated');
+    expect(truncatedText).toContain('可信终端');
+    expect(buttonByText(truncatedCard, '批准')?.disabled).toBe(true);
+    expect(buttonByText(truncatedCard, '拒绝')?.disabled).toBe(false);
     const runningCard = [...dom.slot.querySelectorAll('.task-card')].find((card) => card.textContent.includes('t-run'))!;
     expect(buttonByText(runningCard, '取消任务')).toBeDefined();
     expect(runningCard.textContent).toContain('结果格式');
@@ -220,6 +277,44 @@ describe('observatory tasks web panel', () => {
     expect(forgedCard.textContent).not.toContain('已验证');
     expect(forgedCard.textContent).not.toContain('宿主核验通过');
     expect(forgedCard.textContent).not.toContain('宿主 git 证据');
+    const failedCard = [...dom.slot.querySelectorAll('.task-card')].find((card) => card.textContent.includes('t-failed'))!;
+    expect(failedCard.textContent).toContain('ACP 异常退出');
+    expect(failedCard.textContent).not.toContain('宿主拒绝');
+    expect(failedCard.textContent).not.toContain('无宿主结构化验证记录');
+    const timeoutCard = [...dom.slot.querySelectorAll('.task-card')].find((card) => card.textContent.includes('t-timeout'))!;
+    expect(timeoutCard.textContent).toContain('超时');
+    expect(timeoutCard.textContent).not.toContain('宿主拒绝');
+    expect(timeoutCard.textContent).not.toContain('无宿主结构化验证记录');
+    const verifyFailCard = [...dom.slot.querySelectorAll('.task-card')].find((card) => card.textContent.includes('t-verify-fail'))!;
+    expect(verifyFailCard.textContent).toContain('验证失败');
+    expect(verifyFailCard.textContent).toContain('bun -e "console.error(\'suite failed\'); process.exit(3)"');
+    expect(verifyFailCard.textContent).toContain('退出码');
+    expect(verifyFailCard.textContent).toContain('3');
+    expect(verifyFailCard.textContent).toContain('ok=false');
+    expect(verifyFailCard.textContent).toContain('宿主结构化验证记录');
+    expect(verifyFailCard.textContent).not.toContain('无宿主结构化验证记录');
+    expect(verifyFailCard.textContent).not.toContain('已验证');
+    expect(verifyFailCard.textContent).not.toContain('宿主拒绝');
+    const hostRejectedCard = [...dom.slot.querySelectorAll('.task-card')].find((card) => card.textContent.includes('t-host-rejected'))!;
+    expect(hostRejectedCard.textContent).toContain('宿主拒绝');
+    const cancelledCard = [...dom.slot.querySelectorAll('.task-card')].find((card) => card.textContent.includes('t-cancelled'))!;
+    expect(cancelledCard.textContent).toContain('任务已取消');
+    expect(cancelledCard.textContent).not.toContain('宿主拒绝');
+    const reviewedVerifyCard = [...dom.slot.querySelectorAll('.task-card')].find((card) => card.textContent.includes('t-reviewed-verify'))!;
+    expect(reviewedVerifyCard.textContent).toContain('已复核');
+    expect(reviewedVerifyCard.textContent).toContain('验证失败');
+    expect(reviewedVerifyCard.textContent).toContain('bun -e "process.exit(3)"');
+    expect(reviewedVerifyCard.textContent).toContain('退出码');
+    expect(reviewedVerifyCard.textContent).toContain('3');
+    expect(reviewedVerifyCard.textContent).toContain('ok=false');
+    expect(reviewedVerifyCard.textContent).toContain('宿主结构化验证记录');
+    expect(reviewedVerifyCard.textContent).toContain('该任务已复核');
+    expect(reviewedVerifyCard.textContent).not.toContain('待复核');
+    const reviewedGenericCard = [...dom.slot.querySelectorAll('.task-card')].find((card) => card.textContent.includes('t-reviewed-generic'))!;
+    expect(reviewedGenericCard.textContent).toContain('已复核');
+    expect(reviewedGenericCard.textContent).toContain('该任务已复核');
+    expect(reviewedGenericCard.textContent).toContain('host_restarted_mid_task');
+    expect(reviewedGenericCard.textContent).not.toContain('待复核');
   });
 
   test('approve, deny, cancel and fail-closed errors post the bound payload with the token', async () => {

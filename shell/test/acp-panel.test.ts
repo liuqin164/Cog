@@ -247,9 +247,9 @@ describe('ACP task panel face', () => {
     expect(first.tasks.map((task) => task.id)).toEqual([reviewed.id, cancelled.id, review.id, failed.id, unverified.id, verified.id]);
     expect(byId.get(verified.id)).toMatchObject({ status: 'succeeded', cancelled: false, resultFormat: 'summary plus evidence', result: { verification: 'verified', isError: false, hostEvidence: { verify: { command: 'bun test', exit: 0, ok: true, output: '3 pass' }, git: { changed: true, head: 'abc123' } } } });
     expect(byId.get(unverified.id)).toMatchObject({ status: 'succeeded', result: { verification: 'unverified' } });
-    expect(byId.get(failed.id)).toMatchObject({ status: 'failed', result: { verification: 'rejected' } });
+    expect(byId.get(failed.id)).toMatchObject({ status: 'failed', result: { verification: 'acp_exit' } });
     expect(byId.get(review.id)).toMatchObject({ status: 'needs_review', partialWrite: true, result: null });
-    expect(byId.get(cancelled.id)).toMatchObject({ status: 'failed', cancelled: true, result: { verification: 'none' } });
+    expect(byId.get(cancelled.id)).toMatchObject({ status: 'failed', cancelled: true, result: { verification: 'cancelled' } });
     expect(byId.get(reviewed.id)).toMatchObject({ status: 'reviewed', reviewedBy: 'owner' });
     expect(first.approvals[0]).toMatchObject({ id: approval.approval.id, status: 'pending', integrity: 'ok' });
 
@@ -273,6 +273,227 @@ describe('ACP task panel face', () => {
     expect(byId.get(forged.id)!.result).toMatchObject({ verification: 'accepted', hostEvidence: null });
     expect(byId.get(gitOnly.id)!.result).toMatchObject({ verification: 'git_evidence', hostEvidence: { git: { changed: true, head: 'abc123' }, verify: null } });
   });
+
+  test('retains structured host verify failure and classifies timeout or crash by reason', async () => {
+    const { dir, dataDir } = makeLedgers();
+    const work = join(dir, 'work');
+    mkdirSync(work);
+    Bun.spawnSync(['git', 'init', '-q', work]);
+    writeFileSync(join(work, 'a.txt'), 'before\n');
+    Bun.spawnSync(['git', '-C', work, 'add', '.']);
+    Bun.spawnSync(['git', '-C', work, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'init']);
+    const realWork = realpathSync(work);
+    const writerScript = `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){fs.writeFileSync(process.env.TARGET,'after\\n');console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'done'}}}}));console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}}));}});`;
+    const failingScript = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',(l)=>{const m=JSON.parse(l);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));else if(m.method==='session/new')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'s'}}));else if(m.method==='session/prompt'){process.stderr.write('agent crashed');process.exit(7);}});`;
+    writeFileSync(join(dataDir, 'acp.json'), JSON.stringify({
+      allowedWorkspaces: [realWork],
+      agents: {
+        writer: { command: process.execPath, args: ['-e', writerScript], env: { TARGET: join(realWork, 'a.txt') } },
+        failing: { command: process.execPath, args: ['-e', failingScript] },
+        slow: { command: process.execPath, args: ['-e', AGENT_SCRIPT], env: { DELAY: '5000', REPLY: 'slow done' } },
+      },
+    }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown>; signal?: AbortSignal }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir, workspace: realWork }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined as never);
+    const { tasks, approvals, face } = makeFace(dataDir);
+    const verifyCommand = `bun -e "console.error('verify boom'); process.exit(3)"`;
+    const verifyScope: AcpExecutionRequest = { agent: 'writer', task: '写后验证失败', goal: '写 a.txt 并验证', fences: ['only a.txt'], workdir: realWork, actions: ['write', 'verify'], verifyCommand, allowPermissions: false, resultFormat: 'summary plus evidence', deadlineAt: null };
+    const requested = approvals.request({ request: verifyScope, requestedBy: 'model' });
+    if (!requested.ok) throw new Error(requested.reason);
+    const approved = approvals.approve(requested.approval.id, 'owner');
+    if (!approved.ok) throw new Error(approved.reason);
+    const failedVerify = await tools[0]!.execute({ args: { agent: 'writer', task: '写后验证失败', goal: '写 a.txt 并验证', fences: ['only a.txt'], workdir: realWork, allowWrites: true, verifyCommand, approvalId: requested.approval.id } });
+    expect(failedVerify.isError).toBe(true);
+    expect(failedVerify.output).toContain('verification command failed');
+    expect(failedVerify.output).toContain('exit 3');
+    const verifyTask = tasks.list().tasks.find((task) => task.scope.task === '写后验证失败')!;
+    expect(verifyTask.status).toBe('needs_review');
+    expect(verifyTask.reason).toBe('verification_failed');
+    expect(verifyTask.partialWrite).toBe(true);
+    expect(verifyTask.hostEvidence?.verify).toMatchObject({ command: verifyCommand, exit: 3, ok: false });
+    expect(verifyTask.hostEvidence?.verify?.output).toContain('verify boom');
+    expect(verifyTask.hostEvidence?.git).toMatchObject({ ok: true, changed: true });
+
+    const timeoutResult = await tools[0]!.execute({ args: { agent: 'slow', task: '超时任务', workdir: realWork, timeoutMs: 1_000 } });
+    expect(timeoutResult.isError).toBe(true);
+    expect(timeoutResult.output).toContain('acp_timeout');
+    const crashResult = await tools[0]!.execute({ args: { agent: 'failing', task: '崩溃任务', workdir: realWork, timeoutMs: 5_000 } });
+    expect(crashResult.isError).toBe(true);
+    expect(crashResult.output).toContain('acp_exited_7');
+    const rejected = tasks.begin({ keyHash: null, keyLabel: null, scope: { ...verifyScope, task: '宿主拒绝任务', verifyCommand: null, actions: ['write'] }, taskPreview: '宿主拒绝任务' });
+    tasks.complete(rejected.id, { status: 'failed', reason: 'no_git_visible_change', result: { isError: true, output: 'delegate_acp_rejected: no git-visible change' } });
+
+    const listed = face.list() as { tasks: TaskView[] };
+    const verifyView = listed.tasks.find((task) => task.id === verifyTask.id)!;
+    expect(verifyView.result).toMatchObject({ verification: 'verification_failed', isError: true, hostEvidence: { verify: { command: verifyCommand, exit: 3, ok: false }, git: { changed: true } } });
+    expect(verifyView.result?.hostEvidence?.verify?.output).toContain('verify boom');
+    const timeoutTask = tasks.list().tasks.find((task) => task.scope.task === '超时任务')!;
+    expect(listed.tasks.find((task) => task.id === timeoutTask.id)?.result).toMatchObject({ verification: 'timeout', hostEvidence: null });
+    const crashTask = tasks.list().tasks.find((task) => task.scope.task === '崩溃任务')!;
+    expect(crashTask.reason?.startsWith('acp_exited_7')).toBe(true);
+    expect(listed.tasks.find((task) => task.id === crashTask.id)?.result).toMatchObject({ verification: 'acp_exit', hostEvidence: null });
+    expect(listed.tasks.find((task) => task.id === rejected.id)?.result).toMatchObject({ verification: 'host_rejected' });
+    const reviewed = tasks.reviewed(verifyTask.id, 'owner');
+    expect(reviewed.ok).toBe(true);
+    const reviewedListed = face.list() as { tasks: TaskView[] };
+    const reviewedView = reviewedListed.tasks.find((task) => task.id === verifyTask.id)!;
+    expect(reviewedView).toMatchObject({ status: 'reviewed', reviewedBy: 'owner' });
+    expect(reviewedView.result).toMatchObject({ verification: 'verification_failed', hostEvidence: { verify: { command: verifyCommand, exit: 3, ok: false } } });
+    const genericReview = tasks.begin({ keyHash: null, keyLabel: null, scope: { ...verifyScope, task: '通用复核任务', verifyCommand: null, actions: ['write'] }, taskPreview: '通用复核任务' });
+    tasks.complete(genericReview.id, { status: 'needs_review', reason: 'partial_write', partialWrite: true, result: { isError: true, output: 'partial' } });
+    expect(tasks.reviewed(genericReview.id, 'owner').ok).toBe(true);
+    const genericListed = face.list() as { tasks: TaskView[] };
+    const genericReviewed = genericListed.tasks.find((task) => task.id === genericReview.id)!;
+    expect(genericReviewed).toMatchObject({ status: 'reviewed', reviewedBy: 'owner', result: { verification: 'reviewed' } });
+  }, 45_000);
+
+  test('blocks approval when fields are truncated before trim and keeps normal approvals approvable', async () => {
+    const { dir, dataDir } = makeLedgers();
+    const repo = join(dir, 'repo');
+    mkdirSync(repo);
+    Bun.spawnSync(['git', 'init', '-q', repo]);
+    writeFileSync(join(repo, 'a.txt'), 'before\n');
+    Bun.spawnSync(['git', '-C', repo, 'add', '.']);
+    Bun.spawnSync(['git', '-C', repo, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'init']);
+    const realRepo = realpathSync(repo);
+    writeFileSync(join(dataDir, 'acp.json'), JSON.stringify({ allowedWorkspaces: [realRepo], agents: { echo: { command: process.execPath, args: ['-e', AGENT_SCRIPT], env: { DELAY: '10', REPLY: 'ok' } } } }));
+    const tools: Array<{ execute(input: { args: Record<string, unknown>; signal?: AbortSignal }): Promise<{ output: string; isError?: boolean }> }> = [];
+    acpPlugin({ dataDir, workspace: realRepo }).apply({ registerTool: (tool: never) => tools.push(tool) } as never, undefined as never);
+    const { approvals, face } = makeFace(dataDir);
+    const ledgerPath = join(dataDir, 'acp-approvals.json');
+    const base = (task: string): AcpExecutionRequest => ({ agent: 'stub', task, goal: 'goal', fences: ['fence'], workdir: realRepo, actions: ['write'], verifyCommand: null, allowPermissions: false, resultFormat: 'summary plus evidence', deadlineAt: null });
+    const views = () => {
+      const listed = face.list() as { approvals: ApprovalView[] };
+      return listed.approvals;
+    };
+    const cases: Array<[string, string]> = [
+      ['tail-spaces', `${'a'.repeat(3900)}${' '.repeat(200)}TAIL-630`],
+      ['leading-spaces', `${' '.repeat(200)}${'b'.repeat(3900)}TAIL-LEAD`],
+      ['middle-spaces', `${'c'.repeat(3900)}${'   '.repeat(70)}TAIL-MIDDLE`],
+    ];
+    for (const [label, taskText] of cases) {
+      const req = approvals.request({ request: base(taskText), requestedBy: 'model' });
+      if (!req.ok) throw new Error(`${label}: ${req.reason}`);
+      const view = views().find((entry) => entry.id === req.approval.id)!;
+      expect(view.task).toBe(taskText.trim());
+      expect(view.task).toContain('TAIL-');
+      expect(view.taskPreview).toHaveLength(160);
+      expect(view.taskPreview).not.toContain('TAIL-');
+      expect(view.hiddenFields).toContain('task');
+      const before = readFileSync(ledgerPath, 'utf8');
+      expect(face.decideApproval({ id: req.approval.id, decision: 'approve', requestHash: req.approval.requestHash })).toEqual({ ok: false, error: 'approval_content_hidden' });
+      expect(readFileSync(ledgerPath, 'utf8')).toBe(before);
+      expect(approvals.get(req.approval.id)?.status).toBe('pending');
+      expect(face.decideApproval({ id: req.approval.id, decision: 'deny', requestHash: req.approval.requestHash }).ok).toBe(true);
+    }
+    const threshold = approvals.request({ request: { ...base('阈值任务'), task: 't'.repeat(4001), goal: 'g'.repeat(2001), fences: Array.from({ length: 13 }, (_, index) => `fence-${index}`), verifyCommand: 'v'.repeat(501), resultFormat: 'r'.repeat(501), actions: ['write', 'verify'] as AcpExecutionRequest['actions'] }, requestedBy: 'model' });
+    if (!threshold.ok) throw new Error(threshold.reason);
+    const thresholdView = views().find((entry) => entry.id === threshold.approval.id)!;
+    expect(thresholdView.hiddenFields).toEqual(expect.arrayContaining(['task', 'goal', 'fences', 'verifyCommand', 'resultFormat']));
+    const beforeThreshold = readFileSync(ledgerPath, 'utf8');
+    expect(face.decideApproval({ id: threshold.approval.id, decision: 'approve', requestHash: threshold.approval.requestHash })).toEqual({ ok: false, error: 'approval_content_hidden' });
+    expect(readFileSync(ledgerPath, 'utf8')).toBe(beforeThreshold);
+    expect(approvals.get(threshold.approval.id)?.status).toBe('pending');
+
+    const toolTask = `${'d'.repeat(3900)}${' '.repeat(200)}TAIL-TOOL-630`;
+    const asked = await tools[0]!.execute({ args: { agent: 'echo', task: toolTask, goal: '长任务', fences: ['only a.txt'], workdir: realRepo, allowWrites: true } });
+    expect(asked.isError).toBe(true);
+    const askedId = /request (acp-[a-f0-9]+)/u.exec(asked.output)?.[1];
+    expect(askedId).toBeDefined();
+    const toolApproval = approvals.get(askedId!)!;
+    expect(toolApproval.scope.task).toBe('d'.repeat(3900));
+    expect(toolApproval.scope.task).not.toContain('TAIL-TOOL-630');
+    expect(toolApproval.scope.hiddenFields).toEqual(['task']);
+    const toolView = views().find((entry) => entry.id === toolApproval.id)!;
+    expect(toolView.task).toBe('d'.repeat(3900));
+    expect(toolView.taskPreview).toBe('d'.repeat(160));
+    expect(toolView.hiddenFields).toContain('task');
+    const beforeTool = readFileSync(ledgerPath, 'utf8');
+    expect(face.decideApproval({ id: toolApproval.id, decision: 'approve', requestHash: toolApproval.requestHash })).toEqual({ ok: false, error: 'approval_content_hidden' });
+    expect(readFileSync(ledgerPath, 'utf8')).toBe(beforeTool);
+    expect(approvals.get(toolApproval.id)?.status).toBe('pending');
+
+    const fenceAsked = await tools[0]!.execute({ args: { agent: 'echo', task: '13 条围栏任务', fences: Array.from({ length: 13 }, (_, index) => `fence-${index + 1}`), workdir: realRepo, allowWrites: true } });
+    const fenceId = /request (acp-[a-f0-9]+)/u.exec(fenceAsked.output)?.[1];
+    expect(fenceId).toBeDefined();
+    const fenceApproval = approvals.get(fenceId!)!;
+    expect(fenceApproval.scope.fences).toHaveLength(12);
+    expect(fenceApproval.scope.hiddenFields).toContain('fences');
+    expect(views().find((entry) => entry.id === fenceApproval.id)?.hiddenFields).toContain('fences');
+    expect(face.decideApproval({ id: fenceApproval.id, decision: 'approve', requestHash: fenceApproval.requestHash })).toEqual({ ok: false, error: 'approval_content_hidden' });
+
+    const intact = readFileSync(ledgerPath, 'utf8');
+    const stripped = JSON.parse(intact) as { approvals: Array<{ id: string; scope: Record<string, unknown> }> };
+    delete stripped.approvals.find((entry) => entry.id === toolApproval.id)!.scope.hiddenFields;
+    writeFileSync(ledgerPath, JSON.stringify(stripped));
+    expect(views().find((entry) => entry.id === toolApproval.id)?.integrity).toBe('mismatch');
+    expect(face.decideApproval({ id: toolApproval.id, decision: 'approve', requestHash: toolApproval.requestHash })).toEqual({ ok: false, error: 'approval_request_mismatch' });
+    expect(approvals.get(toolApproval.id)?.status).toBe('pending');
+    writeFileSync(ledgerPath, intact);
+
+    const injectedKey = `sk-${'evil'.repeat(8)}`;
+    const injected = JSON.parse(intact) as { approvals: Array<{ id: string; scope: Record<string, unknown> }> };
+    injected.approvals.find((entry) => entry.id === toolApproval.id)!.scope.hiddenFields = [injectedKey, '482916'];
+    writeFileSync(ledgerPath, JSON.stringify(injected));
+    const injectedView = views().find((entry) => entry.id === toolApproval.id)!;
+    expect(injectedView.integrity).toBe('mismatch');
+    expect(injectedView.hiddenFields).toEqual([]);
+    expect(JSON.stringify(injectedView)).not.toContain(injectedKey);
+    expect(JSON.stringify(injectedView)).not.toContain('482916');
+    const injectedBefore = readFileSync(ledgerPath, 'utf8');
+    expect(face.decideApproval({ id: toolApproval.id, decision: 'approve', requestHash: toolApproval.requestHash })).toEqual({ ok: false, error: 'approval_request_mismatch' });
+    expect(face.decideApproval({ id: toolApproval.id, decision: 'deny', requestHash: toolApproval.requestHash })).toEqual({ ok: false, error: 'approval_request_mismatch' });
+    expect(readFileSync(ledgerPath, 'utf8')).toBe(injectedBefore);
+    expect(approvals.get(toolApproval.id)?.status).toBe('pending');
+    injected.approvals.find((entry) => entry.id === toolApproval.id)!.scope.hiddenFields = ['task', injectedKey, '482916'];
+    writeFileSync(ledgerPath, JSON.stringify(injected));
+    const mixedView = views().find((entry) => entry.id === toolApproval.id)!;
+    expect(mixedView.integrity).toBe('mismatch');
+    expect(mixedView.hiddenFields).toEqual(['task']);
+    expect(JSON.stringify(mixedView)).not.toContain(injectedKey);
+    expect(JSON.stringify(mixedView)).not.toContain('482916');
+    const mixedBefore = readFileSync(ledgerPath, 'utf8');
+    expect(face.decideApproval({ id: toolApproval.id, decision: 'approve', requestHash: toolApproval.requestHash })).toEqual({ ok: false, error: 'approval_request_mismatch' });
+    expect(readFileSync(ledgerPath, 'utf8')).toBe(mixedBefore);
+    injected.approvals.find((entry) => entry.id === toolApproval.id)!.scope.hiddenFields = ['goal'];
+    writeFileSync(ledgerPath, JSON.stringify(injected));
+    expect(views().find((entry) => entry.id === toolApproval.id)?.integrity).toBe('mismatch');
+    const legalBefore = readFileSync(ledgerPath, 'utf8');
+    expect(face.decideApproval({ id: toolApproval.id, decision: 'approve', requestHash: toolApproval.requestHash })).toEqual({ ok: false, error: 'approval_request_mismatch' });
+    expect(readFileSync(ledgerPath, 'utf8')).toBe(legalBefore);
+    injected.approvals.find((entry) => entry.id === toolApproval.id)!.scope.hiddenFields = ['task', 'task'];
+    writeFileSync(ledgerPath, JSON.stringify(injected));
+    expect(views().find((entry) => entry.id === toolApproval.id)?.integrity).toBe('mismatch');
+    expect(face.decideApproval({ id: toolApproval.id, decision: 'approve', requestHash: toolApproval.requestHash })).toEqual({ ok: false, error: 'approval_request_mismatch' });
+    writeFileSync(ledgerPath, intact);
+
+    const missing = approvals.request({ request: base('缺失字段任务'), requestedBy: 'model' });
+    if (!missing.ok) throw new Error(missing.reason);
+    const withMissing = readFileSync(ledgerPath, 'utf8');
+    const missingParsed = JSON.parse(withMissing) as { approvals: Array<{ id: string; scope: Record<string, unknown> }> };
+    const missingScope = missingParsed.approvals.find((entry) => entry.id === missing.approval.id)!.scope;
+    delete missingScope.resultFormat;
+    delete missingScope.allowPermissions;
+    delete missingScope.verifyCommand;
+    writeFileSync(ledgerPath, JSON.stringify(missingParsed));
+    const missingView = views().find((entry) => entry.id === missing.approval.id)!;
+    expect(missingView.hiddenFields).toEqual(expect.arrayContaining(['resultFormat', 'allowPermissions', 'verifyCommand']));
+    expect(missingView.integrity).toBe('ok');
+    const missingBefore = readFileSync(ledgerPath, 'utf8');
+    expect(face.decideApproval({ id: missing.approval.id, decision: 'approve', requestHash: missing.approval.requestHash })).toEqual({ ok: false, error: 'approval_content_hidden' });
+    expect(readFileSync(ledgerPath, 'utf8')).toBe(missingBefore);
+    expect(approvals.get(missing.approval.id)?.status).toBe('pending');
+    writeFileSync(ledgerPath, withMissing);
+
+    const normal = approvals.request({ request: base('正常未超限任务'), requestedBy: 'model' });
+    if (!normal.ok) throw new Error(normal.reason);
+    const normalRaw = JSON.parse(readFileSync(ledgerPath, 'utf8')) as { approvals: Array<{ id: string; scope: Record<string, unknown> }> };
+    expect('hiddenFields' in normalRaw.approvals.find((entry) => entry.id === normal.approval.id)!.scope).toBe(false);
+    expect(views().find((entry) => entry.id === normal.approval.id)?.hiddenFields).toEqual([]);
+    expect(views().find((entry) => entry.id === normal.approval.id)?.integrity).toBe('ok');
+    expect(face.decideApproval({ id: normal.approval.id, decision: 'approve', requestHash: normal.approval.requestHash }).ok).toBe(true);
+    expect(approvals.get(normal.approval.id)?.status).toBe('approved');
+  }, 45_000);
 
   test('sanitizes credentials and excluded memory content out of every projection field', () => {
     const { dir, dataDir } = makeLedgers();
@@ -327,6 +548,23 @@ describe('ACP task panel face', () => {
       expect(approvalView.task).toContain('[REDACTED]');
       expect(approvalView.task).toContain('[redacted]');
       expect(approvalView.hiddenFields).toEqual(expect.arrayContaining(['task', 'goal', 'fences', 'verifyCommand', 'resultFormat', 'actions']));
+      const evidenceTask = tasks.begin({ keyHash: null, keyLabel: null, scope: { ...scope, task: `宿主证据脱敏 ${excluded}` }, taskPreview: '宿主证据脱敏' });
+      tasks.complete(evidenceTask.id, { status: 'needs_review', reason: `verification_failed: ${fakeKey} ${excluded}`, result: { isError: true, output: `verify failed ${fakeKey} ${excluded}` }, hostEvidence: { verify: { command: `bun test --token ${fakeKey} ${excluded}`, exit: 3, ok: false, output: `stderr ${fakeKey} ${excluded}` }, git: { ok: true, changed: true, head: `head ${fakeKey} ${excluded}`, baselineHead: `base ${excluded}`, status: `M ${fakeKey} ${excluded}`, diffStat: `diff ${fakeKey} ${excluded}` } } });
+      const evidenceList = face.list() as { tasks: Array<TaskView & { result: { hostEvidence: HostEvidenceView | null } | null }>; approvals: Array<ApprovalView> };
+      const evidenceSerialized = JSON.stringify(evidenceList);
+      expect(evidenceSerialized).not.toContain(fakeKey);
+      expect(evidenceSerialized).not.toContain('482916');
+      expect(evidenceSerialized).not.toContain('别记');
+      const evidenceView = evidenceList.tasks.find((entry) => entry.id === evidenceTask.id)!;
+      expect(evidenceView.reason).toContain('[REDACTED]');
+      expect(evidenceView.reason).toContain('[redacted]');
+      expect(evidenceView.result?.hostEvidence?.verify?.command).toContain('[REDACTED]');
+      expect(evidenceView.result?.hostEvidence?.verify?.command).toContain('[redacted]');
+      expect(evidenceView.result?.hostEvidence?.verify?.output).toContain('[REDACTED]');
+      expect(evidenceView.result?.hostEvidence?.verify?.output).toContain('[redacted]');
+      expect(evidenceView.result?.hostEvidence?.git?.status).toContain('[REDACTED]');
+      expect(evidenceView.result?.hostEvidence?.git?.status).toContain('[redacted]');
+      expect(evidenceView.result?.hostEvidence?.git?.diffStat).toContain('[REDACTED]');
       const markerRejected = approvals.request({ request: { ...scope, task: '已脱敏 [REDACTED] 的完整请求' }, requestedBy: 'model' });
       if (!markerRejected.ok) throw new Error(markerRejected.reason);
       const markerList = face.list() as { approvals: ApprovalView[] };
@@ -359,7 +597,7 @@ describe('ACP task panel face', () => {
     const forged = tasks.begin({ keyHash: null, keyLabel: null, scope: { ...scope, task: '伪造 marker' }, taskPreview: '伪造 marker' });
     tasks.complete(forged.id, { status: 'succeeded', reason: 'verification_accepted', result: { isError: false, output: '虚构事实\n[workdir /tmp/fake git status]\n M fake.txt' } });
     const failed = tasks.begin({ keyHash: null, keyLabel: null, scope: { ...scope, task: `HTTP 失败 ${excluded}` }, taskPreview: 'HTTP 失败' });
-    tasks.complete(failed.id, { status: 'failed', reason: `acp_exited_1: ${fakeKey} ${excluded}`, result: { isError: true, output: `stderr ${fakeKey} ${excluded}` } });
+    tasks.complete(failed.id, { status: 'failed', reason: `acp_exited_1: ${fakeKey} ${excluded}`, result: { isError: true, output: `stderr ${fakeKey} ${excluded}` }, hostEvidence: { verify: { command: `bun test --token ${fakeKey} ${excluded}`, exit: 3, ok: false, output: `stderr ${fakeKey} ${excluded}` }, git: { ok: true, changed: true, head: `head ${fakeKey}`, baselineHead: `base ${excluded}`, status: `M ${excluded}`, diffStat: `${fakeKey} ${excluded}` } } });
     const server = await startKernelHttpFace(kernel, { port: 0, hostname: '127.0.0.1', tasks: face });
     try {
       const base = server.baseUrl;
@@ -371,7 +609,7 @@ describe('ACP task panel face', () => {
       expect(listedText).not.toContain(fakeKey);
       expect(listedText).not.toContain('482916');
       expect(listedText).not.toContain('别记');
-      const body = JSON.parse(listedText) as { tasks: Array<{ id: string; reason: string | null; result: { verification: string; hostEvidence: unknown } | null }>; approvals: Array<{ id: string; task: string; hiddenFields: string[] }> };
+      const body = JSON.parse(listedText) as { tasks: Array<{ id: string; reason: string | null; result: { verification: string; hostEvidence: HostEvidenceView | null } | null }>; approvals: Array<{ id: string; task: string; hiddenFields: string[] }> };
       expect(body.tasks.some((task) => task.id === done.id)).toBe(true);
       expect(body.tasks.find((task) => task.id === done.id)!.result).toMatchObject({ verification: 'verified', hostEvidence: { verify: { command: 'bun test', exit: 0, ok: true } } });
       expect(body.tasks.find((task) => task.id === forged.id)!.result).toMatchObject({ verification: 'accepted', hostEvidence: null });
@@ -380,6 +618,14 @@ describe('ACP task panel face', () => {
       expect(failedView.reason).toContain('acp_exited_1');
       expect(failedView.reason).toContain('[REDACTED]');
       expect(failedView.reason).toContain('[redacted]');
+      expect(failedView.result?.verification).toBe('verification_failed');
+      expect(failedView.result?.hostEvidence?.verify?.command).toContain('[REDACTED]');
+      expect(failedView.result?.hostEvidence?.verify?.command).toContain('[redacted]');
+      expect(failedView.result?.hostEvidence?.verify?.output).toContain('[REDACTED]');
+      expect(failedView.result?.hostEvidence?.verify?.output).toContain('[redacted]');
+      expect(failedView.result?.hostEvidence?.git?.status).toContain('[redacted]');
+      expect(failedView.result?.hostEvidence?.git?.diffStat).toContain('[REDACTED]');
+      expect(failedView.result?.hostEvidence?.git?.diffStat).toContain('[redacted]');
       expect(body.approvals[0]!.id).toBe(requested.approval.id);
       const post = (path: string, payload: unknown, headers: Record<string, string> = {}) => fetch(`${base}${path}`, {
         method: 'POST',

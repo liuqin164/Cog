@@ -6,6 +6,19 @@ import { redactCredentialText } from './plugins/credential-vault.ts';
 
 export type AcpApprovalAction = 'write' | 'permissions' | 'verify' | 'writeback';
 export type AcpApprovalStatus = 'pending' | 'approved' | 'consumed' | 'denied' | 'expired';
+export const ACP_ENVELOPE_FIELDS = ['agent', 'task', 'goal', 'fences', 'workdir', 'actions', 'verifyCommand', 'allowPermissions', 'resultFormat', 'deadlineAt'] as const;
+export type AcpEnvelopeField = (typeof ACP_ENVELOPE_FIELDS)[number];
+
+export function isAcpEnvelopeField(value: unknown): value is AcpEnvelopeField {
+  return typeof value === 'string' && (ACP_ENVELOPE_FIELDS as readonly string[]).includes(value);
+}
+
+export function isCanonicalAcpHiddenFields(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value) || !value.every(isAcpEnvelopeField)) return false;
+  const sorted = [...new Set(value)].sort();
+  return sorted.length === value.length && sorted.every((field, index) => field === value[index]);
+}
 export interface AcpExecutionRequest {
   agent: string;
   task: string;
@@ -17,6 +30,7 @@ export interface AcpExecutionRequest {
   allowPermissions: boolean;
   resultFormat?: string;
   deadlineAt?: string | null;
+  hiddenFields?: AcpEnvelopeField[];
 }
 export const ACP_APPROVAL_ACTIONS: readonly AcpApprovalAction[] = ['write', 'permissions', 'verify', 'writeback'];
 export const ACP_DEFAULT_RESULT_FORMAT = 'summary plus evidence';
@@ -102,6 +116,7 @@ function normalizeDeadlineAt(value: unknown): string | null {
 }
 
 export function normalizeAcpExecutionRequest(input: AcpExecutionRequest): AcpExecutionRequest {
+  const hiddenFields = Array.isArray(input.hiddenFields) ? [...new Set(input.hiddenFields.filter(isAcpEnvelopeField))].sort() : [];
   return {
     agent: input.agent.trim(),
     task: input.task.trim(),
@@ -113,6 +128,7 @@ export function normalizeAcpExecutionRequest(input: AcpExecutionRequest): AcpExe
     allowPermissions: input.allowPermissions === true,
     resultFormat: typeof input.resultFormat === 'string' && input.resultFormat.trim() !== '' ? input.resultFormat.trim() : ACP_DEFAULT_RESULT_FORMAT,
     deadlineAt: normalizeDeadlineAt(input.deadlineAt),
+    ...(hiddenFields.length > 0 ? { hiddenFields } : {}),
   };
 }
 
@@ -121,7 +137,7 @@ export function acpExecutionFingerprint(input: AcpExecutionRequest): string {
 }
 
 export function formatAcpExecutionScope(scope: AcpExecutionRequest): string {
-  return `agent=${scope.agent} · actions=${scope.actions.join(',')} · allowPermissions=${scope.allowPermissions ? 'true' : 'false'} · workdir=${scope.workdir} · task=${scope.task} · goal=${scope.goal} · fences=${JSON.stringify(scope.fences)} · verifyCommand=${scope.verifyCommand ?? '(none)'} · resultFormat=${scope.resultFormat ?? ACP_DEFAULT_RESULT_FORMAT} · deadlineAt=${scope.deadlineAt ?? '(none)'}`;
+  return `agent=${scope.agent} · actions=${scope.actions.join(',')} · allowPermissions=${scope.allowPermissions ? 'true' : 'false'} · workdir=${scope.workdir} · task=${scope.task} · goal=${scope.goal} · fences=${JSON.stringify(scope.fences)} · verifyCommand=${scope.verifyCommand ?? '(none)'} · resultFormat=${scope.resultFormat ?? ACP_DEFAULT_RESULT_FORMAT} · deadlineAt=${scope.deadlineAt ?? '(none)'}${scope.hiddenFields && scope.hiddenFields.length > 0 ? ` · hiddenFields=${scope.hiddenFields.join(',')}` : ''}`;
 }
 
 function normalizeActions(input: unknown): AcpApprovalAction[] | undefined {
@@ -152,7 +168,14 @@ function prepareExecutionRequest(input: AcpExecutionRequest): { scope: AcpExecut
   if (!actions) return undefined;
   const workdir = canonicalWorkspace(input.workdir);
   if (!workdir) return undefined;
-  const scope = normalizeAcpExecutionRequest({ ...input, workdir, actions });
+  if (input.hiddenFields !== undefined && !(Array.isArray(input.hiddenFields) && input.hiddenFields.every(isAcpEnvelopeField))) return undefined;
+  const hiddenFields = new Set<AcpEnvelopeField>(Array.isArray(input.hiddenFields) ? input.hiddenFields.filter(isAcpEnvelopeField) : []);
+  if (typeof input.task === 'string' && input.task.length > 4000) hiddenFields.add('task');
+  if (typeof input.goal === 'string' && input.goal.length > 2000) hiddenFields.add('goal');
+  if (typeof input.verifyCommand === 'string' && input.verifyCommand.length > 500) hiddenFields.add('verifyCommand');
+  if (typeof input.resultFormat === 'string' && input.resultFormat.length > 500) hiddenFields.add('resultFormat');
+  if (Array.isArray(input.fences) && input.fences.length > 12) hiddenFields.add('fences');
+  const scope = normalizeAcpExecutionRequest({ ...input, workdir, actions, hiddenFields: [...hiddenFields] });
   if (scope.agent === '' || scope.task === '') return undefined;
   const { taskHash, taskPreview } = acpTaskBinding(scope.task);
   return { scope, requestHash: acpExecutionFingerprint(scope), taskHash, taskPreview };

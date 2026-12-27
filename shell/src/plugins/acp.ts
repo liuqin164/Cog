@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileS
 import { dirname, join, resolve } from 'node:path';
 import { redactSecretText, type MemoryKernel } from 'cogmem';
 import { buildReadOnlyMemoryContext, type AcpMemoryInjection } from '../acp-memory.ts';
-import { ACP_DEFAULT_RESULT_FORMAT, AcpApprovalLedger, acpExecutionFingerprint, acpTaskBinding, formatAcpExecutionScope, normalizeAcpExecutionRequest, parseAcpDeadlineAt, type AcpApprovalAction, type AcpExecutionRequest } from '../acp-approval.ts';
+import { ACP_DEFAULT_RESULT_FORMAT, AcpApprovalLedger, acpExecutionFingerprint, acpTaskBinding, formatAcpExecutionScope, normalizeAcpExecutionRequest, parseAcpDeadlineAt, type AcpApprovalAction, type AcpEnvelopeField, type AcpExecutionRequest } from '../acp-approval.ts';
 import { AcpTaskLedger, acpIdempotencyHash, acpWorkspaceCleanUnchanged, acpWorkspaceSnapshot, registerAcpTaskCancel, removeAcpRuntimeDir, type AcpHostEvidence, type AcpTaskRecord, type AcpTaskStatus } from '../acp-tasks.ts';
 import { ACP_WRITEBACK_GUIDE, AcpWritebackLedger, applyAcpWriteback } from '../acp-writeback.ts';
 import { redactCredentialText } from './credential-vault.ts';
@@ -337,7 +337,15 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
           if (requestedWorkdir && (!existsSync(requestedWorkdir) || !statSync(requestedWorkdir).isDirectory())) return { output: `delegate_acp_failed: workdir is not a directory: ${requestedWorkdir}`, isError: true };
           const rawVerify = typeof args?.verifyCommand === 'string' && args.verifyCommand.trim() !== '' ? args.verifyCommand.trim() : undefined;
           if (rawVerify && (!allowWrites || !explicit)) return { output: 'delegate_acp_failed: verifyCommand requires allowWrites and an explicit workdir', isError: true };
-          const cleanVerify = rawVerify ? cleanDelegateText(rawVerify, options).slice(0, 500).trim() : undefined;
+          const hiddenFields = new Set<AcpEnvelopeField>();
+          const cleanField = (field: AcpEnvelopeField, rawText: string, limit: number): string => {
+            const sliced = rawText.slice(0, limit);
+            if (sliced.trim() !== rawText.trim()) hiddenFields.add(field);
+            return sliced;
+          };
+          const verifyCleanRaw = rawVerify ? cleanDelegateText(rawVerify, options) : '';
+          if (rawVerify && verifyCleanRaw.trim() === '') hiddenFields.add('verifyCommand');
+          const cleanVerify = verifyCleanRaw ? cleanField('verifyCommand', verifyCleanRaw, 500).trim() : undefined;
           const rawDeadline = args?.deadlineAt;
           let deadlineAt: string | null = null;
           if (rawDeadline !== undefined && rawDeadline !== null && !(typeof rawDeadline === 'string' && rawDeadline.trim() === '')) {
@@ -357,11 +365,15 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
           } catch (error) {
             return { output: `delegate_acp_failed: ${error instanceof Error ? error.message : String(error)}`, isError: true };
           }
-          const cleanTask = cleanDelegateText(String(args?.task ?? ''), options).slice(0, 4000);
-          const cleanGoal = cleanDelegateText(typeof args?.goal === 'string' ? args.goal : cleanTask, options).slice(0, 2000);
-          const cleanFences = Array.isArray(args?.fences) ? args.fences.map((item: unknown) => cleanDelegateText(String(item), options)).slice(0, 12) : ['read-only unless allowWrites is true', 'do not read or modify Cog memory, soul, credentials, or ledger', 'return evidence: files changed, tests run, commits'];
+          const cleanTask = cleanField('task', cleanDelegateText(String(args?.task ?? ''), options), 4000);
+          const cleanGoal = cleanField('goal', cleanDelegateText(typeof args?.goal === 'string' ? args.goal : cleanTask, options), 2000);
+          const allFences: string[] = Array.isArray(args?.fences) ? args.fences.map((item: unknown) => cleanDelegateText(String(item), options)) : ['read-only unless allowWrites is true', 'do not read or modify Cog memory, soul, credentials, or ledger', 'return evidence: files changed, tests run, commits'];
+          if (allFences.length > 12 && allFences.slice(12).some((fence) => fence.trim() !== '')) hiddenFields.add('fences');
+          const cleanFences = allFences.slice(0, 12);
           const rawFormat = typeof args?.resultFormat === 'string' && args.resultFormat.trim() !== '' ? args.resultFormat : ACP_DEFAULT_RESULT_FORMAT;
-          const cleanFormat = cleanDelegateText(rawFormat, options).slice(0, 500).trim() || ACP_DEFAULT_RESULT_FORMAT;
+          const formatCleanRaw = cleanDelegateText(rawFormat, options);
+          if (formatCleanRaw.trim() === '' && rawFormat.trim() !== '') hiddenFields.add('resultFormat');
+          const cleanFormat = cleanField('resultFormat', formatCleanRaw, 500).trim() || ACP_DEFAULT_RESULT_FORMAT;
           const executionRequest = normalizeAcpExecutionRequest({
             agent: name,
             task: cleanTask,
@@ -373,6 +385,7 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
             allowPermissions: args?.allowPermissions === true,
             resultFormat: cleanFormat,
             deadlineAt,
+            hiddenFields: [...hiddenFields],
           });
           const requestedActions = executionRequest.actions;
           const memoryEnabled = config.memoryInjection === 'readonly' && requestedActions.length === 0;
@@ -417,11 +430,11 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
           }
           const taskAbort = new AbortController();
           const unregisterTaskAbort = registerAcpTaskCancel(options.dataDir, task.id, () => taskAbort.abort());
-          const rejectTask = (output: string, status: AcpTaskStatus, reason: string, partialWrite?: boolean): ToolResult => {
+          const rejectTask = (output: string, status: AcpTaskStatus, reason: string, partialWrite?: boolean, hostEvidence?: AcpHostEvidence): ToolResult => {
             let full = output;
             if (status === 'needs_review') full += `\n\n[acp task ${task.id} status=needs_review${partialWrite ? ' partialWrite=true' : ''}; inspect git status/diff in ${task.workspace} and run /approvals acp reviewed ${task.id}; no automatic replay]`;
             else full += `\n\n[acp task ${task.id} status=${status}${reason ? ` reason=${reason}` : ''}]`;
-            tasks.complete(task.id, { status, reason, ...(partialWrite !== undefined ? { partialWrite } : {}), result: { output: full, isError: true } });
+            tasks.complete(task.id, { status, reason, ...(partialWrite !== undefined ? { partialWrite } : {}), result: { output: full, isError: true }, ...(hostEvidence && Object.keys(hostEvidence).length > 0 ? { hostEvidence } : {}) });
             return { output: full, isError: true };
           };
           const runTask = async (): Promise<ToolResult> => {
@@ -528,7 +541,11 @@ export function acpPlugin(options: { dataDir: string; workspace?: string; kernel
                   verifyOk = verified.exitCode === 0;
                   hostVerify = { command: cleanVerifyCommand, exit: verified.exitCode ?? null, output };
                   verifyEvidence = `\n\n[workdir verification (run by Cog, sandboxed)]\ncommand: ${cleanVerifyCommand}\nexit: ${verified.exitCode ?? 'timeout'}\n${output}`;
-                  if (!verifyOk) return rejectTask(`delegate_acp_rejected: verification command failed (exit ${verified.exitCode ?? 'timeout'})\n${verifyEvidence}${evidence}`, 'needs_review', 'verification_failed', true);
+                  if (!verifyOk) {
+                    const failedHostEvidence: AcpHostEvidence = { verify: { command: cleanVerifyCommand, exit: verified.exitCode ?? null, ok: false, output } };
+                    if (hostGit) failedHostEvidence.git = { ok: true, changed: workdirChanged, head: hostGit.head, baselineHead: task.workspaceStart?.head ?? null, status: hostGit.status, diffStat: hostGit.diffStat };
+                    return rejectTask(`delegate_acp_rejected: verification command failed (exit ${verified.exitCode ?? 'timeout'})\n${verifyEvidence}${evidence}`, 'needs_review', 'verification_failed', true, failedHostEvidence);
+                  }
                 }
                 const claimsTests = /(?:测试.{0,4}(?:通过|过了?)|(?:全部|所有|all)\s*(?:测试|tests?)\s*(?:都|全部)?\s*(?:通过|过|pass(?:ed)?)|tests?\s+(?:suite\s+)?pass(?:ed)?|passed all|all tests\s+pass(?:ed)?|全部通过|测试全部通过)/iu.test(result.text);
                 const hasTestEvidence = /(?:\b[0-9]+\s*(?:pass|passed|fail|failed)\b|[0-9]+\s*个?\s*(?:通过|失败)|通过\s*[0-9]+\s*个?|(?:tests?|测试)\s*[:：]\s*(?:ran|运行)?\s*[0-9]+|测试输出[：:]\s*[^\n]{0,40}[0-9]+\s*(?:pass|passed|fail|failed|通过|失败))/iu.test(result.text);

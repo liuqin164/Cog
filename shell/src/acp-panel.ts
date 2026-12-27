@@ -1,4 +1,4 @@
-import { ACP_APPROVAL_TTL_MS, ACP_REQUEST_TTL_MS, acpExecutionFingerprint, acpTaskBinding, AcpApprovalLedger, type AcpApprovalRecord, type AcpExecutionRequest } from './acp-approval.ts';
+import { ACP_APPROVAL_TTL_MS, ACP_ENVELOPE_FIELDS, ACP_REQUEST_TTL_MS, acpExecutionFingerprint, acpTaskBinding, AcpApprovalLedger, isCanonicalAcpHiddenFields, type AcpApprovalRecord, type AcpExecutionRequest } from './acp-approval.ts';
 import { AcpTaskLedger, requestAcpTaskCancel, type AcpTaskRecord } from './acp-tasks.ts';
 import type { ObservatoryTaskFace } from 'cogmem';
 
@@ -11,12 +11,21 @@ export interface AcpTaskPanelFaceOptions {
 }
 
 const REDACTED_MARKER = /\[redacted\]|\[REDACTED[^\]]*\]/u;
-const ENVELOPE_LIMITS: Record<string, number> = { task: 4000, goal: 2000, verifyCommand: 500, resultFormat: 500 };
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
 
 function approvalHiddenFields(approval: AcpApprovalRecord, safe: (text: string) => string): string[] {
   const scope = approval.scope as Partial<AcpExecutionRequest> | undefined;
   const fields = new Set<string>();
   if (!scope || typeof scope !== 'object') return ['scope'];
+  if (Array.isArray(scope.hiddenFields)) {
+    for (const field of scope.hiddenFields) {
+      const cleaned = safe(String(field ?? ''));
+      if ((ACP_ENVELOPE_FIELDS as readonly string[]).includes(cleaned)) fields.add(cleaned);
+    }
+  }
   const inspect = (field: string, raw: unknown, allowEmpty = false): void => {
     if (typeof raw !== 'string') {
       fields.add(field);
@@ -24,8 +33,6 @@ function approvalHiddenFields(approval: AcpApprovalRecord, safe: (text: string) 
     }
     if (!allowEmpty && raw.trim() === '') fields.add(field);
     if (REDACTED_MARKER.test(raw) || safe(raw) !== raw) fields.add(field);
-    const limit = ENVELOPE_LIMITS[field];
-    if (limit && raw.length >= limit) fields.add(field);
   };
   inspect('agent', scope.agent);
   inspect('task', scope.task);
@@ -33,10 +40,7 @@ function approvalHiddenFields(approval: AcpApprovalRecord, safe: (text: string) 
   inspect('workdir', scope.workdir);
   inspect('resultFormat', scope.resultFormat);
   if (!Array.isArray(scope.fences)) fields.add('fences');
-  else {
-    if (scope.fences.length >= 12) fields.add('fences');
-    scope.fences.forEach((fence) => inspect('fences', fence, true));
-  }
+  else scope.fences.forEach((fence) => inspect('fences', fence, true));
   if (!Array.isArray(approval.actions)) fields.add('actions');
   else approval.actions.forEach((action) => inspect('actions', action));
   if (scope.verifyCommand === null) {
@@ -62,6 +66,7 @@ function approvalIntegrity(approval: AcpApprovalRecord): boolean {
   try {
     const scope = approval.scope as Partial<AcpExecutionRequest> | undefined;
     if (!scope || typeof scope !== 'object') return false;
+    if (!isCanonicalAcpHiddenFields(scope.hiddenFields)) return false;
     if (typeof approval.requestedAt !== 'number' || !Number.isFinite(approval.requestedAt)) return false;
     if (typeof approval.expiresAt !== 'number' || !Number.isFinite(approval.expiresAt)) return false;
     if (acpExecutionFingerprint(scope as AcpExecutionRequest) !== approval.requestHash) return false;
@@ -82,14 +87,33 @@ function approvalIntegrity(approval: AcpApprovalRecord): boolean {
   }
 }
 
-function verificationOf(task: AcpTaskRecord, verifyOk: boolean, gitChanged: boolean): 'verified' | 'git_evidence' | 'accepted' | 'unverified' | 'rejected' | 'none' {
+function verificationOf(task: AcpTaskRecord, hasVerifyFailure: boolean, verifyPassed: boolean, gitChanged: boolean): 'verified' | 'git_evidence' | 'accepted' | 'unverified' | 'verification_failed' | 'host_rejected' | 'timeout' | 'acp_exit' | 'acp_error' | 'cancelled' | 'needs_review' | 'reviewed' | 'failed' | 'none' {
+  const reason = task.reason ?? '';
+  if (hasVerifyFailure || reason === 'verification_failed') return 'verification_failed';
+  if (task.status === 'reviewed') {
+    if (reason === 'acp_cancelled') return 'cancelled';
+    if (reason === 'acp_timeout' || reason === 'acp_queue_timeout') return 'timeout';
+    if (/^acp_exited_/u.test(reason)) return 'acp_exit';
+    if (reason.startsWith('acp_memory_')) return 'reviewed';
+    if (reason.startsWith('acp_')) return 'acp_error';
+    if (reason === 'no_git_visible_change' || reason === 'claimed_no_changes_but_modified') return 'host_rejected';
+    return 'reviewed';
+  }
   if (task.status === 'succeeded') {
-    if (task.reason !== 'verification_accepted') return 'unverified';
-    if (verifyOk) return 'verified';
+    if (reason !== 'verification_accepted') return 'unverified';
+    if (verifyPassed) return 'verified';
     if (gitChanged) return 'git_evidence';
     return 'accepted';
   }
-  if (task.status === 'failed' && task.result?.isError && task.reason !== 'acp_cancelled') return 'rejected';
+  if (reason === 'acp_cancelled') return 'cancelled';
+  if (reason === 'acp_timeout' || reason === 'acp_queue_timeout') return 'timeout';
+  if (/^acp_exited_/u.test(reason)) return 'acp_exit';
+  if (reason.startsWith('acp_memory_')) return task.result?.isError ? 'failed' : 'none';
+  if (reason.startsWith('acp_')) return 'acp_error';
+  if (reason === 'no_git_visible_change' || reason === 'claimed_no_changes_but_modified') return 'host_rejected';
+  if (reason === 'git_evidence_unavailable') return 'needs_review';
+  if (task.status === 'needs_review') return 'needs_review';
+  if (task.status === 'failed' && task.result?.isError) return 'failed';
   return 'none';
 }
 
@@ -106,13 +130,14 @@ export function acpTaskPanelFace(options: AcpTaskPanelFaceOptions): ObservatoryT
   };
   const approvalView = (approval: AcpApprovalRecord) => {
     const scope = approval.scope as Partial<AcpExecutionRequest> | undefined;
-    const effective = (approval.status === 'pending' || approval.status === 'approved') && approval.expiresAt <= now() ? 'expired' : approval.status;
+    const storedStatus = safe(String(approval.status ?? ''));
+    const effective = (approval.status === 'pending' || approval.status === 'approved') && typeof approval.expiresAt === 'number' && approval.expiresAt <= now() ? 'expired' : storedStatus;
     return {
-      id: approval.id,
+      id: safe(String(approval.id ?? '')),
       status: effective,
-      storedStatus: approval.status,
+      storedStatus,
       integrity: approvalIntegrity(approval) ? 'ok' : 'mismatch',
-      requestHash: approval.requestHash,
+      requestHash: safe(String(approval.requestHash ?? '')),
       taskPreview: safe(String(approval.taskPreview ?? '')),
       task: safe(typeof scope?.task === 'string' ? scope.task : ''),
       hiddenFields: approvalHiddenFields(approval, safe),
@@ -125,13 +150,13 @@ export function acpTaskPanelFace(options: AcpTaskPanelFaceOptions): ObservatoryT
       allowPermissions: scope?.allowPermissions === true,
       resultFormat: safe(typeof scope?.resultFormat === 'string' ? scope.resultFormat : ''),
       deadlineAt: typeof scope?.deadlineAt === 'string' ? safe(scope.deadlineAt) : null,
-      requestedAt: approval.requestedAt,
+      requestedAt: finiteNumber(approval.requestedAt),
       requestedBy: safe(String(approval.requestedBy ?? '')),
-      expiresAt: approval.expiresAt,
-      approvedAt: approval.approvedAt ?? null,
+      expiresAt: finiteNumber(approval.expiresAt),
+      approvedAt: finiteNumber(approval.approvedAt),
       approvedBy: typeof approval.approvedBy === 'string' ? safe(approval.approvedBy) : null,
-      consumedAt: approval.consumedAt ?? null,
-      deniedAt: approval.deniedAt ?? null,
+      consumedAt: finiteNumber(approval.consumedAt),
+      deniedAt: finiteNumber(approval.deniedAt),
       deniedBy: typeof approval.deniedBy === 'string' ? safe(approval.deniedBy) : null,
       reason: typeof approval.reason === 'string' ? safe(approval.reason) : null,
     };
@@ -155,10 +180,11 @@ export function acpTaskPanelFace(options: AcpTaskPanelFaceOptions): ObservatoryT
       output: safe(String(rawHost.verify.output ?? '')),
     } : null;
     const hostEvidence = hostGit || hostVerify ? { git: hostGit, verify: hostVerify } : null;
-    const verification = verificationOf(task, hostVerify?.ok === true, hostGit?.ok === true && hostGit.changed === true);
-    const text = output.length > 6000 ? `${output.slice(0, 6000)}\u2026` : output;
+    const verification = verificationOf(task, hostVerify !== null && hostVerify.ok !== true, hostVerify?.ok === true, hostGit?.ok === true && hostGit.changed === true);
+    const cleanedOutput = safe(output);
+    const text = cleanedOutput.length > 6000 ? `${cleanedOutput.slice(0, 6000)}\u2026` : cleanedOutput;
     return {
-      id: task.id,
+      id: safe(String(task.id ?? '')),
       status: task.status,
       cancelled: task.status === 'failed' && task.reason === 'acp_cancelled',
       reason: typeof task.reason === 'string' ? safe(task.reason) : null,
@@ -173,15 +199,15 @@ export function acpTaskPanelFace(options: AcpTaskPanelFaceOptions): ObservatoryT
       allowPermissions: scope?.allowPermissions === true,
       resultFormat: safe(typeof scope?.resultFormat === 'string' ? scope.resultFormat : ''),
       deadlineAt: typeof scope?.deadlineAt === 'string' ? safe(scope.deadlineAt) : null,
-      startedAt: task.startedAt,
-      updatedAt: task.updatedAt,
-      finishedAt: task.finishedAt ?? null,
-      reviewedAt: task.reviewedAt ?? null,
+      startedAt: finiteNumber(task.startedAt),
+      updatedAt: finiteNumber(task.updatedAt),
+      finishedAt: finiteNumber(task.finishedAt),
+      reviewedAt: finiteNumber(task.reviewedAt),
       reviewedBy: typeof task.reviewedBy === 'string' ? safe(task.reviewedBy) : null,
       result: task.result ? {
         isError: task.result.isError === true,
         verification,
-        text: safe(text),
+        text,
         hostEvidence,
       } : null,
     };
