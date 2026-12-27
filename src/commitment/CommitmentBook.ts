@@ -207,7 +207,7 @@ export class CommitmentBook { private readonly events: EventStore;
     for (const promise of derived) { let state = stored.get(promise.commitmentId);
       if (!state?.base) { const duplicate = promise.owner === 'user' && promise.dueAt !== undefined && openPromises.some((existing) => existing.owner === 'user'
           && (existing.dueAt === promise.dueAt || (typeof promise.dueAt === 'number' && typeof existing.dueAt === 'number' && promise.dueAt < existing.dueAt && !/(?:改到|改成|改期|推迟|延后|挪到|推后|延至|调整到|提前到)/u.test(promise.content) && sharesCommitmentContent(existing.content, promise.content) && [...promiseActionTokens(existing.content)].some((action) => promiseActionTokens(promise.content).has(action))))
-          && existing.parentCommitmentId === promise.parentCommitmentId
+          && existing.parentCommitmentId === promise.parentCommitmentId && existing.recipient === promise.recipient
           && samePromiseContent(existing.content, promise.content));
         if (duplicate) continue;
         this.appendOpened(projectId, promise, now);
