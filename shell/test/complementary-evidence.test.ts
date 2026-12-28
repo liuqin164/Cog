@@ -19,6 +19,28 @@ function lineWith(text: string, needle: string): string {
   return text.split('\n').find((line) => line.startsWith('- ') && line.includes(needle)) ?? '';
 }
 
+function recallBlocks(text: string): string[] {
+  const start = text.indexOf('<COGMEM_RECALL_CONTEXT');
+  if (start < 0) return [];
+  const end = text.indexOf('</COGMEM_RECALL_CONTEXT>', start);
+  const surface = text.slice(start, end < 0 ? undefined : end);
+  const blocks: string[] = [];
+  let current: string[] | null = null;
+  for (const line of surface.split('\n')) {
+    if (line.startsWith('- ')) {
+      if (current) blocks.push(current.join('\n'));
+      current = [line];
+    } else if (current && /^[ \t]+\S/u.test(line)) {
+      current.push(line);
+    } else if (current) {
+      blocks.push(current.join('\n'));
+      current = null;
+    }
+  }
+  if (current) blocks.push(current.join('\n'));
+  return blocks;
+}
+
 describe('complementary evidence reaches the first model request', () => {
   test('the real first request carries the user original, assistant explanation, roles, date and anchors', async () => {
     const provider = new ScriptedProvider([{ text: '记得。', toolCalls: [] }]);
@@ -113,6 +135,85 @@ describe('complementary evidence reaches the first model request', () => {
       const userLine = lineWith(text, '还有其他方案吗');
       expect(userLine.startsWith('- user: ')).toBe(true);
       expect(userLine).not.toContain('PineMaple');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('a compiled facet card keeps its source anchor without posing as verbatim user speech', async () => {
+    const provider = new ScriptedProvider([{ text: '记得。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('complementary-compiled-role-'), provider, { dream: NO_DREAM }, { now: () => NOW });
+    await shell.start();
+    try {
+      await shell.backend.rememberTurnWithResult({
+        agentId: shell.config.agentId,
+        projectId: shell.config.projectId,
+        sessionId: 'seeded-elsewhere',
+        threadId: 'seeded-elsewhere',
+        turnId: 't-facet',
+        userText: '分享 GitHub 记忆项目 BirchDock，链接 https://github.com/example/BirchDock',
+        assistantText: ASSISTANT_TEXT,
+        timestamp: OLD,
+        timeZone: 'UTC',
+        ingestMode: 'selective_compile',
+      });
+      await shell.submit(QUERY);
+      const blocks = recallBlocks(requestText(provider.calls[0]!));
+      const facet = blocks.find((block) => block.includes('matched person:facet:github'));
+      expect(facet).toBeDefined();
+      expect(facet!.split('\n')[0]!.startsWith('- user: ')).toBe(false);
+      expect(facet!.split('\n')[0]!.startsWith('- assistant: ')).toBe(false);
+      expect(facet).not.toContain('role=user');
+      expect(facet).not.toContain('role=assistant');
+      expect(facet).toContain('anchorEvent=evt-');
+      const original = blocks.find((block) => block.includes('分享 GitHub 记忆项目 BirchDock，链接 https://github.com/example/BirchDock'));
+      expect(original).toBeDefined();
+      expect(original!.split('\n')[0]!.startsWith('- user: ')).toBe(true);
+      expect(original).toContain('role=user');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
+
+  test('a rewritten corrected fragment does not borrow the user role while keeping the independent fact', async () => {
+    const provider = new ScriptedProvider([{ text: '周予安负责后端研发。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('complementary-rewritten-role-'), provider, { dream: NO_DREAM }, { now: () => NOW });
+    await shell.start();
+    try {
+      await shell.backend.rememberTurnWithResult({
+        agentId: shell.config.agentId,
+        projectId: shell.config.projectId,
+        sessionId: 'seeded-elsewhere',
+        threadId: 'seeded-elsewhere',
+        turnId: 't-multifact',
+        userText: '云栖计划目前由周予安负责推进。周予安负责后端研发。',
+        assistantText: '嗯。',
+        timestamp: OLD,
+        timeZone: 'UTC',
+        ingestMode: 'raw_archive_only',
+      });
+      await shell.backend.rememberTurnWithResult({
+        agentId: shell.config.agentId,
+        projectId: shell.config.projectId,
+        sessionId: 'seeded-elsewhere',
+        threadId: 'seeded-elsewhere',
+        turnId: 't-correction',
+        userText: '云栖计划的负责人不是周予安，是苏晚晴。',
+        assistantText: '好，按苏晚晴记。',
+        timestamp: OLD + DAY,
+        timeZone: 'UTC',
+        ingestMode: 'raw_archive_only',
+      });
+      await shell.submit('周予安负责什么？');
+      const text = requestText(provider.calls[0]!);
+      const blocks = recallBlocks(text);
+      const rewritten = blocks.find((block) => block.includes('周予安负责后端研发。'));
+      expect(rewritten).toBeDefined();
+      expect(rewritten!.split('\n')[0]!.startsWith('- user: ')).toBe(false);
+      expect(rewritten).not.toContain('role=user');
+      expect(rewritten).not.toContain('role=assistant');
+      expect(rewritten).toContain('anchorEvent=evt-');
+      expect(text).not.toContain('云栖计划目前由周予安负责推进');
     } finally {
       await shell.stop();
     }

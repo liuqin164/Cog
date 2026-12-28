@@ -189,8 +189,10 @@ function attachmentStatusNotes(text: string, dataDir: string | undefined): strin
 function toContextItem(item: AgentRecallItem, dataDir?: string): SessionContextItem {
   const eventId = item.sourceAnchor?.eventId;
   const sourceLocator = eventId === undefined ? undefined : `read mem:${eventId}`;
-  const role = item.sourceAnchor?.role ?? item.sourceContext?.event?.role;
-  const localDate = item.sourceAnchor?.localDate ?? item.sourceContext?.event?.localDate;
+  const sourceEvent = item.sourceContext?.event;
+  const verbatim = Boolean(sourceEvent && item.text === sourceEvent.text);
+  const role = verbatim ? item.sourceAnchor?.role ?? sourceEvent?.role : undefined;
+  const localDate = verbatim ? item.sourceAnchor?.localDate ?? sourceEvent?.localDate : undefined;
   const pairedEvidence = item.pairedEvidence?.length
     ? item.pairedEvidence.map((paired) => ({
         eventId: paired.eventId,

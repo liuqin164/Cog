@@ -700,15 +700,18 @@ export class AgentRecallEngine {
     if (!query.projectId || signals.length === 0) return { result, suppressed: [] };
     if (query.intent === 'forensic_quote' || query.intent === 'previous_session_summary') return { result, suppressed: [] };
     const dropped: string[] = [];
-    const items = result.items.filter((item) => {
-      if (this.itemSurvivesProfileCorrections(item, signals)) return true;
-      dropped.push(item.id);
-      return false;
-    });
-    if (dropped.length === 0) return { result, suppressed: [] };
+    let stripped = false;
+    const items: AgentRecallItem[] = [];
+    for (const item of result.items) {
+      const pruned = this.pruneProfileStaleEvidence(item, signals);
+      if (!pruned.keep) { dropped.push(item.id); continue; }
+      if (pruned.stripped) stripped = true;
+      items.push(pruned.item);
+    }
+    if (dropped.length === 0 && !stripped) return { result, suppressed: [] };
     return {
       result: { ...result, items },
-      suppressed: [{ reason: 'profile_superseded', count: dropped.length, ids: dropped }],
+      suppressed: dropped.length > 0 ? [{ reason: 'profile_superseded', count: dropped.length, ids: dropped }] : [],
     };
   }
   private withoutStaleValueCorrections(query: AgentRecallQuery, core: { result: RecallCoreResult; suppressed: RecallTraceSuppression[] }): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
@@ -751,18 +754,31 @@ export class AgentRecallEngine {
     }
     if (corrections.length === 0) return core;
     const dropped: string[] = [];
-    const kept = (core.result.items ?? []).filter((item) => {
-      const parts = this.itemEvidenceParts(item);
-      const stale = parts.some((part) => {
-        if (!part.eventId || corrections.some((entry) => entry.event.eventId === part.eventId)) return false;
+    const kept: AgentRecallItem[] = [];
+    let stripped = false;
+    for (const item of core.result.items ?? []) {
+      const anchor = item.sourceAnchor?.eventId;
+      if (!anchor) { kept.push(item); continue; }
+      const isStale = (part: { eventId?: string; text: string; occurredAt?: number }): boolean => {
+        if (corrections.some((entry) => entry.event.eventId === part.eventId)) return false;
+        if (!part.eventId) return false;
         const occurredAt = part.occurredAt ?? this.kernel.eventStore.getEvent(part.eventId)?.occurredAt;
         if (occurredAt === undefined) return false;
         return corrections.some((entry) => occurredAt >= entry.from && occurredAt <= entry.to && entry.removed.some((place) => part.text.includes(place)));
-      });
-      if (stale) dropped.push(item.id);
-      return !stale;
-    });
-    if (dropped.length === 0) return core;
+      };
+      if (isStale({ eventId: anchor, text: item.text, occurredAt: item.sourceContext?.event?.occurredAt ?? item.sourceAnchor?.occurredAt })) {
+        dropped.push(item.id);
+        continue;
+      }
+      const stalePairs = new Set((item.pairedEvidence ?? []).filter((pair) => isStale(pair)).map((pair) => pair.eventId));
+      if (stalePairs.size > 0) {
+        kept.push(this.withoutPairedEvidence(item, stalePairs));
+        stripped = true;
+      } else {
+        kept.push(item);
+      }
+    }
+    if (dropped.length === 0 && !stripped) return core;
     const items = [...kept];
     for (const correction of corrections) {
       if (items.some((item) => item.sourceAnchor?.eventId === correction.event.eventId)) continue;
@@ -770,7 +786,7 @@ export class AgentRecallEngine {
     }
     return {
       result: { ...core.result, items },
-      suppressed: [...core.suppressed, { reason: 'place_superseded', count: dropped.length, ids: dropped }],
+      suppressed: dropped.length > 0 ? [...core.suppressed, { reason: 'place_superseded', count: dropped.length, ids: dropped }] : core.suppressed,
     };
   }
   private itemEvidenceParts(item: AgentRecallItem): Array<{ eventId?: string; text: string; occurredAt?: number }> {
@@ -779,20 +795,49 @@ export class AgentRecallEngine {
       ...(item.pairedEvidence ?? []).map((entry) => ({ eventId: entry.eventId, text: entry.text, occurredAt: entry.occurredAt })),
     ];
   }
-  private itemSurvivesProfileCorrections(item: AgentRecallItem, signals: readonly ProfileCorrectionSignal[]): boolean {
-    const evidence = new Set([...(item.evidenceEventIds ?? []), ...(item.pairedEvidence ?? []).map((entry) => entry.eventId)]);
+  private withoutPairedEvidence(item: AgentRecallItem, removedIds: ReadonlySet<string>): AgentRecallItem {
+    if (!item.pairedEvidence?.length || removedIds.size === 0) return item;
+    const pairedEvidence = item.pairedEvidence.filter((entry) => !removedIds.has(entry.eventId));
+    const evidenceEventIds = item.evidenceEventIds?.filter((eventId) => !removedIds.has(eventId));
+    const context = item.sourceContext;
+    return {
+      ...item,
+      pairedEvidence,
+      ...(evidenceEventIds ? { evidenceEventIds } : {}),
+      ...(context ? {
+        sourceContext: {
+          ...context,
+          ...(context.parent && removedIds.has(context.parent.eventId) ? { parent: undefined } : {}),
+          children: context.children.filter((entry) => !removedIds.has(entry.eventId)),
+          before: context.before.filter((entry) => !removedIds.has(entry.eventId)),
+          after: context.after.filter((entry) => !removedIds.has(entry.eventId)),
+        },
+      } : {}),
+    };
+  }
+  private pruneProfileStaleEvidence(item: AgentRecallItem, signals: readonly ProfileCorrectionSignal[]): { item: AgentRecallItem; keep: boolean; stripped: boolean } {
     const anchor = item.sourceAnchor?.eventId;
-    if (anchor) evidence.add(anchor);
-    const parts = this.itemEvidenceParts(item).map((part) => ({
-      text: part.text,
-      recordedAt: part.occurredAt ?? (part.eventId ? this.kernel.eventStore.getEvent(part.eventId)?.occurredAt : undefined),
-    }));
+    const pairedIds = new Set((item.pairedEvidence ?? []).map((entry) => entry.eventId));
+    const fixedEvidence = new Set((item.evidenceEventIds ?? []).filter((eventId) => !pairedIds.has(eventId)));
+    if (anchor) fixedEvidence.add(anchor);
+    const recordedAt = item.sourceContext?.event?.occurredAt ?? item.sourceAnchor?.occurredAt ?? (anchor ? this.kernel.eventStore.getEvent(anchor)?.occurredAt : undefined);
+    const mainText = { text: item.text, recordedAt };
+    const stalePairedIds = new Set<string>();
     for (const signal of signals) {
-      if (signal.previousSourceRefs.some((ref) => ref.eventId && evidence.has(ref.eventId))) return false;
+      for (const ref of signal.previousSourceRefs) {
+        if (!ref.eventId) continue;
+        if (fixedEvidence.has(ref.eventId)) return { item, keep: false, stripped: false };
+        if (pairedIds.has(ref.eventId)) stalePairedIds.add(ref.eventId);
+      }
       if (!this.itemSharesSignalKey(item, signal)) continue;
-      if (parts.some((part) => correctionAffects(signal, { text: part.text, recordedAt: part.recordedAt }))) return false;
+      if (correctionAffects(signal, mainText)) return { item, keep: false, stripped: false };
+      for (const pair of item.pairedEvidence ?? []) {
+        const pairRecordedAt = pair.occurredAt ?? this.kernel.eventStore.getEvent(pair.eventId)?.occurredAt;
+        if (correctionAffects(signal, { text: pair.text, recordedAt: pairRecordedAt })) stalePairedIds.add(pair.eventId);
+      }
     }
-    return true;
+    if (stalePairedIds.size === 0) return { item, keep: true, stripped: false };
+    return { item: this.withoutPairedEvidence(item, stalePairedIds), keep: true, stripped: true };
   }
   private itemSharesSignalKey(item: AgentRecallItem, signal: ProfileCorrectionSignal): boolean {
     const key = signal.key.toLowerCase();
@@ -2257,13 +2302,14 @@ export class AgentRecallEngine {
     }
     const matched: StructuredExtractionRecord[] = [];
     const dropped: string[] = [];
-    const kept = (core.result.items ?? []).filter((item) => {
+    const kept: AgentRecallItem[] = [];
+    let stripped = false;
+    for (const item of core.result.items ?? []) {
       const anchor = item.sourceAnchor?.eventId;
-      if (!anchor) return true;
-      if (corrections.some((correction) => correction.evidenceEventIds.includes(anchor))) return true;
-      for (const part of this.itemEvidenceParts(item)) {
+      if (!anchor || corrections.some((correction) => correction.evidenceEventIds.includes(anchor))) { kept.push(item); continue; }
+      const matchingCorrection = (part: { eventId?: string; text: string; occurredAt?: number }): StructuredExtractionRecord | undefined => {
         const occurredAt = part.occurredAt ?? (part.eventId ? this.kernel.eventStore.getEvent(part.eventId)?.occurredAt : undefined);
-        if (occurredAt === undefined) continue;
+        if (occurredAt === undefined) return undefined;
         const textLower = part.text.toLowerCase();
         for (const correction of corrections) {
           if (part.eventId && correction.evidenceEventIds.includes(part.eventId)) continue;
@@ -2278,14 +2324,31 @@ export class AgentRecallEngine {
               if (hints.length === 0 || !hints.some((hint) => textLower.includes(hint.toLowerCase()))) continue;
             }
           }
-          dropped.push(item.id);
-          matched.push(correction);
-          return false;
+          return correction;
         }
+        return undefined;
+      };
+      const mainMatch = matchingCorrection({ eventId: anchor, text: item.text, occurredAt: item.sourceContext?.event?.occurredAt ?? item.sourceAnchor?.occurredAt });
+      if (mainMatch) {
+        dropped.push(item.id);
+        matched.push(mainMatch);
+        continue;
       }
-      return true;
-    });
-    if (dropped.length === 0) return core;
+      const stalePairs = new Set<string>();
+      for (const pair of item.pairedEvidence ?? []) {
+        const pairMatch = matchingCorrection(pair);
+        if (!pairMatch) continue;
+        stalePairs.add(pair.eventId);
+        matched.push(pairMatch);
+      }
+      if (stalePairs.size > 0) {
+        kept.push(this.withoutPairedEvidence(item, stalePairs));
+        stripped = true;
+      } else {
+        kept.push(item);
+      }
+    }
+    if (dropped.length === 0 && !stripped) return core;
     const items = [...kept];
     for (const correction of matched) {
       const eventId = correction.evidenceEventIds[0];
@@ -2296,7 +2359,7 @@ export class AgentRecallEngine {
     }
     return {
       result: { ...core.result, items },
-      suppressed: [...core.suppressed, { reason: 'superseded_value', count: dropped.length, ids: dropped }],
+      suppressed: dropped.length > 0 ? [...core.suppressed, { reason: 'superseded_value', count: dropped.length, ids: dropped }] : core.suppressed,
     };
   }
   private expandRawSearchTexts(queryPlan: AgentRecallQueryPlan): string[] {

@@ -19,8 +19,15 @@ export interface ValueCorrectionTarget {
   id: string;
   text: string;
   sourceAnchor?: { eventId?: string; occurredAt?: number };
-  sourceContext?: { event?: { occurredAt?: number } };
+  sourceContext?: {
+    event?: { occurredAt?: number };
+    parent?: { eventId?: string };
+    children?: ReadonlyArray<{ eventId?: string }>;
+    before?: ReadonlyArray<{ eventId?: string }>;
+    after?: ReadonlyArray<{ eventId?: string }>;
+  };
   pairedEvidence?: ReadonlyArray<{ eventId?: string; text?: string; occurredAt?: number }>;
+  evidenceEventIds?: string[];
 }
 const VALUE_CORRECTION_CACHE = new WeakMap<object, Map<string, { watermark: string; corrections: ValueCorrection[] }>>();
 const QUANTITY_VALUE_RE = /^[0-9一二三四五六七八九十百千万两]+(?:个人|本|个|人|元|块|岁|点|号|天|周|次|件|瓶|盒|张|条|页|位|%|折)$/u;
@@ -163,6 +170,7 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
   const matched = new Set<string>();
   const dropped: string[] = [];
   let rewritten = false;
+  let stripped = false;
   let excluded = false;
   const items: T[] = [];
   for (const item of input.items) {
@@ -185,9 +193,10 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
         occurredAt: pairedEvent?.occurredAt ?? paired.occurredAt,
       };
     });
-    let pairedStale = false;
-    for (const correction of corrections) {
-      for (const part of pairedParts) {
+    const stalePairedIndexes = new Set<number>();
+    for (let pairedIndex = 0; pairedIndex < pairedParts.length; pairedIndex += 1) {
+      const part = pairedParts[pairedIndex]!;
+      for (const correction of corrections) {
         if (part.occurredAt === undefined || part.occurredAt >= correction.occurredAt) continue;
         if (part.occurredAt < lower
           || (input.endTime !== undefined && part.occurredAt >= input.endTime)
@@ -202,13 +211,33 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
           if (!token || !correctionScopeMatches(correction.scope, part.text, token)) continue;
         }
         matched.add(effective.get(correction.eventId) ?? correction.eventId);
-        dropped.push(item.id);
-        pairedStale = true;
+        stalePairedIndexes.add(pairedIndex);
         break;
       }
-      if (pairedStale) break;
     }
-    if (pairedStale) continue;
+    let baseItem = item;
+    if (stalePairedIndexes.size > 0) {
+      const strippedIds = new Set(pairedParts.filter((_, index) => stalePairedIndexes.has(index)).map((part) => part.eventId).filter((eventId): eventId is string => Boolean(eventId)));
+      const pairedEvidence = (item.pairedEvidence ?? []).filter((_, index) => !stalePairedIndexes.has(index));
+      const evidenceEventIds = item.evidenceEventIds?.filter((eventId) => !strippedIds.has(eventId));
+      const context = item.sourceContext;
+      const filteredContext = context
+        ? {
+            ...context,
+            ...('parent' in context && context.parent && strippedIds.has(context.parent.eventId ?? '') ? { parent: undefined } : {}),
+            ...('children' in context && context.children ? { children: context.children.filter((entry) => !strippedIds.has(entry.eventId ?? '')) } : {}),
+            ...('before' in context && context.before ? { before: context.before.filter((entry) => !strippedIds.has(entry.eventId ?? '')) } : {}),
+            ...('after' in context && context.after ? { after: context.after.filter((entry) => !strippedIds.has(entry.eventId ?? '')) } : {}),
+          }
+        : undefined;
+      baseItem = {
+        ...item,
+        ...(item.pairedEvidence ? { pairedEvidence } : {}),
+        ...(evidenceEventIds ? { evidenceEventIds } : {}),
+        ...(context && filteredContext ? { sourceContext: filteredContext } : {}),
+      };
+      stripped = true;
+    }
     let text = item.text;
     let changed = false;
     let removed = false;
@@ -254,11 +283,11 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
     if (removed) continue;
     if (changed) {
       rewritten = true;
-      items.push({ ...item, text });
+      items.push({ ...baseItem, text });
     } else {
-      items.push(item);
+      items.push(baseItem);
     }
   }
-  if (dropped.length === 0 && !rewritten && !excluded) return { items: input.items, dropped: [], matchedEventIds: [], touched: false };
+  if (dropped.length === 0 && !rewritten && !stripped && !excluded) return { items: input.items, dropped: [], matchedEventIds: [], touched: false };
   return { items, dropped, matchedEventIds: [...matched], touched: true };
 }

@@ -406,6 +406,73 @@ describe('complementary evidence within one recalled turn', () => {
     }
   });
 
+  test('correction strips only the stale sibling and keeps a different valid assistant anchor', async () => {
+    const { kernel, backend } = setup('cogmem-pair-correction-sibling-');
+    try {
+      const batteryTurn = await backend.rememberTurnWithResult({
+        agentId: 'a',
+        projectId: 'p',
+        sessionId: 's',
+        threadId: 's',
+        turnId: 't-battery',
+        userText: '云栖计划目前由周予安负责推进。',
+        assistantText: '备用电池放在蓝色工具箱第三层。',
+        timestamp: BASE,
+        timeZone: 'UTC',
+        ingestMode: 'raw_archive_only',
+      });
+      await backend.rememberTurnWithResult({
+        agentId: 'a',
+        projectId: 'p',
+        sessionId: 's',
+        threadId: 's',
+        turnId: 't-correct',
+        userText: '云栖计划的负责人不是周予安，是苏晚晴。',
+        assistantText: '好，按苏晚晴记。',
+        timestamp: BASE + DAY,
+        timeZone: 'UTC',
+        ingestMode: 'raw_archive_only',
+      });
+      for (const query of ['备用电池放在哪里？', '备用电池 蓝色工具箱 第三层']) {
+        const recalled = backend.recall({
+          agentId: 'a',
+          projectId: 'p',
+          query,
+          intent: 'memory_recall',
+          excludeSessionId: 'current',
+          now: BASE + 3 * DAY,
+          limit: 8,
+        });
+        const battery = recalled.items.find((item) => item.text === '备用电池放在蓝色工具箱第三层。');
+        expect(battery).toBeDefined();
+        expect(battery!.sourceAnchor?.role).toBe('assistant');
+        expect(battery!.sourceAnchor?.localDate).toBe('2026-07-01');
+        expect(battery!.sourceAnchor?.eventId).toBe(batteryTurn.rawEventIds[1]);
+        expect(battery!.pairedEvidence ?? []).toEqual([]);
+        expect(JSON.stringify(recalled.items)).not.toContain('目前由周予安负责推进');
+      }
+      const oldUser = kernel.eventStore.getEvent(batteryTurn.rawEventIds[0]!);
+      const oldUserPayload = oldUser?.payload;
+      const oldUserText = oldUserPayload && typeof oldUserPayload === 'object' && 'text' in oldUserPayload ? oldUserPayload.text : undefined;
+      expect(oldUserText).toBe('云栖计划目前由周予安负责推进。');
+      const corrected = backend.recall({
+        agentId: 'a',
+        projectId: 'p',
+        query: '云栖计划 负责人',
+        intent: 'memory_recall',
+        excludeSessionId: 'current',
+        now: BASE + 3 * DAY,
+        limit: 8,
+      });
+      expect(corrected.items.some((item) => item.text.includes('苏晚晴'))).toBe(true);
+      expect(corrected.items.some((item) => item.text === '云栖计划目前由周予安负责推进。')).toBe(false);
+      const correctedEvidence = corrected.items.flatMap((item) => [item.text, ...(item.pairedEvidence ?? []).map((paired) => paired.text)]).join('\n');
+      expect(correctedEvidence).not.toContain('目前由周予安负责推进');
+    } finally {
+      kernel.close();
+    }
+  });
+
   test('forgotten parent content never returns through paired evidence', async () => {
     const { kernel, backend } = setup('cogmem-pair-forgotten-');
     try {
