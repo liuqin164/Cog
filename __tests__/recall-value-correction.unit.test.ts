@@ -354,4 +354,32 @@ describe('same-scope explicit value corrections', () => {
       kernel.close();
     }
   });
+
+  test('uncertain owner equivalents keep all three items and their provenance', async () => {
+    const dir = makeTempDir('recall-value-correction-equivalent-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-equivalent-boundary';
+      const purchaseAction = await remember(backend, projectId, '云栖计划目前由周予安负责采购。', BASE + 60_000);
+      const purchaseRole = await remember(backend, projectId, '云栖计划目前的采购由周予安负责。', BASE + 120_000);
+      const ownerAssistant = await remember(backend, projectId, '云栖计划的负责人助理是周予安。', BASE + 180_000);
+      await remember(backend, projectId, '云栖计划的负责人不是周予安，是苏晚晴。', BASE + DAY);
+      const result = recall(backend, projectId, '云栖计划现在谁负责？', BASE + 10 * DAY, { limit: 12 });
+      const context = result.items.map((item) => item.text).join('\n');
+      expect(context).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+      for (const [variant, expectedId] of [
+        ['云栖计划目前由周予安负责采购', purchaseAction.rawEventIds[0]],
+        ['云栖计划目前的采购由周予安负责', purchaseRole.rawEventIds[0]],
+        ['云栖计划的负责人助理是周予安', ownerAssistant.rawEventIds[0]],
+      ] as const) {
+        const kept = result.items.find((item) => item.text.includes(variant));
+        expect(kept).toBeDefined();
+        expect(kept?.sourceAnchor?.eventId).toBe(expectedId);
+        expect(kept?.sourceContext?.event?.eventId).toBe(expectedId);
+      }
+    } finally {
+      kernel.close();
+    }
+  });
 });

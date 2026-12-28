@@ -1,4 +1,5 @@
 import type Database from 'bun:sqlite';
+import { sedimentTextRelated } from '../store/SedimentStore.js';
 
 interface ValueCorrection {
   eventId: string;
@@ -32,33 +33,37 @@ function correctionScopeOf(text: string, pairIndex: number): ValueCorrection['sc
   if (subject.length < 2 || relation.length < 2) return undefined;
   return { subject, relation };
 }
-function correctionScopeMatches(scope: ValueCorrection['scope'], text: string): boolean {
+function correctionScopeMatches(scope: ValueCorrection['scope'], text: string, oldToken: string): boolean {
   if (!scope?.relation) return false;
   const normalized = text.normalize('NFKC').toLowerCase();
   const subject = scope.subject.normalize('NFKC').toLowerCase();
   const relation = scope.relation.normalize('NFKC').toLowerCase();
-  const relationPrefix = relation.length > 2 ? relation.slice(0, -1) : '';
+  const token = oldToken.normalize('NFKC').toLowerCase();
   let from = 0;
-  let subjectFound = false;
   while (true) {
     const index = normalized.indexOf(subject, from);
-    if (index < 0) break;
+    if (index < 0) return false;
     const before = index === 0 ? '' : normalized[index - 1]!;
     const after = normalized.slice(index + subject.length);
     const beforeOk = before === '' || /[\s\p{P}和与及在对给把是在为有跟同让由]/u.test(before);
     const afterOk = after === '' || /^[\s\p{P}]/u.test(after) || /^(?:的|目前|现在|当前|已经|已|正在|正|将|由|是|在|于|为|有|没|不|未|可以|可|要|会|也|都|还|就|则|对|跟|向|给|把|和|与|及|或|而|其|负责|担任|使用|属于|位于|包括|支持|提供)/u.test(after);
-    if (beforeOk && afterOk) {
-      if (after.startsWith('的')) {
-        const afterDe = after.slice(1);
-        if (afterDe.startsWith(relation) || (relationPrefix.length >= 2 && afterDe.startsWith(relationPrefix))) return true;
-      } else {
-        subjectFound = true;
-      }
+    if (!beforeOk || !afterOk) { from = index + 1; continue; }
+    const roleStart = after.indexOf('的');
+    const predicateStart = after.search(/不是|由|是|为|在|负责|担任/u);
+    if (roleStart >= 0 && (predicateStart < 0 || roleStart <= predicateStart)) {
+      const role = after.slice(roleStart + 1).split(/[，,。！？；;!\n]|不是|由|是|为|在|目前|现在|已经|正在|将/u)[0]?.trim() ?? '';
+      if (role && sedimentTextRelated(role, relation)) return true;
+      from = index + 1;
+      continue;
+    }
+    const tokenIndex = after.indexOf(token);
+    if (tokenIndex >= 0 && /由|是|为|担任/u.test(after.slice(0, tokenIndex))) {
+      const tail = after.slice(tokenIndex + token.length).replace(/^[\s\p{P}]+/u, '');
+      const stems = /[人者员]$/u.test(relation) && relation.length > 2 ? [relation, relation.slice(0, -1)] : [relation];
+      if (stems.some((stem) => tail.startsWith(stem) && sedimentTextRelated(stem, tail))) return true;
     }
     from = index + 1;
   }
-  if (!subjectFound) return false;
-  return normalized.includes(relation) || (relationPrefix.length >= 2 && normalized.includes(relationPrefix));
 }
 export function readValueCorrections(db: Database, projectId: string): ValueCorrection[] {
   const meta = db.query("SELECT COALESCE(MAX(global_seq),0) AS seq, COUNT(*) AS count FROM memory_events WHERE project_id=?").get(projectId) as { seq?: number; count?: number } | null;
@@ -183,7 +188,10 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
         }
         predicate = (part) => correction.oldTokens.some((token) => part.includes(token));
       } else {
-        predicate = (part) => correction.oldTokens.some((token) => part.includes(token)) && correctionScopeMatches(correction.scope, part);
+        predicate = (part) => {
+          const token = correction.oldTokens.find((candidate) => part.includes(candidate));
+          return !!token && correctionScopeMatches(correction.scope, part, token);
+        };
         if (!predicate(text)) continue;
       }
       const sentences = text.match(/[^。！？；;!\n]+[。！？；;!\n]*/gu) ?? [text];
