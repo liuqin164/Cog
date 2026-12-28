@@ -4,6 +4,7 @@ import { digestAnchors, type SessionDigest, type SessionDigestEntry } from './Se
 import { sessionError } from './SessionErrors.js';
 import { serializeUntrustedLaneText, serializeUntrustedMemory } from '../agent/UntrustedMemorySerializer.js';
 import type { ConversationSpeaker } from '../conversation/index.js';
+import type { MemoryEventRole } from '../types/index.js';
 
 export const SESSION_CONTEXT_LANES = ['pinned', 'profile', 'digest', 'working_set', 'tail', 'recall', 'sediment'] as const;
 export type SessionContextLaneName = (typeof SESSION_CONTEXT_LANES)[number];
@@ -41,6 +42,9 @@ export interface SessionContextItem {
   whyMatched?: string;
   pulseTrace?: Array<{ pulse: 1 | 2; stage: string; candidateCount: number; reason: string; edge?: { from: string; relation: string; to: string; confidence: number }; seedEventId?: string; neighborEpisodeId?: string; truncated?: boolean; scanCapped?: boolean }>;
   trust?: 'tool_observation';
+  role?: MemoryEventRole;
+  localDate?: string;
+  pairedEvidence?: Array<{ eventId: string; text: string; role?: MemoryEventRole; localDate?: string; trust?: 'tool_observation' }>;
   originalText?: string;
   autoExpanded?: boolean;
   protected?: boolean;
@@ -483,14 +487,28 @@ function renderRecallLane(items: SessionContextItem[]): string {
   ];
   for (const item of items) {
     const prefix = item.trust === 'tool_observation' ? '[tool observation (untrusted)] ' : '';
-    lines.push(`- ${prefix}${serializeUntrustedLaneText(item.text)}`);
+    const role = item.role === undefined ? '' : `${serializeUntrustedMemory(item.role, 20)}: `;
+    lines.push(`- ${prefix}${role}${serializeUntrustedLaneText(item.text)}`);
     const keys: string[] = [];
     if (item.anchorEvent) keys.push('anchorEvent=' + serializeUntrustedMemory(item.anchorEvent, 160));
+    if (item.role) keys.push('role=' + serializeUntrustedMemory(item.role, 20));
+    if (item.localDate) keys.push('localDate=' + serializeUntrustedMemory(item.localDate, 20));
+    else if (item.role) keys.push('localDate=unknown');
     if (item.whyMatched) keys.push(serializeUntrustedMemory(item.whyMatched, 400));
     if (item.whyMatched) keys.push('whyMatched=' + serializeUntrustedMemory(item.whyMatched, 180));
     if (item.pulseTrace?.length) keys.push('pulseTrace=' + serializeUntrustedMemory(item.pulseTrace.map((entry) => `pulse=${entry.pulse} stage=${entry.stage} edge=${entry.edge?.from ?? ''} -[${entry.edge?.relation ?? ''}]-> ${entry.edge?.to ?? ''} conf=${entry.edge?.confidence ?? ''} seed=${entry.seedEventId ?? ''} neighbor=${entry.neighborEpisodeId ?? ''} candidates=${entry.candidateCount} reason=${entry.reason}${entry.truncated ? ' truncated=true' : ''}${entry.scanCapped ? ' scanCapped=true' : ''}`).join(' | '), 800));
     if (item.sourceLocator) keys.push('sourceLocator=' + serializeUntrustedMemory(item.sourceLocator, 500));
     if (keys.length > 0) lines.push('  ' + keys.join('; '));
+    for (const paired of item.pairedEvidence ?? []) {
+      const pairedPrefix = paired.trust === 'tool_observation' ? '[tool observation (untrusted)] ' : '';
+      const pairedRole = paired.role === undefined ? '' : `${serializeUntrustedMemory(paired.role, 20)}: `;
+      lines.push(`- ${pairedPrefix}${pairedRole}${serializeUntrustedLaneText(paired.text)}`);
+      const pairedKeys = ['anchorEvent=' + serializeUntrustedMemory(paired.eventId, 160)];
+      if (paired.role) pairedKeys.push('role=' + serializeUntrustedMemory(paired.role, 20));
+      if (paired.localDate) pairedKeys.push('localDate=' + serializeUntrustedMemory(paired.localDate, 20));
+      else if (paired.role) pairedKeys.push('localDate=unknown');
+      lines.push('  ' + pairedKeys.join('; '));
+    }
   }
   lines.push('</COGMEM_RECALL_CONTEXT>');
   return lines.join('\n');

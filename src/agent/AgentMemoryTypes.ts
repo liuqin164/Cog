@@ -102,6 +102,7 @@ export interface AgentRecallSourceAnchor {
   sessionId?: string;
   turnId?: string;
   role?: MemoryEvent['role'];
+  localDate?: string;
   occurredAt?: number;
   threadSeq?: number;
   turnSeq?: number;
@@ -214,6 +215,7 @@ export interface AgentRecallItem {
   sourceType?: 'compiled_memory' | 'imported_summary' | 'raw_ledger' | 'raw_ledger_session';
   sourceAnchor?: AgentRecallSourceAnchor;
   sourceContext?: AgentRecallSourceContext;
+  pairedEvidence?: AgentRecallSourceContextEvent[];
   evidenceEventIds?: string[];
   confidence?: number;
   whyMatched?: string;

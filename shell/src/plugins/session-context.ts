@@ -189,9 +189,22 @@ function attachmentStatusNotes(text: string, dataDir: string | undefined): strin
 function toContextItem(item: AgentRecallItem, dataDir?: string): SessionContextItem {
   const eventId = item.sourceAnchor?.eventId;
   const sourceLocator = eventId === undefined ? undefined : `read mem:${eventId}`;
+  const role = item.sourceAnchor?.role ?? item.sourceContext?.event?.role;
+  const localDate = item.sourceAnchor?.localDate ?? item.sourceContext?.event?.localDate;
+  const pairedEvidence = item.pairedEvidence?.length
+    ? item.pairedEvidence.map((paired) => ({
+        eventId: paired.eventId,
+        text: paired.text,
+        ...(paired.role ? { role: paired.role } : {}),
+        ...(paired.localDate ? { localDate: paired.localDate } : {}),
+      }))
+    : undefined;
   return {
     id: eventId ?? item.id,
     text: item.text + attachmentStatusNotes(item.text, dataDir),
+    ...(role === undefined ? {} : { role }),
+    ...(localDate === undefined ? {} : { localDate }),
+    ...(pairedEvidence === undefined ? {} : { pairedEvidence }),
     ...(item.sourceContext?.event?.text === undefined ? {} : { originalText: item.sourceContext.event.text }),
     ...(eventId === undefined ? {} : { sourceRefs: [eventId], anchorEvent: eventId }),
     ...(sourceLocator === undefined ? {} : { sourceLocator }),

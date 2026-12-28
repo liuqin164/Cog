@@ -20,6 +20,7 @@ export interface ValueCorrectionTarget {
   text: string;
   sourceAnchor?: { eventId?: string; occurredAt?: number };
   sourceContext?: { event?: { occurredAt?: number } };
+  pairedEvidence?: ReadonlyArray<{ eventId?: string; text?: string; occurredAt?: number }>;
 }
 const VALUE_CORRECTION_CACHE = new WeakMap<object, Map<string, { watermark: string; corrections: ValueCorrection[] }>>();
 const QUANTITY_VALUE_RE = /^[0-9一二三四五六七八九十百千万两]+(?:个人|本|个|人|元|块|岁|点|号|天|周|次|件|瓶|盒|张|条|页|位|%|折)$/u;
@@ -175,6 +176,39 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
     if (occurredAt < lower
       || (input.endTime !== undefined && occurredAt >= input.endTime)
       || (input.now !== undefined && occurredAt > input.now)) { excluded = true; continue; }
+    const pairedParts = (item.pairedEvidence ?? []).map((paired) => {
+      const pairedEvent = paired.eventId ? input.eventById(paired.eventId) : null;
+      return {
+        eventId: paired.eventId,
+        text: paired.text ?? '',
+        event: pairedEvent,
+        occurredAt: pairedEvent?.occurredAt ?? paired.occurredAt,
+      };
+    });
+    let pairedStale = false;
+    for (const correction of corrections) {
+      for (const part of pairedParts) {
+        if (part.occurredAt === undefined || part.occurredAt >= correction.occurredAt) continue;
+        if (part.occurredAt < lower
+          || (input.endTime !== undefined && part.occurredAt >= input.endTime)
+          || (input.now !== undefined && part.occurredAt > input.now)) continue;
+        if (correction.quantity) {
+          const oldHit = correction.oldTokens.some((token) => part.text.includes(token));
+          const target = (part.eventId !== undefined && correction.targetEventIds.has(part.eventId))
+            || (part.event?.turnId !== undefined && correction.targetTurnIds.has(part.event.turnId));
+          if (!oldHit && !target) continue;
+        } else {
+          const token = correction.oldTokens.find((candidate) => part.text.includes(candidate));
+          if (!token || !correctionScopeMatches(correction.scope, part.text, token)) continue;
+        }
+        matched.add(effective.get(correction.eventId) ?? correction.eventId);
+        dropped.push(item.id);
+        pairedStale = true;
+        break;
+      }
+      if (pairedStale) break;
+    }
+    if (pairedStale) continue;
     let text = item.text;
     let changed = false;
     let removed = false;
