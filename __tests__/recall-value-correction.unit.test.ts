@@ -41,3 +41,193 @@ describe('deterministic value corrections in raw recall', () => {
     }
   });
 });
+
+describe('same-scope explicit value corrections', () => {
+  const DAY = 86_400_000;
+  const BASE = 1_700_000_000_000;
+  const OWNER_QUERIES = ['云栖计划现在谁负责？', '云计划谁在负责？'];
+
+  async function remember(backend: KernelAgentMemoryBackend, projectId: string, text: string, timestamp: number, sessionId = 's') {
+    return backend.rememberTurnWithResult({
+      agentId: 'a',
+      projectId,
+      sessionId,
+      threadId: sessionId,
+      userText: text,
+      assistantText: '嗯。',
+      timestamp,
+      ingestMode: 'raw_archive_only',
+    });
+  }
+
+  async function seedOwnerHistory(backend: KernelAgentMemoryBackend, projectId: string) {
+    await remember(backend, projectId, '我们做的项目叫云栖计划，别名云计划。', BASE);
+    await remember(backend, projectId, '云栖计划目前由周予安负责推进。', BASE + DAY);
+    await remember(backend, projectId, '云栖计划的负责人不是周予安，是苏晚晴。', BASE + 2 * DAY);
+    await remember(backend, projectId, '苏晚晴负责云栖计划的整体排期。', BASE + 3 * DAY);
+  }
+
+  function recall(backend: KernelAgentMemoryBackend, projectId: string, query: string, now = BASE + 10 * DAY, extra: Record<string, unknown> = {}) {
+    return backend.recall({ agentId: 'a', projectId, query, limit: 8, now, ...extra });
+  }
+
+  function sedimentLane(backend: KernelAgentMemoryBackend, projectId: string, query: string): string {
+    const items = backend.sediments({ projectId, query, limit: 8 });
+    return backend.assembleSessionContext({
+      projectId,
+      agentId: 'a',
+      sessionId: 'sediment-arm',
+      targetTokens: 5000,
+      tailTurns: 0,
+      recall: [],
+      sediment: items,
+    }).lanes.find((lane) => lane.lane === 'sediment')?.text ?? '';
+  }
+
+  test('q09/q10 current-owner questions drop the stale sentence on raw-only and rules-sediment arms', async () => {
+    const dir = makeTempDir('recall-value-correction-scope-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-owner-scope';
+      await seedOwnerHistory(backend, projectId);
+      for (const query of OWNER_QUERIES) {
+        const context = recall(backend, projectId, query).items.map((item) => item.text).join('\n');
+        expect(context).not.toContain('云栖计划目前由周予安负责推进');
+        expect(context).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+        expect(context).toContain('苏晚晴负责云栖计划的整体排期');
+      }
+      await kernel.sedimentCompiler.run({ projectId, now: BASE + 10 * DAY, mode: 'rules' });
+      for (const query of OWNER_QUERIES) {
+        const rawContext = recall(backend, projectId, query).items.map((item) => item.text).join('\n');
+        const context = `${rawContext}\n${sedimentLane(backend, projectId, query)}`;
+        expect(context).not.toContain('云栖计划目前由周予安负责推进');
+        expect(context).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+        expect(context).toContain('苏晚晴负责云栖计划的整体排期');
+      }
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('same-name facts in other scopes survive an owner correction', async () => {
+    const dir = makeTempDir('recall-value-correction-cross-scope-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-cross-scope';
+      await remember(backend, projectId, '云栖计划目前由周予安负责推进。', BASE);
+      await remember(backend, projectId, '青禾计划目前由周予安负责推进。', BASE + 60_000);
+      await remember(backend, projectId, '周予安负责后端研发，大家叫他阿周。', BASE + 120_000);
+      await remember(backend, projectId, '云栖计划的负责人不是周予安，是苏晚晴。', BASE + 2 * DAY);
+      const backendContext = recall(backend, projectId, '周予安负责什么？').items.map((item) => item.text).join('\n');
+      expect(backendContext).toContain('周予安负责后端研发');
+      const qingheContext = recall(backend, projectId, '青禾计划现在谁负责？').items.map((item) => item.text).join('\n');
+      expect(qingheContext).toContain('青禾计划目前由周予安负责推进');
+      const yunqiContext = recall(backend, projectId, '云栖计划现在谁负责？').items.map((item) => item.text).join('\n');
+      expect(yunqiContext).not.toContain('云栖计划目前由周予安负责推进');
+      expect(yunqiContext).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('historical and forensic queries still recall the original stale text', async () => {
+    const dir = makeTempDir('recall-value-correction-history-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-history';
+      await seedOwnerHistory(backend, projectId);
+      const historical = recall(backend, projectId, '当时云栖计划谁负责？', BASE + 10 * DAY, { intent: 'historical_discussion' });
+      expect(historical.items.map((item) => item.text).join('\n')).toContain('云栖计划目前由周予安负责推进');
+      const forensic = recall(backend, projectId, '当时云栖计划谁负责？原话', BASE + 10 * DAY, { intent: 'forensic_quote' });
+      expect(forensic.items.map((item) => item.text).join('\n')).toContain('云栖计划目前由周予安负责推进');
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('correction supersession survives a kernel restart', async () => {
+    const dir = makeTempDir('recall-value-correction-restart-');
+    const projectId = 'p-restart';
+    const dbPath = join(dir, 'brain.db');
+    const first = createMemoryKernel({ dbPath });
+    try {
+      const backend = new KernelAgentMemoryBackend(first, { agentId: 'a' });
+      await seedOwnerHistory(backend, projectId);
+    } finally {
+      first.close();
+    }
+    const second = createMemoryKernel({ dbPath });
+    try {
+      const backend = new KernelAgentMemoryBackend(second, { agentId: 'a' });
+      const context = recall(backend, projectId, '云栖计划现在谁负责？').items.map((item) => item.text).join('\n');
+      expect(context).not.toContain('云栖计划目前由周予安负责推进');
+      expect(context).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+      expect(context).toContain('苏晚晴负责云栖计划的整体排期');
+    } finally {
+      second.close();
+    }
+  });
+
+  test('a multi-fact source keeps its independent fact and drops only the stale sentence', async () => {
+    const dir = makeTempDir('recall-value-correction-multifact-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-multifact';
+      const combined = await remember(backend, projectId, '云栖计划目前由周予安负责推进。周予安负责后端研发。', BASE);
+      await remember(backend, projectId, '云栖计划的负责人不是周予安，是苏晚晴。', BASE + DAY);
+      const result = recall(backend, projectId, '云栖计划现在谁负责？');
+      const context = result.items.map((item) => item.text).join('\n');
+      expect(context).not.toContain('云栖计划目前由周予安负责推进');
+      expect(context).toContain('周予安负责后端研发');
+      expect(result.items.some((item) => item.text.includes('周予安负责后端研发') && item.sourceAnchor?.eventId === combined.rawEventIds[0])).toBe(true);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('ambiguous correction scope keeps the stale item and its provenance', async () => {
+    const dir = makeTempDir('recall-value-correction-ambiguous-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-ambiguous';
+      const old = await remember(backend, projectId, '云栖计划目前由周予安负责推进。', BASE);
+      await remember(backend, projectId, '不对，不是周予安，是苏晚晴。', BASE + DAY);
+      const result = recall(backend, projectId, '云栖计划现在谁负责？');
+      const stale = result.items.find((item) => item.text.includes('云栖计划目前由周予安负责推进'));
+      expect(stale).toBeDefined();
+      expect(stale?.sourceAnchor?.eventId).toBe(old.rawEventIds[0]);
+      expect(stale?.sourceContext?.event?.eventId).toBe(old.rawEventIds[0]);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('a future correction does not supersede an earlier-time view', async () => {
+    const dir = makeTempDir('recall-value-correction-future-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-future';
+      const old = await remember(backend, projectId, '云栖计划目前由周予安负责推进。', BASE);
+      const correctionAt = BASE + 2 * DAY;
+      const correction = await remember(backend, projectId, '云栖计划的负责人不是周予安，是苏晚晴。', correctionAt);
+      await remember(backend, projectId, '苏晚晴负责云栖计划的整体排期。', correctionAt + DAY);
+      const result = recall(backend, projectId, '云栖计划现在谁负责？', correctionAt, { endTime: correctionAt });
+      const context = result.items.map((item) => item.text).join('\n');
+      expect(context).toContain('云栖计划目前由周予安负责推进');
+      expect(context).not.toContain('云栖计划的负责人不是周予安，是苏晚晴');
+      expect(result.items.some((item) => item.sourceAnchor?.eventId === old.rawEventIds[0])).toBe(true);
+      expect(result.items.some((item) => item.sourceAnchor?.eventId === correction.rawEventIds[0])).toBe(false);
+      const earlierContext = recall(backend, projectId, '云栖计划现在谁负责？', correctionAt - DAY).items.map((item) => item.text).join('\n');
+      expect(earlierContext).toContain('云栖计划目前由周予安负责推进');
+      expect(earlierContext).not.toContain('苏晚晴');
+    } finally {
+      kernel.close();
+    }
+  });
+});
