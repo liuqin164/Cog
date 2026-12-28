@@ -25,27 +25,40 @@ const QUANTITY_VALUE_RE = /^[0-9一二三四五六七八九十百千万两]+(?:�
 function correctionScopeOf(text: string, pairIndex: number): ValueCorrection['scope'] {
   const clause = text.slice(0, pairIndex).split(/[，,。！？；;!?\n]/u).pop() ?? '';
   const cleaned = clause.replace(/(?:不对|错了|说错|记错|纠正|更正|其实|刚才|呃|嗯|那个|关于)/gu, '').trim();
-  if (!cleaned) return undefined;
   const lastDe = cleaned.lastIndexOf('的');
-  const subject = (lastDe > 0 ? cleaned.slice(0, lastDe) : cleaned)
-    .replace(/^(?:我的|我们的|你的|你们的|这个|那个)/u, '')
-    .replace(/(?:目前|现在|之前|以前|刚才)$/u, '')
-    .trim();
-  const relation = lastDe > 0 ? cleaned.slice(lastDe + 1).replace(/(?:目前|现在)$/u, '').trim() : '';
-  if (subject.length < 2) return undefined;
-  return { subject, ...(relation.length >= 2 ? { relation } : {}) };
+  if (lastDe <= 0) return undefined;
+  const subject = cleaned.slice(0, lastDe).replace(/^(?:我的|我们的|你的|你们的|这个|那个)/u, '').replace(/(?:目前|现在|之前|以前|刚才)$/u, '').trim();
+  const relation = cleaned.slice(lastDe + 1).replace(/(?:目前|现在)$/u, '').trim();
+  if (subject.length < 2 || relation.length < 2) return undefined;
+  return { subject, relation };
 }
 function correctionScopeMatches(scope: ValueCorrection['scope'], text: string): boolean {
-  if (!scope) return false;
+  if (!scope?.relation) return false;
   const normalized = text.normalize('NFKC').toLowerCase();
-  if (!normalized.includes(scope.subject.normalize('NFKC').toLowerCase())) return false;
-  if (!scope.relation) return true;
+  const subject = scope.subject.normalize('NFKC').toLowerCase();
   const relation = scope.relation.normalize('NFKC').toLowerCase();
-  if (relation.length < 2) return normalized.includes(relation);
-  for (let index = 0; index + 2 <= relation.length; index += 1) {
-    if (normalized.includes(relation.slice(index, index + 2))) return true;
+  const relationPrefix = relation.length > 2 ? relation.slice(0, -1) : '';
+  let from = 0;
+  let subjectFound = false;
+  while (true) {
+    const index = normalized.indexOf(subject, from);
+    if (index < 0) break;
+    const before = index === 0 ? '' : normalized[index - 1]!;
+    const after = normalized.slice(index + subject.length);
+    const beforeOk = before === '' || /[\s\p{P}和与及在对给把是在为有跟同让由]/u.test(before);
+    const afterOk = after === '' || /^[\s\p{P}]/u.test(after) || /^(?:的|目前|现在|当前|已经|已|正在|正|将|由|是|在|于|为|有|没|不|未|可以|可|要|会|也|都|还|就|则|对|跟|向|给|把|和|与|及|或|而|其|负责|担任|使用|属于|位于|包括|支持|提供)/u.test(after);
+    if (beforeOk && afterOk) {
+      if (after.startsWith('的')) {
+        const afterDe = after.slice(1);
+        if (afterDe.startsWith(relation) || (relationPrefix.length >= 2 && afterDe.startsWith(relationPrefix))) return true;
+      } else {
+        subjectFound = true;
+      }
+    }
+    from = index + 1;
   }
-  return false;
+  if (!subjectFound) return false;
+  return normalized.includes(relation) || (relationPrefix.length >= 2 && normalized.includes(relationPrefix));
 }
 export function readValueCorrections(db: Database, projectId: string): ValueCorrection[] {
   const meta = db.query("SELECT COALESCE(MAX(global_seq),0) AS seq, COUNT(*) AS count FROM memory_events WHERE project_id=?").get(projectId) as { seq?: number; count?: number } | null;
@@ -123,6 +136,19 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
     || (input.endTime !== undefined && correction.occurredAt >= input.endTime)
     || (input.now !== undefined && correction.occurredAt > input.now)).map((correction) => correction.eventId));
   const corrections = input.corrections.filter((correction) => !outOfView.has(correction.eventId));
+  const effective = new Map<string, string>();
+  for (const correction of corrections) {
+    let current = correction;
+    while (true) {
+      const next = corrections.find((other) => other.occurredAt > current.occurredAt
+        && other.quantity === current.quantity
+        && other.oldTokens.includes(current.newValue)
+        && (other.quantity || (!!other.scope && !!current.scope && other.scope.subject === current.scope.subject && other.scope.relation === current.scope.relation)));
+      if (!next) break;
+      current = next;
+    }
+    effective.set(correction.eventId, current.eventId);
+  }
   const matched = new Set<string>();
   const dropped: string[] = [];
   let rewritten = false;
@@ -134,7 +160,6 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
     if (outOfView.has(anchor)) { excluded = true; continue; }
     const event = input.eventById(anchor);
     if (!event) { items.push(item); continue; }
-    if (corrections.some((correction) => correction.eventId === anchor)) { items.push(item); continue; }
     const occurredAt = event.occurredAt ?? item.sourceAnchor?.occurredAt ?? item.sourceContext?.event?.occurredAt;
     if (occurredAt === undefined) { items.push(item); continue; }
     if (occurredAt < lower
@@ -151,7 +176,7 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
       if (correction.quantity) {
         if (!correction.oldTokens.some((token) => text.includes(token))) {
           if (!target) continue;
-          matched.add(correction.eventId);
+          matched.add(effective.get(correction.eventId) ?? correction.eventId);
           dropped.push(item.id);
           removed = true;
           break;
@@ -161,10 +186,16 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
         predicate = (part) => correction.oldTokens.some((token) => part.includes(token)) && correctionScopeMatches(correction.scope, part);
         if (!predicate(text)) continue;
       }
-      const parts = text.match(/[^。！？；;!?\n，,]+[。！？；;!?\n，,]*/gu) ?? [text];
-      const keptParts = parts.length > 1 ? parts.filter((part) => !predicate(part)) : [];
+      const sentences = text.match(/[^。！？；;!\n]+[。！？；;!\n]*/gu) ?? [text];
+      const keptParts: string[] = [];
+      for (const sentence of sentences) {
+        if (!predicate(sentence)) { keptParts.push(sentence); continue; }
+        const clauses = sentence.match(/[^，,。！？；;!\n]+[，,。！？；;!\n]*/gu) ?? [sentence];
+        const fresh = clauses.length > 1 ? clauses.filter((clause) => !predicate(clause)) : [];
+        if (clauses.length > 1 && fresh.length > 0 && fresh.length < clauses.length) keptParts.push(...fresh);
+      }
       const keptText = keptParts.join('').trim();
-      matched.add(correction.eventId);
+      matched.add(effective.get(correction.eventId) ?? correction.eventId);
       if (!keptText) {
         dropped.push(item.id);
         removed = true;

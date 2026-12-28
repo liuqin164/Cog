@@ -230,4 +230,128 @@ describe('same-scope explicit value corrections', () => {
       kernel.close();
     }
   });
+
+  test('similar-prefix project keeps its item and provenance', async () => {
+    const dir = makeTempDir('recall-value-correction-similar-prefix-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-similar-prefix';
+      const canonical = await remember(backend, projectId, '云栖计划目前由周予安负责推进。', BASE);
+      const similar = await remember(backend, projectId, '云栖计划二期目前由周予安负责推进。', BASE + 60_000);
+      await remember(backend, projectId, '云栖计划的负责人不是周予安，是苏晚晴。', BASE + DAY);
+      await remember(backend, projectId, '苏晚晴负责云栖计划的整体排期。', BASE + 2 * DAY);
+      const result = recall(backend, projectId, '云栖计划现在谁负责？');
+      const context = result.items.map((item) => item.text).join('\n');
+      expect(context).not.toContain('云栖计划目前由周予安负责推进');
+      expect(context).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+      expect(context).toContain('苏晚晴负责云栖计划的整体排期');
+      const kept = result.items.find((item) => item.text.includes('云栖计划二期目前由周予安负责推进'));
+      expect(kept).toBeDefined();
+      expect(kept?.sourceAnchor?.eventId).toBe(similar.rawEventIds[0]);
+      expect(kept?.sourceContext?.event?.eventId).toBe(similar.rawEventIds[0]);
+      expect(result.items.some((item) => item.sourceAnchor?.eventId === canonical.rawEventIds[0])).toBe(false);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('same project different role keeps its item and provenance', async () => {
+    const dir = makeTempDir('recall-value-correction-different-role-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-different-role';
+      const owner = await remember(backend, projectId, '云栖计划目前由周予安负责推进。', BASE);
+      const purchase = await remember(backend, projectId, '云栖计划的采购由周予安负责。', BASE + 60_000);
+      await remember(backend, projectId, '云栖计划的负责人不是周予安，是苏晚晴。', BASE + DAY);
+      const result = recall(backend, projectId, '云栖计划现在谁负责？');
+      const context = result.items.map((item) => item.text).join('\n');
+      expect(context).not.toContain('云栖计划目前由周予安负责推进');
+      expect(context).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+      const kept = result.items.find((item) => item.text.includes('云栖计划的采购由周予安负责'));
+      expect(kept).toBeDefined();
+      expect(kept?.sourceAnchor?.eventId).toBe(purchase.rawEventIds[0]);
+      expect(kept?.sourceContext?.event?.eventId).toBe(purchase.rawEventIds[0]);
+      expect(result.items.some((item) => item.sourceAnchor?.eventId === owner.rawEventIds[0])).toBe(false);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('missing relation anchor does not supersede and keeps provenance', async () => {
+    const dir = makeTempDir('recall-value-correction-missing-relation-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-missing-relation';
+      const old = await remember(backend, projectId, '云栖计划目前由周予安负责推进。', BASE);
+      await remember(backend, projectId, '云栖计划不是周予安，是苏晚晴。', BASE + DAY);
+      const result = recall(backend, projectId, '云栖计划现在谁负责？');
+      const stale = result.items.find((item) => item.text.includes('云栖计划目前由周予安负责推进'));
+      expect(stale).toBeDefined();
+      expect(stale?.sourceAnchor?.eventId).toBe(old.rawEventIds[0]);
+      expect(stale?.sourceContext?.event?.eventId).toBe(old.rawEventIds[0]);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('consecutive same-scope corrections expose only the latest value currently', async () => {
+    const dir = makeTempDir('recall-value-correction-chain-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-chain';
+      const first = await remember(backend, projectId, '云栖计划目前由周予安负责推进。', BASE);
+      const second = await remember(backend, projectId, '云栖计划的负责人不是周予安，是苏晚晴。', BASE + DAY);
+      const third = await remember(backend, projectId, '云栖计划的负责人不是苏晚晴，是林知夏。', BASE + 2 * DAY);
+      await remember(backend, projectId, '林知夏负责云栖计划的整体排期。', BASE + 3 * DAY);
+      const current = recall(backend, projectId, '云栖计划现在谁负责？');
+      const currentContext = current.items.map((item) => item.text).join('\n');
+      expect(currentContext).toContain('云栖计划的负责人不是苏晚晴，是林知夏');
+      expect(currentContext).toContain('林知夏负责云栖计划的整体排期');
+      expect(currentContext).not.toContain('云栖计划目前由周予安负责推进');
+      expect(currentContext).not.toContain('云栖计划的负责人不是周予安，是苏晚晴');
+      expect(current.items.some((item) => item.sourceAnchor?.eventId === first.rawEventIds[0])).toBe(false);
+      expect(current.items.some((item) => item.sourceAnchor?.eventId === second.rawEventIds[0])).toBe(false);
+      expect(current.items.some((item) => item.sourceAnchor?.eventId === third.rawEventIds[0])).toBe(true);
+      const historical = recall(backend, projectId, '当时云栖计划谁负责？', BASE + 10 * DAY, { intent: 'historical_discussion' });
+      const historicalContext = historical.items.map((item) => item.text).join('\n');
+      expect(historicalContext).toContain('云栖计划目前由周予安负责推进');
+      expect(historicalContext).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+      expect(historicalContext).toContain('云栖计划的负责人不是苏晚晴，是林知夏');
+      const earlier = recall(backend, projectId, '云栖计划现在谁负责？', BASE + 2 * DAY, { endTime: BASE + 2 * DAY });
+      const earlierContext = earlier.items.map((item) => item.text).join('\n');
+      expect(earlierContext).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+      expect(earlierContext).not.toContain('云栖计划的负责人不是苏晚晴，是林知夏');
+      expect(earlierContext).not.toContain('林知夏负责云栖计划的整体排期');
+      expect(kernel.eventStore.getEvent(first.rawEventIds[0])).toBeTruthy();
+      expect(kernel.eventStore.getEvent(second.rawEventIds[0])).toBeTruthy();
+      expect(kernel.eventStore.getEvent(third.rawEventIds[0])).toBeTruthy();
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('genuinely same-scope correction still supersedes and surfaces new fact', async () => {
+    const dir = makeTempDir('recall-value-correction-positive-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-positive-scope';
+      const old = await remember(backend, projectId, '云栖计划目前由周予安负责推进。', BASE);
+      const correction = await remember(backend, projectId, '云栖计划的负责人不是周予安，是苏晚晴。', BASE + DAY);
+      await remember(backend, projectId, '苏晚晴负责云栖计划的整体排期。', BASE + 2 * DAY);
+      const result = recall(backend, projectId, '云栖计划现在谁负责？');
+      const context = result.items.map((item) => item.text).join('\n');
+      expect(context).not.toContain('云栖计划目前由周予安负责推进');
+      expect(context).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+      expect(context).toContain('苏晚晴负责云栖计划的整体排期');
+      expect(result.items.some((item) => item.sourceAnchor?.eventId === old.rawEventIds[0])).toBe(false);
+      expect(result.items.some((item) => item.sourceAnchor?.eventId === correction.rawEventIds[0])).toBe(true);
+    } finally {
+      kernel.close();
+    }
+  });
 });
