@@ -99,21 +99,23 @@ function explicitOtherSubject(prose: string): boolean { const lead = prose.repla
   if (verb) { const beforeRaw = rest.slice(0, verb.index).replace(/[（(][^）)]*[）)]/gu, '').replace(/[，,\s]+$/u, ''); const before = beforeRaw.replace(/^(?:同事|朋友|供应商|客户|老师|领导|经理|邻居|家人|搭档|伙伴)/u, ''); const subject = before.split(/[的，,\s]/u).filter(Boolean).at(-1) ?? ''; if (subject.length >= 2 && subject.length <= 4 && !/^(?:我|我们|咱们|你|您)/u.test(subject) && (SURNAMES.test(subject) || ROLE_SUBJECT.test(subject) || /^[小老阿][\p{Script=Han}]$/u.test(subject))) { const after = rest.slice(verb.index + verb[0].length).replace(/^(?:我|你|我们|咱们)?/u, '').replace(TIME_HEAD, '').replace(/^(?:前|之前|以前|后|之后|以后)\s*/u, '').trim(); if (ACTION_AT_START.test(after) || /^(?:把|借|还|退|付|赔|补|给|送|寄|转|交|帮|带|请|陪|修|做|开)/u.test(after)) return true; } } return false;
 }
 const SURNAME_CHARS = SURNAMES.source.slice(2, -1);
-const PERSON_NAME = new RegExp(`^(?:[${SURNAME_CHARS}](?:阿姨|叔叔|舅舅|老师|医生|师傅|先生|女士|同学|经理|主任|老板|姐|叔|哥|姨|总)|[${SURNAME_CHARS}](?!\\d|[一二三四五六七八九十百千万亿两几号点天日周月年])[\\p{Script=Han}]{1,2}(?=负责|说|问|告诉|提到|答应|确认|汇报|牵头|对接|联系|跟|和|与|把|让|要|会|得|在|去|来|的|已经|正在|帮|给|找|叫|通知|提醒|发|送|寄|交|打|写|做|买|拿|订|还|付|回|请|讲|承诺|说好|约好|回复|答复|邀请|参加|完成|处理|整理|准备|安排|带|取|接|搬|修|改|查|清|收|换|开|关|看|读|听|记|转|汇|存|缴|退|借|租|卖|洗|煮|热|烤|种|养|画|唱|拍|录|贴|挂|摆|装|拆|建|盖|挖|填|签|是|了|向|对|为|替|什么|哪|几|怎么|是否|也|就|才|都|再|先|不|没|或|[，,。；;：:！!？?\\s]|$)|[小老阿][\\p{Script=Han}]|妈妈|爸爸|外婆|奶奶|爷爷|哥哥|姐姐|弟弟|妹妹)`, 'u');
+const NAME_CHAR = '(?:(?![了的地得吧呢吗啊呀哦嘛啦么])[\\p{Script=Han}])';
+const PERSON_NAME = new RegExp(`^(?:[${SURNAME_CHARS}](?:阿姨|叔叔|舅舅|老师|医生|师傅|先生|女士|同学|经理|主任|老板|姐|叔|哥|姨|总)|[${SURNAME_CHARS}](?!\\d|[一二三四五六七八九十百千万亿两几号点天日周月年])${NAME_CHAR}{1,2}(?=负责|说|问|告诉|提到|答应|确认|汇报|牵头|对接|联系|跟|和|与|把|让|要|会|得|在|去|来|的|已经|正在|帮|给|找|叫|通知|提醒|发|送|寄|交|打|写|做|买|拿|订|还|付|回|请|讲|承诺|说好|约好|回复|答复|邀请|参加|完成|处理|整理|准备|安排|带|取|接|搬|修|改|查|清|收|换|开|关|看|读|听|记|转|汇|存|缴|退|借|租|卖|洗|煮|热|烤|种|养|画|唱|拍|录|贴|挂|摆|装|拆|建|盖|挖|填|签|是|了|向|对|为|替|什么|哪|几|怎么|是否|也|就|才|都|再|先|不|没|或|[，,。；;：:！!？?\\s]|$)|[小老阿]${NAME_CHAR}|妈妈|爸爸|外婆|奶奶|爷爷|哥哥|姐姐|弟弟|妹妹)`, 'u');
 const RECIPIENT_VERB = /(?:给|向|对|跟|和|与|替|帮|为|通知|告诉|联系|回复|答复|问|找|邀请|请|答应|承诺|说好|约好)\s*(.*)$/u;
 const RECIPIENT_CUE = /(?:答应|承诺|说好|讲好|约好|那边|这里|交代|托我|让我|请我|要我)/u;
 const BARE_ROLE = /^(?:老师|老板|师傅|房东|房客|司机|家人|管家|平台)$/u;
 function personAt(value: string): string | undefined { const person = PERSON_NAME.exec(value.trim().replace(TIME_HEAD, '').trim())?.[0]; return person && !BARE_ROLE.test(person) ? person : undefined; }
 const QUERY_NAME_PREFIX = `(?:^|[，,。；;：:\\s]|和|跟|与|让|叫|找|问|给|向|对|替|帮|为|请|把|关于|列出|看看|查一下|所有|全部|答应|承诺|说好|约好|讲好|告诉|通知|联系|回复|答复|邀请|(?:大后天|后天|明天|明早|明晚|今天|今晚|昨夜|昨晚|昨天|上午|下午|中午|晚上|凌晨|早上|刚才|刚刚|下周[一二三四五六日天]?|这周[一二三四五六日天]?|本周|月底|周[一二三四五六日天]|星期[一二三四五六日天])\\s*)`;
 const QUERY_RECIPIENT_PREFIX = `(?:给|向|对|跟|和|与|替|帮|为|请|通知|告诉|联系|回复|答复|邀请|答应|承诺|说好|约好|讲好|找|问|叫)`;
-const QUERY_NAME_MARKERS = '负责|管|擅长|答应|承诺|说好|约好|说|问|告诉|提到|确认|汇报|牵头|对接|联系|回复|答复|邀请|跟|和|与|向|对|把|让|得|的|已经|正在|帮|给|找|叫|通知|提醒|最近|什么时候';
+const QUERY_NAME_MARKERS = '负责|管|擅长|答应|承诺|说好|约好|说|问|告诉|提到|确认|汇报|牵头|对接|联系|回复|答复|邀请|跟|和|与|向|对|把|让|得|的|地|吧|呢|吗|啊|呀|哦|嘛|啦|么|了|已经|正在|帮|给|找|叫|通知|提醒|最近|什么时候';
 const QUERY_ACTION_MARKERS = '发|送|寄|交|回|打|写|做|买|拿|订|还|付|请|讲|参加|完成|处理|整理|准备|安排|带|取|接|修|改|查|清|收|换|开|关|看|读|听|记|转|汇|存|缴|退|借|租|卖|洗|煮|热|烤|种|养|画|唱|拍|录|贴|挂|摆|装|拆|建|盖|挖|填|签';
+const QUERY_NAME_GUARD = `(?!${NAME_CHAR}(?:${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS})[了的地得吧呢吗啊呀哦嘛啦么])`;
 const QUERY_ROLE_SUFFIX = '(?:阿姨|叔叔|舅舅|老师|医生|师傅|先生|女士|同学|经理|主任|老板|姐|叔|哥|姨|总)';
 const QUERY_NAME_NOT_NUMBER = '(?!\\d|[一二三四五六七八九十百千万亿两几号点天日周月年])';
 const QUERY_KIN_NAMES = '(?:妈妈|爸爸|外婆|奶奶|爷爷|哥哥|姐姐|弟弟|妹妹)';
 const QUERY_NAME_END = '[，,。；;：:！!？?\\s]|$';
-const QUERY_PERSON_NAME = new RegExp(`${QUERY_NAME_PREFIX}([${SURNAME_CHARS}]${QUERY_ROLE_SUFFIX}|[${SURNAME_CHARS}]${QUERY_NAME_NOT_NUMBER}[\\p{Script=Han}]{2}(?=${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS}|${QUERY_NAME_END})|[${SURNAME_CHARS}]${QUERY_NAME_NOT_NUMBER}[\\p{Script=Han}](?=${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS}|${QUERY_NAME_END})|[小老阿][\\p{Script=Han}](?=${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS}|${QUERY_NAME_END})|${QUERY_KIN_NAMES})`, 'gu');
-const QUERY_RECIPIENT_NAME = new RegExp(`${QUERY_RECIPIENT_PREFIX}([${SURNAME_CHARS}]${QUERY_ROLE_SUFFIX}|[${SURNAME_CHARS}]${QUERY_NAME_NOT_NUMBER}[\\p{Script=Han}]{1,2}(?=${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS}|${QUERY_NAME_END})|[小老阿][\\p{Script=Han}](?=${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS}|${QUERY_NAME_END})|${QUERY_KIN_NAMES})`, 'gu');
+const QUERY_PERSON_NAME = new RegExp(`${QUERY_NAME_PREFIX}([${SURNAME_CHARS}]${QUERY_ROLE_SUFFIX}|[${SURNAME_CHARS}]${QUERY_NAME_NOT_NUMBER}${QUERY_NAME_GUARD}${NAME_CHAR}{2}(?=${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS}|${QUERY_NAME_END})|[${SURNAME_CHARS}]${QUERY_NAME_NOT_NUMBER}${NAME_CHAR}(?=${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS}|${QUERY_NAME_END})|[小老阿]${NAME_CHAR}(?=${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS}|${QUERY_NAME_END})|${QUERY_KIN_NAMES})`, 'gu');
+const QUERY_RECIPIENT_NAME = new RegExp(`${QUERY_RECIPIENT_PREFIX}([${SURNAME_CHARS}]${QUERY_ROLE_SUFFIX}|[${SURNAME_CHARS}]${QUERY_NAME_NOT_NUMBER}(?:${QUERY_NAME_GUARD}${NAME_CHAR}{2}|${NAME_CHAR})(?=${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS}|${QUERY_NAME_END})|[小老阿]${NAME_CHAR}(?=${QUERY_NAME_MARKERS}|是|在|${QUERY_ACTION_MARKERS}|${QUERY_NAME_END})|${QUERY_KIN_NAMES})`, 'gu');
 const QUERY_ROLE_NAME = new RegExp(`^[${SURNAME_CHARS}]${QUERY_ROLE_SUFFIX}$`, 'u');
 const QUERY_WORD_SEGMENTER = new Intl.Segmenter('zh', { granularity: 'word' });
 function isCommonWordName(person: string): boolean {

@@ -187,6 +187,53 @@ describe('commitment recipient isolation (#635)', () => {
     k.close();
   });
 
+  test('short-name completion and cancellation isolate the short-named recipient with real SQLite', () => {
+    for (const [evidence, status] of [['珍本清单已经发给陈思了。', 'completed'], ['陈思的珍本清单不用做了。', 'cancelled']] as const) {
+      const dbPath = join(makeTempDir('cogmem-recipient-isolation-'), 'memory.sqlite');
+      const first = createMemoryKernel({ dbPath, projectTimeZone: 'Asia/Shanghai' });
+      const ids = PREFIX_OPEN.map((text, index) => append(first, text, T + index * 1000).eventId);
+      expect(first.commitments.compile({ projectId: PROJECT, now: T + 10_000 }).opened).toBe(2);
+      const ev = append(first, evidence, T + 60_000);
+      expect(first.commitments.compile({ projectId: PROJECT, now: T + 60_000 }).closed).toBe(1);
+      first.close();
+      const second = createMemoryKernel({ dbPath, projectTimeZone: 'Asia/Shanghai' });
+      expect(second.commitments.compile({ projectId: PROJECT, now: T + 61_000 }).closed).toBe(0);
+      const after = snapshot(second, T + 61_000);
+      expect(after['陈思']!.status).toBe(status);
+      expect(after['陈思']!.refs).toContain(ids[1]!);
+      expect(after['陈思']!.refs).toContain(ev.eventId);
+      expect(after['陈思远']).toEqual({ status: 'pending', refs: [ids[0]!] });
+      second.close();
+    }
+  });
+
+  test('short-name alone completion and cancellation close with real SQLite', () => {
+    for (const [evidence, status] of [['珍本清单已经发给陈思了。', 'completed'], ['陈思的珍本清单不用做了。', 'cancelled']] as const) {
+      const dbPath = join(makeTempDir('cogmem-recipient-isolation-'), 'memory.sqlite');
+      const k = createMemoryKernel({ dbPath, projectTimeZone: 'Asia/Shanghai' });
+      append(k, PREFIX_OPEN[1]!, T);
+      expect(k.commitments.compile({ projectId: PROJECT, now: T + 10_000 }).opened).toBe(1);
+      const ev = append(k, evidence, T + 60_000);
+      expect(k.commitments.compile({ projectId: PROJECT, now: T + 60_000 }).closed).toBe(1);
+      const after = snapshot(k, T + 60_000);
+      expect(after['陈思']!.status).toBe(status);
+      expect(after['陈思']!.refs).toContain(ev.eventId);
+      expect(k.commitments.compile({ projectId: PROJECT, now: T + 61_000 }).closed).toBe(0);
+      k.close();
+    }
+  });
+
+  test('unknown longer name does not close the short-named commitment with real SQLite', () => {
+    const dbPath = join(makeTempDir('cogmem-recipient-isolation-'), 'memory.sqlite');
+    const k = createMemoryKernel({ dbPath, projectTimeZone: 'Asia/Shanghai' });
+    const id = append(k, PREFIX_OPEN[1]!, T).eventId;
+    expect(k.commitments.compile({ projectId: PROJECT, now: T + 10_000 }).opened).toBe(1);
+    append(k, '珍本清单已经发给陈思远了。', T + 60_000);
+    expect(k.commitments.compile({ projectId: PROJECT, now: T + 60_000 }).closed).toBe(0);
+    expect(snapshot(k, T + 60_000)['陈思']).toEqual({ status: 'pending', refs: [id] });
+    k.close();
+  });
+
   test('recipient isolation persists across restart with real SQLite', () => {
     for (const [texts, evidence] of [[OPEN, '珍本清单已经发给方老师了。'], [PREFIX_OPEN, '珍本清单已经发给陈思远了。']] as const) {
       const dbPath = join(makeTempDir('cogmem-recipient-isolation-'), 'memory.sqlite');
