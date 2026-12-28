@@ -382,4 +382,35 @@ describe('same-scope explicit value corrections', () => {
       kernel.close();
     }
   });
+
+  test('explicit role corrections bind only the value, not modifiers or embedded agents', async () => {
+    const dir = makeTempDir('recall-value-correction-value-binding-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db') });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-value-binding';
+      const stale = await remember(backend, projectId, '云栖计划的负责人是周予安。', BASE);
+      const assistant = await remember(backend, projectId, '云栖计划的负责人是周予安的助理。', BASE + 60_000);
+      const referrer = await remember(backend, projectId, '云栖计划的负责人是周予安推荐的林知夏。', BASE + 120_000);
+      await remember(backend, projectId, '云栖计划的负责人不是周予安，是苏晚晴。', BASE + DAY);
+      for (const query of ['云栖计划现在谁负责？', '周予安在云栖计划里做什么？']) {
+        const result = recall(backend, projectId, query, BASE + 10 * DAY, { limit: 12 });
+        const context = result.items.map((item) => item.text).join('\n');
+        expect(context).not.toContain('云栖计划的负责人是周予安。');
+        expect(result.items.some((item) => item.sourceAnchor?.eventId === stale.rawEventIds[0])).toBe(false);
+        expect(context).toContain('云栖计划的负责人不是周予安，是苏晚晴');
+        for (const [variant, expectedId] of [
+          ['云栖计划的负责人是周予安的助理', assistant.rawEventIds[0]],
+          ['云栖计划的负责人是周予安推荐的林知夏', referrer.rawEventIds[0]],
+        ] as const) {
+          const kept = result.items.find((item) => item.text.includes(variant));
+          expect(kept).toBeDefined();
+          expect(kept?.sourceAnchor?.eventId).toBe(expectedId);
+          expect(kept?.sourceContext?.event?.eventId).toBe(expectedId);
+        }
+      }
+    } finally {
+      kernel.close();
+    }
+  });
 });

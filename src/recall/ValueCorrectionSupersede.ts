@@ -51,8 +51,13 @@ function correctionScopeMatches(scope: ValueCorrection['scope'], text: string, o
     const roleStart = after.indexOf('的');
     const predicateStart = after.search(/不是|由|是|为|在|负责|担任/u);
     if (roleStart >= 0 && (predicateStart < 0 || roleStart <= predicateStart)) {
-      const role = after.slice(roleStart + 1).split(/[，,。！？；;!\n]|不是|由|是|为|在|目前|现在|已经|正在|将/u)[0]?.trim() ?? '';
-      if (role && sedimentTextRelated(role, relation)) return true;
+      const roleText = after.slice(roleStart + 1);
+      const role = roleText.split(/[，,。！？；;!\n]|不是|由|是|为|在|目前|现在|已经|正在|将/u)[0]?.trim() ?? '';
+      if (role && sedimentTextRelated(role, relation)) {
+        const remainder = roleText.slice(roleText.indexOf(role) + role.length);
+        const tokenAt = remainder.indexOf(token);
+        if (tokenAt >= 0 && /(?:是|为|不是|由|叫)\s*$/u.test(remainder.slice(0, tokenAt)) && /^(?:$|[\s，,。.!！？?；;!\n]|[了啊呢吧呀嘛哦啦])/u.test(remainder.slice(tokenAt + token.length))) return true;
+      }
       from = index + 1;
       continue;
     }
