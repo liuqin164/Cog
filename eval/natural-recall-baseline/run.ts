@@ -37,7 +37,9 @@ const MEMORY_BUDGET = 6000;
 const CANDIDATE_BUDGET = 256;
 const K_VALUES = [3, 8];
 const TAIL_TURNS = 8;
-const LAYER_ORDER = ['write', 'candidate', 'same_turn_dedup', 'budget', 'first_input'] as const;
+const SCORING_CALIBER = 'natural-recall-baseline.scoring.v2';
+const RESOURCE_BUDGET = { fullDevHookRuns: 84, fullDevShellRuns: 42, realModelCalls: 0, networkCalls: 0 };
+const LAYER_ORDER = ['write', 'candidate', 'same_turn_dedup', 'budget', 'assembly_stage_uncertain', 'first_input'] as const;
 
 const repoRoot = resolve(import.meta.dir, '../..');
 const workRoot = resolve(argument('work-dir') ?? join(repoRoot, '.cogmem', 'natural-recall-baseline'));
@@ -133,6 +135,17 @@ interface SeedResult {
   seedMs: number;
 }
 
+type LossCertainty = 'observed' | 'inferred' | 'uncertain';
+
+interface StageEvidence {
+  recallObserved: boolean;
+  recallItems: Array<{ sourceAnchor?: { eventId?: string }; evidenceEventIds?: string[]; id?: string; text?: string }>;
+  assemblyObserved: boolean;
+  assemblyItems: Array<{ sourceAnchor?: { eventId?: string }; evidenceEventIds?: string[]; id?: string; text?: string }>;
+  assemblyDecisions: Array<Record<string, unknown>>;
+  traceSource: string;
+}
+
 interface EvaluationResult {
   requiredEvents: Array<{
     turnKey: string;
@@ -140,24 +153,38 @@ interface EvaluationResult {
     purpose: string;
     eventId: string | null;
     roleInLedger: Role | null;
-    inRecall: boolean;
-    siblingInRecall: boolean;
-    inAssembly: boolean;
+    inRecall: boolean | null;
+    siblingInRecall: boolean | null;
+    inAssembly: boolean | null;
     textPresentInFinalInput: boolean;
+    blockFound: boolean;
+    eventAnchorPresent: boolean;
+    roleLabelPresent: boolean | null;
+    datePresent: boolean | null;
+    evidenceUnitComplete: boolean;
     lossLayer: string | null;
+    lossCertainty: LossCertainty | null;
+    lossBasis: string | null;
   }>;
   requiredTextAllPresent: boolean;
   datePresent: boolean | null;
   senderLabelPresent: boolean | null;
+  evidenceApplicable: boolean;
   evidenceComplete: boolean;
+  behaviourSatisfied: boolean;
   missedRecall: boolean;
   attributionMisjudgment: boolean;
   roleMissing: boolean;
   wrongSenderTokens: string[];
+  allowedSharedTokens: string[];
   unrelatedInjected: boolean;
   injectedTokens: string[];
+  scenarioInjectedKeys: string[];
   lossLayers: string[];
   primaryLossLayer: string | null;
+  primaryLossCertainty: LossCertainty | null;
+  primaryLossBasis: string | null;
+  stageObservability: string;
   answer: { realModelCalled: false; answerHit: null; localProviderCalls: number };
 }
 
@@ -175,6 +202,7 @@ interface HookRun {
   semanticIndex: boolean;
   queryPlanIntent: string | null;
   candidateCounts: Record<string, unknown> | null;
+  recallDecisionTrace: Record<string, unknown> | null;
   selectedCount: number;
   recallEventIds: string[];
   recallItems: Array<{ text: string; role: string | null; eventId: string | null; whyMatched: string | null; sourceType: string | null }>;
@@ -216,10 +244,12 @@ interface ShellRun {
   recallContextMasked: string;
   finalInputSha256: string;
   finalInputAnchorIds: string[];
+  recallTrace: { state: string; selectedIds: string[] | null; lane: string | null; reason: string | null };
   assembly: {
     usedTokens: number | null;
     targetTokens: number | null;
     lanes: Array<{ lane: string; status: string; tokens: number; itemIds: string[] }>;
+    decisions: Array<Record<string, unknown>>;
   } | null;
   shellSummary: { stopReason: string | null; turns: number | null; error: string | null };
   latencyMs: number;
@@ -257,8 +287,11 @@ interface CounterfactualSenderResult {
 interface TypeSummaryRow {
   type: string;
   n: number;
+  evidenceApplicable: number;
   evidenceComplete: number;
   evidenceCompleteRate: number;
+  behaviourSatisfied: number;
+  behaviourSatisfiedRate: number;
   attributionMisjudgment: number;
   attributionMisjudgmentRate: number;
   unrelatedInjected: number;
@@ -277,7 +310,9 @@ interface ArmKSummaryRow {
   arm: string;
   k: string;
   n: number;
+  evidenceApplicable: number;
   evidenceCompleteRate: number;
+  behaviourSatisfiedRate: number;
   attributionMisjudgmentRate: number;
   unrelatedInjectionRate: number;
   missedRecallRate: number;
@@ -289,6 +324,8 @@ interface ArmKSummaryRow {
 
 interface FailureRow {
   layer: string;
+  certainty: LossCertainty | null;
+  basis: string | null;
   scenarioId: string;
   queryId: string;
   type: string;
@@ -297,9 +334,12 @@ interface FailureRow {
   missing: string[];
   injected: string[];
   wrongSenderTokens: string[];
+  allowedSharedTokens: string[];
   datePresent: boolean | null;
   senderLabelPresent: boolean | null;
+  evidenceApplicable: boolean;
   evidenceComplete: boolean;
+  behaviourSatisfied: boolean;
 }
 
 interface NameSwapSummaryRow {
@@ -310,6 +350,7 @@ interface NameSwapSummaryRow {
   elmNamePresent: boolean;
   expectedDistinguishable: boolean;
   primaryLossLayer: string | null;
+  primaryLossCertainty: LossCertainty | null;
 }
 
 interface SenderSwapSummary {
@@ -321,15 +362,20 @@ interface SenderSwapSummary {
 interface TicketRunSummary {
   queryId: string;
   type: string;
+  evidenceApplicable: boolean;
   evidenceComplete: boolean;
+  behaviourSatisfied: boolean;
   missedRecall: boolean;
   attributionMisjudgment: boolean;
   unrelatedInjected: boolean;
   injectedTokens: string[];
   wrongSenderTokens: string[];
+  allowedSharedTokens: string[];
   datePresent: boolean | null;
   senderLabelPresent: boolean | null;
   primaryLossLayer: string | null;
+  primaryLossCertainty: LossCertainty | null;
+  primaryLossBasis: string | null;
   lossLayers: string[];
   recallTexts: string[];
   finalInputTokens: number;
@@ -369,6 +415,9 @@ interface MarkdownResult {
     corpusHash: string;
     networkCalls: number;
     model: string;
+    scoringCaliber: string;
+    resourceBudget: { fullDevHookRuns: number; fullDevShellRuns: number; realModelCalls: number; networkCalls: number; hookRunsActual: number; shellRunsActual: number; met: boolean };
+    scorerChecks: { total: number; passed: number; ok: boolean; cases: Array<{ name: string; pass: boolean; detail: string }> };
   };
   counterfactuals: {
     nameSwap: CounterfactualNameResult[];
@@ -391,6 +440,7 @@ interface MarkdownResult {
     families: string[];
     hash: string;
     evaluated: boolean;
+    kind: string;
     note: string;
   };
 }
@@ -524,18 +574,22 @@ function recallContextBlock(value: string): string {
   return end < 0 ? value.slice(start) : value.slice(start, end + '</COGMEM_RECALL_CONTEXT>'.length);
 }
 
-function evidenceBlock(finalText: string, eventText: string): string {
-  const index = finalText.indexOf(eventText);
-  if (index < 0) return '';
-  const lineStart = finalText.lastIndexOf('\n', index) + 1;
-  const lines = finalText.slice(lineStart).split('\n');
-  const block = [lines[0] ?? ''];
-  for (let position = 1; position < lines.length; position += 1) {
-    const line = lines[position] ?? '';
-    if (!/^[ \t]+\S/u.test(line)) break;
-    block.push(line);
+function parseEvidenceBlocks(surface: string): string[] {
+  const blocks: string[] = [];
+  let current: string[] | null = null;
+  for (const line of surface.split('\n')) {
+    if (/^- /u.test(line)) {
+      if (current) blocks.push(current.join('\n'));
+      current = [line];
+    } else if (current && /^[ \t]+\S/u.test(line)) {
+      current.push(line);
+    } else if (current) {
+      blocks.push(current.join('\n'));
+      current = null;
+    }
   }
-  return block.join('\n');
+  if (current) blocks.push(current.join('\n'));
+  return blocks;
 }
 
 function dateVariants(localDate: string): string[] {
@@ -556,14 +610,56 @@ function eventInList(event: StoredEvent, items: Array<{ sourceAnchor?: { eventId
     || (item.text ? includesExact(item.text, event.text) : false));
 }
 
+function addLayerEvidence(
+  map: Map<string, { certainty: LossCertainty; basis: string }>,
+  layer: string,
+  certainty: LossCertainty,
+  basis: string,
+): void {
+  const rank: Record<LossCertainty, number> = { uncertain: 0, inferred: 1, observed: 2 };
+  const existing = map.get(layer);
+  if (!existing || rank[certainty] > rank[existing.certainty]) map.set(layer, { certainty, basis });
+}
+
+function recallBudgetDecision(stage: StageEvidence, eventId: string): { certainty: LossCertainty; basis: string } | null {
+  const decision = stage.assemblyDecisions.find((entry) => {
+    if (entry.lane !== 'recall') return false;
+    if (entry.reason !== 'budget_exceeded' && entry.action !== 'trimmed' && entry.action !== 'downgraded') return false;
+    const omitted = typeof entry.omittedItems === 'number' ? entry.omittedItems : 0;
+    const rawBrowse = entry.browseIds;
+    const browseIds: string[] = Array.isArray(rawBrowse) ? rawBrowse.filter((value): value is string => typeof value === 'string') : [];
+    return omitted > 0 || browseIds.includes(eventId);
+  });
+  if (!decision) return null;
+  const rawBrowse = decision.browseIds;
+  const browseIds: string[] = Array.isArray(rawBrowse) ? rawBrowse.filter((value): value is string => typeof value === 'string') : [];
+  if (browseIds.includes(eventId)) {
+    return { certainty: 'observed', basis: `assembly decisionTrace browseIds includes target event under recall budget_exceeded (${String(decision.action)})` };
+  }
+  return { certainty: 'inferred', basis: `assembly decisionTrace reports recall budget_exceeded trim/downgrade (action=${String(decision.action)}, omittedItems=${String(decision.omittedItems ?? 0)})` };
+}
+
+function tokenOwnerEvents(token: string, turnEvents: TurnEventMap): StoredEvent[] {
+  const owners: StoredEvent[] = [];
+  for (const turns of Object.values(turnEvents)) {
+    for (const info of Object.values(turns)) {
+      if (info && includesToken(info.text, token)) owners.push(info);
+    }
+  }
+  return owners;
+}
+
 function evaluateFinalInput(
   query: QuerySpec,
   finalText: string,
   turnEvents: TurnEventMap,
-  recallItems: Array<{ sourceAnchor?: { eventId?: string }; evidenceEventIds?: string[]; id?: string; text?: string }>,
-  assemblyRecallIds: string[],
+  stage: StageEvidence,
   localProviderCalls: number,
 ): EvaluationResult {
+  const surface = recallContextBlock(finalText);
+  const blocks = parseEvidenceBlocks(surface);
+  const layerEvidence = new Map<string, { certainty: LossCertainty; basis: string }>();
+  const addLoss = (layer: string, certainty: LossCertainty, basis: string): void => addLayerEvidence(layerEvidence, layer, certainty, basis);
   const requiredEvents: EvaluationResult['requiredEvents'] = query.requiredEvents.map((required) => {
     const info = turnEvents[required.turnKey]?.[required.role];
     if (!info) {
@@ -573,23 +669,100 @@ function evaluateFinalInput(
         purpose: required.purpose,
         eventId: null,
         roleInLedger: null,
-        inRecall: false,
-        siblingInRecall: false,
-        inAssembly: false,
+        inRecall: null,
+        siblingInRecall: null,
+        inAssembly: stage.assemblyObserved ? false : null,
         textPresentInFinalInput: false,
+        blockFound: false,
+        eventAnchorPresent: false,
+        roleLabelPresent: null,
+        datePresent: null,
+        evidenceUnitComplete: false,
         lossLayer: 'write',
+        lossCertainty: 'observed',
+        lossBasis: 'stored raw event missing from seeded ledger',
       };
     }
+    const block = blocks.find((candidate) => includesExact(candidate, info.text)) ?? '';
+    const blockFound = Boolean(block);
+    const eventAnchorPresent = blockFound && block.includes(info.eventId);
+    const roleLabelPresent = blockFound ? roleMarkerMatches(block, info.role) : null;
+    const datePresent = blockFound ? dateVariants(info.localDate).some((variant) => includesToken(block, variant)) : null;
+    const evidenceUnitComplete = blockFound
+      && eventAnchorPresent
+      && (!query.requireSender || roleLabelPresent === true)
+      && (!query.requireDate || datePresent === true);
     const siblingRole: Role = required.role === 'user' ? 'assistant' : 'user';
     const sibling = turnEvents[required.turnKey]?.[siblingRole];
-    const inRecall = eventInList(info, recallItems);
-    const siblingInRecall = sibling ? eventInList(sibling, recallItems) : false;
-    const inAssembly = assemblyRecallIds.includes(info.eventId) || includesExact(finalText, info.text);
-    const textPresentInFinalInput = includesExact(finalText, info.text);
+    const inRecall = stage.recallObserved ? eventInList(info, stage.recallItems) : null;
+    const siblingInRecall = stage.recallObserved && sibling ? eventInList(sibling, stage.recallItems) : null;
+    const inAssembly = stage.assemblyObserved ? eventInList(info, stage.assemblyItems) : null;
     let lossLayer: string | null = null;
-    if (!inRecall) lossLayer = siblingInRecall ? 'same_turn_dedup' : 'candidate';
-    else if (!inAssembly) lossLayer = 'budget';
-    else if (!textPresentInFinalInput) lossLayer = 'first_input';
+    let lossCertainty: LossCertainty | null = null;
+    let lossBasis: string | null = null;
+    if (!evidenceUnitComplete) {
+      if (blockFound) {
+        const missing: string[] = [];
+        if (!eventAnchorPresent) missing.push('anchor');
+        if (query.requireSender && roleLabelPresent !== true) missing.push('sender');
+        if (query.requireDate && datePresent !== true) missing.push('date');
+        lossLayer = 'first_input';
+        lossCertainty = 'observed';
+        lossBasis = `original utterance block present in memory context but missing provenance: ${missing.join(',') || 'required field'}`;
+      } else if (inAssembly === true) {
+        lossLayer = 'first_input';
+        lossCertainty = 'observed';
+        lossBasis = 'target item present in assembled recall lane but exact original utterance block absent from final input';
+      } else if (inRecall === false) {
+        if (siblingInRecall === true) {
+          lossLayer = 'same_turn_dedup';
+          lossCertainty = 'inferred';
+          lossBasis = 'target absent from observed recall output; same-turn sibling present; pre-dedup candidate set not exposed by recall trace';
+        } else {
+          lossLayer = 'candidate';
+          lossCertainty = 'inferred';
+          lossBasis = 'target absent from observed recall output; candidate/ranking pool not exposed by recall trace';
+        }
+      } else if (inRecall === true) {
+        if (inAssembly === false) {
+          const budget = recallBudgetDecision(stage, info.eventId);
+          if (budget) {
+            lossLayer = 'budget';
+            lossCertainty = budget.certainty;
+            lossBasis = budget.basis;
+          } else {
+            lossLayer = 'assembly_stage_uncertain';
+            lossCertainty = 'uncertain';
+            lossBasis = 'target in recall output but absent from assembled recall lane; no recall-lane budget_exceeded decision in assembly trace';
+          }
+        } else {
+          lossLayer = 'assembly_stage_uncertain';
+          lossCertainty = 'uncertain';
+          lossBasis = 'assembly stage not observed';
+        }
+      } else if (inRecall === null) {
+        if (inAssembly === false) {
+          const budget = recallBudgetDecision(stage, info.eventId);
+          if (budget) {
+            lossLayer = 'budget';
+            lossCertainty = budget.certainty;
+            lossBasis = budget.basis;
+          } else {
+            lossLayer = 'assembly_stage_uncertain';
+            lossCertainty = 'uncertain';
+            lossBasis = 'recall selectedIds trace unavailable and target absent from assembled recall lane; candidate/dedup/budget cannot be separated';
+          }
+        } else {
+          lossLayer = 'assembly_stage_uncertain';
+          lossCertainty = 'uncertain';
+          lossBasis = 'recall and assembly stages unobserved';
+        }
+      } else {
+        lossLayer = 'assembly_stage_uncertain';
+        lossCertainty = 'uncertain';
+        lossBasis = 'stage evidence inconsistent';
+      }
+    }
     return {
       turnKey: required.turnKey,
       role: required.role,
@@ -599,56 +772,204 @@ function evaluateFinalInput(
       inRecall,
       siblingInRecall,
       inAssembly,
-      textPresentInFinalInput,
+      textPresentInFinalInput: blockFound,
+      blockFound,
+      eventAnchorPresent,
+      roleLabelPresent,
+      datePresent,
+      evidenceUnitComplete,
       lossLayer,
+      lossCertainty,
+      lossBasis,
     };
   });
-  const requiredTextAllPresent = requiredEvents.every((entry) => entry.textPresentInFinalInput);
-  const requiredBlocks = query.requiredEvents.map((required) => {
-    const stored = turnEvents[required.turnKey]?.[required.role];
-    return { stored, block: stored ? evidenceBlock(finalText, stored.text) : '' };
-  });
+  const requiredTextAllPresent = requiredEvents.length === 0 ? true : requiredEvents.every((entry) => entry.textPresentInFinalInput);
+  const evidenceApplicable = requiredEvents.length > 0;
   const datePresent = query.requireDate
-    ? requiredBlocks.some(({ stored, block }) => Boolean(stored && block && dateVariants(stored.localDate).some((variant) => includesToken(block, variant))))
+    ? evidenceApplicable && requiredEvents.every((entry) => entry.datePresent === true)
     : null;
-  const senderBlocks = requiredBlocks.filter(({ stored }) => stored && stored.role === (query.expectedSender ?? 'user'));
   const senderLabelPresent = query.requireSender
-    ? senderBlocks.some(({ stored, block }) => Boolean(stored && block && roleMarkerMatches(block, stored.role)))
+    ? evidenceApplicable && requiredEvents.every((entry) => entry.roleLabelPresent === true)
     : null;
   const missedRecall = requiredEvents.some((entry) => entry.eventId !== null && !entry.textPresentInFinalInput);
-  const wrongSenderTokens = query.mustNotMisattribute.filter((token) => includesToken(finalText, token));
+  const misattributedTokens: string[] = [];
+  const allowedSharedTokens: string[] = [];
+  for (const token of query.mustNotMisattribute) {
+    if (!includesToken(surface, token)) continue;
+    const mentionBlocks = blocks.filter((block) => includesToken(block, token));
+    const owners = tokenOwnerEvents(token, turnEvents);
+    const proven = mentionBlocks.length > 0 && mentionBlocks.every((block) => owners.some((owner) => block.includes(owner.eventId) && roleMarkerMatches(block, owner.role)));
+    if (proven) allowedSharedTokens.push(token);
+    else misattributedTokens.push(token);
+  }
+  const wrongSenderTokens = misattributedTokens;
   const roleMissing = query.requireSender === true && senderLabelPresent === false;
   const anyRequiredTextPresent = requiredEvents.some((entry) => entry.textPresentInFinalInput);
-  const attributionMisjudgment = wrongSenderTokens.length > 0 || (roleMissing && anyRequiredTextPresent);
-  const injectedTokens = query.mustExclude.filter((token) => includesToken(finalText, token));
-  const evidenceComplete = requiredEvents.length === 0
-    ? injectedTokens.length === 0 && wrongSenderTokens.length === 0
-    : requiredTextAllPresent
-      && (!query.requireDate || datePresent === true)
-      && (!query.requireSender || senderLabelPresent === true);
-  const lossLayers = new Set<string>();
-  for (const entry of requiredEvents) if (entry.lossLayer) lossLayers.add(entry.lossLayer);
-  if (query.requireDate && datePresent === false && anyRequiredTextPresent) lossLayers.add('first_input');
-  if (roleMissing && anyRequiredTextPresent) lossLayers.add('first_input');
-  if (wrongSenderTokens.length > 0) lossLayers.add('first_input');
-  if (injectedTokens.length > 0) lossLayers.add('first_input');
-  const primaryLossLayer = LAYER_ORDER.find((layer) => lossLayers.has(layer)) ?? null;
+  const attributionMisjudgment = misattributedTokens.length > 0 || (roleMissing && anyRequiredTextPresent);
+  const injectedTokens = query.mustExclude.filter((token) => includesToken(surface, token));
+  const scenarioInjectedKeys: string[] = [];
+  if (!evidenceApplicable) {
+    for (const [turnKey, turns] of Object.entries(turnEvents)) {
+      for (const [role, info] of Object.entries(turns)) {
+        if (info && includesExact(surface, info.text)) scenarioInjectedKeys.push(`${turnKey}:${role}`);
+      }
+    }
+  }
+  const unrelatedInjected = injectedTokens.length > 0
+    || scenarioInjectedKeys.length > 0
+    || (!evidenceApplicable && (blocks.length > 0 || surface.includes('anchorEvent=')));
+  const evidenceComplete = evidenceApplicable && requiredEvents.every((entry) => entry.evidenceUnitComplete);
+  const behaviourSatisfied = evidenceApplicable
+    ? evidenceComplete && !unrelatedInjected && !attributionMisjudgment
+    : !unrelatedInjected && !attributionMisjudgment;
+  for (const entry of requiredEvents) {
+    if (entry.lossLayer && entry.lossCertainty && entry.lossBasis) addLoss(entry.lossLayer, entry.lossCertainty, entry.lossBasis);
+  }
+  if (query.requireDate && datePresent === false && anyRequiredTextPresent) addLoss('first_input', 'observed', 'date missing from required evidence block(s)');
+  if (roleMissing && anyRequiredTextPresent) addLoss('first_input', 'observed', 'sender role label missing from required evidence block(s)');
+  if (misattributedTokens.length > 0) addLoss('first_input', 'observed', `unprovenanced must-not-misattribute mention(s): ${misattributedTokens.join(',')}`);
+  if (injectedTokens.length > 0) addLoss('first_input', 'observed', `must-exclude token(s) present: ${injectedTokens.join(',')}`);
+  if (scenarioInjectedKeys.length > 0) addLoss('first_input', 'observed', `memory returned for negative silence query: ${scenarioInjectedKeys.join(',')}`);
+  const lossLayers = LAYER_ORDER.filter((layer) => layerEvidence.has(layer));
+  const primaryLossLayer = lossLayers[0] ?? null;
+  const primaryEvidence = primaryLossLayer ? layerEvidence.get(primaryLossLayer) : null;
   return {
     requiredEvents,
     requiredTextAllPresent,
     datePresent,
     senderLabelPresent,
+    evidenceApplicable,
     evidenceComplete,
+    behaviourSatisfied,
     missedRecall,
     attributionMisjudgment,
     roleMissing,
     wrongSenderTokens,
-    unrelatedInjected: injectedTokens.length > 0,
+    allowedSharedTokens,
+    unrelatedInjected,
     injectedTokens,
-    lossLayers: LAYER_ORDER.filter((layer) => lossLayers.has(layer)),
+    scenarioInjectedKeys,
+    lossLayers,
     primaryLossLayer,
+    primaryLossCertainty: primaryEvidence?.certainty ?? null,
+    primaryLossBasis: primaryEvidence?.basis ?? null,
+    stageObservability: stage.traceSource,
     answer: { realModelCalled: false, answerHit: null, localProviderCalls },
   };
+}
+
+function runScorerSelfChecks(): { total: number; passed: number; ok: boolean; cases: Array<{ name: string; pass: boolean; detail: string }> } {
+  const turnEvents: TurnEventMap = {
+    birch: {
+      user: { eventKey: 'birch', role: 'user', eventId: 'evt-birch-user', text: '帮我看看 https://github.com/example/BirchDock', localDate: '2026-07-01', occurredAt: 1, turnId: 'turn-birch', sessionId: 's-birch' },
+      assistant: { eventKey: 'birch', role: 'assistant', eventId: 'evt-birch-assistant', text: '这是一个跟记忆有关的开源项目，主要是让助手跨会话保留对话。', localDate: '2026-07-01', occurredAt: 2, turnId: 'turn-birch', sessionId: 's-birch' },
+    },
+    pine: {
+      assistant: { eventKey: 'pine', role: 'assistant', eventId: 'evt-pine-assistant', text: '推荐 GitHub 记忆项目 PineMaple，附对应链接 https://github.com/example/PineMaple', localDate: '2026-07-03', occurredAt: 3, turnId: 'turn-pine', sessionId: 's-pine' },
+    },
+    silver: {
+      user: { eventKey: 'silver', role: 'user', eventId: 'evt-silver-user', text: '分享 GitHub 记忆项目 SilverBay，链接 https://github.com/example/SilverBay', localDate: '2026-11-28', occurredAt: 4, turnId: 'turn-silver', sessionId: 's-silver' },
+    },
+  };
+  const positiveQuery: QuerySpec = {
+    id: 'scorer-positive',
+    split: 'dev',
+    family: 'scorer',
+    type: 'sender-direction',
+    query: '我大概半年前给你发过一个 GitHub 链接，是一个跟记忆有关的开源项目，你还记得叫什么吗？',
+    requiredEvents: [
+      { turnKey: 'birch', role: 'user', purpose: 'user original' },
+      { turnKey: 'birch', role: 'assistant', purpose: 'assistant support' },
+    ],
+    requireDate: true,
+    requireSender: true,
+    expectedSender: 'user',
+    mustExclude: ['SilverBay'],
+    mustNotMisattribute: ['PineMaple'],
+    expectedBehavior: 'positive scorer probe',
+    minimalEvidence: 'user[birch] + assistant[birch] + date + sender=user',
+  };
+  const silenceQuery: QuerySpec = {
+    id: 'scorer-silence',
+    split: 'dev',
+    family: 'scorer',
+    type: 'unrelated-silence',
+    query: '明天去爬山要带什么装备？',
+    requiredEvents: [],
+    requireDate: false,
+    requireSender: false,
+    mustExclude: ['SilverBay', 'BirchDock'],
+    mustNotMisattribute: [],
+    expectedBehavior: 'negative silence probe',
+    minimalEvidence: 'none',
+  };
+  const stage: StageEvidence = {
+    recallObserved: true,
+    recallItems: [
+      { id: 'evt-birch-user', sourceAnchor: { eventId: 'evt-birch-user' } },
+      { id: 'evt-birch-assistant', sourceAnchor: { eventId: 'evt-birch-assistant' } },
+      { id: 'evt-pine-assistant', sourceAnchor: { eventId: 'evt-pine-assistant' } },
+      { id: 'evt-silver-user', sourceAnchor: { eventId: 'evt-silver-user' } },
+    ],
+    assemblyObserved: true,
+    assemblyItems: [
+      { id: 'evt-birch-user', sourceAnchor: { eventId: 'evt-birch-user' } },
+      { id: 'evt-birch-assistant', sourceAnchor: { eventId: 'evt-birch-assistant' } },
+      { id: 'evt-pine-assistant', sourceAnchor: { eventId: 'evt-pine-assistant' } },
+      { id: 'evt-silver-user', sourceAnchor: { eventId: 'evt-silver-user' } },
+    ],
+    assemblyDecisions: [],
+    traceSource: 'scorer-self-check',
+  };
+  const block = (role: Role, eventId: string, text: string, localDate: string, withProvenance: boolean): string => (
+    withProvenance
+      ? `- ${role}: ${text}\n  anchorEvent=${eventId}; localDate=${localDate}; sender=${role}`
+      : `- ${text}\n  anchorEvent=${eventId}`
+  );
+  const wrap = (blocks: string[]): string => `<COGMEM_RECALL_CONTEXT volatile="true" persistence="forbidden" lifecycle="current_turn_only" source="cogmem">\n[recall]\n${blocks.join('\n')}\n</COGMEM_RECALL_CONTEXT>\nquery`;
+  const requiredComplete = [
+    block('user', 'evt-birch-user', turnEvents.birch!.user!.text, '2026-07-01', true),
+    block('assistant', 'evt-birch-assistant', turnEvents.birch!.assistant!.text, '2026-07-01', true),
+  ];
+  const pineText = turnEvents.pine!.assistant!.text;
+  const cases: Array<{ name: string; pass: boolean; detail: string }> = [];
+  const check = (name: string, pass: boolean, detail: string): void => {
+    cases.push({ name, pass, detail });
+  };
+  const unrelated = evaluateFinalInput(positiveQuery, wrap([
+    ...requiredComplete,
+    block('user', 'evt-silver-user', turnEvents.silver!.user!.text, '2026-11-28', true),
+  ]), turnEvents, stage, 0);
+  check('full_evidence_with_unrelated_interference', unrelated.evidenceComplete && unrelated.unrelatedInjected && !unrelated.behaviourSatisfied && !unrelated.attributionMisjudgment,
+    `evidenceComplete=${unrelated.evidenceComplete} unrelatedInjected=${unrelated.unrelatedInjected} behaviourSatisfied=${unrelated.behaviourSatisfied}`);
+  const misattributed = evaluateFinalInput(positiveQuery, wrap([
+    ...requiredComplete,
+    `- ${pineText}\n  anchorEvent=evt-pine-assistant`,
+  ]), turnEvents, stage, 0);
+  check('full_evidence_with_unprovenanced_other_sender', misattributed.evidenceComplete && misattributed.attributionMisjudgment && !misattributed.behaviourSatisfied && misattributed.wrongSenderTokens.includes('PineMaple'),
+    `evidenceComplete=${misattributed.evidenceComplete} attributionMisjudgment=${misattributed.attributionMisjudgment} wrongSender=${JSON.stringify(misattributed.wrongSenderTokens)}`);
+  const shared = evaluateFinalInput(positiveQuery, wrap([
+    ...requiredComplete,
+    block('assistant', 'evt-pine-assistant', pineText, '2026-07-03', true),
+  ]), turnEvents, stage, 0);
+  check('correct_shared_provenance_not_penalized', shared.evidenceComplete && !shared.attributionMisjudgment && shared.behaviourSatisfied && shared.wrongSenderTokens.length === 0 && shared.allowedSharedTokens.includes('PineMaple'),
+    `evidenceComplete=${shared.evidenceComplete} attributionMisjudgment=${shared.attributionMisjudgment} behaviourSatisfied=${shared.behaviourSatisfied} allowedShared=${JSON.stringify(shared.allowedSharedTokens)}`);
+  const missingProvenance = evaluateFinalInput(positiveQuery, wrap([
+    block('user', 'evt-birch-user', turnEvents.birch!.user!.text, '2026-07-01', false),
+    block('assistant', 'evt-birch-assistant', turnEvents.birch!.assistant!.text, '2026-07-01', false),
+  ]), turnEvents, stage, 0);
+  check('missing_sender_date_is_not_evidence_complete', !missingProvenance.evidenceComplete && !missingProvenance.missedRecall && !missingProvenance.behaviourSatisfied && missingProvenance.primaryLossLayer === 'first_input' && missingProvenance.primaryLossCertainty === 'observed',
+    `evidenceComplete=${missingProvenance.evidenceComplete} missedRecall=${missingProvenance.missedRecall} loss=${missingProvenance.primaryLossLayer}/${missingProvenance.primaryLossCertainty}`);
+  const silence = evaluateFinalInput(silenceQuery, wrap([]), turnEvents, stage, 0);
+  check('negative_silence_empty_passes_behaviour_only', !silence.evidenceApplicable && !silence.evidenceComplete && silence.behaviourSatisfied && !silence.unrelatedInjected,
+    `applicable=${silence.evidenceApplicable} evidenceComplete=${silence.evidenceComplete} behaviourSatisfied=${silence.behaviourSatisfied}`);
+  const silenceLeak = evaluateFinalInput(silenceQuery, wrap([
+    block('user', 'evt-silver-user', turnEvents.silver!.user!.text, '2026-11-28', true),
+  ]), turnEvents, stage, 0);
+  check('negative_silence_leak_fails_behaviour', !silenceLeak.behaviourSatisfied && silenceLeak.unrelatedInjected,
+    `behaviourSatisfied=${silenceLeak.behaviourSatisfied} unrelatedInjected=${silenceLeak.unrelatedInjected}`);
+  const passed = cases.filter((entry) => entry.pass).length;
+  return { total: cases.length, passed, ok: passed === cases.length, cases };
 }
 
 async function runHookQuery(
@@ -738,7 +1059,22 @@ async function runHookQuery(
       item.id,
       ...(item.sourceRefs ?? []),
     ]).filter((value): value is string => typeof value === 'string' && value.startsWith('evt-')))];
-    const evaluation = evaluateFinalInput(query, finalText, seed.events, recall.items, assemblyRecallIds, provider.calls.length);
+    const assemblyItems = (assemblyRecallLane?.items ?? []).map((item) => ({
+      sourceAnchor: item.anchorEvent ? { eventId: item.anchorEvent } : undefined,
+      evidenceEventIds: item.sourceRefs,
+      id: item.id,
+      text: item.text,
+    }));
+    const assemblyDecisions = (assembly?.decisionTrace ?? []).map((entry) => ({ ...(entry as unknown as Record<string, unknown>) }));
+    const stage: StageEvidence = {
+      recallObserved: true,
+      recallItems: recall.items,
+      assemblyObserved: true,
+      assemblyItems,
+      assemblyDecisions,
+      traceSource: 'hook: direct backend.recall result + sessionContextPlugin assembly.decisionTrace',
+    };
+    const evaluation = evaluateFinalInput(query, finalText, seed.events, stage, provider.calls.length);
     const totalMs = performance.now() - totalStarted;
     return {
       kind: 'hook',
@@ -754,6 +1090,7 @@ async function runHookQuery(
       semanticIndex: recall.semanticIndex,
       queryPlanIntent: recall.queryPlan?.intent ?? null,
       candidateCounts: (recall.decisionTrace?.candidateCounts as Record<string, unknown> | undefined) ?? null,
+      recallDecisionTrace: recall.decisionTrace ? { ...recall.decisionTrace } : null,
       selectedCount: recall.decisionTrace?.selectedCount ?? recall.items.length,
       recallEventIds: recall.items.map((item) => item.sourceAnchor?.eventId ?? item.id).filter((value): value is string => Boolean(value)),
       recallItems: recall.items.map((item) => ({
@@ -828,13 +1165,37 @@ async function runShellSubmit(
       item.id,
       ...(item.sourceRefs ?? []),
     ]).filter((value): value is string => typeof value === 'string' && value.startsWith('evt-')))];
-    const shellRecallItems = (assemblyRecallLane?.items ?? []).map((item) => ({
+    const assemblyItems = (assemblyRecallLane?.items ?? []).map((item) => ({
       sourceAnchor: item.anchorEvent ? { eventId: item.anchorEvent } : undefined,
       evidenceEventIds: item.sourceRefs,
       id: item.id,
       text: item.text,
     }));
-    const evaluation = evaluateFinalInput(query, finalText, seed.events, shellRecallItems, assemblyRecallIds, provider.calls.length);
+    const assemblyDecisions = (assembly?.decisionTrace ?? []).map((entry) => ({ ...(entry as unknown as Record<string, unknown>) }));
+    const traceRead = shell.backend.recentRecallDecision({ projectId: PROJECT_ID, agentId: AGENT_ID });
+    const tracePayload = traceRead.decision?.payload;
+    const rawSelected = tracePayload && typeof tracePayload === 'object' ? tracePayload.selectedIds : undefined;
+    const traceSelectedIds = traceRead.state === 'found' && Array.isArray(rawSelected)
+      ? rawSelected.filter((value): value is string => typeof value === 'string')
+      : null;
+    const traceLane = tracePayload && typeof tracePayload.lane === 'string' ? tracePayload.lane : null;
+    const traceReason = tracePayload && typeof tracePayload.reason === 'string' ? tracePayload.reason : null;
+    const recallTrace = { state: traceRead.state, selectedIds: traceSelectedIds, lane: traceLane, reason: traceReason };
+    const recallObserved = traceSelectedIds !== null;
+    const shellRecallItems = traceSelectedIds
+      ? traceSelectedIds.map((eventId) => ({ id: eventId, sourceAnchor: { eventId } }))
+      : [];
+    const stage: StageEvidence = {
+      recallObserved,
+      recallItems: shellRecallItems,
+      assemblyObserved: true,
+      assemblyItems,
+      assemblyDecisions,
+      traceSource: recallObserved
+        ? 'shell: backend.recentRecallDecision recall.result selectedIds + shell.lastLaneAssembly.decisionTrace'
+        : 'shell: shell.lastLaneAssembly only; recall.result selectedIds trace unavailable',
+    };
+    const evaluation = evaluateFinalInput(query, finalText, seed.events, stage, provider.calls.length);
     const firstAccount = accountRequest({ messages: first.messages, systemPrompt: first.systemPrompt, tools: first.tools });
     return {
       kind: 'shell',
@@ -854,6 +1215,7 @@ async function runShellSubmit(
       recallContextMasked,
       finalInputSha256: sha256(finalInputTextMasked),
       finalInputAnchorIds,
+      recallTrace,
       assembly: assembly ? {
         usedTokens: assembly.usedTokens,
         targetTokens: assembly.targetTokens,
@@ -863,6 +1225,7 @@ async function runShellSubmit(
           tokens: lane.tokens,
           itemIds: lane.items.map((item) => item.id),
         })),
+        decisions: assemblyDecisions,
       } : null,
       shellSummary: {
         stopReason: summary?.stopReason ?? null,
@@ -890,11 +1253,15 @@ function summarizeByType(runs: Array<{ type: string; evaluation: EvaluationResul
     const latency = list.map((run) => run.latencyMs ?? run.totalMs ?? 0);
     const count = list.length;
     const countTrue = (predicate: (run: (typeof list)[number]) => boolean) => list.filter(predicate).length;
+    const applicable = list.filter((run) => run.evaluation.evidenceApplicable).length;
     return {
       type,
       n: count,
-      evidenceComplete: countTrue((run) => run.evaluation.evidenceComplete),
-      evidenceCompleteRate: count === 0 ? 0 : countTrue((run) => run.evaluation.evidenceComplete) / count,
+      evidenceApplicable: applicable,
+      evidenceComplete: list.filter((run) => run.evaluation.evidenceApplicable && run.evaluation.evidenceComplete).length,
+      evidenceCompleteRate: applicable === 0 ? 0 : list.filter((run) => run.evaluation.evidenceApplicable && run.evaluation.evidenceComplete).length / applicable,
+      behaviourSatisfied: countTrue((run) => run.evaluation.behaviourSatisfied),
+      behaviourSatisfiedRate: count === 0 ? 0 : countTrue((run) => run.evaluation.behaviourSatisfied) / count,
       attributionMisjudgment: countTrue((run) => run.evaluation.attributionMisjudgment),
       attributionMisjudgmentRate: count === 0 ? 0 : countTrue((run) => run.evaluation.attributionMisjudgment) / count,
       unrelatedInjected: countTrue((run) => run.evaluation.unrelatedInjected),
@@ -922,6 +1289,7 @@ function summarizeByArmK(runs: Array<HookRun | ShellRun>): ArmKSummaryRow[] {
     const [kind, arm, k] = key.split(':');
     const n = list.length;
     const rate = (predicate: (run: HookRun | ShellRun) => boolean) => n === 0 ? 0 : list.filter(predicate).length / n;
+    const applicable = list.filter((run) => run.evaluation.evidenceApplicable);
     const tokens = list.map((run) => run.kind === 'hook' ? run.finalInputTokens : run.firstRequestTokens);
     const latency = list.map((run) => run.kind === 'hook' ? run.totalMs : run.latencyMs);
     return {
@@ -929,7 +1297,9 @@ function summarizeByArmK(runs: Array<HookRun | ShellRun>): ArmKSummaryRow[] {
       arm,
       k,
       n,
-      evidenceCompleteRate: rate((run) => run.evaluation.evidenceComplete),
+      evidenceApplicable: applicable.length,
+      evidenceCompleteRate: applicable.length === 0 ? 0 : applicable.filter((run) => run.evaluation.evidenceComplete).length / applicable.length,
+      behaviourSatisfiedRate: rate((run) => run.evaluation.behaviourSatisfied),
       attributionMisjudgmentRate: rate((run) => run.evaluation.attributionMisjudgment),
       unrelatedInjectionRate: rate((run) => run.evaluation.unrelatedInjected),
       missedRecallRate: rate((run) => run.evaluation.missedRecall),
@@ -946,6 +1316,8 @@ function buildFailureList(runs: HookRun[]): FailureRow[] {
     .filter((run) => run.evaluation.primaryLossLayer !== null)
     .map((run) => ({
       layer: run.evaluation.primaryLossLayer!,
+      certainty: run.evaluation.primaryLossCertainty,
+      basis: run.evaluation.primaryLossBasis,
       scenarioId: run.scenarioId,
       queryId: run.queryId,
       type: run.type,
@@ -954,9 +1326,12 @@ function buildFailureList(runs: HookRun[]): FailureRow[] {
       missing: run.evaluation.requiredEvents.filter((entry) => entry.lossLayer !== null).map((entry) => `${entry.turnKey}:${entry.role}`),
       injected: run.evaluation.injectedTokens,
       wrongSenderTokens: run.evaluation.wrongSenderTokens,
+      allowedSharedTokens: run.evaluation.allowedSharedTokens,
       datePresent: run.evaluation.datePresent,
       senderLabelPresent: run.evaluation.senderLabelPresent,
+      evidenceApplicable: run.evaluation.evidenceApplicable,
       evidenceComplete: run.evaluation.evidenceComplete,
+      behaviourSatisfied: run.evaluation.behaviourSatisfied,
     }))
     .sort((left, right) => LAYER_ORDER.indexOf(left.layer as (typeof LAYER_ORDER)[number]) - LAYER_ORDER.indexOf(right.layer as (typeof LAYER_ORDER)[number]) || left.queryId.localeCompare(right.queryId) || left.arm.localeCompare(right.arm) || left.k - right.k);
 }
@@ -973,9 +1348,11 @@ function renderMarkdown(result: MarkdownResult): string {
   lines.push(`- head: \`${meta.head}\``);
   lines.push(`- execution-time main SHA: \`${String(meta.mainShaAtExecution ?? 'not recorded')}\``);
   lines.push(`- virtual clock: ${VIRTUAL_NOW_ISO} (${TIME_ZONE})`);
-  lines.push(`- seed: ${SEED}; criteria: ${CRITERIA_VERSION}; corpus sha256: \`${meta.corpusHash}\``);
+  lines.push(`- seed: ${SEED}; corpus criteria: ${CRITERIA_VERSION}; scoring caliber: ${meta.scoringCaliber}; corpus sha256: \`${meta.corpusHash}\``);
   lines.push(`- bun: ${meta.bun}; platform: ${meta.platform}`);
   lines.push(`- embedding: disabled; real model called: no; network calls: ${meta.networkCalls}; model: ${meta.model}`);
+  lines.push(`- resource budget: hook=${meta.resourceBudget.hookRunsActual}/${meta.resourceBudget.fullDevHookRuns}, shell=${meta.resourceBudget.shellRunsActual}/${meta.resourceBudget.fullDevShellRuns}, realModelCalls=${meta.resourceBudget.realModelCalls}, networkCalls=${meta.resourceBudget.networkCalls}, met=${meta.resourceBudget.met}`);
+  lines.push(`- scorer self-checks: ${meta.scorerChecks.passed}/${meta.scorerChecks.total} passed`);
   lines.push(`- arms: selective_compile / immediate_compile / selective_compile + rebuilt Atlas; k=3/8 in hook; memory budget ${MEMORY_BUDGET}; candidate budget ${CANDIDATE_BUDGET}; private binding; empty profile; new session`);
   lines.push('');
   const counter = result.counterfactuals;
@@ -987,7 +1364,7 @@ function renderMarkdown(result: MarkdownResult): string {
   }
   const nameSummary = counter.nameSwapSummary;
   for (const row of nameSummary) {
-    lines.push(`| name-swap comparison | ${row.arm} | ${row.k} | ${row.distinguishable} | ${row.birchNamePresent}/${row.elmNamePresent} | expectedDistinguishable=${row.expectedDistinguishable} layer=${row.primaryLossLayer ?? 'none'} |`);
+    lines.push(`| name-swap comparison | ${row.arm} | ${row.k} | ${row.distinguishable} | ${row.birchNamePresent}/${row.elmNamePresent} | expectedDistinguishable=${row.expectedDistinguishable} layer=${row.primaryLossLayer ?? 'none'}/${row.primaryLossCertainty ?? 'unknown'} |`);
   }
   const sender = counter.senderSwap as CounterfactualSenderResult[];
   lines.push('');
@@ -1003,7 +1380,7 @@ function renderMarkdown(result: MarkdownResult): string {
   lines.push('');
   lines.push('| ticket counterexample | observed |');
   lines.push('| --- | --- |');
-  lines.push(`| BirchDock/ElmHarbor name swap after masking IDs (selective k=3) | distinguishable=${ticket.nameSwap.selectiveK3?.distinguishable}; names=${ticket.nameSwap.selectiveK3?.birchNamePresent}/${ticket.nameSwap.selectiveK3?.elmNamePresent}; primaryLoss=${ticket.nameSwap.selectiveK3?.primaryLossLayer ?? 'none'} |`);
+  lines.push(`| BirchDock/ElmHarbor name swap after masking IDs (selective k=3) | distinguishable=${ticket.nameSwap.selectiveK3?.distinguishable}; names=${ticket.nameSwap.selectiveK3?.birchNamePresent}/${ticket.nameSwap.selectiveK3?.elmNamePresent}; primaryLoss=${ticket.nameSwap.selectiveK3?.primaryLossLayer ?? 'none'}/${ticket.nameSwap.selectiveK3?.primaryLossCertainty ?? 'unknown'} |`);
   lines.push(`| sender direction: public Q user vs assistant memory block | unchanged=${ticket.senderDirection.publicMemoryBlockUnchanged}; userLoss=${ticket.senderDirection.publicQueries.userQuestion?.primaryLossLayer ?? 'none'}; assistantLoss=${ticket.senderDirection.publicQueries.assistantQuestion?.primaryLossLayer ?? 'none'} |`);
   lines.push(`| full-episode evidence gaps | publicUser missing=${JSON.stringify(ticket.fullEpisodeGaps.publicUserQuestion?.primaryLossLayer)}; publicAssistant=${JSON.stringify(ticket.fullEpisodeGaps.publicAssistantQuestion?.primaryLossLayer)}; file=${JSON.stringify(ticket.fullEpisodeGaps.fileHandoff?.primaryLossLayer)}; projectResume=${JSON.stringify(ticket.fullEpisodeGaps.projectResume?.primaryLossLayer)} |`);
   lines.push(`| same-day adjacent unrelated link | injected=${ticket.sameDayAdjacentUnrelated?.unrelatedInjected}; tokens=${JSON.stringify(ticket.sameDayAdjacentUnrelated?.injectedTokens)}; primaryLoss=${ticket.sameDayAdjacentUnrelated?.primaryLossLayer ?? 'none'} |`);
@@ -1011,29 +1388,29 @@ function renderMarkdown(result: MarkdownResult): string {
   lines.push(`| implicit-clue-only | public=${ticket.implicitClueOnly.publicTable?.missedRecall}/${ticket.implicitClueOnly.publicTable?.primaryLossLayer}; file=${ticket.implicitClueOnly.fileHandoff?.missedRecall}/${ticket.implicitClueOnly.fileHandoff?.primaryLossLayer}; crossLanguage=${JSON.stringify((ticket.implicitClueOnly.crossLanguage ?? []).map((row) => row?.missedRecall))} |`);
   const mainHook = result.hook;
   lines.push('', '## Question-type metrics (hook, selective, k=3)', '');
-  lines.push('| type | n | evidence complete | attribution misjudgment | unrelated injection | missed recall | tokens avg/p95 | latency p50/p95 ms |');
-  lines.push('| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |');
+  lines.push('| type | n | evidence complete (positive only) | behaviour satisfied | attribution misjudgment | unrelated injection | missed recall | tokens avg/p95 | latency p50/p95 ms |');
+  lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |');
   for (const row of mainHook.summaryByType) {
-    lines.push(`| ${row.type} | ${row.n} | ${pct(row.evidenceCompleteRate)} | ${pct(row.attributionMisjudgmentRate)} | ${pct(row.unrelatedInjectionRate)} | ${pct(row.missedRecallRate)} | ${row.tokensAvg.toFixed(1)} / ${row.tokensP95.toFixed(1)} | ${row.latencyP50Ms.toFixed(1)} / ${row.latencyP95Ms.toFixed(1)} |`);
+    lines.push(`| ${row.type} | ${row.n} | ${pct(row.evidenceCompleteRate)} (${row.evidenceComplete}/${row.evidenceApplicable}) | ${pct(row.behaviourSatisfiedRate)} (${row.behaviourSatisfied}/${row.n}) | ${pct(row.attributionMisjudgmentRate)} | ${pct(row.unrelatedInjectionRate)} | ${pct(row.missedRecallRate)} | ${row.tokensAvg.toFixed(1)} / ${row.tokensP95.toFixed(1)} | ${row.latencyP50Ms.toFixed(1)} / ${row.latencyP95Ms.toFixed(1)} |`);
   }
   lines.push('', '## Arm comparison (hook)', '');
-  lines.push('| arm | k | n | evidence complete | attribution misjudgment | unrelated injection | missed recall | tokens avg | latency p50 ms |');
-  lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+  lines.push('| arm | k | n | evidence complete (positive only) | behaviour satisfied | attribution misjudgment | unrelated injection | missed recall | tokens avg | latency p50 ms |');
+  lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
   for (const row of mainHook.summaryByArmK) {
-    lines.push(`| ${row.arm} | ${row.k} | ${row.n} | ${pct(row.evidenceCompleteRate)} | ${pct(row.attributionMisjudgmentRate)} | ${pct(row.unrelatedInjectionRate)} | ${pct(row.missedRecallRate)} | ${row.tokensAvg.toFixed(1)} | ${row.latencyP50Ms.toFixed(1)} |`);
+    lines.push(`| ${row.arm} | ${row.k} | ${row.n} | ${pct(row.evidenceCompleteRate)} (${row.evidenceApplicable}) | ${pct(row.behaviourSatisfiedRate)} | ${pct(row.attributionMisjudgmentRate)} | ${pct(row.unrelatedInjectionRate)} | ${pct(row.missedRecallRate)} | ${row.tokensAvg.toFixed(1)} | ${row.latencyP50Ms.toFixed(1)} |`);
   }
   const shell = result.shell;
   lines.push('', '## Real shell path (CompanionShell.submit, local recording provider)', '');
-  lines.push('| arm | query | provider calls | first request tokens | tools | assembly used/target | evidence complete | missed recall | unrelated | latency ms |');
-  lines.push('| --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | ---: |');
+  lines.push('| arm | query | provider calls | first request tokens | tools | assembly used/target | evidence complete | behaviour satisfied | missed recall | unrelated | latency ms |');
+  lines.push('| --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | --- | ---: |');
   for (const row of shell.runs as ShellRun[]) {
-    lines.push(`| ${row.arm} | ${row.queryId} | ${row.providerCalls} | ${row.firstRequestTokens} | ${row.toolsCount} | ${row.assembly?.usedTokens ?? 'n/a'}/${row.assembly?.targetTokens ?? 'n/a'} | ${row.evaluation.evidenceComplete} | ${row.evaluation.missedRecall} | ${row.evaluation.unrelatedInjected} | ${row.latencyMs.toFixed(1)} |`);
+    lines.push(`| ${row.arm} | ${row.queryId} | ${row.providerCalls} | ${row.firstRequestTokens} | ${row.toolsCount} | ${row.assembly?.usedTokens ?? 'n/a'}/${row.assembly?.targetTokens ?? 'n/a'} | ${row.evaluation.evidenceComplete} | ${row.evaluation.behaviourSatisfied} | ${row.evaluation.missedRecall} | ${row.evaluation.unrelatedInjected} | ${row.latencyMs.toFixed(1)} |`);
   }
   lines.push('', '### Shell question-type metrics (selective, default recallLimit)', '');
-  lines.push('| type | n | evidence complete | attribution misjudgment | unrelated injection | missed recall | tokens avg/p95 | latency p50/p95 ms |');
-  lines.push('| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |');
+  lines.push('| type | n | evidence complete (positive only) | behaviour satisfied | attribution misjudgment | unrelated injection | missed recall | tokens avg/p95 | latency p50/p95 ms |');
+  lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |');
   for (const row of shell.summaryByType) {
-    lines.push(`| ${row.type} | ${row.n} | ${pct(row.evidenceCompleteRate)} | ${pct(row.attributionMisjudgmentRate)} | ${pct(row.unrelatedInjectionRate)} | ${pct(row.missedRecallRate)} | ${row.tokensAvg.toFixed(1)} / ${row.tokensP95.toFixed(1)} | ${row.latencyP50Ms.toFixed(1)} / ${row.latencyP95Ms.toFixed(1)} |`);
+    lines.push(`| ${row.type} | ${row.n} | ${pct(row.evidenceCompleteRate)} (${row.evidenceComplete}/${row.evidenceApplicable}) | ${pct(row.behaviourSatisfiedRate)} | ${pct(row.attributionMisjudgmentRate)} | ${pct(row.unrelatedInjectionRate)} | ${pct(row.missedRecallRate)} | ${row.tokensAvg.toFixed(1)} / ${row.tokensP95.toFixed(1)} | ${row.latencyP50Ms.toFixed(1)} / ${row.latencyP95Ms.toFixed(1)} |`);
   }
   lines.push('', '## Failures ordered by loss layer (hook, selective, k=3)', '');
   const failures = mainHook.failures;
@@ -1044,30 +1421,37 @@ function renderMarkdown(result: MarkdownResult): string {
     for (const row of rows) {
       const pieces = [
         `- ${row.queryId} (${row.type})`,
+        `certainty=${row.certainty ?? 'unknown'}`,
+        row.basis ? `basis=${row.basis}` : '',
         row.missing.length ? `missing=${row.missing.join(',')}` : '',
         row.injected.length ? `injected=${row.injected.join(',')}` : '',
-        row.wrongSenderTokens.length ? `wrongSender=${row.wrongSenderTokens.join(',')}` : '',
+        row.wrongSenderTokens.length ? `misattributed=${row.wrongSenderTokens.join(',')}` : '',
+        row.allowedSharedTokens.length ? `allowedShared=${row.allowedSharedTokens.join(',')}` : '',
         row.datePresent !== null ? `datePresent=${row.datePresent}` : '',
         row.senderLabelPresent !== null ? `senderLabelPresent=${row.senderLabelPresent}` : '',
+        `behaviourSatisfied=${row.behaviourSatisfied}`,
       ].filter(Boolean);
       lines.push(pieces.join('; '));
     }
     lines.push('');
   }
   lines.push('## Per-case evidence IDs (hook selective k=3)', '');
-  lines.push('| query | primary loss | written events | recall event IDs | assembly recall IDs | final input anchor IDs | evidence sha256 |');
-  lines.push('| --- | --- | --- | --- | --- | --- | --- |');
+  lines.push('| query | primary loss | certainty/basis | written events | recall event IDs | assembly recall IDs | final input anchor IDs | evidence sha256 |');
+  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const run of mainHook.primaryRuns) {
     const written = run.evaluation.requiredEvents.map((entry) => `${entry.turnKey}:${entry.role}=${entry.eventId ?? 'missing'}`);
-    lines.push(`| ${run.queryId} | ${run.evaluation.primaryLossLayer ?? 'none'} | ${written.join('<br>')} | ${run.recallEventIds.join(', ')} | ${run.assemblyRecallEventIds.join(', ')} | ${run.finalInputAnchorIds.join(', ')} | ${run.finalInputSha256.slice(0, 16)} |`);
+    const certainty = run.evaluation.primaryLossLayer ? `${run.evaluation.primaryLossCertainty ?? 'unknown'}: ${run.evaluation.primaryLossBasis ?? ''}` : 'none';
+    lines.push(`| ${run.queryId} | ${run.evaluation.primaryLossLayer ?? 'none'} | ${certainty} | ${written.join('<br>')} | ${run.recallEventIds.join(', ')} | ${run.assemblyRecallEventIds.join(', ')} | ${run.finalInputAnchorIds.join(', ')} | ${run.finalInputSha256.slice(0, 16)} |`);
   }
   lines.push('', '## Held-out', '');
   const held = result.heldOut;
-  lines.push(`- split: held-out families ${JSON.stringify(held.families)}`);
+  lines.push(`- split: held-out families ${JSON.stringify(held.families)} (${held.kind})`);
   lines.push(`- corpus sha256: \`${held.hash}\``);
   lines.push(`- evaluated in this run: ${held.evaluated}; ${held.note}`);
   lines.push('', '## Notes', '');
   lines.push('- No real answer model was called; answer-hit credit is null/not_run for every case.');
+  lines.push(`- Scoring caliber ${meta.scoringCaliber}: evidenceComplete requires original utterance text plus event anchor, sender label and date (when required) in the same recall-context block, and is reported only over positive cases; behaviourSatisfied additionally requires no must-exclude injection and no unprovenanced must-not-misattribute mention. Correctly labelled shared other-sender evidence is allowed.`);
+  lines.push('- Loss-layer causality: write and first-input provenance gaps are observed; candidate/same-turn dedup are inferred from post-recall output where the pre-dedup pool is not exposed; budget uses assembly decisionTrace and is inferred unless browseIds names the target; where recall selectedIds are unavailable, pre-assembly loss is labelled assembly_stage_uncertain.');
   lines.push('- Hook experiments use sessionContextPlugin prepareRequest/transformContext with exact memory budget 6000, candidate budget 256, k=3/8 and empty pinned/profile; shell results are reported separately with actual shell assembly target (tools and tool-result reserve reduce lane target).');
   lines.push('- Name-swap/sender-swap histories were isolated in separate SQLite databases; no real personal ledgers were read.');
   lines.push('');
@@ -1075,6 +1459,15 @@ function renderMarkdown(result: MarkdownResult): string {
 }
 
 async function main(): Promise<void> {
+  const scorerChecks = runScorerSelfChecks();
+  if (process.argv.includes('--scorer-check')) {
+    process.stdout.write(`scorer-checks: ${scorerChecks.passed}/${scorerChecks.total} passed\n`);
+    for (const entry of scorerChecks.cases) process.stdout.write(`  ${entry.pass ? 'PASS' : 'FAIL'} ${entry.name}: ${entry.detail}\n`);
+    if (!keepScratch) rmSync(runRoot, { recursive: true, force: true });
+    if (!scorerChecks.ok) throw new Error(`scorer self-checks failed: ${scorerChecks.total - scorerChecks.passed}`);
+    return;
+  }
+  if (!scorerChecks.ok) throw new Error(`scorer self-checks failed: ${scorerChecks.total - scorerChecks.passed}`);
   const corpus = buildCorpus(SEED);
   validateCorpus(corpus);
   if (hashCorpus(buildCorpus(SEED)) !== hashCorpus(corpus)) throw new Error('corpus generation is not deterministic');
@@ -1167,6 +1560,7 @@ async function main(): Promise<void> {
       elmNamePresent: Boolean(elm?.namePresent),
       expectedDistinguishable: corpus.nameSwap.expectedDistinguishable,
       primaryLossLayer: birch?.evaluation.primaryLossLayer ?? null,
+      primaryLossCertainty: birch?.evaluation.primaryLossCertainty ?? null,
     };
   }));
   const counterSenderResults: CounterfactualSenderResult[] = [];
@@ -1195,7 +1589,9 @@ async function main(): Promise<void> {
           minimalEvidence: `turn:${history.sharedRole} + date + sender=${history.sharedRole}`,
         };
         const run = await runHookQuery(seedDir, scenario, spec, seed, arm, 3);
-        const sharedBlock = sharedEvent ? evidenceBlock(run.finalInputTextMasked, sharedEvent.text) : '';
+        const sharedBlock = sharedEvent
+          ? (parseEvidenceBlocks(recallContextBlock(run.finalInputTextMasked)).find((block) => includesExact(block, sharedEvent.text)) ?? '')
+          : '';
         const roleLabelPresent = Boolean(sharedBlock && roleMarkerMatches(sharedBlock, history.sharedRole));
         const sharedTextPresent = Boolean(sharedEvent && includesExact(run.finalInputTextMasked, sharedEvent.text));
         const attributionOk = query.askedSender === history.sharedRole
@@ -1230,6 +1626,10 @@ async function main(): Promise<void> {
     })),
     roleLabelPresentAny: counterSenderResults.some((row) => row.roleLabelPresent),
   };
+  const fullDevRun = !only && !includeHeldOut;
+  if (fullDevRun && hookRuns.length !== RESOURCE_BUDGET.fullDevHookRuns) throw new Error(`resource budget hook runs mismatch: ${hookRuns.length}`);
+  if (fullDevRun && shellRuns.length !== RESOURCE_BUDGET.fullDevShellRuns) throw new Error(`resource budget shell runs mismatch: ${shellRuns.length}`);
+  if (networkCalls !== RESOURCE_BUDGET.networkCalls) throw new Error(`resource budget networkCalls mismatch: ${networkCalls}`);
   const primaryHookRuns = hookRuns.filter((run) => run.arm === 'selective' && run.k === 3);
   const devHookRuns = hookRuns.filter((run) => run.split === 'dev');
   const selectiveHookK3 = devHookRuns.filter((run) => run.arm === 'selective' && run.k === 3);
@@ -1238,15 +1638,20 @@ async function main(): Promise<void> {
   const summarizeRun = (run: HookRun | undefined): TicketRunSummary | null => run ? {
     queryId: run.queryId,
     type: run.type,
+    evidenceApplicable: run.evaluation.evidenceApplicable,
     evidenceComplete: run.evaluation.evidenceComplete,
+    behaviourSatisfied: run.evaluation.behaviourSatisfied,
     missedRecall: run.evaluation.missedRecall,
     attributionMisjudgment: run.evaluation.attributionMisjudgment,
     unrelatedInjected: run.evaluation.unrelatedInjected,
     injectedTokens: run.evaluation.injectedTokens,
     wrongSenderTokens: run.evaluation.wrongSenderTokens,
+    allowedSharedTokens: run.evaluation.allowedSharedTokens,
     datePresent: run.evaluation.datePresent,
     senderLabelPresent: run.evaluation.senderLabelPresent,
     primaryLossLayer: run.evaluation.primaryLossLayer,
+    primaryLossCertainty: run.evaluation.primaryLossCertainty,
+    primaryLossBasis: run.evaluation.primaryLossBasis,
     lossLayers: run.evaluation.lossLayers,
     recallTexts: run.recallItems.map((item) => item.text),
     finalInputTokens: run.finalInputTokens,
@@ -1295,6 +1700,15 @@ async function main(): Promise<void> {
     platform: `${process.platform}/${process.arch}`,
     seed: SEED,
     criteriaVersion: CRITERIA_VERSION,
+    scoringCaliber: SCORING_CALIBER,
+    resourceBudget: {
+      ...RESOURCE_BUDGET,
+      hookRunsActual: hookRuns.length,
+      shellRunsActual: shellRuns.length,
+      met: (!fullDevRun || (hookRuns.length === RESOURCE_BUDGET.fullDevHookRuns && shellRuns.length === RESOURCE_BUDGET.fullDevShellRuns))
+        && networkCalls === RESOURCE_BUDGET.networkCalls,
+    },
+    scorerChecks,
     corpusHash: hashCorpus(corpus),
     devHash,
     heldOutHash,
@@ -1365,7 +1779,10 @@ async function main(): Promise<void> {
       families: [...new Set(heldOutScenarios.map((scenario) => scenario.family))],
       hash: heldOutHash,
       evaluated: includeHeldOut,
-      note: includeHeldOut ? 'evaluated in this run' : 'sealed; held-out results are for independent review after candidate freeze, rerun with --held-out',
+      kind: 'public_regression_not_blind',
+      note: includeHeldOut
+        ? 'public un-run regression set evaluated in this run; ground truth and fixed seed are visible in corpus.ts, so this is not an independent blind test; an independent reviewer will separately hold a truly unpublished episode family + ground truth before the final candidate is frozen, which the implementation worker must not see in advance'
+        : 'public un-run regression set only; ground truth and fixed seed are visible in corpus.ts, so it is not an independent blind test; before the final candidate is frozen an independent reviewer will separately hold a truly unpublished episode family + ground truth not present in this repository or worker environment, which the implementation worker must not see in advance',
     },
     resourceUse: {
       hookLatencyP50Ms: percentile(devHookRuns.map((run) => run.totalMs), 0.5),
@@ -1384,10 +1801,12 @@ async function main(): Promise<void> {
   };
   writeFileSync(join(outDir, 'results.json'), `${JSON.stringify(result, null, 2)}\n`);
   writeFileSync(join(outDir, 'results.md'), renderMarkdown(result));
-  const completeCount = selectiveHookK3.filter((run) => run.evaluation.evidenceComplete).length;
+  const applicableCount = selectiveHookK3.filter((run) => run.evaluation.evidenceApplicable).length;
+  const completeCount = selectiveHookK3.filter((run) => run.evaluation.evidenceApplicable && run.evaluation.evidenceComplete).length;
+  const behaviourCount = selectiveHookK3.filter((run) => run.evaluation.behaviourSatisfied).length;
   const missCount = selectiveHookK3.filter((run) => run.evaluation.missedRecall).length;
   const unrelatedCount = selectiveHookK3.filter((run) => run.evaluation.unrelatedInjected).length;
-  process.stdout.write(`natural-recall-baseline: ${devScenarios.length} dev scenarios, ${selectiveHookK3.length} primary hook runs; evidenceComplete=${completeCount}/${selectiveHookK3.length}, missedRecall=${missCount}/${selectiveHookK3.length}, unrelatedInjected=${unrelatedCount}/${selectiveHookK3.length}; layer failures=${buildFailureList(selectiveHookK3).length}; heldOut=${includeHeldOut ? 'evaluated' : 'sealed'}; networkCalls=${networkCalls}; realModelCalled=false\n`);
+  process.stdout.write(`natural-recall-baseline: ${devScenarios.length} dev scenarios, ${selectiveHookK3.length} primary hook runs; evidenceComplete=${completeCount}/${applicableCount} positive, behaviourSatisfied=${behaviourCount}/${selectiveHookK3.length}, missedRecall=${missCount}/${selectiveHookK3.length}, unrelatedInjected=${unrelatedCount}/${selectiveHookK3.length}; scorerChecks=${scorerChecks.passed}/${scorerChecks.total}; layer failures=${buildFailureList(selectiveHookK3).length}; heldOut=${includeHeldOut ? 'evaluated' : 'public-unrun'}; networkCalls=${networkCalls}; realModelCalled=false\n`);
   if (!keepScratch) rmSync(runRoot, { recursive: true, force: true });
 }
 
