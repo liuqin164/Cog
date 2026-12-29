@@ -66,6 +66,7 @@ import type {
 } from '../temporal/index.js';
 import { TraceStore } from '../observability/TraceStore.js';
 import { sedimentTextRelated, sedimentTextScore } from '../store/SedimentStore.js';
+import { memoryRevision } from './MemoryExclusion.js';
 import { AgentRecallEngine } from './AgentRecallEngine.js';
 import { AgentTurnMemoryWriter } from './AgentTurnMemoryWriter.js';
 import type {
@@ -195,6 +196,9 @@ export class KernelAgentMemoryBackend {
   }
   latestEventSeq(): number {
     return this.kernel.eventStore.getLatestGlobalSeq();
+  }
+  memoryScopeRevision(): string {
+    return memoryRevision(this.kernel.eventStore.getDatabase());
   }
   latestEventId(projectId: string): string {
     return this.kernel.eventStore.queryEvents(1, 1, { projectId: [projectId], order: 'desc' }).records[0]?.eventId ?? '';

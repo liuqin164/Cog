@@ -13,7 +13,7 @@ import type {
   OrderingConfidence,
   StreamType,
 } from '../types/index.js';
-import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
+import { bumpMemoryAppendRevision, bumpMemoryScopeRevision, eventMemoryExcluded } from '../agent/MemoryExclusion.js';
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
 import { assertLocalDate, localDateFor, resolveProjectClockContext } from '../utils/LocalDateContext.js';
 
@@ -430,6 +430,7 @@ export class EventStore {
     if (event.threadId && event.turnSeq !== undefined) this.advanceSequence(sequenceKey('turn', event.projectId ?? '', event.threadId), event.turnSeq);
     this.upsertImportAnchor(event);
     this.upsertRawEventFts(event);
+    bumpMemoryAppendRevision(this.db);
     return event;
   }
 
@@ -675,7 +676,7 @@ export class EventStore {
       params.push(options.projectId);
     }
     if (options.workspaceId) {
-      conditions.push('workspace_id = ?');
+      conditions.push("(workspace_id = ? OR workspace_id IS NULL OR workspace_id = '')");
       params.push(options.workspaceId);
     }
     if (options.threadId) {
@@ -771,7 +772,7 @@ export class EventStore {
       params.push(...filters.projectId);
     }
     if (filters?.workspaceId?.length) {
-      conditions.push(`workspace_id IN (${filters.workspaceId.map(() => '?').join(', ')})`);
+      conditions.push(`(workspace_id IN (${filters.workspaceId.map(() => '?').join(', ')}) OR workspace_id IS NULL OR workspace_id = '')`);
       params.push(...filters.workspaceId);
     }
     if (filters?.threadId?.length) {
@@ -905,7 +906,7 @@ export class EventStore {
       params.push(options.projectId);
     }
     if (options.workspaceId !== undefined) {
-      conditions.push('workspace_id = ?');
+      conditions.push("(workspace_id = ? OR workspace_id IS NULL OR workspace_id = '')");
       params.push(options.workspaceId);
     }
     if (options.startTime !== undefined) {
@@ -1145,7 +1146,7 @@ export class EventStore {
       params.push(options.projectId);
     }
     if (options.workspaceId) {
-      conditions.push('e.workspace_id = ?');
+      conditions.push("(e.workspace_id = ? OR e.workspace_id IS NULL OR e.workspace_id = '')");
       params.push(options.workspaceId);
     }
     if (options.threadId) {
@@ -1710,6 +1711,7 @@ export class EventStore {
     const payloadJson = JSON.stringify(payload);
     this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
       .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    bumpMemoryScopeRevision(this.db);
     return true;
   }
   setMemoryExcluded(eventId: string, excluded = true): boolean {
@@ -1744,6 +1746,7 @@ export class EventStore {
       const hasFts = Boolean(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_atlas_fts'").get());
       for (const doc of docs) { if (hasFts) this.db.prepare('DELETE FROM memory_atlas_fts WHERE node_id=?').run(doc.node_id); this.db.prepare('DELETE FROM memory_atlas_documents WHERE node_id=?').run(doc.node_id); }
     }
+    bumpMemoryScopeRevision(this.db);
     return true;
   }
   excludedEventIds(projectId: string): Set<string> { const rows = this.db.prepare("SELECT event_id, payload_json FROM memory_events WHERE project_id=? AND (payload_json LIKE 'enc:v1:%' OR payload_json LIKE '%memoryExcluded%')").all(projectId) as Array<{ event_id: string; payload_json: string }>; const out = new Set<string>(); for (const row of rows) { try { const payload = JSON.parse(this.decodePayload(row.payload_json)) as { metadata?: { memoryExcluded?: unknown } }; if (payload?.metadata?.memoryExcluded === true) out.add(row.event_id); } catch {} } return out; }
@@ -1758,6 +1761,7 @@ export class EventStore {
     const payloadJson = JSON.stringify(payload);
     this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
       .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    bumpMemoryScopeRevision(this.db);
     return true;
   }
 
@@ -1771,6 +1775,7 @@ export class EventStore {
     const payloadJson = JSON.stringify(payload);
     this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
       .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    bumpMemoryScopeRevision(this.db);
     return true;
   }
 
@@ -1785,6 +1790,7 @@ export class EventStore {
     const payloadJson = JSON.stringify(payload);
     this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
       .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    bumpMemoryScopeRevision(this.db);
     return true;
   }
 

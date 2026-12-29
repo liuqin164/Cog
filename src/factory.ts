@@ -47,6 +47,7 @@ import {
   type MemoryAtlasTimelineResult,
 } from './atlas/index.js';
 import { projectScope } from './topology/ProjectScope.js';
+import { bumpMemoryScopeRevision } from './agent/MemoryExclusion.js';
 import { deleteRegisteredProjectContent, deleteResidualProjectOwnedContent } from './governance/PrivacyDeletionRegistry.js';
 import { eraseDerivedOf } from './governance/DerivedErasureRegistry.js';
 import { checkpointTruncate } from './sovereignty/MemorySovereigntyService.js';
@@ -654,10 +655,14 @@ export class MemoryKernel extends KernelServices {
     return this.dreamLedgerStore.markDreamed(projectId, globalSeq, dreamedAt);
   }
   async runDreamCurator(options: DreamCuratorRunOptions = {}): Promise<DreamCuratorRunResult> {
-    return this.dreamCuratorWorker.run(options);
+    const result = await this.dreamCuratorWorker.run(options);
+    bumpMemoryScopeRevision(this.factStore.getDatabase());
+    return result;
   }
   async extractStructuredMemories(options: StructuredExtractionRunInput): Promise<StructuredExtractionRunResult> {
-    return this.structuredExtraction.run(options);
+    const result = await this.structuredExtraction.run(options);
+    bumpMemoryScopeRevision(this.factStore.getDatabase());
+    return result;
   }
   structuredExtractionRecords(projectId: string, kind?: StructuredRecordKind): StructuredExtractionRecord[] {
     return readStructuredRecords(this.factStore.getDatabase(), projectId, kind);
@@ -1411,13 +1416,19 @@ export class MemoryKernel extends KernelServices {
     return this.memoryBindingStore.getStats(projectId);
   }
   rebuildMemoryAtlas(options: { projectId?: string } = {}): { documents: number; actions: number } {
-    return this.memoryAtlasIndexer.rebuild(options);
+    const result = this.memoryAtlasIndexer.rebuild(options);
+    bumpMemoryScopeRevision(this.factStore.getDatabase());
+    return result;
   }
   reindexMemoryAtlas(options: { projectId: string; eventId?: string; episodeId?: string }): { projectId: string; episodeIds: string[]; projectionCurrent: boolean; curatedEpisodes: number; facetEdges: number; reviewNeeded: number } {
-    return this.memoryAtlasIndexer.reindex(options);
+    const result = this.memoryAtlasIndexer.reindex(options);
+    bumpMemoryScopeRevision(this.factStore.getDatabase());
+    return result;
   }
   ensureMemoryAtlas(options: { projectId: string }): { documents: number; actions: number; refreshed: boolean } {
-    return this.memoryAtlasIndexer.ensureFresh(options);
+    const result = this.memoryAtlasIndexer.ensureFresh(options);
+    if (result.refreshed) bumpMemoryScopeRevision(this.factStore.getDatabase());
+    return result;
   }
   placeSuppressionTrace(projectId: string): Array<{ sourceEventId: string; windowFrom: number; windowTo: number }> {
     return this.memoryAtlasIndexer.placeSuppressionTrace(projectId);
@@ -1465,6 +1476,7 @@ export class MemoryKernel extends KernelServices {
         failed.push({ episodeId: episode.episodeId, message: error instanceof Error ? error.message : String(error) });
       }
     }
+    if (created > 0) bumpMemoryScopeRevision(this.factStore.getDatabase());
     return { projectId: options.projectId, processed: selected.length, created, needsReview, failed: failed.length, ...(failed.length ? { errors: failed } : {}), ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}), hasMore: page.hasMore };
   }
   private prepareMemoryAtlasRead(options: MemoryAtlasQueryOptions): { atlasFresh: boolean; refreshError?: string } {
@@ -2140,6 +2152,7 @@ export class MemoryKernel extends KernelServices {
       db.exec(`PRAGMA temp_store = ${previousTempStore}`);
     }
     checkpointTruncate(db);
+    bumpMemoryScopeRevision(db);
     return { projectId: scope, auditId, deleted };
   }
   getGovernanceAudit(projectId?: string): GovernanceAuditRecord[] {

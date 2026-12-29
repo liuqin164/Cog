@@ -13,6 +13,7 @@ import { eventHoldsSecretMark } from '../security/SecretMarks.js';
 import type { EventStore } from '../store/EventStore.js';
 import type { MemoryEvent, MemorySourceRef } from '../types/index.js';
 import { projectScope } from '../topology/ProjectScope.js';
+import { bumpMemoryScopeRevision } from '../agent/MemoryExclusion.js';
 
 export const SOVEREIGNTY_CONTRACT_VERSION = 1;
 
@@ -361,6 +362,7 @@ export class MemorySovereigntyService {
     if (deleteIds.size === 0) {
       const scanned = this.removeAffectedArtifacts(Number.POSITIVE_INFINITY, false);
       const auditId = this.writeAudit('delete_range', scope, { start: input.start, end: input.end, counts: deleted, artifacts: scanned }, input.reason);
+      bumpMemoryScopeRevision(this.ports.db);
       return { ...input, projectId: scope, auditId, deleted, artifacts: scanned, ...(recovered ? { recovered } : {}) };
     }
     const auditId = `audit-${randomUUID()}`;
@@ -476,6 +478,7 @@ export class MemorySovereigntyService {
       `);
     }
     const completed = this.runPendingErase(scope);
+    bumpMemoryScopeRevision(this.ports.db);
     return {
       ...input,
       projectId: scope,

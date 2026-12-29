@@ -217,6 +217,7 @@ export interface AgentRecallItem {
   sourceContext?: AgentRecallSourceContext;
   pairedEvidence?: AgentRecallSourceContextEvent[];
   evidenceEventIds?: string[];
+  correctionSuperseded?: boolean;
   confidence?: number;
   whyMatched?: string;
   pulseTrace?: Array<{

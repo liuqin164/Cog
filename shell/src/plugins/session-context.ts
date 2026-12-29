@@ -5,6 +5,7 @@ import type { NativePlugin } from './host.ts';
 export interface SessionContextPluginConfig {
   agentId: string;
   projectId: string;
+  workspaceId?: string;
   sessionId: string;
   previousSessionId?: () => string | undefined;
   targetTokens: () => number;
@@ -37,7 +38,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
       const backend = ctx.getService<KernelAgentMemoryBackend>('memory');
       let pendingBlock = '';
       let turn:
-        | { runId?: string; seq: number; query?: string; recent: string[]; recall: SessionContextItem[]; sediment: SessionContextItem[]; toolNames: string[]; assembly: SessionContextAssembly; pendingBlock: string; stablePrompt: string }
+        | { runId?: string; seq: number; query?: string; scopeKey: string; recent: string[]; recall: SessionContextItem[]; sediment: SessionContextItem[]; toolNames: string[]; assembly: SessionContextAssembly; pendingBlock: string; stablePrompt: string }
         | undefined;
       const assemble = (recall: SessionContextItem[], recent: string[], runId?: string, cachedDigest?: SessionContextAssembly['digest'], query?: string, toolNames?: readonly string[], toolTokens = 0, model?: string, sediment: SessionContextItem[] = []): SessionContextAssembly => {
         const factor = config.calibrationFactor?.(model) ?? 1;
@@ -87,8 +88,15 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
         const model = typeof request.model === 'string' ? request.model : undefined;
         const recent = recentText(messages);
         const seq = config.ledgerSeq();
+        const excludedIds = config.excludedRecallEventIds?.(query) ?? [];
+        const excludedRecall = new Set(excludedIds);
+        const workspaceId = config.workspaceId ?? config.projectId;
+        const revision = 'memoryScopeRevision' in backend && typeof backend.memoryScopeRevision === 'function'
+          ? backend.memoryScopeRevision()
+          : '';
+        const scopeKey = `${config.projectId}\u0000${workspaceId}\u0000${config.sessionId}\u0000${revision}\u0000${excludedIds.join('\u0000')}`;
         try {
-          if (busCtx?.runId && turn && turn.runId === busCtx.runId && turn.query === query && turn.seq === seq) {
+          if (busCtx?.runId && turn && turn.runId === busCtx.runId && turn.query === query && turn.seq === seq && turn.scopeKey === scopeKey) {
             if (turn.recent.join('\n') !== recent.join('\n') || turn.toolNames.join(',') !== toolNames.join(',')) {
               const assembly = assemble(turn.recall, recent, busCtx?.runId, turn.assembly.digest, query, toolNames, toolTokens, model, turn.sediment);
               turn.assembly = assembly;
@@ -103,12 +111,12 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
               systemPrompt: turn.stablePrompt,
             };
           }
-          const excludedRecall = new Set(config.excludedRecallEventIds?.(query) ?? []);
           const stableLaneLines = [...config.pinned(), ...config.profile()].flatMap((entry) => entry.split('\n')).map((entry) => entry.replace(/\s+/gu, ' ').trim()).filter(Boolean);
           const recall = query
             ? backend.recall({
                 agentId: config.agentId,
                 projectId: config.projectId,
+                workspaceId,
                 query,
                 recordBackReferenceAnchor: true,
                 excludeSessionId: config.sessionId,
@@ -126,8 +134,12 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
           const sediment = sedEnabled && (backend as any).sediments ? (backend as any).sediments({ projectId: config.projectId, query, limit: typeof config.recallLimit === 'function' ? config.recallLimit() : config.recallLimit ?? 3 }) : [];
           const assembly = assemble(recall, recent, busCtx?.runId, undefined, query, toolNames, toolTokens, model, sediment);
           const stablePrompt = accept(assembly);
+          const finalRevision = 'memoryScopeRevision' in backend && typeof backend.memoryScopeRevision === 'function'
+            ? backend.memoryScopeRevision()
+            : '';
+          const finalScopeKey = `${config.projectId}\u0000${workspaceId}\u0000${config.sessionId}\u0000${finalRevision}\u0000${excludedIds.join('\u0000')}`;
           turn = busCtx?.runId
-            ? { runId: busCtx.runId, seq, query, recent, recall, sediment, toolNames, assembly, pendingBlock, stablePrompt }
+            ? { runId: busCtx.runId, seq, query, scopeKey: finalScopeKey, recent, recall, sediment, toolNames, assembly, pendingBlock, stablePrompt }
             : undefined;
           return {
             ...request,
@@ -191,8 +203,11 @@ function toContextItem(item: AgentRecallItem, dataDir?: string): SessionContextI
   const sourceLocator = eventId === undefined ? undefined : `read mem:${eventId}`;
   const sourceEvent = item.sourceContext?.event;
   const verbatim = Boolean(sourceEvent && item.text === sourceEvent.text);
+  const historical = Boolean(item.correctionSuperseded === true && sourceEvent?.text && item.text !== sourceEvent.text);
   const role = verbatim ? item.sourceAnchor?.role ?? sourceEvent?.role : undefined;
   const localDate = verbatim ? item.sourceAnchor?.localDate ?? sourceEvent?.localDate : undefined;
+  const originalRole = historical ? item.sourceAnchor?.role ?? sourceEvent?.role : undefined;
+  const originalLocalDate = historical ? item.sourceAnchor?.localDate ?? sourceEvent?.localDate : undefined;
   const pairedEvidence = item.pairedEvidence?.length
     ? item.pairedEvidence.map((paired) => ({
         eventId: paired.eventId,
@@ -207,7 +222,10 @@ function toContextItem(item: AgentRecallItem, dataDir?: string): SessionContextI
     ...(role === undefined ? {} : { role }),
     ...(localDate === undefined ? {} : { localDate }),
     ...(pairedEvidence === undefined ? {} : { pairedEvidence }),
-    ...(item.sourceContext?.event?.text === undefined ? {} : { originalText: item.sourceContext.event.text }),
+    ...(item.sourceContext?.event?.text === undefined ? {} : { originalText: historical ? `[历史原话·已被后续更正覆盖，非当前有效] ${item.sourceContext.event.text}` : item.sourceContext.event.text }),
+    ...(historical ? { historical: true } : {}),
+    ...(originalRole === undefined ? {} : { originalRole }),
+    ...(originalLocalDate === undefined ? {} : { originalLocalDate }),
     ...(eventId === undefined ? {} : { sourceRefs: [eventId], anchorEvent: eventId }),
     ...(sourceLocator === undefined ? {} : { sourceLocator }),
     ...(item.whyMatched === undefined ? {} : { whyMatched: item.whyMatched }),

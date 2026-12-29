@@ -717,10 +717,13 @@ export class AgentRecallEngine {
   private withoutStaleValueCorrections(query: AgentRecallQuery, core: { result: RecallCoreResult; suppressed: RecallTraceSuppression[] }): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
     const intent = query.intent ?? core.result.queryPlan?.intent;
     if (!query.projectId || (intent && intent !== 'memory_recall')) return core;
+    const scopeQuery = intent && !query.intent ? { ...query, intent } : query;
+    const isVisibleEvent = (event: MemoryEvent) => this.isRawEventInRecallScope(event, scopeQuery, intent ?? query.intent);
     const outcome = applyValueCorrections({
       items: core.result.items ?? [],
       corrections: readValueCorrections(this.kernel.eventStore.getDatabase(), query.projectId),
       eventById: (eventId) => this.kernel.eventStore.getEvent(eventId),
+      isVisible: isVisibleEvent,
       startTime: query.startTime,
       endTime: query.endTime,
       now: query.now,
@@ -730,7 +733,7 @@ export class AgentRecallEngine {
     for (const eventId of outcome.matchedEventIds) {
       if (items.some((item) => item.sourceAnchor?.eventId === eventId)) continue;
       const event = this.kernel.eventStore.getEvent(eventId);
-      if (event) items.unshift(this.toAgentRawRecallItem(event, { sourceType: 'raw_ledger', whyMatched: 'value_correction', canAnswerExactQuote: true, query, intent: core.result.queryPlan?.intent }));
+      if (event && isVisibleEvent(event)) items.unshift(this.toAgentRawRecallItem(event, { sourceType: 'raw_ledger', whyMatched: 'value_correction', canAnswerExactQuote: true, query, intent: core.result.queryPlan?.intent }));
     }
     return {
       result: { ...core.result, items },
@@ -741,12 +744,13 @@ export class AgentRecallEngine {
   }
   private withoutStalePlaces(query: AgentRecallQuery, core: { result: RecallCoreResult; suppressed: RecallTraceSuppression[] }): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
     if (!query.projectId || query.intent === 'forensic_quote' || query.intent === 'previous_session_summary') return core;
+    const isVisibleEvent = (event: MemoryEvent) => this.isRawEventInRecallScope(event, query, query.intent);
     const traces = this.kernel.placeSuppressionTrace(query.projectId);
     if (traces.length === 0) return core;
     const corrections: Array<{ event: MemoryEvent; removed: string[]; from: number; to: number }> = [];
     for (const trace of traces) {
       const event = this.kernel.eventStore.getEvent(trace.sourceEventId);
-      if (!event) continue;
+      if (!event || !isVisibleEvent(event)) continue;
       const payload = event.payload as { text?: unknown; content?: unknown };
       const text = typeof payload.text === 'string' ? payload.text : typeof payload.content === 'string' ? payload.content : '';
       const { removed } = placeMentions(text);
@@ -782,6 +786,7 @@ export class AgentRecallEngine {
     const items = [...kept];
     for (const correction of corrections) {
       if (items.some((item) => item.sourceAnchor?.eventId === correction.event.eventId)) continue;
+      if (!isVisibleEvent(correction.event)) continue;
       items.unshift(this.toAgentRawRecallItem(correction.event, { sourceType: 'raw_ledger', whyMatched: 'place_correction', canAnswerExactQuote: true, query, intent: core.result.queryPlan?.intent }));
     }
     return {
@@ -1823,13 +1828,21 @@ export class AgentRecallEngine {
   }
   private toAgentRecallItemFromAtlasCard(card: MemoryAtlasCard, query: AgentRecallQuery): AgentRecallItem | null {
     const eventIds = [...new Set([card.sourceLocator?.eventId, ...card.evidenceEventIds].filter((id): id is string => Boolean(id)))];
-    const scopedAnchor = eventIds.map((id) => this.kernel.eventStore.getEvent(id)).find((event): event is MemoryEvent => Boolean(event && isAgentRawEvent(event, query.agentId) && this.isRawEventInRecallScope(event, query, query.intent)));
+    const cardEvents = eventIds
+      .map((id) => this.kernel.eventStore.getEvent(id))
+      .filter((event): event is MemoryEvent => Boolean(event));
+    const scopedEvents = cardEvents
+      .filter((event) => isAgentRawEvent(event, query.agentId) && this.isRawEventInRecallScope(event, query, query.intent));
+    const scopedAnchor = scopedEvents[0];
     const eventId = scopedAnchor?.eventId;
     if (!eventId || !scopedAnchor) return null;
     const sourceContext = this.toAgentSourceContext(eventId, query);
     const anchorEvent = sourceContext?.event;
-    if (!scopedAnchor || !isAgentRawEvent(scopedAnchor, query.agentId) || !this.isRawEventInRecallScope(scopedAnchor, query, query.intent)) return null;
     const allowRaw = laneAllowed(query.retrievalPolicy, 'raw_source');
+    const evidenceEventIds = cardEvents
+      .filter((event) => eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event)
+        || (isAgentRawEvent(event, query.agentId) && this.isRawEventInRecallScope(event, query, query.intent)))
+      .map((event) => event.eventId);
     return {
       id: `facet:${card.canonicalId}`,
       text: [card.displayTitle, card.oneLineSummary].filter(Boolean).join(': '),
@@ -1844,21 +1857,26 @@ export class AgentRecallEngine {
       sourceType: card.origin === 'legacy_facet' ? 'raw_ledger' : 'compiled_memory',
       sourceAnchor: allowRaw ? (anchorEvent ? this.toAgentSourceAnchorFromContextEvent(anchorEvent) : eventId ? { eventId } : undefined) : undefined,
       sourceContext: allowRaw ? sourceContext : undefined,
-      evidenceEventIds: eventIds,
+      evidenceEventIds,
       confidence: Math.min(1, 0.7 + card.matchedFacets.length * 0.08),
       whyMatched: card.whyMatched,
       canAnswerExactQuote: Boolean(sourceContext),
     };
   }
   private toAgentRecallItemFromAtlasNode(node: MemoryAtlasNode, query: AgentRecallQuery): AgentRecallItem | null {
-    const scopedEvidence = (node.evidence ?? [])
+    const nodeEvents = (node.evidence ?? [])
       .map((evidence) => this.kernel.eventStore.getEvent(evidence.eventId))
-      .filter((event): event is MemoryEvent => Boolean(event))
+      .filter((event): event is MemoryEvent => Boolean(event));
+    const scopedEvidence = nodeEvents
       .filter((event) => isAgentRawEvent(event, query.agentId) && this.isRawEventInRecallScope(event, query, query.intent));
     const event = scopedEvidence[0];
     const eventId = event?.eventId;
     if (!event || !eventId) return null;
     const allowRaw = laneAllowed(query.retrievalPolicy, 'raw_source');
+    const evidenceEventIds = nodeEvents
+      .filter((candidate) => eventHoldsSecretMark(candidate) || eventHoldsLifeSensitivityMark(candidate)
+        || (isAgentRawEvent(candidate, query.agentId) && this.isRawEventInRecallScope(candidate, query, query.intent)))
+      .map((candidate) => candidate.eventId);
     return {
       id: `atlas-node:${node.id}`,
       text: [node.label, node.summary].filter(Boolean).join(': '),
@@ -1870,7 +1888,7 @@ export class AgentRecallEngine {
       sourceType: 'compiled_memory',
       sourceAnchor: allowRaw ? this.toAgentSourceAnchor(event) : undefined,
       sourceContext: allowRaw ? this.toAgentSourceContext(eventId, query) : undefined,
-      evidenceEventIds: (node.evidence ?? []).map((evidence) => evidence.eventId),
+      evidenceEventIds,
       confidence: node.confidence,
       whyMatched: `atlas_${node.nodeType}`,
       canAnswerExactQuote: false,
@@ -2292,13 +2310,54 @@ export class AgentRecallEngine {
   ): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
     if (!query.projectId || query.intent === 'forensic_quote' || query.intent === 'previous_session_summary') return core;
     const projectId = query.projectId;
+    const isVisibleEvent = (event: MemoryEvent) => this.isRawEventInRecallScope(event, query, query.intent);
     const corrections = readStructuredRecords(this.kernel.factStore.getDatabase(), projectId, 'correction')
-      .filter((record) => record.attached && record.oldValue && record.newValue);
+      .filter((record) => record.attached && record.oldValue && record.newValue)
+      .filter((record) => record.evidenceEventIds.length > 0 && record.evidenceEventIds.every((eventId) => {
+        const event = this.kernel.eventStore.getEvent(eventId);
+        return Boolean(event && isVisibleEvent(event));
+      }))
+      .filter((record) => query.now === undefined || record.occurredAt <= query.now);
     if (corrections.length === 0) return core;
     const entityNames = new Set<string>();
     for (const record of this.kernel.structuredExtractionRecords(projectId, 'entity')) {
       for (const name of [record.value, ...record.aliases]) entityNames.add(name.toLowerCase());
     }
+    const partMatches = (part: { eventId?: string; text: string; occurredAt?: number }, correction: StructuredExtractionRecord): boolean => {
+      if (part.eventId && correction.evidenceEventIds.includes(part.eventId)) return false;
+      const occurredAt = part.occurredAt ?? (part.eventId ? this.kernel.eventStore.getEvent(part.eventId)?.occurredAt : undefined);
+      if (occurredAt === undefined || occurredAt >= correction.validFrom) return false;
+      if (correction.correctionKind === 'project') return false;
+      const textLower = part.text.toLowerCase();
+      const oldValue = correction.oldValue!;
+      if (!textLower.includes(oldValue.toLowerCase())) return false;
+      if (correction.correctionKind === 'entity' || correction.correctionKind === 'attribute') {
+        const hints = correction.subjectHints ?? [];
+        const knownEntity = correction.correctionKind === 'attribute' && entityNames.has(oldValue.toLowerCase());
+        if (correction.correctionKind === 'entity' || knownEntity) {
+          if (hints.length === 0 || !hints.some((hint) => textLower.includes(hint.toLowerCase()))) return false;
+        }
+      }
+      return true;
+    };
+    const targetKeys = new Map<string, Set<string>>();
+    for (const item of core.result.items ?? []) {
+      const anchor = item.sourceAnchor?.eventId;
+      if (!anchor) continue;
+      const parts = [
+        { key: anchor, eventId: anchor, text: item.text, occurredAt: item.sourceContext?.event?.occurredAt ?? item.sourceAnchor?.occurredAt },
+        ...(item.pairedEvidence ?? []).map((pair, index) => ({ key: pair.eventId ?? `${item.id}:paired:${index}`, eventId: pair.eventId, text: pair.text, occurredAt: pair.occurredAt })),
+      ];
+      for (const part of parts) {
+        for (const correction of corrections) {
+          if (!partMatches(part, correction)) continue;
+          const keys = targetKeys.get(correction.id) ?? new Set<string>();
+          keys.add(part.key);
+          targetKeys.set(correction.id, keys);
+        }
+      }
+    }
+    const ambiguous = new Set([...targetKeys].filter(([, keys]) => keys.size > 1).map(([id]) => id));
     const matched: StructuredExtractionRecord[] = [];
     const dropped: string[] = [];
     const kept: AgentRecallItem[] = [];
@@ -2307,23 +2366,9 @@ export class AgentRecallEngine {
       const anchor = item.sourceAnchor?.eventId;
       if (!anchor || corrections.some((correction) => correction.evidenceEventIds.includes(anchor))) { kept.push(item); continue; }
       const matchingCorrection = (part: { eventId?: string; text: string; occurredAt?: number }): StructuredExtractionRecord | undefined => {
-        const occurredAt = part.occurredAt ?? (part.eventId ? this.kernel.eventStore.getEvent(part.eventId)?.occurredAt : undefined);
-        if (occurredAt === undefined) return undefined;
-        const textLower = part.text.toLowerCase();
         for (const correction of corrections) {
-          if (part.eventId && correction.evidenceEventIds.includes(part.eventId)) continue;
-          if (occurredAt >= correction.validFrom) continue;
-          if (correction.correctionKind === 'project') continue;
-          const oldValue = correction.oldValue!;
-          if (!textLower.includes(oldValue.toLowerCase())) continue;
-          if (correction.correctionKind === 'entity' || correction.correctionKind === 'attribute') {
-            const hints = correction.subjectHints ?? [];
-            const knownEntity = correction.correctionKind === 'attribute' && entityNames.has(oldValue.toLowerCase());
-            if (correction.correctionKind === 'entity' || knownEntity) {
-              if (hints.length === 0 || !hints.some((hint) => textLower.includes(hint.toLowerCase()))) continue;
-            }
-          }
-          return correction;
+          if (ambiguous.has(correction.id)) continue;
+          if (partMatches(part, correction)) return correction;
         }
         return undefined;
       };
@@ -2353,7 +2398,7 @@ export class AgentRecallEngine {
       const eventId = correction.evidenceEventIds[0];
       if (!eventId || items.some((item) => item.sourceAnchor?.eventId === eventId)) continue;
       const event = this.kernel.eventStore.getEvent(eventId);
-      if (!event) continue;
+      if (!event || !isVisibleEvent(event)) continue;
       items.unshift(this.toAgentRawRecallItem(event, { sourceType: 'raw_ledger', whyMatched: 'structured_correction', canAnswerExactQuote: true, query, intent: core.result.queryPlan?.intent }));
     }
     return {
@@ -2478,7 +2523,7 @@ export class AgentRecallEngine {
       return false;
     }
     if (query.projectId !== undefined && (event.projectId ?? '') !== query.projectId) return false;
-    if (query.workspaceId && event.workspaceId !== query.workspaceId) return false;
+    if (query.workspaceId && event.workspaceId && event.workspaceId !== query.workspaceId) return false;
     if (query.threadId && event.threadId !== query.threadId) return false;
     if (!isAgentRawEvent(event, query.agentId)) return false;
     if (!this.isAllowedSession(event, query, effectiveIntent)) return false;

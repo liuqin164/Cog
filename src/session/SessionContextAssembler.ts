@@ -46,6 +46,9 @@ export interface SessionContextItem {
   localDate?: string;
   pairedEvidence?: Array<{ eventId: string; text: string; role?: MemoryEventRole; localDate?: string; trust?: 'tool_observation' }>;
   originalText?: string;
+  historical?: boolean;
+  originalRole?: MemoryEventRole;
+  originalLocalDate?: string;
   autoExpanded?: boolean;
   protected?: boolean;
 }
@@ -360,6 +363,9 @@ function expandStubs(
       ...(item.sourceRefs === undefined ? {} : { sourceRefs: item.sourceRefs }),
       ...(item.anchorEvent === undefined ? {} : { anchorEvent: item.anchorEvent }),
       ...(item.sourceLocator === undefined ? {} : { sourceLocator: item.sourceLocator }),
+      ...(item.role === undefined && item.originalRole === undefined ? {} : { role: item.role ?? item.originalRole }),
+      ...(item.localDate === undefined && item.originalLocalDate === undefined ? {} : { localDate: item.localDate ?? item.originalLocalDate }),
+      ...(item.historical === true ? { historical: true } : {}),
       autoExpanded: true,
     });
   }
@@ -370,6 +376,7 @@ function stubMatches(item: SessionContextItem, haystack: string): boolean {
   const keys = [item.anchorEvent, item.sourceLocator, ...(item.sourceRefs ?? [])]
     .filter((key): key is string => typeof key === 'string' && key.length > 0);
   if (keys.some((key) => haystack.includes(normalizeMatchText(key)))) return true;
+  if (item.historical === true) return false;
   return digestAnchors(item.text)
     .filter((term) => term.length >= 2)
     .some((term) => haystack.includes(normalizeMatchText(term)));
@@ -455,7 +462,13 @@ function renderDigestLane(items: SessionContextItem[]): string {
 function renderItemLine(item: SessionContextItem): string {
   const speaker = item.speaker === undefined ? '' : `${item.speaker}: `;
   const source = item.sourceSession === undefined ? '' : `[from ${serializeUntrustedMemory(item.sourceSession, 160)}] `;
-  return `- ${speaker}${source}${serializeUntrustedLaneText(item.text).replace(/\n/gu, '\n  ')}`;
+  const line = `- ${speaker}${source}${serializeUntrustedLaneText(item.text).replace(/\n/gu, '\n  ')}`;
+  if (item.historical !== true) return line;
+  const keys: string[] = [];
+  if (item.anchorEvent) keys.push('anchorEvent=' + serializeUntrustedMemory(item.anchorEvent, 160));
+  if (item.role) keys.push('role=' + serializeUntrustedMemory(item.role, 20));
+  if (item.localDate) keys.push('localDate=' + serializeUntrustedMemory(item.localDate, 20));
+  return keys.length > 0 ? `${line}\n  ${keys.join('; ')}` : line;
 }
 
 function mergeTaskStubs(digest: SessionDigest, stubs: readonly SessionDigestEntry[]): SessionDigest {

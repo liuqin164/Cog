@@ -1,4 +1,33 @@
+import type Database from 'bun:sqlite';
 import type { MemoryEvent } from '../types/index.js';
+
+const MEMORY_SCOPE_REVISION = new WeakMap<object, number>();
+const MEMORY_APPEND_REVISION = new WeakMap<object, number>();
+
+export function bumpMemoryScopeRevision(db: object): void {
+  MEMORY_SCOPE_REVISION.set(db, (MEMORY_SCOPE_REVISION.get(db) ?? 0) + 1);
+}
+
+export function bumpMemoryAppendRevision(db: object): void {
+  MEMORY_APPEND_REVISION.set(db, (MEMORY_APPEND_REVISION.get(db) ?? 0) + 1);
+}
+
+export function memoryAppendRevision(db: object): number {
+  return MEMORY_APPEND_REVISION.get(db) ?? 0;
+}
+
+export function memoryScopeStamp(db: Database): string {
+  let dataVersion = 0;
+  try {
+    const row = db.query('PRAGMA data_version').get() as { data_version?: number } | null;
+    dataVersion = Number(row?.data_version ?? 0);
+  } catch {}
+  return `${MEMORY_SCOPE_REVISION.get(db) ?? 0}:${dataVersion}`;
+}
+
+export function memoryRevision(db: Database): string {
+  return `${memoryScopeStamp(db)}:${memoryAppendRevision(db)}`;
+}
 
 export type MemoryExclusionDirective = 'exclude' | 'restore' | null;
 

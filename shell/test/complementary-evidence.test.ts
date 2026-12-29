@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { ScriptedProvider, makeShell, makeTempDir } from './helpers.ts';
+import { sessionContextPlugin } from '../src/plugins/session-context.ts';
 
 const NO_DREAM = { runKernelNight: false, maxEpisodes: 5, windowStartHour: 0, windowEndHour: 1 };
 const DAY = 86_400_000;
@@ -257,4 +258,124 @@ describe('complementary evidence reaches the first model request', () => {
       await second.stop();
     }
   }, 60_000);
+
+  test('the first request keeps explicit other workspaces out while unscoped history still recalls', async () => {
+    const provider = new ScriptedProvider([{ text: '收到一。', toolCalls: [] }, { text: '收到二。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('correction-first-workspace-'), provider, { dream: NO_DREAM }, { now: () => NOW });
+    await shell.start();
+    try {
+      const { agentId, projectId } = shell.config;
+      await shell.backend.rememberTurnWithResult({
+        agentId, projectId, workspaceId: 'ws-other', sessionId: 'seeded-other', threadId: 'seeded-other', turnId: 'ws-old',
+        userText: '苍梧项目的负责人是顾北。', assistantText: '好。', timestamp: NOW - DAY, timeZone: 'UTC', ingestMode: 'raw_archive_only',
+      });
+      await shell.backend.rememberTurnWithResult({
+        agentId, projectId, workspaceId: 'ws-other', sessionId: 'seeded-other', threadId: 'seeded-other', turnId: 'ws-corr',
+        userText: '苍梧项目的负责人不是顾北，是沈南。', assistantText: '已更正。', timestamp: NOW - DAY + 3_600_000, timeZone: 'UTC', ingestMode: 'raw_archive_only',
+      });
+      await shell.backend.rememberTurnWithResult({
+        agentId, projectId, sessionId: 'seeded-legacy', threadId: 'seeded-legacy', turnId: 'legacy-old',
+        userText: '松柏项目的负责人是钱东。松柏项目的负责人前台在西门。', assistantText: '好。', timestamp: NOW - DAY, timeZone: 'UTC', ingestMode: 'raw_archive_only',
+      });
+      await shell.backend.rememberTurnWithResult({
+        agentId, projectId, sessionId: 'seeded-legacy', threadId: 'seeded-legacy', turnId: 'legacy-corr',
+        userText: '松柏项目的负责人不是钱东，是孙西。', assistantText: '已更正。', timestamp: NOW - DAY + 3_600_000, timeZone: 'UTC', ingestMode: 'raw_archive_only',
+      });
+      await shell.submit('苍梧项目 负责人');
+      const foreign = requestText(provider.calls[0]!);
+      expect(foreign).not.toContain('沈南');
+      expect(foreign).not.toContain('苍梧项目的负责人是顾北');
+      await shell.submit('松柏项目 负责人');
+      const legacy = requestText(provider.calls[1]!);
+      expect(legacy).toContain('孙西');
+      expect(legacy).toContain('前台在西门');
+      expect(legacy).not.toContain('松柏项目的负责人是钱东。');
+    } finally {
+      await shell.stop();
+    }
+  }, 60_000);
+
+  test('an anchored historical original is labelled and keeps role, date and anchor', async () => {
+    const provider = new ScriptedProvider([{ text: '收到。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('correction-historical-original-'), provider, { dream: NO_DREAM }, { now: () => NOW });
+    await shell.start();
+    try {
+      const { agentId, projectId } = shell.config;
+      const target = await shell.backend.rememberTurnWithResult({
+        agentId, projectId, workspaceId: projectId, sessionId: 'seeded-elsewhere', threadId: 'seeded-elsewhere', turnId: 't-hist',
+        userText: '北辰调度目前由顾行舟负责推进。顾行舟负责后端调度模块。', assistantText: '好。',
+        timestamp: OLD, timeZone: 'UTC', ingestMode: 'raw_archive_only',
+      });
+      await shell.backend.rememberTurnWithResult({
+        agentId, projectId, workspaceId: projectId, sessionId: 'seeded-elsewhere', threadId: 'seeded-elsewhere', turnId: 't-hist-corr',
+        userText: '北辰调度的负责人不是顾行舟，是叶知秋。', assistantText: '已更正。',
+        timestamp: OLD + DAY, timeZone: 'UTC', ingestMode: 'raw_archive_only',
+      });
+      const targetId = target.rawEventIds[0]!;
+      await shell.submit(`read mem:${targetId} 北辰调度 负责人`);
+      const text = requestText(provider.calls[0]!);
+      const prefix = '[历史原话·已被后续更正覆盖，非当前有效] ';
+      const stale = '北辰调度目前由顾行舟负责推进。';
+      const at = text.indexOf(stale);
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(text.slice(Math.max(0, at - prefix.length), at)).toBe(prefix);
+      expect(text.indexOf(stale, at + stale.length)).toBe(-1);
+      expect(text).toContain('顾行舟负责后端调度模块。');
+      const working = text.slice(text.indexOf('[working_set]'), text.indexOf('<COGMEM_RECALL_CONTEXT'));
+      expect(working).toContain(`${prefix}北辰调度目前由顾行舟负责推进。顾行舟负责后端调度模块。`);
+      expect(working).toContain(`anchorEvent=${targetId}`);
+      expect(working).toContain('role=user');
+      expect(working).toContain(`localDate=${LOCAL_DATE}`);
+    } finally {
+      await shell.stop();
+    }
+  }, 60_000);
+
+  test('the same-run session context cache rechecks exclusions before reuse', async () => {
+    const shell = makeShell(makeTempDir('correction-context-cache-'), new ScriptedProvider([{ text: '收到。', toolCalls: [] }]), { dream: NO_DREAM }, { now: () => NOW });
+    try {
+      const backend = shell.backend;
+      const { agentId, projectId } = shell.config;
+      await backend.rememberTurnWithResult({
+        agentId, projectId, sessionId: 'history', threadId: 'history', turnId: 'cache-t0', turnSeq: 0,
+        userText: '蓝湾项目的负责人是顾行舟。', assistantText: '好。', timestamp: NOW - DAY, timeZone: 'UTC', ingestMode: 'raw_archive_only',
+      });
+      const correction = await backend.rememberTurnWithResult({
+        agentId, projectId, sessionId: 'history', threadId: 'history', turnId: 'cache-t1', turnSeq: 1,
+        userText: '蓝湾项目的负责人不是顾行舟，是叶知秋。', assistantText: '已更正。', timestamp: NOW - DAY + 3_600_000, timeZone: 'UTC', ingestMode: 'raw_archive_only',
+      });
+      const handlers = new Map<string, (value: unknown, context?: { runId?: string }) => unknown>();
+      sessionContextPlugin({
+        agentId,
+        projectId,
+        sessionId: 'live-session',
+        targetTokens: () => 5_000,
+        clock: () => ({ now: NOW, timeZone: 'UTC' }),
+        tailTurns: 4,
+        pinned: () => [],
+        profile: () => [],
+        variablePrompt: () => '',
+        ledgerSeq: () => backend.latestEventSeq(),
+      }).apply({
+        getService: () => backend,
+        on: (name: string, handler: (value: unknown, context?: { runId?: string }) => unknown) => {
+          handlers.set(name, handler);
+        },
+        logger: { error: () => {} },
+      } as never, {});
+      const request = { messages: [{ role: 'user', content: '蓝湾项目 负责人' }], systemPrompt: 'SYS', tools: [] };
+      const render = () => String((handlers.get('transformContext')!([{ role: 'user', content: '蓝湾项目 负责人' }]) as Array<{ content?: unknown }>)[0]?.content ?? '');
+      handlers.get('prepareRequest')!(request, { runId: 'run-same-seq' });
+      const first = render();
+      expect(first).toContain('叶知秋');
+      expect(first).not.toContain('蓝湾项目的负责人是顾行舟。');
+      shell.kernel.eventStore.setMemoryExcluded(correction.rawEventIds[0]!, true);
+      handlers.get('prepareRequest')!(request, { runId: 'run-same-seq' });
+      const second = render();
+      expect(second).not.toContain('叶知秋');
+      expect(second).toContain('蓝湾项目的负责人是顾行舟。');
+    } finally {
+      shell.kernel.close();
+    }
+  });
 });

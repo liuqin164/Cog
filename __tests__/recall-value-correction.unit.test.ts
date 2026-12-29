@@ -414,3 +414,195 @@ describe('same-scope explicit value corrections', () => {
     }
   });
 });
+
+describe('value correction isolation and read-time consumption', () => {
+  const HOUR = 3_600_000;
+  const DAY = 86_400_000;
+  const BASE = 1_700_000_000_000;
+
+  async function remember(backend: KernelAgentMemoryBackend, projectId: string, text: string, timestamp: number, extra: Record<string, unknown> = {}) {
+    return backend.rememberTurnWithResult({
+      agentId: 'a',
+      projectId,
+      sessionId: 's',
+      threadId: 's',
+      userText: text,
+      assistantText: '嗯。',
+      timestamp,
+      ingestMode: 'raw_archive_only',
+      ...extra,
+    });
+  }
+
+  function recall(backend: KernelAgentMemoryBackend, projectId: string, query: string, extra: Record<string, unknown> = {}) {
+    return backend.recall({ agentId: 'a', projectId, query, limit: 8, now: BASE + 10 * DAY, readOnly: true, ...extra });
+  }
+
+  test('metadata exclusion invalidates warm corrections immediately and keeps them out of recall', async () => {
+    const dir = makeTempDir('recall-value-correction-cache-exclude-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db'), projectTimeZone: 'UTC' });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-cache-exclude';
+      await remember(backend, projectId, '蓝湾项目的负责人是顾行舟。', BASE);
+      const correction = await remember(backend, projectId, '蓝湾项目的负责人不是顾行舟，是叶知秋。', BASE + HOUR);
+      const warm = recall(backend, projectId, '蓝湾项目 负责人');
+      expect(warm.items.some((item) => item.text.includes('叶知秋'))).toBe(true);
+      expect(warm.items.some((item) => item.text.includes('蓝湾项目的负责人是顾行舟'))).toBe(false);
+      kernel.eventStore.setMemoryExcluded(correction.rawEventIds[0]!, true);
+      const after = recall(backend, projectId, '蓝湾项目 负责人');
+      expect(after.items.some((item) => item.text.includes('叶知秋'))).toBe(false);
+      expect(after.items.some((item) => item.sourceAnchor?.eventId === correction.rawEventIds[0])).toBe(false);
+      expect(after.items.some((item) => item.text.includes('蓝湾项目的负责人是顾行舟'))).toBe(true);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('workspace scope isolates correction application and correction backfill', async () => {
+    const dir = makeTempDir('recall-value-correction-workspace-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db'), projectTimeZone: 'UTC' });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-workspace-scope';
+      await remember(backend, projectId, '青岚项目的负责人是顾北。', BASE, { workspaceId: 'ws-A', sessionId: 'sess-A' });
+      const correction = await remember(backend, projectId, '青岚项目的负责人不是顾北，是沈南。', BASE + HOUR, { workspaceId: 'ws-A', sessionId: 'sess-A' });
+      await remember(backend, projectId, '青岚项目的负责人是顾北。青岚项目的负责人办公区在东楼二层。', BASE + 60_000, { workspaceId: 'ws-B', sessionId: 'sess-B' });
+      const wsA = recall(backend, projectId, '青岚项目 负责人', { workspaceId: 'ws-A' });
+      expect(wsA.items.some((item) => item.text.includes('沈南'))).toBe(true);
+      expect(wsA.items.some((item) => item.text.includes('青岚项目的负责人是顾北。'))).toBe(false);
+      const wsB = recall(backend, projectId, '青岚项目 负责人', { workspaceId: 'ws-B' });
+      expect(wsB.items.some((item) => item.sourceAnchor?.eventId === correction.rawEventIds[0])).toBe(false);
+      expect(wsB.items.some((item) => item.text.includes('沈南'))).toBe(false);
+      expect(wsB.items.some((item) => item.text.includes('青岚项目的负责人是顾北。'))).toBe(true);
+      expect(wsB.items.some((item) => item.text.includes('办公区在东楼二层'))).toBe(true);
+      const wholeProject = recall(backend, projectId, '青岚项目 负责人');
+      expect(wholeProject.items.some((item) => item.text.includes('青岚项目的负责人是顾北。'))).toBe(true);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('explicitly excluded session correction never applies or backfills across sessions', async () => {
+    const dir = makeTempDir('recall-value-correction-session-scope-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db'), projectTimeZone: 'UTC' });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-session-scope';
+      await remember(backend, projectId, '松柏项目的负责人是钱东。松柏项目的负责人前台在西门。', BASE, { workspaceId: 'ws', sessionId: 'sess-other' });
+      const correction = await remember(backend, projectId, '松柏项目的负责人不是钱东，是孙西。', BASE + HOUR, { workspaceId: 'ws', sessionId: 'sess-excluded' });
+      const excluded = recall(backend, projectId, '松柏项目 负责人', { workspaceId: 'ws', excludeSessionId: 'sess-excluded' });
+      expect(excluded.items.some((item) => item.sourceAnchor?.eventId === correction.rawEventIds[0])).toBe(false);
+      expect(excluded.items.some((item) => item.text.includes('孙西'))).toBe(false);
+      expect(excluded.items.some((item) => item.text.includes('松柏项目的负责人是钱东。'))).toBe(true);
+      expect(excluded.items.some((item) => item.text.includes('前台在西门'))).toBe(true);
+      const visible = recall(backend, projectId, '松柏项目 负责人', { workspaceId: 'ws' });
+      expect(visible.items.some((item) => item.text.includes('孙西'))).toBe(true);
+      expect(visible.items.some((item) => item.text.includes('松柏项目的负责人是钱东。'))).toBe(false);
+      expect(visible.items.some((item) => item.text.includes('前台在西门'))).toBe(true);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('secret and other-collection corrections do not apply', async () => {
+    const dir = makeTempDir('recall-value-correction-guards-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db'), projectTimeZone: 'UTC' });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-guard-scope';
+      await remember(backend, projectId, '翠微项目的负责人是周北。', BASE, { collection: 'alpha' });
+      await remember(backend, projectId, '翠微项目的负责人不是周北，是林南。', BASE + HOUR, { collection: 'beta' });
+      const collection = recall(backend, projectId, '翠微项目 负责人', { collection: 'alpha' });
+      expect(collection.items.some((item) => item.text.includes('林南'))).toBe(false);
+      expect(collection.items.some((item) => item.text.includes('翠微项目的负责人是周北。'))).toBe(true);
+      const secretProject = 'p-secret-correction';
+      await remember(backend, secretProject, '丹枫项目的负责人是许东。', BASE);
+      await remember(backend, secretProject, '丹枫项目的负责人不是许东，是苏西。', BASE + HOUR, { metadata: { secretFindings: { total: 1, byKind: { token: 1 } } } });
+      const secret = recall(backend, secretProject, '丹枫项目 负责人');
+      expect(secret.items.some((item) => item.text.includes('苏西'))).toBe(false);
+      expect(secret.items.some((item) => item.text.includes('丹枫项目的负责人是许东。'))).toBe(true);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('ambiguous correction targets abstain and preserve both independent items', async () => {
+    const dir = makeTempDir('recall-value-correction-ambiguous-target-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db'), projectTimeZone: 'UTC' });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-ambiguous-target';
+      const first = await remember(backend, projectId, '一号工位：工具箱的颜色是深灰色。', BASE);
+      const second = await remember(backend, projectId, '二号工位：工具箱的颜色也是深灰色。', BASE + 60_000);
+      await remember(backend, projectId, '工具箱的颜色不是深灰色，是浅蓝色。', BASE + HOUR);
+      const firstRecall = recall(backend, projectId, '一号工位 工具箱 颜色');
+      const secondRecall = recall(backend, projectId, '二号工位 工具箱 颜色');
+      const firstItem = firstRecall.items.find((item) => item.sourceAnchor?.eventId === first.rawEventIds[0]);
+      const secondItem = secondRecall.items.find((item) => item.sourceAnchor?.eventId === second.rawEventIds[0]);
+      expect(firstItem?.text).toContain('一号工位：工具箱的颜色是深灰色。');
+      expect(secondItem?.text).toContain('二号工位：工具箱的颜色也是深灰色。');
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('read-time correction removes only the stale clause and keeps verbatim provenance', async () => {
+    const dir = makeTempDir('recall-value-correction-clause-');
+    const kernel = createMemoryKernel({ dbPath: join(dir, 'brain.db'), projectTimeZone: 'UTC' });
+    try {
+      const backend = new KernelAgentMemoryBackend(kernel, { agentId: 'a' });
+      const projectId = 'p-clause-scope';
+      const target = await remember(backend, projectId, '我同事青禾在成都做设计，她的生日是九月三日。', BASE);
+      const correction = await remember(backend, projectId, '同事青禾的生日不是九月三日，是九月五日。', BASE + HOUR);
+      const result = recall(backend, projectId, '同事青禾 生日');
+      const item = result.items.find((candidate) => candidate.sourceAnchor?.eventId === target.rawEventIds[0]);
+      expect(item).toBeDefined();
+      expect(item!.text).toContain('在成都做设计');
+      expect(item!.text).not.toContain('九月三日');
+      expect(item!.correctionSuperseded).toBe(true);
+      expect(item!.sourceContext?.event?.text).toBe('我同事青禾在成都做设计，她的生日是九月三日。');
+      expect(item!.sourceAnchor?.role).toBe('user');
+      expect(item!.sourceAnchor?.eventId).toBe(target.rawEventIds[0]);
+      expect(result.items.some((candidate) => candidate.sourceAnchor?.eventId === correction.rawEventIds[0])).toBe(true);
+      const adjacent = await remember(backend, projectId, '北区书店的会员卡放在收银台抽屉里。东区花店的会员卡放在员工柜顶层。', BASE + 2 * HOUR);
+      await remember(backend, projectId, '东区花店的会员卡不是放在员工柜顶层，是放在仓库铁盒里。', BASE + 3 * HOUR);
+      const adjacentResult = recall(backend, projectId, '东区花店 会员卡 放在哪里');
+      const adjacentItem = adjacentResult.items.find((candidate) => candidate.sourceAnchor?.eventId === adjacent.rawEventIds[0]);
+      expect(adjacentItem?.text).toContain('收银台抽屉');
+      expect(adjacentItem?.text).not.toContain('员工柜顶层');
+      expect(adjacentItem?.correctionSuperseded).toBe(true);
+    } finally {
+      kernel.close();
+    }
+  });
+
+  test('workspace isolation survives a kernel restart', async () => {
+    const dir = makeTempDir('recall-value-correction-restart-scope-');
+    const dbPath = join(dir, 'brain.db');
+    const projectId = 'p-restart-scope';
+    const first = createMemoryKernel({ dbPath, projectTimeZone: 'UTC' });
+    let correctionId = '';
+    try {
+      const backend = new KernelAgentMemoryBackend(first, { agentId: 'a' });
+      await remember(backend, projectId, '青岚项目的负责人是顾北。', BASE, { workspaceId: 'ws-A', sessionId: 'sess-A' });
+      const correction = await remember(backend, projectId, '青岚项目的负责人不是顾北，是沈南。', BASE + HOUR, { workspaceId: 'ws-A', sessionId: 'sess-A' });
+      correctionId = correction.rawEventIds[0]!;
+      await remember(backend, projectId, '青岚项目的负责人是顾北。青岚项目的负责人办公区在东楼二层。', BASE + 60_000, { workspaceId: 'ws-B', sessionId: 'sess-B' });
+    } finally {
+      first.close();
+    }
+    const second = createMemoryKernel({ dbPath, projectTimeZone: 'UTC' });
+    try {
+      const backend = new KernelAgentMemoryBackend(second, { agentId: 'a' });
+      const wsB = recall(backend, projectId, '青岚项目 负责人', { workspaceId: 'ws-B' });
+      expect(wsB.items.some((item) => item.sourceAnchor?.eventId === correctionId)).toBe(false);
+      expect(wsB.items.some((item) => item.text.includes('沈南'))).toBe(false);
+      expect(wsB.items.some((item) => item.text.includes('青岚项目的负责人是顾北。'))).toBe(true);
+      const wsA = recall(backend, projectId, '青岚项目 负责人', { workspaceId: 'ws-A' });
+      expect(wsA.items.some((item) => item.text.includes('沈南'))).toBe(true);
+    } finally {
+      second.close();
+    }
+  });
+});
