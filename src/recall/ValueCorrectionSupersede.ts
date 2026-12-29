@@ -47,15 +47,12 @@ function correctionPartMatches(text: string, correction: ValueCorrection): boole
     const token = correction.oldTokens.find((candidate) => part.includes(candidate));
     return Boolean(token && correctionScopeMatches(correction.scope, part, token));
   };
-  const withoutConnectives = (part: string): string => part.replace(/^(?:\s*(?:而且|并且|同时|另外|此外|还有|不过|但是|但|所以|因此|其实|对了|顺便|然后|再说|再者)\s*[，,：:]?\s*)+/u, '');
   const sentences = text.match(/[^。！？；;!\n]+[。！？；;!\n]*/gu) ?? [text];
   for (const sentence of sentences) {
-    const trimmedSentence = withoutConnectives(sentence);
-    if (tokenMatches(sentence) || tokenMatches(trimmedSentence)) return true;
+    if (tokenMatches(sentence)) return true;
     const clauses = sentence.match(/[^，,。！？；;!\n]+[，,。！？；;!\n]*/gu) ?? [sentence];
     for (const clause of clauses) {
-      const trimmedClause = withoutConnectives(clause);
-      if (tokenMatches(clause) || tokenMatches(trimmedClause)) return true;
+      if (tokenMatches(clause)) return true;
     }
   }
   return false;
@@ -70,11 +67,9 @@ function correctionScopeMatches(scope: ValueCorrection['scope'], text: string, o
   while (true) {
     const index = normalized.indexOf(subject, from);
     if (index < 0) return false;
-    const before = index === 0 ? '' : normalized[index - 1]!;
     const after = normalized.slice(index + subject.length);
-    const beforeOk = before === '' || /[\s\p{P}和与及在对给把是在为有跟同让由]/u.test(before);
     const afterOk = after === '' || /^[\s\p{P}]/u.test(after) || /^(?:的|目前|现在|当前|已经|已|正在|正|将|由|是|在|于|为|有|没|不|未|可以|可|要|会|也|都|还|就|则|对|跟|向|给|把|和|与|及|或|而|其|负责|担任|使用|属于|位于|包括|支持|提供)/u.test(after);
-    if (!beforeOk || !afterOk) { from = index + 1; continue; }
+    if (!afterOk) { from = index + 1; continue; }
     const roleStart = after.indexOf('的');
     const predicateStart = after.search(/不是|由|是|为|在|负责|担任/u);
     if (roleStart >= 0 && (predicateStart < 0 || roleStart <= predicateStart)) {

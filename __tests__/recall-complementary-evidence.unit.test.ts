@@ -540,6 +540,123 @@ describe('complementary evidence within one recalled turn', () => {
     }
   });
 
+  test('prefixed connective stale clauses are stripped in paired evidence', async () => {
+    for (const [index, sibling] of ['记下了。顺便说一下云栖计划目前由周予安负责推进。', '记下了另外云栖计划目前由周予安负责推进'].entries()) {
+      const { kernel, backend } = setup(`cogmem-pair-correction-connective-${index}-`);
+      try {
+        const keyTurn = await backend.rememberTurnWithResult({
+          agentId: 'a',
+          projectId: 'p-connective',
+          sessionId: 's',
+          threadId: 's',
+          turnId: 't-key-connective',
+          userText: '我的备用钥匙放在玄关鞋柜第二层。',
+          assistantText: sibling,
+          timestamp: BASE,
+          timeZone: 'UTC',
+          ingestMode: 'raw_archive_only',
+        });
+        await backend.rememberTurnWithResult({
+          agentId: 'a',
+          projectId: 'p-connective',
+          sessionId: 's',
+          threadId: 's',
+          turnId: 't-correct-connective',
+          userText: '云栖计划的负责人不是周予安，是苏晚晴。',
+          assistantText: '好，按苏晚晴记。',
+          timestamp: BASE + DAY,
+          timeZone: 'UTC',
+          ingestMode: 'raw_archive_only',
+        });
+        const recalled = backend.recall({
+          agentId: 'a',
+          projectId: 'p-connective',
+          query: '备用钥匙放在哪里？',
+          intent: 'memory_recall',
+          excludeSessionId: 'current',
+          now: BASE + 3 * DAY,
+          limit: 8,
+        });
+        const keyItem = recalled.items.find((item) => item.text === '我的备用钥匙放在玄关鞋柜第二层。');
+        expect(keyItem).toBeDefined();
+        expect(keyItem!.sourceAnchor?.role).toBe('user');
+        expect(keyItem!.sourceAnchor?.localDate).toBe('2026-07-01');
+        expect(keyItem!.sourceAnchor?.eventId).toBe(keyTurn.rawEventIds[0]);
+        expect(keyItem!.pairedEvidence ?? []).toEqual([]);
+        expect(keyItem!.evidenceEventIds ?? []).not.toContain(keyTurn.rawEventIds[1]);
+        expect(keyItem!.sourceContext?.children.some((entry) => entry.eventId === keyTurn.rawEventIds[1])).toBe(false);
+        expect(keyItem!.sourceContext?.after.some((entry) => entry.eventId === keyTurn.rawEventIds[1])).toBe(false);
+        expect(JSON.stringify(keyItem)).not.toContain('目前由周予安负责推进');
+        const oldAssistant = kernel.eventStore.getEvent(keyTurn.rawEventIds[1]!);
+        const oldAssistantPayload = oldAssistant?.payload;
+        const oldAssistantText = oldAssistantPayload && typeof oldAssistantPayload === 'object' && 'text' in oldAssistantPayload ? oldAssistantPayload.text : undefined;
+        expect(oldAssistantText).toBe(sibling);
+        const corrected = backend.recall({
+          agentId: 'a',
+          projectId: 'p-connective',
+          query: '云栖计划 负责人',
+          intent: 'memory_recall',
+          excludeSessionId: 'current',
+          now: BASE + 3 * DAY,
+          limit: 8,
+        });
+        expect(corrected.items.some((item) => item.text.includes('苏晚晴'))).toBe(true);
+        const correctedEvidence = corrected.items.flatMap((item) => [item.text, ...(item.pairedEvidence ?? []).map((paired) => paired.text)]).join('\n');
+        expect(correctedEvidence).not.toContain('目前由周予安负责推进');
+      } finally {
+        kernel.close();
+      }
+    }
+  });
+
+  test('same-token other-job and same-subject other-role siblings survive', async () => {
+    const { kernel, backend } = setup('cogmem-pair-correction-negatives-');
+    try {
+      const siblings = ['记下了。另外周予安负责后端研发。', '记下了。另外云栖计划的预算由周予安负责审核。'];
+      for (const [index, sibling] of siblings.entries()) {
+        const projectId = `p-negative-${index}`;
+        await backend.rememberTurnWithResult({
+          agentId: 'a',
+          projectId,
+          sessionId: 's',
+          threadId: 's',
+          turnId: `t-key-negative-${index}`,
+          userText: '我的备用钥匙放在玄关鞋柜第二层。',
+          assistantText: sibling,
+          timestamp: BASE,
+          timeZone: 'UTC',
+          ingestMode: 'raw_archive_only',
+        });
+        await backend.rememberTurnWithResult({
+          agentId: 'a',
+          projectId,
+          sessionId: 's',
+          threadId: 's',
+          turnId: `t-correct-negative-${index}`,
+          userText: '云栖计划的负责人不是周予安，是苏晚晴。',
+          assistantText: '好，按苏晚晴记。',
+          timestamp: BASE + DAY,
+          timeZone: 'UTC',
+          ingestMode: 'raw_archive_only',
+        });
+        const recalled = backend.recall({
+          agentId: 'a',
+          projectId,
+          query: '备用钥匙放在哪里？',
+          intent: 'memory_recall',
+          excludeSessionId: 'current',
+          now: BASE + 3 * DAY,
+          limit: 8,
+        });
+        const keyItem = recalled.items.find((item) => item.text === '我的备用钥匙放在玄关鞋柜第二层。');
+        expect(keyItem).toBeDefined();
+        expect(keyItem!.pairedEvidence?.map((paired) => paired.text)).toEqual([sibling]);
+      }
+    } finally {
+      kernel.close();
+    }
+  });
+
   test('name-only sibling survives a same-token correction', async () => {
     const { kernel, backend } = setup('cogmem-pair-correction-name-');
     try {
