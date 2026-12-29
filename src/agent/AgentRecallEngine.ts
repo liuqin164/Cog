@@ -829,8 +829,7 @@ export class AgentRecallEngine {
         if (fixedEvidence.has(ref.eventId)) return { item, keep: false, stripped: false };
         if (pairedIds.has(ref.eventId)) stalePairedIds.add(ref.eventId);
       }
-      if (!this.itemSharesSignalKey(item, signal)) continue;
-      if (correctionAffects(signal, mainText)) return { item, keep: false, stripped: false };
+      if (this.itemSharesSignalKey(item, signal) && correctionAffects(signal, mainText)) return { item, keep: false, stripped: false };
       for (const pair of item.pairedEvidence ?? []) {
         const pairRecordedAt = pair.occurredAt ?? this.kernel.eventStore.getEvent(pair.eventId)?.occurredAt;
         if (correctionAffects(signal, { text: pair.text, recordedAt: pairRecordedAt })) stalePairedIds.add(pair.eventId);

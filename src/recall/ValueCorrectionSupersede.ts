@@ -41,6 +41,25 @@ function correctionScopeOf(text: string, pairIndex: number): ValueCorrection['sc
   if (subject.length < 2 || relation.length < 2) return undefined;
   return { subject, relation };
 }
+function correctionPartMatches(text: string, correction: ValueCorrection): boolean {
+  if (correction.quantity) return correction.oldTokens.some((token) => text.includes(token));
+  const tokenMatches = (part: string): boolean => {
+    const token = correction.oldTokens.find((candidate) => part.includes(candidate));
+    return Boolean(token && correctionScopeMatches(correction.scope, part, token));
+  };
+  const withoutConnectives = (part: string): string => part.replace(/^(?:\s*(?:而且|并且|同时|另外|此外|还有|不过|但是|但|所以|因此|其实|对了|顺便|然后|再说|再者)\s*[，,：:]?\s*)+/u, '');
+  const sentences = text.match(/[^。！？；;!\n]+[。！？；;!\n]*/gu) ?? [text];
+  for (const sentence of sentences) {
+    const trimmedSentence = withoutConnectives(sentence);
+    if (tokenMatches(sentence) || tokenMatches(trimmedSentence)) return true;
+    const clauses = sentence.match(/[^，,。！？；;!\n]+[，,。！？；;!\n]*/gu) ?? [sentence];
+    for (const clause of clauses) {
+      const trimmedClause = withoutConnectives(clause);
+      if (tokenMatches(clause) || tokenMatches(trimmedClause)) return true;
+    }
+  }
+  return false;
+}
 function correctionScopeMatches(scope: ValueCorrection['scope'], text: string, oldToken: string): boolean {
   if (!scope?.relation) return false;
   const normalized = text.normalize('NFKC').toLowerCase();
@@ -206,10 +225,7 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
           const target = (part.eventId !== undefined && correction.targetEventIds.has(part.eventId))
             || (part.event?.turnId !== undefined && correction.targetTurnIds.has(part.event.turnId));
           if (!oldHit && !target) continue;
-        } else {
-          const token = correction.oldTokens.find((candidate) => part.text.includes(candidate));
-          if (!token || !correctionScopeMatches(correction.scope, part.text, token)) continue;
-        }
+        } else if (!correctionPartMatches(part.text, correction)) continue;
         matched.add(effective.get(correction.eventId) ?? correction.eventId);
         stalePairedIndexes.add(pairedIndex);
         break;
@@ -256,10 +272,7 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
         }
         predicate = (part) => correction.oldTokens.some((token) => part.includes(token));
       } else {
-        predicate = (part) => {
-          const token = correction.oldTokens.find((candidate) => part.includes(candidate));
-          return !!token && correctionScopeMatches(correction.scope, part, token);
-        };
+        predicate = (part) => correctionPartMatches(part, correction);
         if (!predicate(text)) continue;
       }
       const sentences = text.match(/[^。！？；;!\n]+[。！？；;!\n]*/gu) ?? [text];
