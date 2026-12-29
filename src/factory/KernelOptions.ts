@@ -56,6 +56,7 @@ export interface MemoryKernelNavigationOptions {
 export interface RawEventSearchOptions {
   projectId?: string;
   workspaceId?: string;
+  includeLegacyUnlabelledWorkspace?: boolean;
   threadId?: string;
   sessionId?: string;
   localDate?: string;

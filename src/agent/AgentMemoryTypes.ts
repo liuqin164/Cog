@@ -74,6 +74,7 @@ export interface AgentRecallQuery {
   collection?: string;
   query: string;
   workspaceId?: string;
+  includeLegacyUnlabelledWorkspace?: boolean;
   sessionId?: string;
   threadId?: string;
   excludeSessionId?: string;

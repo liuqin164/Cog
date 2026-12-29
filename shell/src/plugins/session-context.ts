@@ -116,7 +116,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
             ? backend.recall({
                 agentId: config.agentId,
                 projectId: config.projectId,
-                workspaceId,
+                workspaceId, ...(config.workspaceId ? {} : { includeLegacyUnlabelledWorkspace: true }),
                 query,
                 recordBackReferenceAnchor: true,
                 excludeSessionId: config.sessionId,

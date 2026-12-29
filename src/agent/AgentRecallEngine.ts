@@ -161,6 +161,7 @@ function commitmentDueText(dueAt: number | undefined, dueCondition: string | und
 }
 export class AgentRecallEngine {
   private recallContextCache?: Map<string, { ids: string[]; index: Map<string, number> }>;
+  private readonly privateAtlasEvidence = new WeakMap<AgentRecallItem, string[]>();
   constructor(private readonly kernel: MemoryKernel, private readonly binding?: ChannelBinding) {}
   recall(query: AgentRecallQuery): AgentRecallResult {
     const previous = this.recallContextCache;
@@ -977,7 +978,7 @@ export class AgentRecallEngine {
   private itemChainEvents(item: AgentRecallItem): MemoryEvent[] {
     const chain = new Map<string, MemoryEvent>();
     const anchor = (item.sourceAnchor as { eventId?: string } | undefined)?.eventId;
-    for (const id of [anchor, ...(item.evidenceEventIds ?? []), ...(item.pairedEvidence ?? []).map((entry) => entry.eventId)]) {
+    for (const id of [anchor, ...(item.evidenceEventIds ?? []), ...(this.privateAtlasEvidence.get(item) ?? []), ...(item.pairedEvidence ?? []).map((entry) => entry.eventId)]) {
       if (!id) continue;
       for (const event of occasionChainEvents(this.kernel, id)) chain.set(event.eventId, event);
     }
@@ -1442,7 +1443,7 @@ export class AgentRecallEngine {
     try {
       events = this.kernel.searchRawEvents(text, {
         projectId: query.projectId,
-        workspaceId: query.workspaceId,
+        workspaceId: query.workspaceId, includeLegacyUnlabelledWorkspace: query.includeLegacyUnlabelledWorkspace,
         startTime: query.startTime,
         endTime: query.endTime,
         limit: ZERO_EXPLANATION_SAMPLE,
@@ -1819,31 +1820,32 @@ export class AgentRecallEngine {
         .filter((card, index, all) => all.findIndex((candidate) => candidate.canonicalId === card.canonicalId) === index)
         .slice(0, limit);
       if (cards.length === 0) return { items: [], cards: [], relatedButNotSelected: [], relaxationTrace: [] };
-      const items = cards.map((card) => this.toAgentRecallItemFromAtlasCard(card, query)).filter((item): item is AgentRecallItem => Boolean(item));
-      const relatedButNotSelected = cards.flatMap((card) => card.relatedButNotSelected ?? []).slice(0, 8);
-      return { items, cards, relatedButNotSelected, relaxationTrace: [...(atlas?.relaxationTrace ?? []), ...(legacyAtlas.relaxationTrace ?? [])] };
+      const rendered = cards.map((card) => ({ card, item: this.toAgentRecallItemFromAtlasCard(card, query) }));
+      const keptCards = rendered.filter(({ item }) => item);
+      return { items: keptCards.flatMap(({ item }) => item ? [item] : []), cards: keptCards.map(({ card }) => card), relatedButNotSelected: keptCards.flatMap(({ card }) => card.relatedButNotSelected ?? []).slice(0, 8), relaxationTrace: [...(atlas?.relaxationTrace ?? []), ...(legacyAtlas.relaxationTrace ?? [])] };
     } catch {
       return { items: [], cards: [], relatedButNotSelected: [], relaxationTrace: [] };
     }
   }
+  private resolveAtlasRecallEvidence(atlasId: string, declaredEventIds: ReadonlyArray<string | undefined>, query: AgentRecallQuery): { anchor: MemoryEvent; evidenceEventIds: string[]; hiddenPrivateIds: string[] } | null {
+    const declared = [...new Set(declaredEventIds.filter((id): id is string => Boolean(id)))]; if (declared.length === 0) return null;
+    const events = [...new Set([...declared, ...(query.projectId ? this.kernel.memoryAtlasStore.evidenceIds(atlasId, query.projectId, 100_000) : [])])].map((id) => this.kernel.eventStore.getEvent(id)); if (events.some((event) => !event)) return null;
+    const forensic = FORENSIC_SOCIAL_EXEMPT_INTENTS.has(String(query.intent ?? '')); const visible = new Map<string, MemoryEvent>(); const hiddenPrivateIds: string[] = [];
+    for (const event of events) { if (!event) return null;
+      if (isAgentRawEvent(event, query.agentId) && this.isRawEventInRecallScope(event, query, query.intent)) visible.set(event.eventId, event);
+      else if (!forensic && isAgentRawEvent(event, query.agentId) && (eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event))) hiddenPrivateIds.push(event.eventId);
+      else return null; }
+    const anchor = declared.map((id) => visible.get(id)).find((event): event is MemoryEvent => Boolean(event));
+    return anchor ? { anchor, evidenceEventIds: declared.filter((id) => visible.has(id)), hiddenPrivateIds } : null;
+  }
   private toAgentRecallItemFromAtlasCard(card: MemoryAtlasCard, query: AgentRecallQuery): AgentRecallItem | null {
-    const eventIds = [...new Set([card.sourceLocator?.eventId, ...card.evidenceEventIds].filter((id): id is string => Boolean(id)))];
-    const cardEvents = eventIds
-      .map((id) => this.kernel.eventStore.getEvent(id))
-      .filter((event): event is MemoryEvent => Boolean(event));
-    const scopedEvents = cardEvents
-      .filter((event) => isAgentRawEvent(event, query.agentId) && this.isRawEventInRecallScope(event, query, query.intent));
-    const scopedAnchor = scopedEvents[0];
-    const eventId = scopedAnchor?.eventId;
-    if (!eventId || !scopedAnchor) return null;
+    const resolved = this.resolveAtlasRecallEvidence(card.canonicalId, [card.sourceLocator?.eventId, ...card.evidenceEventIds], query);
+    if (!resolved) return null;
+    const eventId = resolved.anchor.eventId;
     const sourceContext = this.toAgentSourceContext(eventId, query);
     const anchorEvent = sourceContext?.event;
     const allowRaw = laneAllowed(query.retrievalPolicy, 'raw_source');
-    const evidenceEventIds = cardEvents
-      .filter((event) => eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event)
-        || (isAgentRawEvent(event, query.agentId) && this.isRawEventInRecallScope(event, query, query.intent)))
-      .map((event) => event.eventId);
-    return {
+    const item: AgentRecallItem = {
       id: `facet:${card.canonicalId}`,
       text: [card.displayTitle, card.oneLineSummary].filter(Boolean).join(': '),
       projectId: query.projectId,
@@ -1855,29 +1857,23 @@ export class AgentRecallEngine {
       tags: ['facet_graph', card.eventKind, card.issueType, query.agentId ? `agent:${query.agentId}` : ''].filter((tag): tag is string => Boolean(tag)),
       source: 'memory_atlas',
       sourceType: card.origin === 'legacy_facet' ? 'raw_ledger' : 'compiled_memory',
-      sourceAnchor: allowRaw ? (anchorEvent ? this.toAgentSourceAnchorFromContextEvent(anchorEvent) : eventId ? { eventId } : undefined) : undefined,
+      sourceAnchor: allowRaw ? (anchorEvent ? this.toAgentSourceAnchorFromContextEvent(anchorEvent) : { eventId }) : undefined,
       sourceContext: allowRaw ? sourceContext : undefined,
-      evidenceEventIds,
+      evidenceEventIds: resolved.evidenceEventIds,
       confidence: Math.min(1, 0.7 + card.matchedFacets.length * 0.08),
       whyMatched: card.whyMatched,
       canAnswerExactQuote: Boolean(sourceContext),
     };
+    if (resolved.hiddenPrivateIds.length > 0) this.privateAtlasEvidence.set(item, resolved.hiddenPrivateIds);
+    return item;
   }
   private toAgentRecallItemFromAtlasNode(node: MemoryAtlasNode, query: AgentRecallQuery): AgentRecallItem | null {
-    const nodeEvents = (node.evidence ?? [])
-      .map((evidence) => this.kernel.eventStore.getEvent(evidence.eventId))
-      .filter((event): event is MemoryEvent => Boolean(event));
-    const scopedEvidence = nodeEvents
-      .filter((event) => isAgentRawEvent(event, query.agentId) && this.isRawEventInRecallScope(event, query, query.intent));
-    const event = scopedEvidence[0];
-    const eventId = event?.eventId;
-    if (!event || !eventId) return null;
+    const resolved = this.resolveAtlasRecallEvidence(node.id, (node.evidence ?? []).map((evidence) => evidence.eventId), query);
+    if (!resolved) return null;
+    const event = resolved.anchor;
+    const eventId = event.eventId;
     const allowRaw = laneAllowed(query.retrievalPolicy, 'raw_source');
-    const evidenceEventIds = nodeEvents
-      .filter((candidate) => eventHoldsSecretMark(candidate) || eventHoldsLifeSensitivityMark(candidate)
-        || (isAgentRawEvent(candidate, query.agentId) && this.isRawEventInRecallScope(candidate, query, query.intent)))
-      .map((candidate) => candidate.eventId);
-    return {
+    const item: AgentRecallItem = {
       id: `atlas-node:${node.id}`,
       text: [node.label, node.summary].filter(Boolean).join(': '),
       projectId: query.projectId,
@@ -1888,11 +1884,13 @@ export class AgentRecallEngine {
       sourceType: 'compiled_memory',
       sourceAnchor: allowRaw ? this.toAgentSourceAnchor(event) : undefined,
       sourceContext: allowRaw ? this.toAgentSourceContext(eventId, query) : undefined,
-      evidenceEventIds,
+      evidenceEventIds: resolved.evidenceEventIds,
       confidence: node.confidence,
       whyMatched: `atlas_${node.nodeType}`,
       canAnswerExactQuote: false,
     };
+    if (resolved.hiddenPrivateIds.length > 0) this.privateAtlasEvidence.set(item, resolved.hiddenPrivateIds);
+    return item;
   }
   private isAllowedAtlasCollection(item: AgentRecallItem, collection?: string): boolean {
     const eventId = item.sourceAnchor?.eventId;
@@ -1939,7 +1937,7 @@ export class AgentRecallEngine {
       if (!searchText.trim()) continue;
       const searchOptions = {
         projectId: query.projectId,
-        workspaceId: query.workspaceId,
+        workspaceId: query.workspaceId, includeLegacyUnlabelledWorkspace: query.includeLegacyUnlabelledWorkspace,
         threadId: query.threadId,
         startTime: query.startTime,
         endTime: query.endTime,
@@ -1966,7 +1964,7 @@ export class AgentRecallEngine {
     const [year, month, day] = localDate.split('-').map(Number);
     const scope = {
       projectId: query.projectId !== undefined ? [query.projectId] : undefined,
-      workspaceId: query.workspaceId ? [query.workspaceId] : undefined,
+      workspaceId: query.workspaceId ? [query.workspaceId] : undefined, includeLegacyUnlabelledWorkspace: query.includeLegacyUnlabelledWorkspace,
     };
     const byLocalDate = this.kernel.eventStore.queryEvents(1, Math.max(1, limit), { ...scope, localDate }).records;
     if (byLocalDate.length) return byLocalDate;
@@ -2151,6 +2149,7 @@ export class AgentRecallEngine {
       const keys = [item.canonicalId, item.sourceAnchor?.eventId, item.id].filter((value): value is string => Boolean(value));
       const duplicate = keys.map((key) => keptByKey.get(key)).find((candidate): candidate is AgentRecallItem => Boolean(candidate));
       if (keys.some((key) => seen.has(key))) {
+        if (!forensic && (this.itemHoldsSecretMark(item) || this.itemHoldsLifeSensitivityMark(item))) { this.withholdPrivateItem(item); continue; }
         if (duplicate && item.source === 'memory_atlas' && duplicate.source !== 'memory_atlas') {
           duplicate.displayTitle ??= item.displayTitle;
           duplicate.whyMatched ??= item.whyMatched;
@@ -2421,7 +2420,7 @@ export class AgentRecallEngine {
       .filter((value): value is string => Boolean(value));
     const sessionIds = this.kernel.eventStore.getLatestSessionIds({
       projectId: query.projectId,
-      workspaceId: query.workspaceId,
+      workspaceId: query.workspaceId, includeLegacyUnlabelledWorkspace: query.includeLegacyUnlabelledWorkspace,
       startTime: query.startTime,
       endTime: query.endTime,
       excludeSessionIds: currentSessionIds,
@@ -2429,7 +2428,7 @@ export class AgentRecallEngine {
     for (const sessionId of sessionIds) {
       const page = this.kernel.eventStore.queryEvents(1, 24, {
         projectId: query.projectId !== undefined ? [query.projectId] : undefined,
-        workspaceId: query.workspaceId ? [query.workspaceId] : undefined,
+        workspaceId: query.workspaceId ? [query.workspaceId] : undefined, includeLegacyUnlabelledWorkspace: query.includeLegacyUnlabelledWorkspace,
         sessionId: [sessionId],
         startTime: query.startTime,
         endTime: query.endTime,
@@ -2443,7 +2442,7 @@ export class AgentRecallEngine {
   private getSessionEvents(sessionId: string, query: AgentRecallQuery, limit: number): MemoryEvent[] {
     const page = this.kernel.eventStore.queryEvents(1, Math.max(limit, 1), {
       projectId: query.projectId !== undefined ? [query.projectId] : undefined,
-      workspaceId: query.workspaceId ? [query.workspaceId] : undefined,
+      workspaceId: query.workspaceId ? [query.workspaceId] : undefined, includeLegacyUnlabelledWorkspace: query.includeLegacyUnlabelledWorkspace,
       sessionId: [sessionId],
       startTime: query.startTime,
       endTime: query.endTime,
@@ -2523,7 +2522,7 @@ export class AgentRecallEngine {
       return false;
     }
     if (query.projectId !== undefined && (event.projectId ?? '') !== query.projectId) return false;
-    if (query.workspaceId && event.workspaceId && event.workspaceId !== query.workspaceId) return false;
+    if (query.workspaceId && event.workspaceId !== query.workspaceId && !(query.includeLegacyUnlabelledWorkspace && query.projectId && query.workspaceId === query.projectId && !event.workspaceId)) return false;
     if (query.threadId && event.threadId !== query.threadId) return false;
     if (!isAgentRawEvent(event, query.agentId)) return false;
     if (!this.isAllowedSession(event, query, effectiveIntent)) return false;

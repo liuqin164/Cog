@@ -676,7 +676,7 @@ export class EventStore {
       params.push(options.projectId);
     }
     if (options.workspaceId) {
-      conditions.push("(workspace_id = ? OR workspace_id IS NULL OR workspace_id = '')");
+      conditions.push('workspace_id = ?');
       params.push(options.workspaceId);
     }
     if (options.threadId) {
@@ -726,6 +726,7 @@ export class EventStore {
       correlationId?: string[];
       projectId?: string[];
       workspaceId?: string[];
+      includeLegacyUnlabelledWorkspace?: boolean;
       threadId?: string[];
       sessionId?: string[];
       localDate?: string;
@@ -772,8 +773,19 @@ export class EventStore {
       params.push(...filters.projectId);
     }
     if (filters?.workspaceId?.length) {
-      conditions.push(`(workspace_id IN (${filters.workspaceId.map(() => '?').join(', ')}) OR workspace_id IS NULL OR workspace_id = '')`);
-      params.push(...filters.workspaceId);
+      const legacyProject = filters.includeLegacyUnlabelledWorkspace
+        && filters.projectId?.length === 1
+        && filters.workspaceId.length === 1
+        && filters.workspaceId[0] === filters.projectId[0]
+        ? filters.projectId[0]!
+        : undefined;
+      if (legacyProject !== undefined) {
+        conditions.push(`(workspace_id IN (${filters.workspaceId.map(() => '?').join(', ')}) OR (project_id = ? AND (workspace_id IS NULL OR workspace_id = '')))`);
+        params.push(...filters.workspaceId, legacyProject);
+      } else {
+        conditions.push(`workspace_id IN (${filters.workspaceId.map(() => '?').join(', ')})`);
+        params.push(...filters.workspaceId);
+      }
     }
     if (filters?.threadId?.length) {
       conditions.push(`thread_id IN (${filters.threadId.map(() => '?').join(', ')})`);
@@ -893,6 +905,7 @@ export class EventStore {
     options: {
       projectId?: string;
       workspaceId?: string;
+      includeLegacyUnlabelledWorkspace?: boolean;
       startTime?: number;
       endTime?: number;
       excludeSessionIds?: readonly string[];
@@ -906,8 +919,18 @@ export class EventStore {
       params.push(options.projectId);
     }
     if (options.workspaceId !== undefined) {
-      conditions.push("(workspace_id = ? OR workspace_id IS NULL OR workspace_id = '')");
-      params.push(options.workspaceId);
+      const legacyProject = options.includeLegacyUnlabelledWorkspace
+        && options.projectId !== undefined
+        && options.workspaceId === options.projectId
+        ? options.projectId
+        : undefined;
+      if (legacyProject !== undefined) {
+        conditions.push("(workspace_id = ? OR (project_id = ? AND (workspace_id IS NULL OR workspace_id = '')))");
+        params.push(options.workspaceId, legacyProject);
+      } else {
+        conditions.push('workspace_id = ?');
+        params.push(options.workspaceId);
+      }
     }
     if (options.startTime !== undefined) {
       conditions.push('occurred_at >= ?');
@@ -1066,6 +1089,7 @@ export class EventStore {
     options: {
       projectId?: string;
       workspaceId?: string;
+      includeLegacyUnlabelledWorkspace?: boolean;
       threadId?: string;
       sessionId?: string;
       localDate?: string;
@@ -1133,6 +1157,7 @@ export class EventStore {
     projectId?: string;
     agentId?: string;
     workspaceId?: string;
+    includeLegacyUnlabelledWorkspace?: boolean;
     threadId?: string;
     sessionId?: string;
     localDate?: string;
@@ -1146,8 +1171,18 @@ export class EventStore {
       params.push(options.projectId);
     }
     if (options.workspaceId) {
-      conditions.push("(e.workspace_id = ? OR e.workspace_id IS NULL OR e.workspace_id = '')");
-      params.push(options.workspaceId);
+      const legacyProject = options.includeLegacyUnlabelledWorkspace
+        && options.projectId !== undefined
+        && options.workspaceId === options.projectId
+        ? options.projectId
+        : undefined;
+      if (legacyProject !== undefined) {
+        conditions.push("(e.workspace_id = ? OR (e.project_id = ? AND (e.workspace_id IS NULL OR e.workspace_id = '')))");
+        params.push(options.workspaceId, legacyProject);
+      } else {
+        conditions.push('e.workspace_id = ?');
+        params.push(options.workspaceId);
+      }
     }
     if (options.threadId) {
       conditions.push('e.thread_id = ?');
