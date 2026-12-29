@@ -533,8 +533,8 @@ describe('complementary evidence within one recalled turn', () => {
         limit: 8,
       });
       expect(corrected.items.some((item) => item.text.includes('苏晚晴'))).toBe(true);
-      const correctedEvidence = corrected.items.flatMap((item) => [item.text, ...(item.pairedEvidence ?? []).map((paired) => paired.text)]).join('\n');
-      expect(correctedEvidence).not.toContain('目前由周予安负责推进');
+      const correctedPaired = corrected.items.flatMap((item) => (item.pairedEvidence ?? []).map((paired) => paired.text)).join('\n');
+      expect(correctedPaired).not.toContain('目前由周予安负责推进');
     } finally {
       kernel.close();
     }
@@ -601,11 +601,89 @@ describe('complementary evidence within one recalled turn', () => {
           limit: 8,
         });
         expect(corrected.items.some((item) => item.text.includes('苏晚晴'))).toBe(true);
-        const correctedEvidence = corrected.items.flatMap((item) => [item.text, ...(item.pairedEvidence ?? []).map((paired) => paired.text)]).join('\n');
-        expect(correctedEvidence).not.toContain('目前由周予安负责推进');
+        const correctedPaired = corrected.items.flatMap((item) => (item.pairedEvidence ?? []).map((paired) => paired.text)).join('\n');
+        expect(correctedPaired).not.toContain('目前由周予安负责推进');
       } finally {
         kernel.close();
       }
+    }
+  });
+
+  test('different-subject prefixes are not corrected by strict main matching', async () => {
+    const { kernel, backend } = setup('cogmem-pair-correction-different-subject-');
+    try {
+      const variants = [
+        { projectId: 'p-new-subject', assistantText: '新云栖计划目前由周予安负责推进。', query: '新云栖计划目前由周予安负责推进' },
+        { projectId: 'p-bei-subject', assistantText: '北区云栖计划目前由周予安负责推进。', query: '北区云栖计划目前由周予安负责推进' },
+      ];
+      for (const variant of variants) {
+        const keyTurn = await backend.rememberTurnWithResult({
+          agentId: 'a',
+          projectId: variant.projectId,
+          sessionId: 's',
+          threadId: 's',
+          turnId: 't-different-subject',
+          userText: '我的备用钥匙放在玄关鞋柜第二层。',
+          assistantText: variant.assistantText,
+          timestamp: BASE,
+          timeZone: 'UTC',
+          ingestMode: 'raw_archive_only',
+        });
+        await backend.rememberTurnWithResult({
+          agentId: 'a',
+          projectId: variant.projectId,
+          sessionId: 's',
+          threadId: 's',
+          turnId: 't-different-subject-correct',
+          userText: '云栖计划的负责人不是周予安，是苏晚晴。',
+          assistantText: '好，按苏晚晴记。',
+          timestamp: BASE + DAY,
+          timeZone: 'UTC',
+          ingestMode: 'raw_archive_only',
+        });
+        const recalled = backend.recall({
+          agentId: 'a',
+          projectId: variant.projectId,
+          query: variant.query,
+          intent: 'memory_recall',
+          excludeSessionId: 'current',
+          now: BASE + 3 * DAY,
+          limit: 8,
+        });
+        const original = recalled.items.find((item) => item.text === variant.assistantText);
+        expect(original).toBeDefined();
+        expect(original!.sourceAnchor?.role).toBe('assistant');
+        expect(original!.sourceAnchor?.localDate).toBe('2026-07-01');
+        expect(original!.sourceAnchor?.eventId).toBe(keyTurn.rawEventIds[1]);
+        const keyRecall = backend.recall({
+          agentId: 'a',
+          projectId: variant.projectId,
+          query: '备用钥匙放在哪里？',
+          intent: 'memory_recall',
+          excludeSessionId: 'current',
+          now: BASE + 3 * DAY,
+          limit: 8,
+        });
+        const keyItem = keyRecall.items.find((item) => item.text === '我的备用钥匙放在玄关鞋柜第二层。');
+        expect(keyItem).toBeDefined();
+        expect(keyItem!.sourceAnchor?.role).toBe('user');
+        expect(keyItem!.sourceAnchor?.localDate).toBe('2026-07-01');
+        expect(keyItem!.sourceAnchor?.eventId).toBe(keyTurn.rawEventIds[0]);
+        expect(keyItem!.pairedEvidence ?? []).toEqual([]);
+        expect(JSON.stringify(keyItem)).not.toContain('目前由周予安负责推进');
+        const corrected = backend.recall({
+          agentId: 'a',
+          projectId: variant.projectId,
+          query: '云栖计划 负责人',
+          intent: 'memory_recall',
+          excludeSessionId: 'current',
+          now: BASE + 3 * DAY,
+          limit: 8,
+        });
+        expect(corrected.items.some((item) => item.text.includes('苏晚晴'))).toBe(true);
+      }
+    } finally {
+      kernel.close();
     }
   });
 

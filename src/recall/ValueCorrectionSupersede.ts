@@ -41,11 +41,11 @@ function correctionScopeOf(text: string, pairIndex: number): ValueCorrection['sc
   if (subject.length < 2 || relation.length < 2) return undefined;
   return { subject, relation };
 }
-function correctionPartMatches(text: string, correction: ValueCorrection): boolean {
+function correctionPartMatches(text: string, correction: ValueCorrection, looseBoundary = false): boolean {
   if (correction.quantity) return correction.oldTokens.some((token) => text.includes(token));
   const tokenMatches = (part: string): boolean => {
     const token = correction.oldTokens.find((candidate) => part.includes(candidate));
-    return Boolean(token && correctionScopeMatches(correction.scope, part, token));
+    return Boolean(token && correctionScopeMatches(correction.scope, part, token, looseBoundary));
   };
   const sentences = text.match(/[^。！？；;!\n]+[。！？；;!\n]*/gu) ?? [text];
   for (const sentence of sentences) {
@@ -57,7 +57,7 @@ function correctionPartMatches(text: string, correction: ValueCorrection): boole
   }
   return false;
 }
-function correctionScopeMatches(scope: ValueCorrection['scope'], text: string, oldToken: string): boolean {
+function correctionScopeMatches(scope: ValueCorrection['scope'], text: string, oldToken: string, looseBoundary = false): boolean {
   if (!scope?.relation) return false;
   const normalized = text.normalize('NFKC').toLowerCase();
   const subject = scope.subject.normalize('NFKC').toLowerCase();
@@ -67,9 +67,11 @@ function correctionScopeMatches(scope: ValueCorrection['scope'], text: string, o
   while (true) {
     const index = normalized.indexOf(subject, from);
     if (index < 0) return false;
+    const before = index === 0 ? '' : normalized[index - 1]!;
     const after = normalized.slice(index + subject.length);
+    const beforeOk = before === '' || /[\s\p{P}和与及在对给把是在为有跟同让由]/u.test(before);
     const afterOk = after === '' || /^[\s\p{P}]/u.test(after) || /^(?:的|目前|现在|当前|已经|已|正在|正|将|由|是|在|于|为|有|没|不|未|可以|可|要|会|也|都|还|就|则|对|跟|向|给|把|和|与|及|或|而|其|负责|担任|使用|属于|位于|包括|支持|提供)/u.test(after);
-    if (!afterOk) { from = index + 1; continue; }
+    if ((!looseBoundary && !beforeOk) || !afterOk) { from = index + 1; continue; }
     const roleStart = after.indexOf('的');
     const predicateStart = after.search(/不是|由|是|为|在|负责|担任/u);
     if (roleStart >= 0 && (predicateStart < 0 || roleStart <= predicateStart)) {
@@ -220,7 +222,7 @@ export function applyValueCorrections<T extends ValueCorrectionTarget>(input: {
           const target = (part.eventId !== undefined && correction.targetEventIds.has(part.eventId))
             || (part.event?.turnId !== undefined && correction.targetTurnIds.has(part.event.turnId));
           if (!oldHit && !target) continue;
-        } else if (!correctionPartMatches(part.text, correction)) continue;
+        } else if (!correctionPartMatches(part.text, correction, true)) continue;
         matched.add(effective.get(correction.eventId) ?? correction.eventId);
         stalePairedIndexes.add(pairedIndex);
         break;
