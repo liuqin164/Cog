@@ -11,6 +11,8 @@ import type { MemoryEvent } from '../types/index.js';
 import type { StructuredExtractionRunInput } from './StructuredExtraction.js';
 import type { EpisodeSemanticSummary, EpisodeType } from '../episode/EpisodeTypes.js';
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
+import { eventHoldsSecretMark } from '../security/SecretMarks.js';
+import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
 import type { CorrectionResolver } from '../episode/CorrectionResolver.js';
 import type { MemoryFrameStore } from '../store/MemoryFrameStore.js';
 import { frameSourceFingerprint } from '../store/MemoryFrameStore.js';
@@ -145,7 +147,8 @@ export class DreamCuratorWorker {
         limit: options.limit ?? 100,
       });
     const now = options.now ?? Date.now();
-    const events = fetched.filter((event) => ((event.payload as { metadata?: { memoryExcluded?: unknown } } | undefined)?.metadata?.memoryExcluded !== true));
+    const events = fetched.filter((event) => ((event.payload as { metadata?: { memoryExcluded?: unknown } } | undefined)?.metadata?.memoryExcluded !== true)
+      && !eventHoldsSecretMark(event) && !eventHoldsLifeSensitivityMark(event));
     if (events.length === 0) {
       const status = !explicitEpisodeRun && options.projectId && fetched.length > 0
         ? this.deps.dreamLedgerStore.markDreamed(options.projectId, Math.max(...fetched.map((event) => event.globalSeq || 0)), now)

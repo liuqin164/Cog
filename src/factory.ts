@@ -73,7 +73,8 @@ import { CORE_VERSION } from './version.js';
 import type { SharedCollection, SharedItem, SharedRetraction } from './ports/index.js';
 import { type MemoryTaxonomy, type TaxonomyResolution } from './config/MemoryTaxonomy.js';
 import { secretFindingsMetadata } from './security/SecretPatterns.js';
-import { lifeSensitivityMetadata, type LifeSensitivityTier } from './security/LifeSensitivity.js';
+import { eventHoldsLifeSensitivityMark, lifeSensitivityMetadata, type LifeSensitivityTier } from './security/LifeSensitivity.js';
+import { eventHoldsSecretMark } from './security/SecretMarks.js';
 import { KernelServices } from './factory/KernelServices.js';
 import {
   resolveMemoryKernelOptionsFromConfig,
@@ -1485,7 +1486,8 @@ export class MemoryKernel extends KernelServices {
     const selected = page.episodes;
     let created = 0; let needsReview = 0; const failed: Array<{ episodeId: string; message: string }> = [];
     for (const episode of selected) {
-      const events = this.episodeStore.listEventLinks(episode.episodeId).map((link) => this.eventStore.getEvent(link.eventId)).filter((event): event is MemoryEvent => Boolean(event));
+      const events = this.episodeStore.listEventLinks(episode.episodeId).map((link) => this.eventStore.getEvent(link.eventId)).filter((event): event is MemoryEvent => Boolean(event))
+        .filter((event) => !eventMemoryExcluded(event) && !eventHoldsSecretMark(event) && !eventHoldsLifeSensitivityMark(event));
       if (!events.length) continue;
       try {
         const frame = deterministicFrameFallback({ projectId: options.projectId, episodeId: episode.episodeId, episodeType: episode.episodeType, episodeKinds: this.taxonomyResolution.taxonomy.episodeKinds.map((kind) => kind.id), events });

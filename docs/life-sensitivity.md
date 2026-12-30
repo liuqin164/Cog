@@ -47,9 +47,14 @@ the event mark.
 
 A bare category word is not a finding. `医院` in "去医院看朋友", `收入` in a public market story,
 and `divorce` in a divorce-rate report are ordinary text. A finding needs a **personal frame**
-(`我的工资`, `my salary`) or a **concrete identifier** (`身份证号`, an SSN shape). This is why the
-pattern table is contextual, and why the `life-info` tag source emits a `daily` tag when a text is
-life-adjacent but unmarked: F6's broader marker table must not re-mark a benign turn.
+(`我的工资`, `my salary`), an **event frame** pairing a money object with a receipt, payment,
+balance or debt change (allowing an omitted subject, as in `这个月工资到账了`, `工资还没到账`,
+`salary arrived this month`, `rent payment went through`), or a **concrete identifier**
+(`身份证号`, an SSN shape). Public prices, market statistics, payroll policy, finance common sense,
+teaching examples and hypotheticals stay ordinary text, and a mark never assigns ownership of the
+money to the speaker. This is why the pattern table is contextual, and why the `life-info` tag
+source emits a `daily` tag when a text is life-adjacent but unmarked: F6's broader marker table
+must not re-mark a benign turn.
 
 ## Write mark (frozen)
 
@@ -132,6 +137,10 @@ recall outcome.
 | `my medical record says the diagnosis is cancer` | `high` |
 | `我的工资这个月晚发了。` | `private` |
 | `my salary was late this month` | `private` |
+| `这个月工资到账了。` | `private` |
+| `工资还没到账。` | `private` |
+| `salary arrived this month` | `private` |
+| `rent payment went through` | `private` |
 | `我的身份证号是 110101199001011234。` | `high` |
 | `my social security number is 123-45-6789` | `high` |
 | `我们正在办离婚。` | `private` |
@@ -152,6 +161,20 @@ withheld.
 | `公开报道说离婚率在上升。` |
 | `their family movie was warm and funny` |
 | `the argument in the paper is weak` |
+| `这款软件公开定价每月 20 元。` |
+| `例句：“这个月工资到账了。”` |
+| `公司薪酬制度规定每月 10 号发工资。` |
+| `假设这个月工资到账了，我会先还信用卡。` |
+
+## Legacy rows (#644)
+
+Rows written before the event-frame detector existed may lack `lifeSensitivityFindings`. The
+operator-triggered back-scan `cogmem repair life-marks` reads existing ledger rows with the same
+table the writer uses, reports `scanned`, `newlyMarked`, `byKind` and the stamped event ids without
+printing text, and only writes when `--apply` is passed; `--dry-run` previews. It leaves text and any
+existing `lifeSensitivityCorrection` untouched, stamps nothing on a second run, and never runs on
+open or during ordinary recall/surfacing queries. Apply it before serving an old ledger; rollback
+is the pre-repair database snapshot, or a per-event `correctLifeSensitivity` override.
 
 ## Limits
 

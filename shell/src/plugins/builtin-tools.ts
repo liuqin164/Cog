@@ -218,8 +218,10 @@ export function readMemoryEvent(
   }
   if ((event.payload as { metadata?: { memoryExcluded?: unknown } })?.metadata?.memoryExcluded === true) throw new Error('memory_event_excluded: 主人要求不要记住这条内容，原内容已屏蔽；如需恢复请明确说“记回来”。');
   const text = memoryEventText(event);
+  const classification = kernel.surfacing.classify({ projectId: event.projectId ?? scope?.projectId ?? '', eventIds: [event.eventId], text, ...(event.rawEventType ? { sourceType: event.rawEventType } : {}) });
+  if (classification.matched.some((tag) => tag.source === 'keychain')) throw new Error('memory_event_withheld: secret_bearing_withheld');
+  if (classification.matched.some((tag) => tag.source === 'life-info' && tag.tier !== 'daily')) throw new Error('memory_event_withheld: life_sensitivity_withheld');
   if (scope?.occasion && scope.occasion !== 'private') {
-    const classification = kernel.surfacing.classify({ projectId: event.projectId ?? scope.projectId ?? '', eventIds: [event.eventId], text, ...(event.rawEventType ? { sourceType: event.rawEventType } : {}) });
     const decision = occasionVisibility(scope.occasion, classification.tier, occasionMaterialOf([event]));
     if (!decision.allowed) throw new Error(`memory_event_withheld: ${decision.reason ?? 'occasion_private_tier'}`);
   }

@@ -155,6 +155,30 @@ describe('read mem:<eventId>', () => {
     }
   });
 
+  test('a marked event is withheld from read mem and a corrected daily event opens', async () => {
+    const shell = makeShell(makeTempDir('mem-read-life-'), new ScriptedProvider([{ text: 'idle', toolCalls: [] }]), { dream: NO_DREAM });
+    await shell.start();
+    try {
+      const event = shell.kernel.recordRawEvent({
+        projectId: shell.config.projectId,
+        threadId: 'life-read',
+        role: 'user',
+        content: '这个月工资到账了。',
+      });
+      expect(() => readMemoryEvent(event.eventId, shell.kernel, undefined, undefined, {
+        projectId: shell.config.projectId,
+        occasion: 'private',
+      })).toThrow('memory_event_withheld: life_sensitivity_withheld');
+      shell.kernel.correctLifeSensitivity(event.eventId, 'daily');
+      expect(readMemoryEvent(event.eventId, shell.kernel, undefined, undefined, {
+        projectId: shell.config.projectId,
+        occasion: 'private',
+      })).toBe('这个月工资到账了。');
+    } finally {
+      await shell.stop();
+    }
+  });
+
   test('a non-private occasion withholds third-party material that a private one allows', async () => {
     const shell = makeShell(makeTempDir('mem-read-occasion-'), new ScriptedProvider([{ text: 'idle', toolCalls: [] }]), { dream: NO_DREAM });
     await shell.start();

@@ -1,7 +1,7 @@
 import Database from 'bun:sqlite';
 import { createHash, randomUUID } from 'crypto';
 import type { EncryptionProvider } from '../encryption/index.js';
-import type { LifeSensitivityTier } from '../security/LifeSensitivity.js';
+import type { LifeSensitivityFindings, LifeSensitivityTier } from '../security/LifeSensitivity.js';
 import type {
   EventAuditPage,
   MemoryEvent,
@@ -1811,6 +1811,21 @@ export class EventStore {
     const existing = metadata[key] as { total?: number } | undefined;
     if (existing && Number(existing.total ?? 0) > 0) return false;
     payload.metadata = { ...metadata, [key]: { total: findings.total, byKind: findings.byKind } };
+    const payloadJson = JSON.stringify(payload);
+    this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
+      .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    bumpMemoryScopeRevision(this.db);
+    return true;
+  }
+
+  addLifeSensitivityFindings(eventId: string, findings: LifeSensitivityFindings): boolean {
+    const row = this.db.prepare('SELECT payload_json FROM memory_events WHERE event_id=?').get(eventId) as { payload_json: string } | undefined;
+    if (!row) return false;
+    const payload = JSON.parse(this.decodePayload(row.payload_json)) as Record<string, unknown>;
+    const metadata = (payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : {}) as Record<string, unknown>;
+    const existing = metadata.lifeSensitivityFindings as { total?: number } | undefined;
+    if (existing && Number(existing.total ?? 0) > 0) return false;
+    payload.metadata = { ...metadata, lifeSensitivityFindings: findings };
     const payloadJson = JSON.stringify(payload);
     this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
       .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);

@@ -316,7 +316,7 @@ export class AgentRecallEngine {
     const episodes: BackReferenceTopicAnchor[] = [];
     try {
       for (const episode of this.kernel.listEpisodes({ projectId, statuses: ['soft_sealed', 'sealed'], limit: 6 })) {
-        if (!inScope(episode.startEventId)) continue;
+        if (!inScope(episode.startEventId) || this.episodeHasPrivateEvent(episode.episodeId)) continue;
         const text = (episode.summary ?? episode.topicPath ?? episode.episodeType).trim();
         if (text === '') continue;
         episodes.push({
@@ -467,7 +467,7 @@ export class AgentRecallEngine {
     const candidates: AgentRecallItem[] = [];
     for (const episode of episodes) {
       const event = this.kernel.eventStore.getEvent(episode.startEventId);
-      if (!event || !this.isRawEventInRecallScope(event, menuQuery, query.intent)) continue;
+      if (!event || !this.isRawEventInRecallScope(event, menuQuery, query.intent) || this.episodeHasPrivateEvent(episode.episodeId)) continue;
       candidates.push({
         id: episode.startEventId,
         text: String(episode.summary ?? episode.topicPath ?? episode.episodeType).slice(0, 80),
@@ -488,6 +488,12 @@ export class AgentRecallEngine {
       ...ordered,
       items: [{ id: 'recent-items-menu', text, tags: ['recall_menu'], source: 'recall_menu' }],
     };
+  }
+  private episodeHasPrivateEvent(episodeId: string): boolean {
+    return this.kernel.episodeStore.listEventLinks(episodeId).some((link) => {
+      const event = this.kernel.eventStore.getEvent(link.eventId);
+      return !event || eventMemoryExcluded(event) || eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event);
+    });
   }
   private rememberCanonicalIds(query: AgentRecallQuery, result: AgentRecallResult): void {
     const sessionId = query.excludeSessionId ?? query.sessionId;

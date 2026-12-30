@@ -4,6 +4,7 @@ import type { CommitmentBook } from '../commitment/CommitmentBook.js';
 import type { ProspectiveMemoryService } from '../prospective/ProspectiveMemoryService.js';
 import {
   containsLifeTextMarker,
+  countLifeSensitivityFindings,
   eventLifeSensitivityFindings,
   eventLifeSensitivityTier,
   LIFE_TEXT_MARKERS,
@@ -263,6 +264,7 @@ export interface SurfacingCandidatesPorts {
 }
 
 const TIER_RANK: Readonly<Record<SensitivityTier, number>> = { daily: 0, private: 1, high: 2 };
+const HIGH_MARKER_SET: ReadonlySet<string> = new Set(SENSITIVITY_HIGH_MARKERS);
 const KEYCHAIN_SOURCE = 'keychain';
 
 function reasonOfStep(step: SurfacingDecisionStep): string {
@@ -354,14 +356,15 @@ function containsMarker(text: string, marker: string): boolean {
 export function classifySensitivity(input: { text: string; tags?: readonly SensitiveTag[] }): SensitivityClassification {
   const matched: SensitiveTag[] = [...(input.tags ?? [])];
   const lifeInfoSpoke = matched.some((tag) => tag.source === 'life-info');
+  const findings = countLifeSensitivityFindings(input.text);
   for (const marker of SENSITIVITY_HIGH_MARKERS) {
-    if (lifeInfoSpoke && LIFE_TEXT_MARKERS.has(marker)) continue;
+    if ((lifeInfoSpoke || (findings.total === 0 && !HIGH_MARKER_SET.has(marker))) && LIFE_TEXT_MARKERS.has(marker)) continue;
     if (containsMarker(input.text, marker)) {
       matched.push({ source: 'text', tier: 'high', reason: `matched high marker: ${marker}`, eventIds: [] });
     }
   }
   for (const marker of SENSITIVITY_PRIVATE_MARKERS) {
-    if (lifeInfoSpoke && LIFE_TEXT_MARKERS.has(marker)) continue;
+    if ((lifeInfoSpoke || (findings.total === 0 && !HIGH_MARKER_SET.has(marker))) && LIFE_TEXT_MARKERS.has(marker)) continue;
     if (containsMarker(input.text, marker)) {
       matched.push({ source: 'text', tier: 'private', reason: `matched private marker: ${marker}`, eventIds: [] });
     }
@@ -369,6 +372,15 @@ export function classifySensitivity(input: { text: string; tags?: readonly Sensi
   let tier: SensitivityTier = 'daily';
   for (const tag of matched) {
     if (TIER_RANK[tag.tier] > TIER_RANK[tier]) tier = tag.tier;
+  }
+  if (!lifeInfoSpoke) {
+    const directTier: SensitivityTier = Number(findings.byTier.high ?? 0) > 0
+      ? 'high'
+      : findings.total > 0 ? 'private' : 'daily';
+    if (TIER_RANK[directTier] > TIER_RANK[tier]) {
+      tier = directTier;
+      matched.push({ source: 'text', tier: directTier, reason: 'matched life-sensitivity pattern', eventIds: [] });
+    }
   }
   return { tier, matched };
 }
@@ -422,13 +434,26 @@ export function lifeInfoTagSource(events: Pick<EventStore, 'getEvent'>): Sensiti
         }
       }
       if (tags.length > 0) return tags;
-      if (query.eventIds.length > 0 && containsLifeTextMarker(query.text)) {
-        return [{
-          source: 'life-info',
-          tier: 'daily',
-          reason: 'life-adjacent text without a life-sensitivity mark',
-          eventIds: [...query.eventIds],
-        }];
+      if (query.eventIds.length > 0) {
+        const findings = countLifeSensitivityFindings(query.text);
+        if (findings.total > 0) {
+          const tier: SensitivityTier = Number(findings.byTier.high ?? 0) > 0 ? 'high' : 'private';
+          const categories = Object.keys(findings.byCategory);
+          return [{
+            source: 'life-info',
+            tier,
+            reason: `life information marked ${tier}: ${categories.join(', ')}`,
+            eventIds: [...query.eventIds],
+          }];
+        }
+        if (containsLifeTextMarker(query.text)) {
+          return [{
+            source: 'life-info',
+            tier: 'daily',
+            reason: 'life-adjacent text without a life-sensitivity mark',
+            eventIds: [...query.eventIds],
+          }];
+        }
       }
       return [];
     },

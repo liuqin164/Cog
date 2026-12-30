@@ -4,6 +4,7 @@ import Database from 'bun:sqlite';
 
 import { loadCogmemConfig, resolveCogmemConfigPath } from '../config/CogmemConfig.js';
 import { createMemoryKernel } from '../factory.js';
+import { countLifeSensitivityFindings } from '../security/LifeSensitivity.js';
 import { countSecretFindings } from '../security/SecretPatterns.js';
 import { assertCliArgs } from './CliArgs.js';
 
@@ -21,6 +22,7 @@ function usage(): string {
   return [
     'Usage: cogmem repair project-scope --from <projectId> --to <projectId> [--db <memory.db>|--config <config.toml>] [--dry-run|--apply] [--json]',
     '       cogmem repair secret-marks [--db <memory.db>|--config <config.toml>] [--dry-run|--apply] [--json]',
+    '       cogmem repair life-marks [--db <memory.db>|--config <config.toml>] [--dry-run|--apply] [--json]',
     '       cogmem repair profile --project <id> [--db <memory.db>|--config <config.toml>] [--dry-run|--apply] [--json]',
     '',
     'Conservatively moves empty-project upgrade residue into a real project scope.',
@@ -28,6 +30,10 @@ function usage(): string {
     'secret-marks is the one-time back-scan for events written before the write path marked secrets (#142): it',
     're-reads each event with the same table the writer uses and stamps the mark, leaving every text untouched. It',
     'never runs on its own — an operator asks for it, and running it twice stamps nothing the second time.',
+    '',
+    'life-marks is the matching one-time back-scan for events written before the write path marked life information',
+    '(#644): it re-reads each event with the same table the writer uses and stamps lifeSensitivityFindings, leaving',
+    'every text untouched. It never runs on its own, and running it twice stamps nothing the second time.',
     '',
     'profile re-extracts deterministic beliefs from each user message using the owner\'s own words, supersedes the',
     'fragments the old extractor derived from assistant text, and recompiles the profile ledgers.',
@@ -75,7 +81,7 @@ function nonEmptyProjectIds(db: Database, table: string): string[] {
 function main(): void {
   assertCliArgs(process.argv.slice(2), { usage: usage(), extraFlags: ['apply', 'config', 'db', 'dry-run', 'from', 'json', 'project', 'to'] });
   const [command] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
-  if (command !== 'project-scope' && command !== 'secret-marks' && command !== 'profile') {
+  if (command !== 'project-scope' && command !== 'secret-marks' && command !== 'life-marks' && command !== 'profile') {
     console.error(usage());
     process.exit(1);
   }
@@ -132,6 +138,39 @@ function main(): void {
       };
       if (hasFlag('--json')) console.log(JSON.stringify(payload));
       else console.log(`${applyProfile ? 'applied' : 'dry-run'} profile repair ${JSON.stringify({ projectId, scanned, recompiled, superseded, profile: payload.profile })}`);
+      return;
+    } finally {
+      kernel.close();
+    }
+  }
+  if (command === 'life-marks') {
+    const applyLifeMarks = hasFlag('--apply');
+    const dbPathForScan = dbPathFromArgs();
+    const kernel = createMemoryKernel({ dbPath: dbPathForScan, vectorBackend: 'sqlite-vec' });
+    try {
+      const events = kernel.eventStore.listEventsForSecretBackScan();
+      const byKind: Record<string, number> = {};
+      const eventIds: string[] = [];
+      for (const event of events) {
+        const found = countLifeSensitivityFindings(event.text);
+        if (found.total === 0) continue;
+        for (const [kind, count] of Object.entries(found.byKind)) byKind[kind] = (byKind[kind] ?? 0) + count;
+        if (!applyLifeMarks) continue;
+        if (kernel.eventStore.addLifeSensitivityFindings(event.eventId, found)) eventIds.push(event.eventId);
+      }
+      const payload = {
+        schemaVersion: 'cogmem.cli.v1',
+        command: 'repair.life-marks',
+        dbPath: dbPathForScan,
+        dryRun: !applyLifeMarks,
+        apply: applyLifeMarks,
+        scanned: events.length,
+        newlyMarked: eventIds.length,
+        byKind,
+        eventIds,
+      };
+      if (hasFlag('--json')) console.log(JSON.stringify(payload));
+      else console.log(`${applyLifeMarks ? 'applied' : 'dry-run'} life-marks repair ${JSON.stringify({ scanned: payload.scanned, newlyMarked: payload.newlyMarked, byKind })}`);
       return;
     } finally {
       kernel.close();

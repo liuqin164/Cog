@@ -2,6 +2,15 @@
 
 ## 5.0.0 (unreleased)
 
+- **Omitted-subject personal finance events are marked private (#644).** A money object paired with
+  a receipt, payment, balance or debt change now writes the existing `lifeSensitivityFindings` mark
+  even when the subject is omitted (`这个月工资到账了`), while public prices, market statistics,
+  payroll policy, finance common sense, teaching examples and hypotheticals stay daily and no
+  ownership is inferred. Corrections and the private/group/public occasion policy are unchanged, and
+  `cogmem repair life-marks` back-scans old unmarked rows in dry-run/apply mode without touching text.
+  User-visible effect, in one line: personal finance events no longer reach public or default lanes
+  just because the speaker omitted "我的".
+
 - **5.0 freezes its schema and starts a versioned migration chain (#613).** A 5.0 database records
   `5.0.0` in `_schema_migrations`. A later release applies every missing step in order — 5.0 → 5.1
   and then 5.1 → 6.0 for a jump — after copying the database to `snapshots/pre-migration-*`; the

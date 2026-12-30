@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { mergeMemoryEdge } from '../binding/MemoryEdgeMerge.js';
 import { parseCommitmentDue } from '../commitment/CommitmentRecognition.js';
 import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
+import { eventHoldsSecretMark } from '../security/SecretMarks.js';
+import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
 import { redactSecretText } from '../security/SecretPatterns.js';
 import type { EntityStore } from '../store/EntityStore.js';
@@ -129,16 +131,8 @@ function validModelPromise(content: string): boolean {
     && /(?:发|回|交|提交|送|寄|转|做|弄|处理|完成|整理|订|买|写|检查|确认|联系|通知|告诉|更新|还|补|取|拿|复习|体检|陪|带)/u.test(content);
 }
 
-function eventMetadata(event: { payload?: unknown }): Record<string, unknown> {
-  if (!event.payload || typeof event.payload !== 'object') return {};
-  const metadata = (event.payload as { metadata?: unknown }).metadata;
-  return metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata as Record<string, unknown> : {};
-}
-
 function isSkippedEvent(event: MemoryEvent): boolean {
-  const metadata = eventMetadata(event);
-  if (eventMemoryExcluded(event)) return true;
-  return Boolean(metadata.secretFindings || metadata.secretFindingsAssistant);
+  return eventMemoryExcluded(event) || eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event);
 }
 
 function expandPlaceName(text: string, label: string): string {

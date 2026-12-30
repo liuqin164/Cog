@@ -8,6 +8,7 @@ import { extractEntityCues, freeCorrectionRemovedLabels, inferActionKinds, norma
 import { DEFAULT_TAXONOMY, type MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
 import { localDateFor } from '../utils/LocalDateContext.js';
 import { eventHoldsSecretMark } from '../security/SecretMarks.js';
+import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
 import { readStructuredRecords, type StructuredExtractionRecord } from '../engine/StructuredExtractionStore.js';
 import {
   invalidateMemoryEdgeSupportIds,
@@ -215,7 +216,11 @@ export class GraphCurator {
     for (const row of rows) {
       const eventIds = this.episodeEventIds(row.episode_id);
       const allEvents = eventIds.map((eventId) => this.eventStore.getEvent(eventId)).filter((event): event is MemoryEvent => Boolean(event)); const events = allEvents.filter((event) => !placeEventInactive(event));
-      if (events.some(eventHoldsSecretMark)) continue;
+      const privateEvents = events.filter((event) => eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event));
+      if (privateEvents.length > 0) {
+        this.dropEpisodeDocs(projectId, row.episode_id, privateEvents.map((event) => event.eventId));
+        continue;
+      }
       const title = this.titleGenerator.generate({
         episodeId: row.episode_id,
         summary: events.length === allEvents.length ? row.summary : '',
@@ -383,7 +388,11 @@ export class GraphCurator {
   private projectEpisode(row: EpisodeRow, projectId: string, now: number): { projection?: EpisodeProjection; facetNodeCount: number; facetEdgeCount: number; reviewNeeded: number } {
     const eventIds = this.episodeEventIds(row.episode_id);
     const allEvents = eventIds.map((eventId) => this.eventStore.getEvent(eventId)).filter((event): event is MemoryEvent => Boolean(event)); const events = allEvents.filter((event) => !placeEventInactive(event));
-    if (events.some(eventHoldsSecretMark)) return { facetNodeCount: 0, facetEdgeCount: 0, reviewNeeded: 0 };
+    const privateEvents = events.filter((event) => eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event));
+    if (privateEvents.length > 0) {
+      this.dropEpisodeDocs(projectId, row.episode_id, privateEvents.map((event) => event.eventId));
+      return { facetNodeCount: 0, facetEdgeCount: 0, reviewNeeded: 0 };
+    }
     const title = this.titleGenerator.generate({
       episodeId: row.episode_id,
       summary: events.length === allEvents.length ? row.summary : '',
@@ -540,6 +549,12 @@ export class GraphCurator {
       },
       updatedAt: now,
     });
+  }
+  private dropEpisodeDocs(projectId: string, episodeId: string, eventIds: readonly string[]): void {
+    for (const id of [`episode:${episodeId}`, ...eventIds.map((eventId) => `raw_event:${eventId}`)]) {
+      this.db.prepare('DELETE FROM memory_atlas_fts WHERE node_id=?').run(id);
+      this.db.prepare('DELETE FROM memory_atlas_documents WHERE project_id=? AND node_id=?').run(projectId, id);
+    }
   }
   private upsertRawEventNode(projectId: string, event: MemoryEvent, now: number): void {
     const text = eventTextForMemory(event);
