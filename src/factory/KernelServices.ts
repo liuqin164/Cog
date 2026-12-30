@@ -253,7 +253,7 @@ export abstract class KernelServices {
     const db = this.factStore.getDatabase();
     ensureUsableTempSpace(db);
     this.events = new KernelEventStream();
-    this.eventStore = new EventStore(db, this.encryptionProvider, this.projectClock.timeZone);
+    this.eventStore = new EventStore(db, this.encryptionProvider, this.projectClock.timeZone, (eventId) => this.eventEmbeddingStore?.delete(eventId));
     this.eventStore.onAppend((event) => this.events.emit(ledgerAppendEvent(event)));
     db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     if ((db.prepare('PRAGMA foreign_keys').get() as { foreign_keys?: number } | undefined)?.foreign_keys !== 1) {

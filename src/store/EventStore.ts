@@ -75,7 +75,7 @@ export class EventStore {
   private db: Database;
   private ownsDb = true;
 
-  constructor(dbPath: string | Database = ':memory:', private readonly encryptionProvider?: EncryptionProvider, private readonly projectTimeZone?: string) {
+  constructor(dbPath: string | Database = ':memory:', private readonly encryptionProvider?: EncryptionProvider, private readonly projectTimeZone?: string, private readonly onMemoryExcluded?: (eventId: string) => void) {
     if (dbPath instanceof Database) {
       this.db = dbPath;
       this.ownsDb = false;
@@ -1746,8 +1746,26 @@ export class EventStore {
     const payloadJson = JSON.stringify(payload);
     this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
       .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
+    if (metadata.memoryExcluded === true) this.cleanupExcludedDerived(eventId);
     bumpMemoryScopeRevision(this.db);
     return true;
+  }
+  private cleanupExcludedDerived(eventId: string): void {
+    this.db.prepare('DELETE FROM memory_event_embeddings WHERE event_id = ?').run(eventId);
+    if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_action_frame_evidence'").get()) {
+      const actionIds = this.db.prepare('SELECT DISTINCT action_id FROM memory_action_frame_evidence WHERE event_id = ?').all(eventId) as Array<{ action_id: string }>;
+      this.db.prepare('DELETE FROM memory_action_frame_evidence WHERE event_id = ?').run(eventId);
+      const hasDocs = Boolean(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_atlas_documents'").get());
+      const hasFts = Boolean(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_atlas_fts'").get());
+      for (const action of actionIds) {
+        if (this.db.prepare('SELECT 1 FROM memory_action_frame_evidence WHERE action_id = ? LIMIT 1').get(action.action_id)) continue;
+        this.db.prepare('DELETE FROM memory_action_frames WHERE action_id = ?').run(action.action_id);
+        const nodeId = `action:${action.action_id}`;
+        if (hasFts) this.db.prepare('DELETE FROM memory_atlas_fts WHERE node_id = ?').run(nodeId);
+        if (hasDocs) this.db.prepare('DELETE FROM memory_atlas_documents WHERE node_id = ?').run(nodeId);
+      }
+    }
+    this.onMemoryExcluded?.(eventId);
   }
   setMemoryExcluded(eventId: string, excluded = true): boolean {
     const row = this.db.prepare('SELECT payload_json FROM memory_events WHERE event_id=?').get(eventId) as { payload_json: string } | undefined;
@@ -1759,7 +1777,7 @@ export class EventStore {
     const payloadJson = JSON.stringify(payload);
     this.db.prepare('UPDATE memory_events SET payload_json=?, payload_hash=? WHERE event_id=?')
       .run(this.encodePayload(payloadJson), createHash('sha256').update(payloadJson).digest('hex'), eventId);
-    if (excluded) { this.db.prepare('DELETE FROM memory_events_fts WHERE event_id = ?').run(eventId); this.db.prepare('DELETE FROM memory_event_cjk_terms WHERE event_id = ?').run(eventId); }
+    if (excluded) { this.db.prepare('DELETE FROM memory_events_fts WHERE event_id = ?').run(eventId); this.db.prepare('DELETE FROM memory_event_cjk_terms WHERE event_id = ?').run(eventId); this.cleanupExcludedDerived(eventId); }
     if (excluded && this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_episode_events'").get()) {
       const episodes = this.db.prepare('SELECT episode_id FROM memory_episode_events WHERE event_id=?').all(eventId) as Array<{ episode_id: string }>;
       for (const { episode_id } of episodes) {

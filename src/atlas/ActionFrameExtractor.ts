@@ -4,6 +4,7 @@ import type { MemoryEvent } from '../types/index.js';
 import type { EventStore } from '../store/EventStore.js';
 import type { MemoryAtlasStore } from '../store/MemoryAtlasStore.js';
 import { eventTextForMemory } from '../episode/CogmemBlockStripper.js';
+import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
 import { actionMarkers } from './MemoryAtlasQueryCompiler.js';
 import { localDateFor, localDateRange } from '../utils/LocalDateContext.js';
 import { resolveTextAlias } from '../semantic/CanonicalMemoryResolver.js';
@@ -37,7 +38,7 @@ export class ActionFrameExtractor {
         projectId: projectId !== undefined ? [projectId] : undefined,
       });
       for (const event of result.records) {
-        if (event.role !== 'user' && event.role !== 'tool') continue;
+        if (eventMemoryExcluded(event) || (event.role !== 'user' && event.role !== 'tool')) continue;
         const eventProjectId = event.projectId ?? '';
         const text = eventTextForMemory(event);
         if (!text.trim()) continue;

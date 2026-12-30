@@ -22,6 +22,11 @@ export class EventEmbeddingStore {
 
   constructor(private readonly db: Database, private readonly minScoreRatio = 0.8) {}
 
+  delete(eventId: string): void {
+    this.db.prepare('DELETE FROM memory_event_embeddings WHERE event_id = ?').run(eventId);
+    for (const cache of this.caches.values()) cache.vectors.delete(eventId);
+  }
+
   upsert(eventId: string, modelId: string, vector: Float32Array, projectId: string | undefined): void {
     if (vector.length === 0) return;
     const blob = Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength);

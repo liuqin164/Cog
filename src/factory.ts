@@ -47,7 +47,8 @@ import {
   type MemoryAtlasTimelineResult,
 } from './atlas/index.js';
 import { projectScope } from './topology/ProjectScope.js';
-import { bumpMemoryScopeRevision } from './agent/MemoryExclusion.js';
+import { bumpMemoryScopeRevision, eventMemoryExcluded } from './agent/MemoryExclusion.js';
+import { eventTextForMemory } from './episode/CogmemBlockStripper.js';
 import { deleteRegisteredProjectContent, deleteResidualProjectOwnedContent } from './governance/PrivacyDeletionRegistry.js';
 import { eraseDerivedOf } from './governance/DerivedErasureRegistry.js';
 import { checkpointTruncate } from './sovereignty/MemorySovereigntyService.js';
@@ -187,8 +188,25 @@ export class MemoryKernel extends KernelServices {
     this.queueEventEmbedding(eventId, input.content, input.projectId);
     return neuron;
   }
+  private embeddingSource(eventId: string): MemoryEvent | null {
+    try {
+      const event = this.eventStore.getEvent(eventId);
+      return event && !eventMemoryExcluded(event) ? event : null;
+    } catch {
+      return null;
+    }
+  }
+  private pruneExcludedEventEmbeddings(projectId?: string): void {
+    const db = this.factStore.getDatabase();
+    const rows = (projectId !== undefined
+      ? db.prepare(`SELECT event_id FROM memory_event_embeddings WHERE COALESCE(project_id,'') = ?`).all(projectId)
+      : db.prepare(`SELECT event_id FROM memory_event_embeddings`).all()) as Array<{ event_id: string }>;
+    for (const row of rows) {
+      if (!this.embeddingSource(row.event_id)) this.eventEmbeddingStore.delete(row.event_id);
+    }
+  }
   private queueEventEmbedding(eventId: string, content: string, projectId?: string): void {
-    if (!this.embeddingProvider) return;
+    if (!this.embeddingProvider || !this.embeddingSource(eventId)) return;
     const embedDocument = this.embeddingProvider.embedBatch
       ? this.embeddingProvider.embedBatch([content]).then(([vector]) => vector)
       : this.embeddingProvider.embed(content);
@@ -197,11 +215,16 @@ export class MemoryKernel extends KernelServices {
         if (vector.length !== this.embeddingProvider!.dimensions) {
           throw new Error(`Embedding dimension mismatch for ${this.embeddingProvider!.modelId}: expected ${this.embeddingProvider!.dimensions}, got ${vector.length}`);
         }
+        const source = this.embeddingSource(eventId);
+        if (!source) {
+          this.eventEmbeddingStore.delete(eventId);
+          return;
+        }
         this.eventEmbeddingStore.upsert(
           eventId,
           this.embeddingProvider!.modelId,
           new Float32Array(vector),
-          projectId,
+          source.projectId ?? projectId,
         );
       })
       .catch((error) => {
@@ -249,7 +272,7 @@ export class MemoryKernel extends KernelServices {
     const db = this.factStore.getDatabase();
     const scoped = options.projectId !== undefined;
     const select = db.prepare(`
-      SELECT e.rowid AS row_id, e.event_id AS event_id, e.project_id AS project_id, e.payload_json AS payload_json
+      SELECT e.rowid AS row_id, e.event_id AS event_id, e.project_id AS project_id
       FROM memory_events e
       LEFT JOIN memory_event_embeddings ee ON ee.event_id = e.event_id AND ee.model_id = ?
       WHERE e.event_type = 'RAW_EVENT_RECORDED'
@@ -265,32 +288,36 @@ export class MemoryKernel extends KernelServices {
         row_id: number;
         event_id: string;
         project_id: string | null;
-        payload_json: string;
       }>;
     let completed = 0, failed = 0;
-    if (rows.length > 0) {
-      const entries = rows.map((row) => {
-        let text = row.payload_json;
-        try {
-          const payload = JSON.parse(row.payload_json) as { text?: unknown };
-          if (typeof payload.text === 'string') text = payload.text;
-        } catch {}
-        return { ...row, text };
-      });
+    const entries: Array<{ row_id: number; event_id: string; project_id: string | null; text: string }> = [];
+    for (const row of rows) {
+      const source = this.embeddingSource(row.event_id);
+      if (!source) continue;
+      const text = eventTextForMemory(source);
+      if (!text.trim()) continue;
+      entries.push({ ...row, project_id: source.projectId ?? row.project_id, text });
+    }
+    if (entries.length > 0) {
       try {
         const vectors = await provider.embedBatch(entries.map((entry) => entry.text));
         for (const [index, entry] of entries.entries()) {
+          const live = this.embeddingSource(entry.event_id);
+          if (!live) {
+            this.eventEmbeddingStore.delete(entry.event_id);
+            continue;
+          }
           const vector = vectors[index];
           if (!vector || vector.length !== provider.dimensions) {
             failed += 1;
             this.pipelineMetrics.recordNonFatal('event_embedding_failed', {
-              projectId: entry.project_id ?? undefined,
+              projectId: live.projectId ?? entry.project_id ?? undefined,
               message: `Embedding dimension mismatch for ${provider.modelId}: expected ${provider.dimensions}, got ${vector?.length ?? 0}`,
               details: { eventId: entry.event_id },
             });
             continue;
           }
-          this.eventEmbeddingStore.upsert(entry.event_id, provider.modelId, vector, entry.project_id ?? undefined);
+          this.eventEmbeddingStore.upsert(entry.event_id, provider.modelId, vector, live.projectId ?? entry.project_id ?? undefined);
           completed += 1;
         }
       } catch (error) {
@@ -313,6 +340,7 @@ export class MemoryKernel extends KernelServices {
     };
   }
   async backfillEventEmbeddings(options: { projectId?: string; limit?: number; yieldMs?: number } = {}): Promise<{ completed: number; failed: number }> {
+    this.pruneExcludedEventEmbeddings(options.projectId);
     const provider = this.embeddingProvider;
     if (!provider) return { completed: 0, failed: 0 };
     const batchSize = Math.max(1, options.limit ?? 64);
