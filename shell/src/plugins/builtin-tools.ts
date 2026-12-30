@@ -220,7 +220,8 @@ export function readMemoryEvent(
   const text = memoryEventText(event);
   const classification = kernel.surfacing.classify({ projectId: event.projectId ?? scope?.projectId ?? '', eventIds: [event.eventId], text, ...(event.rawEventType ? { sourceType: event.rawEventType } : {}) });
   if (classification.matched.some((tag) => tag.source === 'keychain')) throw new Error('memory_event_withheld: secret_bearing_withheld');
-  if (classification.matched.some((tag) => tag.source === 'life-info' && tag.tier !== 'daily')) throw new Error('memory_event_withheld: life_sensitivity_withheld');
+  const lifeTag = classification.matched.find((tag) => tag.source === 'life-info' && tag.tier !== 'daily');
+  if (lifeTag?.tier === 'high' && (!scope?.occasion || scope.occasion === 'private')) throw new Error('memory_event_withheld: life_sensitivity_withheld');
   if (scope?.occasion && scope.occasion !== 'private') {
     const decision = occasionVisibility(scope.occasion, classification.tier, occasionMaterialOf([event]));
     if (!decision.allowed) throw new Error(`memory_event_withheld: ${decision.reason ?? 'occasion_private_tier'}`);

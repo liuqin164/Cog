@@ -152,6 +152,8 @@ describe('omitted-subject personal finance is marked and withheld at real bindin
       '这个月工资到账了，但这款软件公开定价每月 20 元。',
       '这个月房租扣款了。',
       '这个月工资到账后我先还了信用卡。',
+      '我的工资通常每月到账，但这次没到账。',
+      '比如我这个月工资到账了。',
       '如果我没记错，这个月工资到账了。',
       '工资卡余额只剩 300 元。',
       '年终奖到账了。',
@@ -195,7 +197,11 @@ describe('public controls stay daily and usable', () => {
       '公司薪酬制度规定每月 10 号发工资。',
       '理财常识：工资到账后应该先存应急金。',
       '例句：“这个月工资到账了。”',
+      '例句：“我的工资到账了。”',
+      '比如“这个月工资到账了”',
       'Example sentence: salary arrived this month.',
+      '假设我的工资到账了。',
+      '理财常识：我的工资到账后应该先存应急金。',
       '假设这个月工资到账了，我会先还信用卡。',
       '假设工资到账了，就能还清信用卡。',
       '工资到账后先存应急金。',
@@ -394,7 +400,7 @@ describe('derived surfaces honor the mark, correction and exclusion', () => {
   });
 });
 
-describe('memory show refuses marked events and strips marked neighbors', () => {
+describe('memory show restores explicit private life reads and strips marked neighbors', () => {
   const memoryBin = join(import.meta.dir, '..', 'src', 'bin', 'memory.ts');
 
   async function runShow(args: string[]): Promise<{ exitCode: number; stdout: string; stderr: string }> {
@@ -407,20 +413,30 @@ describe('memory show refuses marked events and strips marked neighbors', () => 
     return { exitCode, stdout, stderr };
   }
 
-  test('direct marked event is withheld and a neighbor window omits it', async () => {
+  test('explicit private life read works while high and secret guards stay', async () => {
     const dir = makeTempDir('cogmem-omitted-show-');
     const dbPath = join(dir, 'memory.db');
     const projectId = 'omitted-show';
+    const secret = 'sk-' + 'fixture'.repeat(4);
     const local = createMemoryKernel({ dbPath, projectTimeZone: 'UTC' });
-    const before = local.recordRawEvent({ projectId, threadId: 't', sessionId: 's', role: 'user', content: '周二盘点库存。', occurredAt: now - 3_000 });
-    const marked = local.recordRawEvent({ projectId, threadId: 't', sessionId: 's', role: 'user', content: '这个月工资到账了。', occurredAt: now - 2_000 });
-    const after = local.recordRawEvent({ projectId, threadId: 't', sessionId: 's', role: 'user', content: '周三整理货架。', occurredAt: now - 1_000 });
+    const before = local.recordRawEvent({ projectId, threadId: 't', sessionId: 's', role: 'user', content: '周二盘点库存。', occurredAt: now - 4_000 });
+    const marked = local.recordRawEvent({ projectId, threadId: 't', sessionId: 's', role: 'user', content: '这个月工资到账了。', occurredAt: now - 3_000 });
+    const after = local.recordRawEvent({ projectId, threadId: 't', sessionId: 's', role: 'user', content: '周三整理货架。', occurredAt: now - 2_000 });
+    const high = local.recordRawEvent({ projectId, threadId: 't', sessionId: 's', role: 'user', content: '医生给我开了处方，诊断是高血压。', occurredAt: now - 1_000 });
+    const secretEvent = local.recordRawEvent({ projectId, threadId: 't', sessionId: 's', role: 'user', content: `密钥 ${secret}`, occurredAt: now });
     local.close();
     const direct = await runShow(['--event', marked.eventId, '--project', projectId, '--db', dbPath, '--json']);
-    expect(direct.exitCode).not.toBe(0);
-    expect(direct.stderr).toContain('memory_event_withheld');
-    expect(direct.stdout).not.toContain('工资到账');
-    const neighbor = await runShow(['--event', before.eventId, '--project', projectId, '--db', dbPath, '--before', '2', '--after', '2', '--json']);
+    expect(direct.exitCode).toBe(0);
+    expect(direct.stdout).toContain('工资到账');
+    const highShow = await runShow(['--event', high.eventId, '--project', projectId, '--db', dbPath, '--json']);
+    expect(highShow.exitCode).not.toBe(0);
+    expect(highShow.stderr).toContain('memory_event_withheld');
+    expect(highShow.stdout).not.toContain('高血压');
+    const secretShow = await runShow(['--event', secretEvent.eventId, '--project', projectId, '--db', dbPath, '--json']);
+    expect(secretShow.exitCode).not.toBe(0);
+    expect(secretShow.stderr).toContain('secret_bearing_withheld');
+    expect(secretShow.stdout).not.toContain(secret);
+    const neighbor = await runShow(['--event', before.eventId, '--project', projectId, '--db', dbPath, '--before', '3', '--after', '3', '--json']);
     expect(neighbor.exitCode).toBe(0);
     expect(neighbor.stdout).toContain('周二盘点库存');
     expect(neighbor.stdout).toContain(after.eventId);

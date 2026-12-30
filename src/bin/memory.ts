@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { KernelAgentMemoryBackend, type AgentRecallIntent } from '../agent/index.js';
 import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
-import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
+import { eventHoldsLifeSensitivityMark, eventLifeSensitivityTier } from '../security/LifeSensitivity.js';
 import { eventHoldsSecretMark } from '../security/SecretMarks.js';
 import { createMemoryKernel, createMemoryKernelFromConfig, type MemoryKernel } from '../factory.js';
 import { loadCogmemConfig, resolveCogmemConfigPath, resolveWorkspaceRoot } from '../config/CogmemConfig.js';
@@ -865,7 +865,7 @@ function runShow(kernel: MemoryKernel, args: MemoryArgs): Record<string, unknown
   }
   if (eventMemoryExcluded(context.event)) throw new Error('memory_event_excluded: 主人要求不要记住这条内容，原内容已屏蔽；如需恢复请明确说“记回来”。');
   if (eventHoldsSecretMark(context.event)) throw new Error('memory_event_withheld: secret_bearing_withheld');
-  if (eventHoldsLifeSensitivityMark(context.event)) throw new Error('memory_event_withheld: life_sensitivity_withheld');
+  if (eventLifeSensitivityTier(context.event) === 'high') throw new Error('memory_event_withheld: life_sensitivity_withheld');
   const visible = (event: MemoryEvent) => !eventMemoryExcluded(event) && !eventHoldsSecretMark(event) && !eventHoldsLifeSensitivityMark(event);
   const before = context.before.filter(visible);
   const after = context.after.filter(visible);

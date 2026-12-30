@@ -155,20 +155,45 @@ describe('read mem:<eventId>', () => {
     }
   });
 
-  test('a marked event is withheld from read mem and a corrected daily event opens', async () => {
+  test('private life read stays open while non-private, high and secret guards hold', async () => {
     const shell = makeShell(makeTempDir('mem-read-life-'), new ScriptedProvider([{ text: 'idle', toolCalls: [] }]), { dream: NO_DREAM });
     await shell.start();
     try {
+      const secret = 'sk-' + 'fixture'.repeat(4);
       const event = shell.kernel.recordRawEvent({
         projectId: shell.config.projectId,
         threadId: 'life-read',
         role: 'user',
         content: '这个月工资到账了。',
       });
+      const high = shell.kernel.recordRawEvent({
+        projectId: shell.config.projectId,
+        threadId: 'life-read',
+        role: 'user',
+        content: '医生给我开了处方，诊断是高血压。',
+      });
+      const secretEvent = shell.kernel.recordRawEvent({
+        projectId: shell.config.projectId,
+        threadId: 'life-read',
+        role: 'user',
+        content: `密钥 ${secret}`,
+      });
+      expect(readMemoryEvent(event.eventId, shell.kernel, undefined, undefined, {
+        projectId: shell.config.projectId,
+        occasion: 'private',
+      })).toBe('这个月工资到账了。');
       expect(() => readMemoryEvent(event.eventId, shell.kernel, undefined, undefined, {
+        projectId: shell.config.projectId,
+        occasion: 'public',
+      })).toThrow('memory_event_withheld: occasion_private_tier');
+      expect(() => readMemoryEvent(high.eventId, shell.kernel, undefined, undefined, {
         projectId: shell.config.projectId,
         occasion: 'private',
       })).toThrow('memory_event_withheld: life_sensitivity_withheld');
+      expect(() => readMemoryEvent(secretEvent.eventId, shell.kernel, undefined, undefined, {
+        projectId: shell.config.projectId,
+        occasion: 'private',
+      })).toThrow('memory_event_withheld: secret_bearing_withheld');
       shell.kernel.correctLifeSensitivity(event.eventId, 'daily');
       expect(readMemoryEvent(event.eventId, shell.kernel, undefined, undefined, {
         projectId: shell.config.projectId,

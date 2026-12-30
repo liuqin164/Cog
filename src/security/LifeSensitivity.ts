@@ -75,9 +75,13 @@ export const LIFE_TEXT_MARKERS: ReadonlySet<string> = new Set([
 
 const FINANCE_OBJECT_PATTERN = /(?:工资|薪资|薪水|薪金|薪酬|收入|存款|储蓄|余额(?!宝)|债务|欠款|贷款|房贷|房租|信用卡|银行卡|工资卡|账单|奖金|年终奖|绩效|报销款?|公积金|养老金|退休金|水费|电费|燃气费|物业费|话费|网费|学费|保费|保险费|津贴|补贴|加班费|花呗|借呗|\b(?:salary|salaries|wages?|pay|paycheck|pay check|earnings|income|savings?|debt|loans?|mortgage|rent|credit card|bank account|bank balance|account balance|payslip|bonus|refund|pension|utility bill|electric bill|phone bill|tuition|insurance premium|tax bill)\b)/iu;
 const FINANCE_EVENT_PATTERN = /(?:到账|入账|进账|到卡|进卡|到手|收到|领到|领了|发了|发下来|发工资|发薪水|发薪资|发奖金|发年终奖|发绩效|发报销|发放|扣款|扣除|扣了|还款|还了|还清|还完|结清|交了|缴了|缴纳|缴费|支付|付了|支出|打进|打到|打款|转入|转进|转出|转账|批了|批下来|获批|通过了|下来了|晚发|迟发|没发|未发|没到|未到|还没|尚未|延迟|推迟|少发|多发|补发|到了|剩了|只剩|欠了|欠着|逾期|到期|涨了|降了|少了|多了|增加|减少|不足|不够|透支|清零|拖欠|打过来|转过来|汇入|汇到|\b(?:arrived|landed|hit|came in|come in|came through|come through|paid|deposited|credited|debited|deducted|received|got paid|get paid|went through|went out|processed|cleared|failed|bounced|due|overdue|late|missing|paid off|owe|owed|owing|remaining|balance|approved|rejected|declined|denied|accepted|posted|sent|transferred|charged|billed|refunded|reimbursed|overdrawn|increased|decreased|reduced|raised|cut)\b|\b(?:hasn't|has not|didn't|did not|not)\s+(?:yet\s+)?(?:arrive(?:d)?|land|come in|clear|post)\b)/iu;
-const FINANCE_EXAMPLE_PATTERN = /(?:例句|造句|示例|举例|例如|比如|譬如|比方|范文|模板|题目|考题|填空|翻译|单词|短语|释义|意思是|指的是|定义为|引用|引文|课文|教材|教学|\b(?:example|e\.g\.|for example|for instance|such as|vocabulary|definition|means|refers to|grammar|quote|sentence)\b)/iu;
+const FINANCE_EXAMPLE_PATTERN = /(?:例句|造句|示例|举例|范文|模板|题目|考题|填空|翻译|单词|短语|释义|意思是|指的是|定义为|引用|引文|课文|教材|教学|\b(?:example|e\.g\.|vocabulary|definition|means|refers to|grammar|quote|sentence)\b)/iu;
+const FINANCE_WEAK_EXAMPLE_PATTERN = /(?:比如|例如|譬如|比方|\b(?:for example|for instance|such as)\b)/iu;
+const FINANCE_EXAMPLE_META_PATTERN = /(?:例句|造句|示例|举例|范文|模板|题目|考题|填空|引用|引文|课文|教材|教学|[“”「」『』]|句子|句话|这个词|表达|用法|翻译|意思|英文|英语|\b(?:phrase|word|sentence|translation|in english|quote|vocabulary|definition|grammar)\b)/iu;
+const FINANCE_PERSONAL_FRAME_PATTERN = /(?:我|我们|本人|\b(?:i|we|my|our)\b)/iu;
 const FINANCE_HYPOTHETICAL_PATTERN = /(?:如果(?!我?没(?:有)?记错)|假如|假设|要是|倘若|万一|\b(?:if(?!\s+(?:i|we)\s+(?:remember|recall)\s+correctly)|suppose|supposing|assuming|what if|whether)\b)/iu;
-const FINANCE_NON_PERSONAL_PATTERN = /(?:统计|数据|报告|报道|调查|普查|平均|中位数|均值|同比|环比|增长|上升|下降|涨幅|指数|全国|居民|消费者|市场|行业|财经|新闻|预计|预测|制度|规定|政策|标准|法规|法律|条例|合同|条款|薪酬体系|薪酬制度|薪资结构|工资体系|工资标准|发薪日|通常|一般|往往|惯例|普遍|大多数|大部分人|普通人|大家|人们|理财|常识|建议|技巧|方法|原则|规划|预算|应急金|指南|教程|攻略|(?:每月|每个月|按月)[^。！？\n]{0,16}(?:发工资|发薪|发放|到账|号发|日发|到账日|固定)|(?:到账|发了|发放|收到|入账|发工资|领到)(?:了)?(?:后|以后|之后)[^。！？\n]{0,24}(?:应该|应当|最好|建议|如何|怎么|怎样|应急金|理财|规划|预算|分配)|\b(?:statistics?|survey|average|median|market|industry|report(?:ed)?|data|inflation|growth|index|according to|published|forecast|projected|policy|compensation|salary band|pay scale|salary structure|minimum wage|law|regulation|contract|paid monthly|paid weekly|paid biweekly|paid annually|every month|usually|typically|normally|standard|tip|advice|guide|how to|should|budget|personal finance|rule of thumb|emergency fund)\b)/iu;
+const FINANCE_NON_PERSONAL_PATTERN = /(?:统计|数据|报告|报道|调查|普查|平均|中位数|均值|同比|环比|增长|上升|下降|涨幅|指数|全国|居民|消费者|市场|行业|财经|新闻|预计|预测|制度|规定|政策|标准|法规|法律|条例|合同|条款|薪酬体系|薪酬制度|薪资结构|工资体系|工资标准|发薪日|理财|常识|建议|技巧|方法|原则|规划|预算|应急金|指南|教程|攻略|(?:到账|发了|发放|收到|入账|发工资|领到)(?:了)?(?:后|以后|之后)[^。！？\n]{0,24}(?:应该|应当|最好|建议|如何|怎么|怎样|应急金|理财|规划|预算|分配)|\b(?:statistics?|survey|average|median|market|industry|report(?:ed)?|data|inflation|growth|index|according to|published|forecast|projected|policy|compensation|salary band|pay scale|salary structure|minimum wage|law|regulation|contract|standard|tip|advice|guide|how to|should|budget|personal finance|rule of thumb|emergency fund)\b)/iu;
+const FINANCE_WEAK_NON_PERSONAL_PATTERN = /(?:通常|一般|往往|惯例|普遍|大多数|大部分人|普通人|大家|人们|(?:每月|每个月|按月)[^。！？\n]{0,16}(?:发工资|发薪|发放|到账|号发|日发|到账日|固定)|\b(?:usually|typically|normally|every month|paid monthly|paid weekly|paid biweekly|paid annually)\b)/iu;
 const FINANCE_PERSONAL_RECEIPT_PATTERN = /\b(?:got|get|been)\s+paid\b/iu;
 const FINANCE_SENTENCE_SPLIT = /[。！？!?;\n]+|(?<=[a-z0-9])\.\s+/iu;
 const FINANCE_CLAUSE_SPLIT = /[，,]|(?:但是|但|不过|然而|可是)|\bbut\b/iu;
@@ -85,7 +89,10 @@ const FINANCE_CLAUSE_SPLIT = /[，,]|(?:但是|但|不过|然而|可是)|\bbut\b
 function countFinancePersonalFindings(text: string, pattern: RegExp): number {
   let total = 0;
   for (const sentence of text.split(FINANCE_SENTENCE_SPLIT)) {
-    if (!sentence.trim() || FINANCE_EXAMPLE_PATTERN.test(sentence) || FINANCE_HYPOTHETICAL_PATTERN.test(sentence)) continue;
+    if (!sentence.trim() || FINANCE_HYPOTHETICAL_PATTERN.test(sentence)) continue;
+    const weakExample = FINANCE_WEAK_EXAMPLE_PATTERN.test(sentence);
+    const personalWeakExample = weakExample && FINANCE_PERSONAL_FRAME_PATTERN.test(sentence) && !FINANCE_EXAMPLE_META_PATTERN.test(sentence);
+    if (!personalWeakExample && (FINANCE_EXAMPLE_PATTERN.test(sentence) || weakExample)) continue;
     let carryObject = false;
     for (const clause of sentence.split(FINANCE_CLAUSE_SPLIT)) {
       if (!clause.trim()) {
@@ -100,6 +107,10 @@ function countFinancePersonalFindings(text: string, pattern: RegExp): number {
       const matches = clause.match(pattern);
       if (matches && matches.length > 0) {
         total += matches.length;
+        carryObject = false;
+        continue;
+      }
+      if (FINANCE_WEAK_NON_PERSONAL_PATTERN.test(clause)) {
         carryObject = false;
         continue;
       }

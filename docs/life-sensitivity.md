@@ -173,8 +173,11 @@ operator-triggered back-scan `cogmem repair life-marks` reads existing ledger ro
 table the writer uses, reports `scanned`, `newlyMarked`, `byKind` and the stamped event ids without
 printing text, and only writes when `--apply` is passed; `--dry-run` previews. It leaves text and any
 existing `lifeSensitivityCorrection` untouched, stamps nothing on a second run, and never runs on
-open or during ordinary recall/surfacing queries. Apply it before serving an old ledger; rollback
-is the pre-repair database snapshot, or a per-event `correctLifeSensitivity` override.
+open or during ordinary recall/surfacing queries. It is an explicit maintenance scale gate, not a
+bounded hot path: `listEventsForSecretBackScan()` reads every ledger row into memory in one pass,
+so its time and memory scale with the ledger; run it as controlled offline maintenance before
+release or serving an old ledger, and rollback is the pre-repair database snapshot or a per-event
+`correctLifeSensitivity` override. No production migration is performed here.
 
 ## Limits
 
