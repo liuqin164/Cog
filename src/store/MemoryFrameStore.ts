@@ -27,6 +27,8 @@ export class MemoryFrameStore {
     const now = input.now ?? Date.now();
     const status: MemoryFrameStatus = 'staged';
     const publishStatus = input.publishStatus ?? frame.publishStatus ?? (frame.needsReview ? 'needs_confirmation' : 'active');
+    // Unknown completeness must not claim full; only an explicit frame value may assert full.
+    const semanticCompleteness = frame.semanticCompleteness ?? 'minimal';
     const existing = this.db.prepare(`SELECT frame_id,revision_id,revision_number,status,dream_job_lease_id,attempt_generation FROM memory_frames WHERE project_id=? AND episode_id=? AND source_fingerprint=? AND processor_prompt_version=? ORDER BY revision_number DESC, updated_at DESC LIMIT 1`).get(frame.projectId, frame.episodeId, input.sourceFingerprint, frame.processor.promptVersion) as { frame_id?: string; revision_id?: string; revision_number?: number; status?: MemoryFrameStatus; dream_job_lease_id?: string; attempt_generation?: number } | null;
     const sameOwner = existing?.status === 'staged'
       && input.dreamJobLeaseId !== undefined
@@ -62,7 +64,7 @@ export class MemoryFrameStore {
       `).run(storedFrameId, revisionId, revisionNumber, existing && !sameOwner ? (existing.frame_id ?? null) : null, frame.projectId, frame.episodeId, frame.schemaVersion, storedFingerprint,
         frame.processor.promptVersion, frame.title, frame.summary, frame.episodeKind, frame.confidence,
         JSON.stringify(frame.evidenceEventIds), JSON.stringify(frame.processor), status,
-        frame.sourceAuthority ?? 'processor', frame.semanticCompleteness ?? 'full', frame.needsReview ? 1 : 0, now, now,
+        frame.sourceAuthority ?? 'processor', semanticCompleteness, frame.needsReview ? 1 : 0, now, now,
         frame.primaryLanguage ?? null, JSON.stringify(frame.temporalReferences), JSON.stringify(frame.stateTransitions), publishStatus,
         input.dreamJobLeaseId ?? null, input.leaseUntil ?? null, input.attemptGeneration ?? null);
       this.db.prepare(`DELETE FROM memory_frame_nodes WHERE frame_id=?`).run(storedFrameId);
@@ -92,7 +94,7 @@ export class MemoryFrameStore {
       }
       throw error;
     }
-    return { ...frame, frameId: storedFrameId, status, publishStatus };
+    return { ...frame, semanticCompleteness, frameId: storedFrameId, status, publishStatus };
   }
 
   get(frameId: string): MemoryFrameV1 | null {

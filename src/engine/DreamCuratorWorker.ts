@@ -50,6 +50,43 @@ export interface DreamCuratorRunOptions {
   attemptGeneration?: number;
   priorContextProvider?: PriorContextProvider;
 }
+export interface InputEventCoverage {
+  hasBasis: boolean;
+  complete: boolean;
+  sourceEventCount: number;
+  processedEventCount: number;
+  missingSourceEventIds: string[];
+  unexpectedEventIds: string[];
+  duplicatedSourceEventIds: boolean;
+  duplicatedProcessedEventIds: boolean;
+}
+export function inputEventCoverage(
+  sourceEpisodeEventIds: readonly string[] | undefined,
+  events: readonly Pick<MemoryEvent, 'eventId'>[],
+): InputEventCoverage {
+  const source = Array.isArray(sourceEpisodeEventIds) ? sourceEpisodeEventIds : [];
+  const processedIds = events.map((event) => event.eventId);
+  const sourceSet = new Set(source);
+  const processedSet = new Set(processedIds);
+  const missingSourceEventIds = [...sourceSet].filter((id) => !processedSet.has(id)).sort();
+  const unexpectedEventIds = [...processedSet].filter((id) => !sourceSet.has(id)).sort();
+  const duplicatedSourceEventIds = sourceSet.size !== source.length;
+  const duplicatedProcessedEventIds = processedSet.size !== processedIds.length;
+  const hasBasis = Array.isArray(sourceEpisodeEventIds)
+    && source.length > 0
+    && !duplicatedSourceEventIds
+    && !duplicatedProcessedEventIds;
+  return {
+    hasBasis,
+    complete: hasBasis && missingSourceEventIds.length === 0 && unexpectedEventIds.length === 0,
+    sourceEventCount: source.length,
+    processedEventCount: processedIds.length,
+    missingSourceEventIds,
+    unexpectedEventIds,
+    duplicatedSourceEventIds,
+    duplicatedProcessedEventIds,
+  };
+}
 export interface DreamCuratorRunResult {
   runId?: string;
   projectId?: string;
@@ -207,20 +244,32 @@ export class DreamCuratorWorker {
         this.deps.pipelineMetrics?.recordNonFatal('semantic_processor_unavailable', { projectId: options.projectId, details: { episodeId: options.sourceEpisodeId } });
       } else {
       if (!frame) throw new Error('memory_frame_processor_no_output');
-      const sourceAuthority = frame.sourceAuthority === 'deterministic_fallback' ? 'deterministic_fallback' : 'processor'; const complete = (options.sourceEpisodeEventIds?.length ?? events.length) <= events.length; const needsReview = sourceAuthority === 'deterministic_fallback' || !complete;
+      const sourceAuthority = frame.sourceAuthority === 'deterministic_fallback' ? 'deterministic_fallback' : 'processor';
+      // Input coverage is only a set-completeness check of the episode's source event IDs;
+      // it is not semantic fact completeness. Structural validity already came from processor.process.
+      const coverage = inputEventCoverage(options.sourceEpisodeEventIds, events);
+      const coverageComplete = coverage.hasBasis && coverage.complete;
+      const declaredMinimal = frame.semanticCompleteness === 'minimal';
+      const declaredNeedsReview = frame.needsReview === true;
+      const declaredPendingConfirmation = frame.publishStatus === 'needs_confirmation';
+      const downgraded = sourceAuthority === 'deterministic_fallback' || declaredMinimal || declaredNeedsReview || declaredPendingConfirmation;
+      const needsReview = downgraded || !coverageComplete;
+      const semanticCompleteness = frame.semanticCompleteness === 'full' && !downgraded && coverageComplete ? 'full' : 'minimal';
+      const publishStatus = options.mode === 'shadow' || needsReview ? 'needs_confirmation' : 'active';
       frame = {
         ...frame,
-        frameId: `frame:${createHash('sha256').update(`${options.sourceEpisodeId}\0${events.map((event) => event.eventId).join('\0')}`).digest('hex').slice(0, 32)}`, processor: { ...frame.processor, ...this.resolveProviderConfig(options), promptVersion: MEMORY_FRAME_PROMPT_VERSION, generatedAt: now },
+        frameId: `frame:${createHash('sha256').update(`${options.sourceEpisodeId}\0${events.map((event) => event.eventId).join('\0')}`).digest('hex').slice(0, 32)}`,
+        processor: { ...frame.processor, ...this.resolveProviderConfig(options), promptVersion: MEMORY_FRAME_PROMPT_VERSION, generatedAt: now },
         sourceAuthority,
-        semanticCompleteness: complete ? 'full' : 'minimal',
+        semanticCompleteness,
         needsReview,
-        publishStatus: needsReview ? 'needs_confirmation' : 'active',
+        publishStatus,
       };
       const savedFrame = this.deps.memoryFrameStore.save({
         frame,
         sourceFingerprint: frameSourceFingerprint(events.map((event) => event.eventId), options.sourceEpisodeId),
         status: 'staged',
-        publishStatus: options.mode === 'shadow' || needsReview ? 'needs_confirmation' : 'active',
+        publishStatus,
         dreamJobLeaseId: options.dreamJobLeaseId,
         leaseUntil: options.leaseUntil,
         attemptGeneration: options.attemptGeneration,
