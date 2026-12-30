@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { KernelAgentMemoryBackend } from '../src/agent/AgentMemoryBackend.js';
 import { createMemoryKernel, type MemoryKernel } from '../src/factory.js';
-import { inputEventCoverage } from '../src/engine/DreamCuratorWorker.js';
+import { framePromptCoverage, inputEventCoverage } from '../src/engine/DreamCuratorWorker.js';
 import type { MemoryFrameV1 } from '../src/semantic/MemoryFrameTypes.js';
 import { makeTempDir } from './helpers/tmp.js';
 
@@ -309,5 +309,27 @@ test('MemoryFrameStore.save does not default unknown completeness to full', asyn
   } finally {
     seeded.kernel.close();
     rmSync(seeded.dir, { recursive: true, force: true });
+  }
+});
+
+test('input ID coverage and prompt text coverage stay separate', async () => {
+  const seeded = await seedEpisode('cogmem-coverage-separate-');
+  try {
+    const events = seeded.ids.map((eventId) => seeded.kernel.eventStore.getEvent(eventId)!);
+    const longText = `${'前'.repeat(8_100)}尾部`;
+    const longFirst = { ...events[0]!, payload: { ...events[0]!.payload, text: longText } };
+    const longEvents = [longFirst, events[1]!];
+    const ids = inputEventCoverage(seeded.ids, longEvents);
+    const text = framePromptCoverage(longEvents).textCoverage;
+    expect(ids.hasBasis).toBe(true);
+    expect(ids.complete).toBe(true);
+    expect(text.hasBasis).toBe(true);
+    expect(text.complete).toBe(false);
+    expect(text.truncatedEventIds).toEqual([seeded.ids[0]]);
+    const shortText = framePromptCoverage(events).textCoverage;
+    expect(shortText.complete).toBe(true);
+    expect(shortText.truncatedEventIds).toEqual([]);
+  } finally {
+    seeded.kernel.close();
   }
 });

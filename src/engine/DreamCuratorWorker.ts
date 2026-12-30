@@ -87,6 +87,61 @@ export function inputEventCoverage(
     duplicatedProcessedEventIds,
   };
 }
+export interface FramePromptTextEvent {
+  eventId: string;
+  role?: string;
+  originalChars: number;
+  promptChars: number;
+  limit: number;
+  truncated: boolean;
+}
+export interface FramePromptTextCoverage {
+  hasBasis: boolean;
+  complete: boolean;
+  totalOriginalChars: number;
+  totalPromptChars: number;
+  truncatedEventIds: string[];
+  events: FramePromptTextEvent[];
+}
+export interface FramePromptCoverage {
+  events: Array<{ eventId: string; role?: string; occurredAt: number; text: string }>;
+  textCoverage: FramePromptTextCoverage;
+}
+export function framePromptCoverage(events: MemoryEvent[]): FramePromptCoverage {
+  const rows = curatorPromptRows(events);
+  const mapped = rows.map((row) => {
+    const sliced = sliceCuratorText(row.text, row.limit);
+    return {
+      prompt: {
+        eventId: row.event.eventId,
+        role: row.event.role,
+        occurredAt: row.event.occurredAt,
+        text: sliced.text,
+      },
+      detail: {
+        eventId: row.event.eventId,
+        role: row.event.role,
+        originalChars: row.text.length,
+        promptChars: sliced.text.length,
+        limit: row.limit,
+        truncated: sliced.truncated,
+      },
+    };
+  });
+  const truncatedEventIds = mapped.filter((item) => item.detail.truncated).map((item) => item.detail.eventId);
+  const hasBasis = rows.length > 0;
+  return {
+    events: mapped.map((item) => item.prompt),
+    textCoverage: {
+      hasBasis,
+      complete: hasBasis && truncatedEventIds.length === 0,
+      totalOriginalChars: mapped.reduce((sum, item) => sum + item.detail.originalChars, 0),
+      totalPromptChars: mapped.reduce((sum, item) => sum + item.detail.promptChars, 0),
+      truncatedEventIds,
+      events: mapped.map((item) => item.detail),
+    },
+  };
+}
 export interface DreamCuratorRunResult {
   runId?: string;
   projectId?: string;
@@ -211,6 +266,7 @@ export class DreamCuratorWorker {
         projectId: options.projectId || events[0]?.projectId || '', episodeId: options.sourceEpisodeId,
         episodeType: normalizeEpisodeKind(options.episodeType, this.deps.taxonomy?.episodeKinds.map((kind) => kind.id)), events,
       };
+      const framePrompt = framePromptCoverage(events);
       let frame: MemoryFrameV1 | undefined;
       try {
         const frameGenerator = this.resolveGenerateText(options);
@@ -218,7 +274,7 @@ export class DreamCuratorWorker {
           ? new StructuredSemanticProcessorImpl(async (input) => JSON.parse(await frameGenerator(memoryFrameSystemPrompt(this.deps.taxonomy), JSON.stringify({
             schemaVersion: 'memory_frame.v1', promptVersion: MEMORY_FRAME_PROMPT_VERSION,
             projectId: input.projectId, episodeId: input.episodeId, episodeType: input.episodeType,
-            events: framePromptEvents(input.events),
+            events: framePrompt.events,
           }))), this.deps.taxonomy)
           : this.deps.semanticProcessor;
         if (!processor) {
@@ -245,16 +301,16 @@ export class DreamCuratorWorker {
       } else {
       if (!frame) throw new Error('memory_frame_processor_no_output');
       const sourceAuthority = frame.sourceAuthority === 'deterministic_fallback' ? 'deterministic_fallback' : 'processor';
-      // Input coverage is only a set-completeness check of the episode's source event IDs;
-      // it is not semantic fact completeness. Structural validity already came from processor.process.
-      const coverage = inputEventCoverage(options.sourceEpisodeEventIds, events);
-      const coverageComplete = coverage.hasBasis && coverage.complete;
+      const idCoverage = inputEventCoverage(options.sourceEpisodeEventIds, events);
+      const textCoverage = framePrompt.textCoverage;
+      const idsCovered = idCoverage.hasBasis && idCoverage.complete;
+      const textCovered = textCoverage.hasBasis && textCoverage.complete;
       const declaredMinimal = frame.semanticCompleteness === 'minimal';
       const declaredNeedsReview = frame.needsReview === true;
       const declaredPendingConfirmation = frame.publishStatus === 'needs_confirmation';
       const downgraded = sourceAuthority === 'deterministic_fallback' || declaredMinimal || declaredNeedsReview || declaredPendingConfirmation;
-      const needsReview = downgraded || !coverageComplete;
-      const semanticCompleteness = frame.semanticCompleteness === 'full' && !downgraded && coverageComplete ? 'full' : 'minimal';
+      const needsReview = downgraded || !idsCovered || !textCovered;
+      const semanticCompleteness = frame.semanticCompleteness === 'full' && !downgraded && idsCovered && textCovered ? 'full' : 'minimal';
       const publishStatus = options.mode === 'shadow' || needsReview ? 'needs_confirmation' : 'active';
       frame = {
         ...frame,
@@ -1116,14 +1172,6 @@ function curatorPromptRows(events: MemoryEvent[]): Array<{ event: MemoryEvent; t
     }
   }
   return rows;
-}
-function framePromptEvents(events: MemoryEvent[]): Array<{ eventId: string; role?: string; occurredAt: number; text: string }> {
-  return curatorPromptRows(events).map((row) => ({
-    eventId: row.event.eventId,
-    role: row.event.role,
-    occurredAt: row.event.occurredAt,
-    text: sliceCuratorText(row.text, row.limit).text,
-  }));
 }
 function summarizeEvents(events: MemoryEvent[]): string {
   return events
