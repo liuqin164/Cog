@@ -89,6 +89,7 @@ export interface CommitmentReceiptKernelPorts {
   commitments: {
     compile(input: { projectId: string; now: number }): unknown;
     list(input: { projectId: string; now: number }): CommitmentEntry[];
+    findReceiptMatches(input: { projectId: string; sourceEventId: string; owner: 'user' | 'agent' | 'third-party'; agentId?: string; content: string; dueAt?: number; dueCondition?: string; recipient?: string; now?: number }): CommitmentEntry[];
     cancel(input: { projectId: string; commitmentId: string; evidenceEventId: string; now: number }): unknown;
   };
   prospective: Pick<ProspectiveMemoryService, 'propose'>;
@@ -151,12 +152,10 @@ function findExactCommitment(
   target: ReceiptTarget,
   now: number,
 ): { status: 'unique'; entry: CommitmentEntry } | { status: 'none' | 'ambiguous' } {
-  const contentKey = commitmentEvidenceKey(target.content);
-  const matches = ports.commitments.list({ projectId, now }).filter((entry) =>
-    entry.sourceRefs.some((ref) => ref.eventId === sourceEventId)
-    && entry.owner === target.owner
-    && commitmentEvidenceKey(entry.content) === contentKey
-    && (entry.agentId ?? '') === (target.agentId ?? ''));
+  const matches = ports.commitments.findReceiptMatches({
+    projectId, sourceEventId, owner: target.owner, agentId: target.agentId, content: target.content,
+    dueAt: target.dueAt, dueCondition: target.dueCondition, recipient: target.recipient, now,
+  });
   if (matches.length === 1) return { status: 'unique', entry: matches[0]! };
   return { status: matches.length > 1 ? 'ambiguous' : 'none' };
 }

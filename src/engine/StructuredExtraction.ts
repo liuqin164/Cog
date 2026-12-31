@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mergeMemoryEdge } from '../binding/MemoryEdgeMerge.js';
-import { sourceBackedCommitments } from '../commitment/CommitmentRecognition.js';
+import { commitmentEvidenceKey, sourceBackedCommitments } from '../commitment/CommitmentRecognition.js';
 import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
 import { eventHoldsSecretMark } from '../security/SecretMarks.js';
 import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
@@ -292,7 +292,7 @@ function eventAgentIdentity(event: MemoryEvent): string | undefined {
 function promiseMergeKey(record: StructuredExtractionRecord, meta?: { recipient: string; agentId: string }): string {
   return JSON.stringify([
     record.owner ?? '',
-    normalizeText(record.value),
+    commitmentEvidenceKey(record.value),
     record.dueAt ?? null,
     record.dueCondition?.trim() ?? '',
     meta?.recipient.trim() ?? '',
@@ -316,6 +316,21 @@ function asConfidence(value: unknown): number | undefined {
 
 function asEvidence(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0) : [];
+}
+function evidenceOverlaps(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length === 0 || right.length === 0) return false;
+  const set = new Set(left);
+  return right.some((eventId) => set.has(eventId));
+}
+function validPromiseElement(raw: unknown, allowedIds: Set<string>): raw is ModelItem {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const item = raw as ModelItem;
+  if (item.owner !== 'user' && item.owner !== 'agent' && item.owner !== 'third-party') return false;
+  if (typeof item.content !== 'string' || !item.content.trim()) return false;
+  if (typeof item.dueText !== 'string' || typeof item.dueCondition !== 'string') return false;
+  if (typeof item.confidence !== 'number' || !Number.isFinite(item.confidence) || item.confidence < 0 || item.confidence > 1) return false;
+  if (!Array.isArray(item.evidenceEventIds) || item.evidenceEventIds.length === 0) return false;
+  return item.evidenceEventIds.every((eventId) => typeof eventId === 'string' && allowedIds.has(eventId));
 }
 
 function hashId(eventId: string, key: string): string {
@@ -451,8 +466,11 @@ export class StructuredExtractionService {
         const modelRaw = rawResults[batchIndex] ?? '';
         const parsed = parseModelJson(modelRaw);
         if (!parsed) continue;
-        for (const event of batch) processedPromiseEvents.add(event.eventId);
         const allowed = new Map(batch.map((event) => [event.eventId, event]));
+        const allowedIds = new Set(allowed.keys());
+        const rawPromises = Array.isArray(parsed.promises) ? parsed.promises : [];
+        const batchTrusted = rawPromises.every((item) => validPromiseElement(item, allowedIds));
+        if (batchTrusted) for (const event of batch) processedPromiseEvents.add(event.eventId);
         const validEvidence = (item: ModelItem): string[] => asEvidence(item.evidenceEventIds).filter((eventId) => allowed.has(eventId));
         const addModelRecord = (item: ModelItem, kind: StructuredRecordKind, valueRaw: string, extra: Partial<StructuredExtractionRecord> = {}): void => {
           const value = cleanValue(valueRaw);
@@ -547,7 +565,9 @@ export class StructuredExtractionService {
             source: 'model',
           });
         }
-        for (const item of asItems(parsed.promises)) {
+        for (const rawItem of rawPromises) {
+          if (!validPromiseElement(rawItem, allowedIds)) continue;
+          const item = rawItem;
           const ownerRaw = asString(item.owner);
           const content = asString(item.content);
           const evidence = validEvidence(item);
@@ -649,6 +669,7 @@ export class StructuredExtractionService {
       if (target && !target.aliases.includes(record.oldValue)) target.aliases.push(record.oldValue);
     }
     const merged = new Map<string, StructuredExtractionRecord>();
+    const promiseRecords: StructuredExtractionRecord[] = [];
     for (const record of records) {
       let value = record.value;
       if (record.kind === 'entity' || record.kind === 'location' || record.kind === 'correction') {
@@ -670,26 +691,35 @@ export class StructuredExtractionService {
       if (record.kind === 'entity' || record.kind === 'location') {
         if (GENERIC_ENTITY.test(value) || GENERIC_PLACE.test(value) || isSensitiveValue(value)) continue;
       }
-      const key = record.kind === 'correction'
-        ? `correction:${normalizeText(record.oldValue ?? '')}:${normalizeText(record.newValue ?? value)}`
-        : record.kind === 'promise'
-          ? `promise:${promiseMergeKey(record, promiseMeta.get(record))}`
-          : `${record.kind}:${normalizeText(value)}`;
-      const current = merged.get(key);
-      if (!current) {
-        const stored = { ...record, value, aliases: [...record.aliases], evidenceEventIds: uniqueSortedEvidence(record.evidenceEventIds) };
-        if (record.kind === 'promise') {
+      if (record.kind === 'promise') {
+        const key = promiseMergeKey(record, promiseMeta.get(record));
+        const current = promiseRecords.find((entry) => promiseMergeKey(entry, promiseMeta.get(entry)) === key && evidenceOverlaps(entry.evidenceEventIds, record.evidenceEventIds));
+        if (!current) {
+          const stored = { ...record, value, aliases: [...record.aliases], evidenceEventIds: uniqueSortedEvidence(record.evidenceEventIds) };
           const meta = promiseMeta.get(record);
           if (meta) promiseMeta.set(stored, { ...meta });
+          promiseRecords.push(stored);
+          continue;
         }
-        merged.set(key, stored);
+        current.confidence = Math.max(current.confidence, record.confidence);
+        current.source = current.source === 'model' || record.source === 'model' ? 'model' : 'rule';
+        current.evidenceEventIds = uniqueSortedEvidence([...current.evidenceEventIds, ...record.evidenceEventIds]);
+        current.aliases = Array.from(new Set([...current.aliases, ...record.aliases]));
+        current.occurredAt = Math.min(current.occurredAt, record.occurredAt);
+        current.validFrom = Math.min(current.validFrom, record.validFrom);
+        continue;
+      }
+      const key = record.kind === 'correction'
+        ? `correction:${normalizeText(record.oldValue ?? '')}:${normalizeText(record.newValue ?? value)}`
+        : `${record.kind}:${normalizeText(value)}`;
+      const current = merged.get(key);
+      if (!current) {
+        merged.set(key, { ...record, value, aliases: [...record.aliases], evidenceEventIds: uniqueSortedEvidence(record.evidenceEventIds) });
         continue;
       }
       current.confidence = Math.max(current.confidence, record.confidence);
       current.source = current.source === 'model' || record.source === 'model' ? 'model' : 'rule';
-      current.evidenceEventIds = record.kind === 'promise'
-        ? uniqueSortedEvidence([...current.evidenceEventIds, ...record.evidenceEventIds])
-        : Array.from(new Set([...current.evidenceEventIds, ...record.evidenceEventIds]));
+      current.evidenceEventIds = Array.from(new Set([...current.evidenceEventIds, ...record.evidenceEventIds]));
       current.aliases = Array.from(new Set([...current.aliases, ...record.aliases]));
       if (!current.entityKind && record.entityKind) current.entityKind = record.entityKind;
       current.occurredAt = Math.min(current.occurredAt, record.occurredAt);
@@ -721,12 +751,11 @@ export class StructuredExtractionService {
       record.subjectHints = [...hints].slice(0, 4);
     }
 
-    for (const record of merged.values()) {
-      if (record.kind !== 'promise') continue;
+    for (const record of promiseRecords) {
       record.evidenceEventIds = uniqueSortedEvidence(record.evidenceEventIds);
       record.id = recordId('promise', projectId, `${record.owner ?? ''}:${record.value}`, record.evidenceEventIds);
     }
-    const kept = [...merged.values()].filter((record) => record.attached && record.confidence >= STRUCTURED_EXTRACTION_ATTACH_CONFIDENCE);
+    const kept = [...merged.values(), ...promiseRecords].filter((record) => record.attached && record.confidence >= STRUCTURED_EXTRACTION_ATTACH_CONFIDENCE);
     for (const correction of kept) {
       if (correction.kind !== 'correction' || !correction.oldValue || !correction.newValue) continue;
       if (correction.correctionKind !== 'location' && correction.correctionKind !== 'project' && correction.correctionKind !== 'attribute') continue;
@@ -776,17 +805,19 @@ export class StructuredExtractionService {
       ...preservedNonPromises,
       ...kept.filter((record) => record.kind !== 'promise' && !preservedKeys.has(recordKey(record))),
     ];
-    const finalPromiseMap = new Map<string, { record: StructuredExtractionRecord; changed: boolean }>();
+    const finalPromiseBuckets = new Map<string, Array<{ record: StructuredExtractionRecord; changed: boolean }>>();
     const newPromiseRecords = new Set(kept.filter((entry) => entry.kind === 'promise'));
     for (const record of [...preservedPromises, ...newPromiseRecords]) {
       const meta = promiseMetaFor(record);
       const key = promiseMergeKey(record, meta);
-      const current = finalPromiseMap.get(key);
+      const bucket = finalPromiseBuckets.get(key) ?? [];
+      finalPromiseBuckets.set(key, bucket);
+      const current = bucket.find((entry) => evidenceOverlaps(entry.record.evidenceEventIds, record.evidenceEventIds));
       if (!current) {
         const needsRewrite = newPromiseRecords.has(record);
         const stored = needsRewrite ? { ...record, aliases: [...record.aliases], evidenceEventIds: uniqueSortedEvidence(record.evidenceEventIds) } : record;
         if (needsRewrite) promiseMeta.set(stored, { ...meta });
-        finalPromiseMap.set(key, { record: stored, changed: needsRewrite });
+        bucket.push({ record: stored, changed: needsRewrite });
         continue;
       }
       current.record.confidence = Math.max(current.record.confidence, record.confidence);
@@ -797,8 +828,9 @@ export class StructuredExtractionService {
       current.record.validFrom = Math.min(current.record.validFrom, record.validFrom);
       current.changed = true;
     }
-    const finalPromises = [...finalPromiseMap.values()].map((entry) => entry.record);
-    for (const entry of finalPromiseMap.values()) {
+    const finalPromiseEntries = [...finalPromiseBuckets.values()].flat();
+    const finalPromises = finalPromiseEntries.map((entry) => entry.record);
+    for (const entry of finalPromiseEntries) {
       if (!entry.changed) continue;
       entry.record.id = recordId('promise', projectId, `${entry.record.owner ?? ''}:${entry.record.value}`, entry.record.evidenceEventIds);
     }

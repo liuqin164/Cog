@@ -256,7 +256,7 @@ describe('route 2 structured promises and stable state', () => {
       .toBe(recordId(PROJECT, `user:${content}`, [e3]));
   });
 
-  test('batched and shuffled evidence for one promise merges with sorted deduped evidence and recomputed recordId', async () => {
+  test('disjoint batched evidence for one promise stays separate in structured records without duplicate auto-open', async () => {
     const { kernel, backend } = fresh();
     const content = '我答应帮方老师整理资料';
     const eventIds: string[] = [];
@@ -274,17 +274,20 @@ describe('route 2 structured promises and stable state', () => {
         return payload([{ content, evidenceEventIds: parsed.rawLedgerEvents.map((event) => event.eventId).reverse() }]);
       },
     });
-    expect(result.promises).toBe(1);
+    expect(result.promises).toBe(2);
     const records = kernel.structuredExtractionRecords(PROJECT).filter((record) => record.kind === 'promise');
-    expect(records).toHaveLength(1);
-    expect(records[0]!.evidenceEventIds).toEqual(eventIds.slice().sort());
-    expect(records[0]!.id).toBe(recordId(PROJECT, `user:${content}`, eventIds));
+    expect(records).toHaveLength(2);
+    const evidenceSets = records.map((record) => record.evidenceEventIds.slice().sort()).sort((a, b) => a[0]!.localeCompare(b[0]!));
+    expect(evidenceSets).toEqual([eventIds.slice(0, 4).sort(), eventIds.slice(4)].sort((a, b) => a[0]!.localeCompare(b[0]!)));
+    for (const record of records) {
+      expect(record.id).toBe(recordId(PROJECT, `user:${content}`, record.evidenceEventIds));
+    }
     kernel.commitments.compile({ projectId: PROJECT, now: NOW + 3_000 });
-    const stableId = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 })
-      .find((row) => row.content === content)!.commitmentId;
+    const pending = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 }).filter((row) => row.content === content && row.status === 'pending');
+    expect(pending).toHaveLength(1);
     kernel.commitments.compile({ projectId: PROJECT, now: NOW + 4_000 });
-    expect(kernel.commitments.list({ projectId: PROJECT, now: NOW + 4_000 }).filter((row) => row.content === content).map((row) => row.commitmentId))
-      .toEqual([stableId]);
+    expect(kernel.commitments.list({ projectId: PROJECT, now: NOW + 4_000 }).filter((row) => row.content === content && row.status === 'pending').map((row) => row.commitmentId))
+      .toEqual([pending[0]!.commitmentId]);
   });
 
   test('same-event real raw promise keeps its old unique slot ID when structured extraction observes it', async () => {
@@ -296,7 +299,7 @@ describe('route 2 structured promises and stable state', () => {
       projectId: PROJECT,
       now: NOW + 1_500,
       eventIds: [eventId],
-      generateText: async () => payload([{ content: '明天把报告发你', evidenceEventIds: [eventId] }]),
+      generateText: async () => payload([{ content: '我答应明天把报告发你', evidenceEventIds: [eventId] }]),
     });
     kernel.commitments.compile({ projectId: PROJECT, now: NOW + 2_000 });
     const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 2_000 }).filter((row) => row.content.includes('报告'));

@@ -122,13 +122,15 @@ function structuredPromiseId(projectId: string, owner: CommitmentOwner, agentId:
   ].join('\u0000')).digest('hex').slice(0, 20);
   return `commitment-${digest}`;
 }
-function factTextCompatible(left: string, right: string): boolean {
-  const a = commitmentEvidenceKey(left);
-  const b = commitmentEvidenceKey(right);
-  return a === b || (a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a)));
+function promiseProvablyIndependent(left: { dueAt?: number; recipient?: string }, right: { dueAt?: number; recipient?: string }): boolean {
+  if (typeof left.dueAt === 'number' && typeof right.dueAt === 'number' && left.dueAt !== right.dueAt) return true;
+  const leftRecipient = (left.recipient ?? '').trim();
+  const rightRecipient = (right.recipient ?? '').trim();
+  return Boolean(leftRecipient && rightRecipient && leftRecipient !== rightRecipient);
 }
 function refOf(event: MemoryEvent): MemorySourceRef { return { eventId: event.eventId, eventType: event.rawEventType || event.eventType, sourceId: event.sourceId, role: event.role, threadId: event.threadId, sessionId: event.sessionId, turnId: event.turnId, threadSeq: event.threadSeq, turnSeq: event.turnSeq, eventOrdinal: event.eventOrdinal, };
 }
+const structuredDerivedPromises = new WeakSet<DerivedCommitment>();
 function uniqRefs(refs: MemorySourceRef[]): MemorySourceRef[] { const seen = new Set<string>();
   const out: MemorySourceRef[] = [];
   for (const ref of refs) { if (!ref.eventId || seen.has(ref.eventId)) continue;
@@ -231,7 +233,7 @@ export class CommitmentBook { private readonly events: EventStore;
       .filter((state) => state.base && !state.closed)
       .map((state) => state.base!);
     for (const promise of derived) { let state = stored.get(promise.commitmentId);
-      if (!state?.base) { const duplicate = promise.owner === 'user' && promise.dueAt !== undefined && openPromises.some((existing) => existing.owner === 'user'
+      if (!state?.base) { const duplicate = !structuredDerivedPromises.has(promise) && promise.owner === 'user' && promise.dueAt !== undefined && openPromises.some((existing) => existing.owner === 'user'
           && (existing.dueAt === promise.dueAt || (typeof promise.dueAt === 'number' && typeof existing.dueAt === 'number' && promise.dueAt < existing.dueAt && !/(?:改到|改成|改期|推迟|延后|挪到|推后|延至|调整到|提前到)/u.test(promise.content) && sharesCommitmentContent(existing.content, promise.content) && [...promiseActionTokens(existing.content)].some((action) => promiseActionTokens(promise.content).has(action))))
           && existing.parentCommitmentId === promise.parentCommitmentId && existing.recipient === promise.recipient
           && samePromiseContent(existing.content, promise.content));
@@ -270,6 +272,24 @@ export class CommitmentBook { private readonly events: EventStore;
       .filter((entry) => input.owner === undefined || entry.owner === input.owner)
       .filter((entry) => wanted === null || wanted.has(entry.status))
       .slice(0, limit);
+  }
+  findReceiptMatches(input: { projectId: string; sourceEventId: string; owner: CommitmentOwner; agentId?: string; content: string; dueAt?: number; dueCondition?: string; recipient?: string; now?: number }): CommitmentEntry[] { const projectId = requiredText(input.projectId, 'project_id_required');
+    const now = input.now ?? Date.now();
+    const fact = commitmentEvidenceKey(input.content);
+    const condition = (input.dueCondition ?? '').trim();
+    const recipient = (input.recipient ?? '').trim();
+    const matches: CommitmentEntry[] = [];
+    for (const state of this.states(projectId).values()) { const base = state.base;
+      if (!base) continue;
+      if (!base.sourceRefs.some((ref) => ref.eventId === input.sourceEventId)) continue;
+      if (base.owner !== input.owner || (base.agentId ?? '') !== (input.agentId ?? '')) continue;
+      if (commitmentEvidenceKey(base.content) !== fact) continue;
+      if ((base.dueAt ?? undefined) !== (input.dueAt ?? undefined)) continue;
+      if ((base.dueCondition ?? '').trim() !== condition || (base.recipient ?? '').trim() !== recipient) continue;
+      const entry = toEntry(state, now);
+      if (entry) matches.push(entry);
+    }
+    return matches;
   }
   surfaceDue(input: { projectId: string; owner?: CommitmentOwner; now?: number; limit?: number }): CommitmentSurfacing[] { const projectId = requiredText(input.projectId, 'project_id_required');
     const now = input.now ?? Date.now();
@@ -630,20 +650,26 @@ export class CommitmentBook { private readonly events: EventStore;
       const factContent = record.value.trim();
       const dueCondition = backing.dueCondition ?? '';
       const recipient = backing.recipient ?? '';
-      const sourceOverlap = (sourceRefs: MemorySourceRef[]): boolean => sourceRefs.some((ref) => Boolean(ref.eventId) && evidenceIds.includes(ref.eventId!));
-      const sharedDerived = derived.some((promise) => {
-        if (!sourceOverlap(promise.sourceRefs) || promise.owner !== backing.owner || (promise.agentId ?? '') !== (agentId ?? '')) return false;
-        if ((promise.dueAt ?? null) !== (backing.dueAt ?? null) || (promise.dueCondition ?? '') !== dueCondition || (promise.recipient ?? '') !== recipient) return false;
-        return factTextCompatible(promise.content, factContent);
+      const backingView = { owner: backing.owner, agentId, content: factContent, dueAt: backing.dueAt, dueCondition, recipient };
+      const exactFact = commitmentEvidenceKey(factContent);
+      const effectiveDerived = derived.filter((promise) => {
+        const collision = stored.get(promise.commitmentId);
+        if (!collision?.base || !collision.closed) return true;
+        const base = collision.base;
+        const sameAccount = base.owner === backing.owner && (base.agentId ?? '') === (agentId ?? '');
+        const sameFact = commitmentEvidenceKey(base.content) === exactFact;
+        return sameAccount && sameFact && !promiseProvablyIndependent(base, backingView);
       });
-      if (sharedDerived) continue;
-      const storedCandidates = [...stored.values()].filter((state) => {
-        const base = state.base;
-        if (!base || base.owner !== backing.owner || (base.agentId ?? '') !== (agentId ?? '')) return false;
-        const overlap = sourceOverlap(base.sourceRefs);
-        return commitmentEvidenceKey(base.content) === commitmentEvidenceKey(factContent) || (overlap && factTextCompatible(base.content, factContent));
+      const sameFactCandidates = [
+        ...effectiveDerived,
+        ...[...stored.values()].map((state) => state.base).filter((base): base is BasePromise => Boolean(base)),
+      ];
+      const conflicts = sameFactCandidates.some((candidate) => {
+        if (candidate.owner !== backing.owner || (candidate.agentId ?? '') !== (agentId ?? '')) return false;
+        if (commitmentEvidenceKey(candidate.content) !== exactFact) return false;
+        return !promiseProvablyIndependent(candidate, backingView);
       });
-      if (storedCandidates.length > 0) continue;
+      if (conflicts) continue;
       const commitmentId = structuredPromiseId(projectId, backing.owner, agentId, factContent, evidenceIds, backing.dueAt, dueCondition, recipient);
       if (byId.has(commitmentId)) continue;
       const promise: DerivedCommitment = {
@@ -658,6 +684,7 @@ export class CommitmentBook { private readonly events: EventStore;
         sourceRefs: uniqRefs([...presentEvents].sort((left, right) => left.eventId.localeCompare(right.eventId)).map(refOf)),
         openedAt: Math.min(...presentEvents.map((event) => event.occurredAt)),
       };
+      structuredDerivedPromises.add(promise);
       derived.push(promise);
       byId.set(commitmentId, promise);
     }
