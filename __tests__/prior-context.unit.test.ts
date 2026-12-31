@@ -123,7 +123,10 @@ test('curator renders prior context and keeps evidence in the current window', a
 
 test('prior context includes matching sealed frames with source refs', () => {
   const slice = readPriorContext({
-    eventStore: { searchRawEvents: () => [] },
+    eventStore: {
+      searchRawEvents: () => [],
+      getEventsByIds: () => [{ eventId: 'evt-old', projectId: 'demo', occurredAt: 100, globalSeq: 0, payload: { metadata: {} } } as never],
+    },
     frameStore: {
       list: () => [{
         schemaVersion: 'memory_frame.v1',

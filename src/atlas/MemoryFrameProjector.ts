@@ -3,6 +3,10 @@ import type Database from 'bun:sqlite';
 import type { MemoryFrameStore } from '../store/MemoryFrameStore.js';
 import type { MemoryAtlasStore } from '../store/MemoryAtlasStore.js';
 import type { MemoryFrameNode, MemoryFrameRelation, MemoryFrameV1, StateTransition } from '../semantic/MemoryFrameTypes.js';
+import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
+import { eventHoldsSecretMark } from '../security/SecretMarks.js';
+import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
+import type { MemoryEvent } from '../types/index.js';
 import { normalizeAlias } from '../semantic/CanonicalMemoryResolver.js';
 import { decodeAtlasNodeId, encodeAtlasNodeId, toAtlasNodeEndpoint } from './AtlasNodeIdCodec.js';
 import { invalidateMemoryEdgeSupportIds, mergeMemoryEdge, mergeMemoryValidityIntervals, reduceMemoryEdges, type MemoryEdgeMergeInput, type MemoryValidityInterval } from '../binding/MemoryEdgeMerge.js';
@@ -84,7 +88,7 @@ export class MemoryFrameProjector {
     this.rebuildAliasIndex = scoped ? this.loadStableAliasIndex(projectId, frames) : this.loadActiveAliasIndex(projectId);
     const stateFrames = scoped ? [...frames, ...this.framesSharingSubjects(projectId, frames)] : frames;
     const nodeIdsByFrame = new Map(stateFrames.map((frame) => [frame.frameId,
-      new Map(frame.nodes.map((node) => [node.frameNodeId, this.nodeId(projectId, node, frame, now)]))]));
+      new Map(frame.nodes.filter((node) => node.dimension !== 'time').map((node) => [node.frameNodeId, this.nodeId(projectId, node, frame, now)]))]));
     for (const frame of frames) for (const id of nodeIdsByFrame.get(frame.frameId)!.values()) if (id) this.affectedNodeIds.add(id);
     if (scoped) this.invalidateFrameAliasSupports(projectId, frameIdList, now);
     if (scoped) this.deleteArchivedFrameDocuments(projectId);
@@ -101,6 +105,7 @@ export class MemoryFrameProjector {
         if (frame.needsReview || ambiguousStateFrames.has(frame.frameId)) needsReview += 1;
         const nodeIds = nodeIdsByFrame.get(frame.frameId)!;
         for (const node of frame.nodes) {
+          if (node.dimension === 'time') continue;
           const id = nodeIds.get(node.frameNodeId)!;
           if (!id) continue;
           const existing = this.atlasStore.getNodeIncludingInactive(id, projectId);
@@ -119,6 +124,9 @@ export class MemoryFrameProjector {
         }
         const legacyPlaces = new Set<string>();
         for (const relation of frame.relations) {
+          const relationSourceNode = frame.nodes.find((node) => node.frameNodeId === relation.sourceFrameNodeId);
+          const relationTargetNode = frame.nodes.find((node) => node.frameNodeId === relation.targetFrameNodeId);
+          if (relation.relationType === 'OCCURRED_ON' || relationSourceNode?.dimension === 'time' || relationTargetNode?.dimension === 'time') continue;
           if (relation.relationType === 'LOCATED_AT') {
             const targetNode = frame.nodes.find((node) => node.frameNodeId === relation.targetFrameNodeId);
             if (!targetNode || targetNode.dimension !== 'location') continue;
@@ -133,33 +141,35 @@ export class MemoryFrameProjector {
           edges += 1;
         }
         for (const reference of frame.temporalReferences) {
-          const dayKey = this.evidenceLocalDate(reference.evidenceEventIds);
-          if (!dayKey) continue;
-          const recordedAt = this.evidenceTime(reference.evidenceEventIds, frame.processor.generatedAt);
-          const timeId = encodeAtlasNodeId('time', dayKey, projectId);
-          const existingTime = this.atlasStore.getNodeIncludingInactive(timeId, projectId);
-          if (existingTime && !['active', 'weak'].includes(existingTime.status)) { blocked.add(timeId); continue; }
-          if (!existingTime) this.atlasStore.upsertDocument({ id: timeId, projectId, nodeType: 'time', sourceId: decodeAtlasNodeId(timeId, projectId)?.id ?? timeId, label: dayKey,
-            confidence: reference.confidence, supportCount: 1, status: 'active', occurredAt: recordedAt,
-            evidenceEventIds: reference.evidenceEventIds, metadata: { projection: 'memory_atlas.frame.v2', frameId: frame.frameId }, updatedAt: now });
-          this.contributeSupport(nodeSnapshots, timeId, frame, reference.evidenceEventIds, { label: dayKey, confidence: reference.confidence, occurredAt: recordedAt, kind: 'time' });
-          const timeSources = reference.evidenceEventIds.filter((eventId) => this.isActiveEndpoint(projectId, `raw_event:${eventId}`)).map((eventId) => `raw_event:${eventId}`);
-          if (!timeSources.length && this.isActiveEndpoint(projectId, `episode:${frame.episodeId}`)) timeSources.push(`episode:${frame.episodeId}`);
-          for (const timeSource of timeSources) if (!blocked.has(timeId)) this.contributeEdge(edgeSnapshots, projectId, timeSource, timeId, { sourceFrameNodeId: timeSource, relationType: 'OCCURRED_ON', targetFrameNodeId: timeId, confidence: reference.confidence, evidenceEventIds: reference.evidenceEventIds }, frame, now);
-          const dayMatch = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/u.exec(dayKey);
-          if (dayMatch) {
-            const yearId = encodeAtlasNodeId('time', dayMatch[1], projectId);
-            const monthId = encodeAtlasNodeId('time', `${dayMatch[1]}-${dayMatch[2]}`, projectId);
-            for (const [id, label] of [[yearId, dayMatch[1]], [monthId, `${dayMatch[1]}-${dayMatch[2]}`]] as const) {
-              const existingPeriod = this.atlasStore.getNodeIncludingInactive(id, projectId);
-              if (!existingPeriod && !blocked.has(id)) this.atlasStore.upsertDocument({ id, projectId, nodeType: 'time', sourceId: decodeAtlasNodeId(id, projectId)?.id ?? id, label, confidence: reference.confidence, supportCount: 1, status: 'active', evidenceEventIds: reference.evidenceEventIds, metadata: { projection: 'memory_atlas.frame.v2', frameId: frame.frameId }, updatedAt: now });
-              if (existingPeriod && !['active', 'weak'].includes(existingPeriod.status)) { blocked.add(id); continue; }
-              this.contributeSupport(nodeSnapshots, id, frame, reference.evidenceEventIds, { label, confidence: reference.confidence, kind: 'time_period' });
+          for (const [dayKey, sources] of this.evidenceLocalDateGroups(projectId, reference.evidenceEventIds)) {
+            const recordedAt = sources.reduce((earliest, source) => Math.min(earliest, source.occurredAt), frame.processor.generatedAt);
+            const evidenceIds = sources.map((source) => source.eventId);
+            const timeId = encodeAtlasNodeId('time', dayKey, projectId);
+            const existingTime = this.atlasStore.getNodeIncludingInactive(timeId, projectId);
+            if (existingTime && !['active', 'weak'].includes(existingTime.status)) { blocked.add(timeId); continue; }
+            if (!existingTime) this.atlasStore.upsertDocument({ id: timeId, projectId, nodeType: 'time', sourceId: decodeAtlasNodeId(timeId, projectId)?.id ?? timeId, label: dayKey,
+              confidence: reference.confidence, supportCount: 1, status: 'active', occurredAt: recordedAt,
+              evidenceEventIds: evidenceIds, metadata: { projection: 'memory_atlas.frame.v2', frameId: frame.frameId }, updatedAt: now });
+            this.contributeSupport(nodeSnapshots, timeId, frame, evidenceIds, { label: dayKey, confidence: reference.confidence, occurredAt: recordedAt, kind: 'time' });
+            for (const source of sources) {
+              const timeSource = `raw_event:${source.eventId}`;
+              if (!blocked.has(timeId) && this.isActiveEndpoint(projectId, timeSource)) this.contributeEdge(edgeSnapshots, projectId, timeSource, timeId, { sourceFrameNodeId: timeSource, relationType: 'OCCURRED_ON', targetFrameNodeId: timeId, confidence: reference.confidence, evidenceEventIds: [source.eventId] }, frame, now);
             }
-            if (!blocked.has(monthId) && !blocked.has(yearId)) this.contributeEdge(edgeSnapshots, projectId, monthId, yearId, { sourceFrameNodeId: monthId, relationType: 'OCCURRED_IN', targetFrameNodeId: yearId, confidence: reference.confidence, evidenceEventIds: reference.evidenceEventIds }, frame, now);
-            if (!blocked.has(timeId) && !blocked.has(monthId)) this.contributeEdge(edgeSnapshots, projectId, timeId, monthId, { sourceFrameNodeId: timeId, relationType: 'OCCURRED_IN', targetFrameNodeId: monthId, confidence: reference.confidence, evidenceEventIds: reference.evidenceEventIds }, frame, now);
+            const dayMatch = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/u.exec(dayKey);
+            if (dayMatch) {
+              const yearId = encodeAtlasNodeId('time', dayMatch[1], projectId);
+              const monthId = encodeAtlasNodeId('time', `${dayMatch[1]}-${dayMatch[2]}`, projectId);
+              for (const [id, label] of [[yearId, dayMatch[1]], [monthId, `${dayMatch[1]}-${dayMatch[2]}`]] as const) {
+                const existingPeriod = this.atlasStore.getNodeIncludingInactive(id, projectId);
+                if (!existingPeriod && !blocked.has(id)) this.atlasStore.upsertDocument({ id, projectId, nodeType: 'time', sourceId: decodeAtlasNodeId(id, projectId)?.id ?? id, label, confidence: reference.confidence, supportCount: 1, status: 'active', evidenceEventIds: evidenceIds, metadata: { projection: 'memory_atlas.frame.v2', frameId: frame.frameId }, updatedAt: now });
+                if (existingPeriod && !['active', 'weak'].includes(existingPeriod.status)) { blocked.add(id); continue; }
+                this.contributeSupport(nodeSnapshots, id, frame, evidenceIds, { label, confidence: reference.confidence, kind: 'time_period' });
+              }
+              if (!blocked.has(monthId) && !blocked.has(yearId)) this.contributeEdge(edgeSnapshots, projectId, monthId, yearId, { sourceFrameNodeId: monthId, relationType: 'OCCURRED_IN', targetFrameNodeId: yearId, confidence: reference.confidence, evidenceEventIds: evidenceIds }, frame, now);
+              if (!blocked.has(timeId) && !blocked.has(monthId)) this.contributeEdge(edgeSnapshots, projectId, timeId, monthId, { sourceFrameNodeId: timeId, relationType: 'OCCURRED_IN', targetFrameNodeId: monthId, confidence: reference.confidence, evidenceEventIds: evidenceIds }, frame, now);
+            }
+            nodes += 1;
           }
-          nodes += 1;
         }
         for (const transition of [...frame.stateTransitions].sort((a, b) => compareEvidenceOrder(transitionOrders.get(b)!, transitionOrders.get(a)!)
           || canonicalStateKey(a.to).localeCompare(canonicalStateKey(b.to)))) {
@@ -691,6 +701,25 @@ export class MemoryFrameProjector {
     if (!eventIds.length) return undefined;
     const row = this.db.prepare(`SELECT local_date FROM memory_events WHERE event_id IN (${eventIds.map(() => '?').join(',')}) AND local_date IS NOT NULL ORDER BY occurred_at LIMIT 1`).get(...eventIds) as { local_date?: string } | null;
     return row?.local_date || undefined;
+  }
+
+  private evidenceLocalDateGroups(projectId: string, eventIds: string[]): Map<string, Array<{ eventId: string; occurredAt: number }>> {
+    const groups = new Map<string, Array<{ eventId: string; occurredAt: number }>>();
+    const ids = [...new Set(eventIds)];
+    if (!ids.length) return groups;
+    const rows = this.db.prepare(`SELECT event_id,local_date,occurred_at,payload_json FROM memory_events WHERE COALESCE(project_id,'')=? AND event_id IN (${ids.map(() => '?').join(',')}) AND local_date IS NOT NULL ORDER BY occurred_at,event_id`).all(projectId, ...ids) as Array<{ event_id: string; local_date: string; occurred_at: number; payload_json: string }>;
+    for (const row of rows) {
+      const dayKey = String(row.local_date ?? '');
+      if (!dayKey) continue;
+      let payload: unknown;
+      try { payload = JSON.parse(String(row.payload_json ?? '{}')); } catch { continue; }
+      const event = { payload } as MemoryEvent;
+      if (eventMemoryExcluded(event) || eventHoldsSecretMark(event) || eventHoldsLifeSensitivityMark(event)) continue;
+      const sources = groups.get(dayKey) ?? [];
+      sources.push({ eventId: String(row.event_id), occurredAt: Number(row.occurred_at) });
+      groups.set(dayKey, sources);
+    }
+    return groups;
   }
 
   private frameEvidenceTime(frame: MemoryFrameV1): number {

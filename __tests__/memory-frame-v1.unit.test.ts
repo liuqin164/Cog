@@ -201,7 +201,7 @@ describe('MemoryFrame V1 contract', () => {
     kernel.close();
   });
 
-  test('frame authority wins curator collisions and remains stable across rebuilds', () => {
+  test('host curator date edge is not overridden by model time node or OCCURRED_ON', () => {
     const kernel = createMemoryKernel();
     const event = kernel.eventStore.append({
       eventId: 'authority-event', streamId: 'authority-thread', streamType: 'thread', eventType: 'MESSAGE',
@@ -232,11 +232,17 @@ describe('MemoryFrame V1 contract', () => {
     for (let index = 0; index < 2; index += 1) {
       kernel.rebuildMemoryAtlas({ projectId: 'p' });
       expect(db.prepare(`SELECT source_authority,confidence FROM memory_edges WHERE edge_id=?`).get(edgeId))
-        .toEqual({ source_authority: 'memory_frame_projector', confidence: 0.97 });
+        .toEqual({ source_authority: 'atlas_curator', confidence: 1 });
     }
     new GraphCurator(db, kernel.eventStore, kernel.memoryAtlasStore).rebuild('p', 10);
     expect(db.prepare(`SELECT source_authority,confidence FROM memory_edges WHERE edge_id=?`).get(edgeId))
-      .toEqual({ source_authority: 'memory_frame_projector', confidence: 0.97 });
+      .toEqual({ source_authority: 'atlas_curator', confidence: 1 });
+    expect(db.prepare(`SELECT COUNT(*) AS count FROM memory_atlas_supports WHERE source_type='frame' AND source_id=? AND node_id='time:p:1970-01-01' AND confidence=0.97`).get(saved.frameId))
+      .toEqual({ count: 0 });
+    expect(db.prepare(`SELECT COUNT(*) AS count FROM memory_edge_supports WHERE support_source_type='frame' AND support_source_id=? AND edge_id=?`).get(saved.frameId, edgeId))
+      .toEqual({ count: 0 });
+    expect(kernel.memoryFrameStore.get(saved.frameId)?.nodes.some((node) => node.dimension === 'time')).toBe(true);
+    expect(kernel.memoryFrameStore.get(saved.frameId)?.relations.some((relation) => relation.relationType === 'OCCURRED_ON')).toBe(true);
     kernel.memoryFrameStore.supersedeEpisodes([episode.episodeId], 11);
     kernel.rebuildMemoryAtlas({ projectId: 'p' });
     const fallback = db.prepare(`SELECT source_authority,confidence,evidence_event_ids_json,status,valid_from,valid_to FROM memory_edges WHERE edge_id=?`).get(edgeId);

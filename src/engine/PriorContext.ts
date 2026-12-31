@@ -1,5 +1,8 @@
 import type { MemoryFrameV1 } from '../semantic/MemoryFrameTypes.js';
 import { soulTokens } from '../soul/SoulService.js';
+import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
+import { eventHoldsSecretMark } from '../security/SecretMarks.js';
+import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
 import type { EventStore } from '../store/EventStore.js';
 import type { MemoryFrameStore } from '../store/MemoryFrameStore.js';
 import type { MemoryEvent } from '../types/index.js';
@@ -34,7 +37,7 @@ export interface PriorContextSlice {
 }
 export type PriorContextProvider = (query: PriorContextQuery) => PriorContextSlice;
 export interface PriorContextReaderDeps {
-  eventStore: Pick<EventStore, 'searchRawEvents'>;
+  eventStore: Pick<EventStore, 'searchRawEvents' | 'getEventsByIds'>;
   frameStore?: Pick<MemoryFrameStore, 'list'>;
 }
 const DEFAULT_MAX_FRAMES = 8;
@@ -45,6 +48,7 @@ const PER_KEY_LIMIT = 8;
 export function readPriorContext(deps: PriorContextReaderDeps, query: PriorContextQuery): PriorContextSlice {
   const keys = [...new Set(query.keys.map((key) => key.trim()).filter((key) => key.length >= 2))].slice(0, MAX_KEYS);
   const excluded = new Set(query.excludeEventIds ?? []);
+  const projectId = query.projectId ?? '';
   const maxEvents = Math.max(0, query.budget?.maxEvents ?? DEFAULT_MAX_EVENTS);
   const maxFrames = Math.max(0, query.budget?.maxFrames ?? DEFAULT_MAX_FRAMES);
   const maxTokens = Math.max(1, query.budget?.maxTokens ?? DEFAULT_MAX_TOKENS);
@@ -81,13 +85,26 @@ export function readPriorContext(deps: PriorContextReaderDeps, query: PriorConte
         sessionId: event.sessionId,
       }],
     }));
-  const selectedFrames = (deps.frameStore?.list(query.projectId ?? '', { statuses: ['active'], limit: 200 }) ?? [])
+  const matchingFrames = (deps.frameStore?.list(projectId, { statuses: ['active'], limit: 200 }) ?? [])
     .filter((frame) => frame.status === 'active')
     .filter((frame) => frame.processor.generatedAt < query.asOf)
     .filter((frame) => {
       const text = frameText(frame).toLowerCase();
       return keys.some((key) => text.includes(key.toLowerCase()));
-    })
+    });
+  const liveEvents = new Map<string, MemoryEvent>();
+  const evidenceIds = [...new Set(matchingFrames.flatMap((frame) => frame.evidenceEventIds))];
+  for (let offset = 0; offset < evidenceIds.length; offset += 400) {
+    for (const event of deps.eventStore.getEventsByIds(evidenceIds.slice(offset, offset + 400))) liveEvents.set(event.eventId, event);
+  }
+  const selectedFrames = matchingFrames
+    .filter((frame) => frame.projectId === projectId)
+    .filter((frame) => frame.evidenceEventIds.length > 0 && frame.evidenceEventIds.every((eventId) => {
+      if (excluded.has(eventId)) return false;
+      const event = liveEvents.get(eventId);
+      if (!event || (event.projectId ?? '') !== projectId) return false;
+      return !eventMemoryExcluded(event) && !eventHoldsSecretMark(event) && !eventHoldsLifeSensitivityMark(event);
+    }))
     .sort((left, right) => right.processor.generatedAt - left.processor.generatedAt)
     .slice(0, maxFrames)
     .map((frame): PriorContextItem => ({
