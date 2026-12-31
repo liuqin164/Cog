@@ -64,20 +64,23 @@ afterAll(() => {
 describe('probe group 1: stable identity and source-exact facts', () => {
   test('different provable date under old closed slot opens an independent stable commitment', async () => {
     const { kernel, backend } = fresh();
-    const turn = await say(backend, '我明天把报告发给许宁。', NOW + 1_000, 'date');
+    const oldTurn = await say(backend, '我明天把报告发给许宁。', NOW + 1_000, 'date-old');
+    const turn = await say(backend, '我后天把报告发给许宁。', NOW + 1_500, 'date');
+    const oldEventId = oldTurn.rawEventIds[0]!;
     const eventId = turn.rawEventIds[0]!;
-    const content = '我明天把报告发给许宁';
-    const newDue = parseCommitmentDue('明天', NOW + 1_000, 'Asia/Tokyo').dueAt!;
-    const oldDue = parseCommitmentDue('月底', NOW + 1_000, 'Asia/Tokyo').dueAt!;
-    const oldId = commitmentId(PROJECT, eventId, 0);
-    seedOpened(kernel, oldId, eventId, content, { dueAt: oldDue, recipient: '许宁' });
+    const oldContent = '我明天把报告发给许宁';
+    const content = '我后天把报告发给许宁';
+    const newDue = parseCommitmentDue('后天', NOW + 1_500, 'Asia/Tokyo').dueAt!;
+    const oldDue = parseCommitmentDue('明天', NOW + 1_000, 'Asia/Tokyo').dueAt!;
+    const oldId = commitmentId(PROJECT, oldEventId, 0);
+    seedOpened(kernel, oldId, oldEventId, oldContent, { dueAt: oldDue, recipient: '许宁' });
     closeOld(kernel, oldId);
     await kernel.extractStructuredMemories({
       projectId: PROJECT, now: NOW + 2_000, eventIds: [eventId],
       generateText: async () => payload([promiseItem('user', content, [eventId])]),
     });
     const compiled = kernel.commitments.compile({ projectId: PROJECT, now: NOW + 3_000 });
-    const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 }).filter((row) => row.content === content);
+    const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 }).filter((row) => row.content === content || row.commitmentId === oldId);
     expect(compiled.opened).toBe(1);
     expect(rows).toHaveLength(2);
     expect(rows.find((row) => row.commitmentId === oldId)?.status).toBe('completed');
@@ -88,9 +91,54 @@ describe('probe group 1: stable identity and source-exact facts', () => {
     expect(freshRow?.recipient).toBe('许宁');
   });
 
+  test('old metadata-only date difference on an old closed slot reuses the old state', async () => {
+    const { kernel, backend } = fresh();
+    const turn = await say(backend, '我明天把报告发给许宁。', NOW + 1_000, 'date-metadata');
+    const eventId = turn.rawEventIds[0]!;
+    const content = '我明天把报告发给许宁';
+    const oldDue = parseCommitmentDue('月底', NOW + 1_000, 'Asia/Tokyo').dueAt!;
+    const oldId = commitmentId(PROJECT, eventId, 0);
+    seedOpened(kernel, oldId, eventId, content, { dueAt: oldDue, recipient: '许宁' });
+    closeOld(kernel, oldId);
+    await kernel.extractStructuredMemories({
+      projectId: PROJECT, now: NOW + 2_000, eventIds: [eventId],
+      generateText: async () => payload([promiseItem('user', content, [eventId])]),
+    });
+    const compiled = kernel.commitments.compile({ projectId: PROJECT, now: NOW + 3_000 });
+    const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 }).filter((row) => row.content === content);
+    expect(compiled.opened).toBe(0);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.commitmentId).toBe(oldId);
+    expect(rows[0]!.status).toBe('completed');
+  });
+
   test('explicit different recipient under old closed fact opens an independent stable commitment', async () => {
     const { kernel, backend } = fresh();
-    const turn = await say(backend, '我答应把报告发给许宁。', NOW + 1_000, 'recipient');
+    const oldTurn = await say(backend, '我答应把报告发给唐叔。', NOW + 1_000, 'recipient-old');
+    const turn = await say(backend, '我答应把报告发给许宁。', NOW + 1_500, 'recipient');
+    const oldEventId = oldTurn.rawEventIds[0]!;
+    const eventId = turn.rawEventIds[0]!;
+    const oldContent = '我答应把报告发给唐叔';
+    const content = '我答应把报告发给许宁';
+    const oldId = commitmentId(PROJECT, oldEventId, 101);
+    seedOpened(kernel, oldId, oldEventId, oldContent, { recipient: '唐叔' });
+    closeOld(kernel, oldId);
+    await kernel.extractStructuredMemories({
+      projectId: PROJECT, now: NOW + 2_000, eventIds: [eventId],
+      generateText: async () => payload([promiseItem('user', content, [eventId])]),
+    });
+    kernel.commitments.compile({ projectId: PROJECT, now: NOW + 3_000 });
+    const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 }).filter((row) => row.content === content || row.commitmentId === oldId);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.commitmentId === oldId)?.status).toBe('completed');
+    const freshRow = rows.find((row) => row.commitmentId !== oldId);
+    expect(freshRow?.status).toBe('pending');
+    expect(freshRow?.recipient).toBe('许宁');
+  });
+
+  test('same fact with differing old recipient metadata keeps the old closed state without auto-open', async () => {
+    const { kernel, backend } = fresh();
+    const turn = await say(backend, '我答应把报告发给许宁。', NOW + 1_000, 'recipient-metadata');
     const eventId = turn.rawEventIds[0]!;
     const content = '我答应把报告发给许宁';
     const oldId = commitmentId(PROJECT, eventId, 101);
@@ -100,13 +148,12 @@ describe('probe group 1: stable identity and source-exact facts', () => {
       projectId: PROJECT, now: NOW + 2_000, eventIds: [eventId],
       generateText: async () => payload([promiseItem('user', content, [eventId])]),
     });
-    kernel.commitments.compile({ projectId: PROJECT, now: NOW + 3_000 });
+    const compiled = kernel.commitments.compile({ projectId: PROJECT, now: NOW + 3_000 });
     const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 }).filter((row) => row.content === content);
-    expect(rows).toHaveLength(2);
-    expect(rows.find((row) => row.commitmentId === oldId)?.status).toBe('completed');
-    const freshRow = rows.find((row) => row.commitmentId !== oldId);
-    expect(freshRow?.status).toBe('pending');
-    expect(freshRow?.recipient).toBe('许宁');
+    expect(compiled.opened).toBe(0);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.commitmentId).toBe(oldId);
+    expect(rows[0]!.status).toBe('completed');
   });
 
   test('substring fact with explicit different recipient is not swallowed by old closed state', async () => {
@@ -131,7 +178,7 @@ describe('probe group 1: stable identity and source-exact facts', () => {
     expect(freshRow?.recipient).toBe('许宁');
   });
 
-  test('substring fact over an old open commitment opens a stable ID instead of global substring swallowing', async () => {
+  test('shorter sentence over an old open raw slot reuses the old state without duplicate opening', async () => {
     const { kernel, backend } = fresh();
     const turn = await say(backend, '我明天把报告发给许宁。', NOW + 1_000, 'substring-open');
     const eventId = turn.rawEventIds[0]!;
@@ -145,11 +192,11 @@ describe('probe group 1: stable identity and source-exact facts', () => {
       generateText: async () => payload([promiseItem('user', newContent, [eventId])]),
     });
     const compiled = kernel.commitments.compile({ projectId: PROJECT, now: NOW + 3_000 });
-    expect(compiled.opened).toBe(1);
+    expect(compiled.opened).toBe(0);
     const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 }).filter((row) => row.status === 'pending');
-    expect(rows).toHaveLength(2);
-    expect(rows.map((row) => row.content).sort()).toEqual([oldContent, newContent].sort());
-    expect(rows.some((row) => row.commitmentId === oldId)).toBe(true);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.commitmentId).toBe(oldId);
+    expect(rows[0]!.content).toBe(oldContent);
   });
 
   test('disjoint same-text same-date evidence stays separate in structured records and does not duplicate open commitments', async () => {
@@ -287,19 +334,53 @@ describe('probe group 3: structured extraction batch validation before clearing 
     }
   });
 
-  test('trusted unbacked guess skips without a slot and clears only processed scope', async () => {
+  test('ambiguous source-backed promise keeps the old valid promise record', async () => {
+    const { kernel, backend } = fresh();
+    const turn = await say(backend, '我答应帮方老师整理资料。我答应明天交报告。我明天交报告。', NOW + 1_000, 'ambiguous-source');
+    const eventId = turn.rawEventIds[0]!;
+    await seedStructured(kernel, eventId, '我答应帮方老师整理资料');
+    const original = promiseRows(kernel)[0]!;
+    const result = await kernel.extractStructuredMemories({
+      projectId: PROJECT, now: NOW + 4_000, eventIds: [eventId],
+      generateText: async () => payload([promiseItem('user', '明天交报告', [eventId])]),
+    });
+    expect(result.promises).toBe(0);
+    expect(promiseRows(kernel)).toEqual([original]);
+  });
+
+  test('valid backed new result merges without clearing an old valid promise record', async () => {
+    const { kernel, backend } = fresh();
+    const turn = await say(backend, '我答应帮方老师整理资料。我答应明天给周老师把预算表发出去。', NOW + 1_000, 'backed-new');
+    const eventId = turn.rawEventIds[0]!;
+    const oldContent = '我答应帮方老师整理资料';
+    const newContent = '我答应明天给周老师把预算表发出去';
+    await seedStructured(kernel, eventId, oldContent);
+    const original = promiseRows(kernel)[0]!;
+    const result = await kernel.extractStructuredMemories({
+      projectId: PROJECT, now: NOW + 4_000, eventIds: [eventId],
+      generateText: async () => payload([promiseItem('user', newContent, [eventId])]),
+    });
+    expect(result.promises).toBe(1);
+    const rows = promiseRows(kernel);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.id === original.id)).toEqual(original);
+    const values = kernel.structuredExtractionRecords(PROJECT).filter((record) => record.kind === 'promise').map((record) => record.value);
+    expect(values).toContain(newContent);
+  });
+
+  test('unbacked guess skips without a slot and keeps the old valid promise record', async () => {
     const { kernel, backend } = fresh();
     const turn = await say(backend, '我答应帮方老师整理资料。', NOW + 1_000, 'unbacked');
     const eventId = turn.rawEventIds[0]!;
     const content = '我答应帮方老师整理资料';
     await seedStructured(kernel, eventId, content);
-    expect(promiseRows(kernel)).toHaveLength(1);
+    const original = promiseRows(kernel)[0]!;
     const result = await kernel.extractStructuredMemories({
       projectId: PROJECT, now: NOW + 4_000, eventIds: [eventId],
       generateText: async () => payload([promiseItem('user', '明天是否提交仍未知', [eventId])]),
     });
     expect(result.promises).toBe(0);
-    expect(promiseRows(kernel)).toEqual([]);
+    expect(promiseRows(kernel)).toEqual([original]);
   });
 
   test('multi-batch malformed output preserves its scope while a valid empty batch clears only its processed scope', async () => {

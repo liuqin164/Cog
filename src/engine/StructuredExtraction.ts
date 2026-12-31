@@ -470,7 +470,7 @@ export class StructuredExtractionService {
         const allowedIds = new Set(allowed.keys());
         const rawPromises = Array.isArray(parsed.promises) ? parsed.promises : [];
         const batchTrusted = rawPromises.every((item) => validPromiseElement(item, allowedIds));
-        if (batchTrusted) for (const event of batch) processedPromiseEvents.add(event.eventId);
+        if (batchTrusted && rawPromises.length === 0) for (const event of batch) processedPromiseEvents.add(event.eventId);
         const validEvidence = (item: ModelItem): string[] => asEvidence(item.evidenceEventIds).filter((eventId) => allowed.has(eventId));
         const addModelRecord = (item: ModelItem, kind: StructuredRecordKind, valueRaw: string, extra: Partial<StructuredExtractionRecord> = {}): void => {
           const value = cleanValue(valueRaw);

@@ -304,11 +304,11 @@ describe('commitment eligibility shared gate', () => {
     expect(attached?.evidenceEventIds).toEqual([positiveId]);
     kernel.commitments.compile({ projectId: PROJECT, now: NOW + 8_000 });
     const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 8_000 });
-    expect(rows).toHaveLength(2);
-    expect(rows.filter((row) => row.content.includes('年度报告'))).toHaveLength(2);
-    expect(rows.every((row) => row.owner === 'user')).toBe(true);
-    expect(rows.every((row) => row.dueAt !== undefined && row.dueAt > NOW)).toBe(true);
-    expect(rows.every((row) => row.sourceRefs[0]!.eventId === positiveId)).toBe(true);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.owner).toBe('user');
+    expect(rows[0]!.content).toContain('年度报告');
+    expect(rows[0]!.dueAt).toBeGreaterThan(NOW);
+    expect(rows[0]!.sourceRefs[0]!.eventId).toBe(positiveId);
   });
 
   test('recall, proactive surfacing and exclusion stay consistent for eligible and ineligible promises', async () => {

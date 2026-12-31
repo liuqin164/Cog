@@ -122,12 +122,6 @@ function structuredPromiseId(projectId: string, owner: CommitmentOwner, agentId:
   ].join('\u0000')).digest('hex').slice(0, 20);
   return `commitment-${digest}`;
 }
-function promiseProvablyIndependent(left: { dueAt?: number; recipient?: string }, right: { dueAt?: number; recipient?: string }): boolean {
-  if (typeof left.dueAt === 'number' && typeof right.dueAt === 'number' && left.dueAt !== right.dueAt) return true;
-  const leftRecipient = (left.recipient ?? '').trim();
-  const rightRecipient = (right.recipient ?? '').trim();
-  return Boolean(leftRecipient && rightRecipient && leftRecipient !== rightRecipient);
-}
 function refOf(event: MemoryEvent): MemorySourceRef { return { eventId: event.eventId, eventType: event.rawEventType || event.eventType, sourceId: event.sourceId, role: event.role, threadId: event.threadId, sessionId: event.sessionId, turnId: event.turnId, threadSeq: event.threadSeq, turnSeq: event.turnSeq, eventOrdinal: event.eventOrdinal, };
 }
 const structuredDerivedPromises = new WeakSet<DerivedCommitment>();
@@ -647,28 +641,41 @@ export class CommitmentBook { private readonly events: EventStore;
       const agentId = backing.owner === 'agent' ? [...agentIds][0]! : undefined;
       const signatures = new Set(backed.map((signal) => JSON.stringify({ owner: signal!.owner, dueAt: signal!.dueAt ?? null, dueCondition: signal!.dueCondition ?? null, recipient: signal!.recipient ?? null, confidence: signal!.confidence, agentId })));
       if (signatures.size !== 1) continue;
+      const exactFact = commitmentEvidenceKey(record.value.trim());
+      const slotReuse = presentEvents.some((event, index) => {
+        const slot = commitmentSignalSlot(backed[index]!);
+        if (slot === undefined) return false;
+        const rawId = commitmentIdOf(projectId, event.eventId, slot);
+        const derivedMatch = derived.some((promise) => promise.commitmentId === rawId
+          && promise.owner === backing.owner
+          && (promise.agentId ?? '') === (agentId ?? '')
+          && promise.sourceRefs.some((ref) => ref.eventId === event.eventId));
+        const base = stored.get(rawId)?.base;
+        const storedMatch = Boolean(base
+          && base.owner === backing.owner
+          && (base.agentId ?? '') === (agentId ?? '')
+          && base.sourceRefs.some((ref) => ref.eventId === event.eventId));
+        return derivedMatch || storedMatch;
+      });
+      if (slotReuse) continue;
       const factContent = record.value.trim();
       const dueCondition = backing.dueCondition ?? '';
       const recipient = backing.recipient ?? '';
-      const backingView = { owner: backing.owner, agentId, content: factContent, dueAt: backing.dueAt, dueCondition, recipient };
-      const exactFact = commitmentEvidenceKey(factContent);
       const effectiveDerived = derived.filter((promise) => {
         const collision = stored.get(promise.commitmentId);
         if (!collision?.base || !collision.closed) return true;
         const base = collision.base;
         const sameAccount = base.owner === backing.owner && (base.agentId ?? '') === (agentId ?? '');
         const sameFact = commitmentEvidenceKey(base.content) === exactFact;
-        return sameAccount && sameFact && !promiseProvablyIndependent(base, backingView);
+        return sameAccount && sameFact;
       });
       const sameFactCandidates = [
         ...effectiveDerived,
         ...[...stored.values()].map((state) => state.base).filter((base): base is BasePromise => Boolean(base)),
       ];
-      const conflicts = sameFactCandidates.some((candidate) => {
-        if (candidate.owner !== backing.owner || (candidate.agentId ?? '') !== (agentId ?? '')) return false;
-        if (commitmentEvidenceKey(candidate.content) !== exactFact) return false;
-        return !promiseProvablyIndependent(candidate, backingView);
-      });
+      const conflicts = sameFactCandidates.some((candidate) => candidate.owner === backing.owner
+        && (candidate.agentId ?? '') === (agentId ?? '')
+        && commitmentEvidenceKey(candidate.content) === exactFact);
       if (conflicts) continue;
       const commitmentId = structuredPromiseId(projectId, backing.owner, agentId, factContent, evidenceIds, backing.dueAt, dueCondition, recipient);
       if (byId.has(commitmentId)) continue;
