@@ -9,6 +9,8 @@ export interface IntentionSignal {
   content: string;
   dueAt?: number;
 }
+const intentionSources = new WeakMap<IntentionSignal, string>();
+export function intentionSignalSource(signal: IntentionSignal): string | undefined { return intentionSources.get(signal); }
 const PLAN = /(计划|准备|决定|安排)/;
 const ACTION = /(整理|补|重构|跑|清|换|升级|写|改|做|弄|处理|安排|确认|联系|上传|准备|检查|测试|提交|完成|跟进|更新|修|删|迁移|部署|验证|review|refactor|write|fix|update|test|migrate|deploy|clean|build|ship)/i;
 const FIRST_PERSON = /我(?!们)/;
@@ -87,7 +89,9 @@ export function recognizeIntentions(input: {
     if (prose.replace(PLAN, '').replace(/[我，,、\s]/gu, '').length < 4) continue;
     if (recognizeCommitments({ text: prose, role: input.role, occurredAt: input.occurredAt, timeZone: input.timeZone }).length > 0) continue;
     const due = parseCommitmentDue(prose, input.occurredAt, input.timeZone);
-    out.push({ content: contentOf(clause), dueAt: due.dueAt });
+    const signal: IntentionSignal = { content: contentOf(clause), dueAt: due.dueAt };
+    intentionSources.set(signal, clause);
+    out.push(signal);
   }
   return out;
 }

@@ -694,7 +694,7 @@ export class MemoryKernel extends KernelServices {
     return result;
   }
   structuredExtractionRecords(projectId: string, kind?: StructuredRecordKind): StructuredExtractionRecord[] {
-    return readStructuredRecords(this.factStore.getDatabase(), projectId, kind);
+    return readStructuredRecords(this.factStore.getDatabase(), projectId, kind).filter((record) => record.attached || record.kind !== 'promise');
   }
   async runNight(options: {
     projectId?: string;

@@ -1,7 +1,7 @@
 import type { CommitmentEntry } from '../commitment/index.js';
-import { sourceBackedCommitments } from '../commitment/CommitmentRecognition.js';
+import { commitmentEvidenceKey, sourceBackedCommitments } from '../commitment/CommitmentRecognition.js';
 import { parseCommitmentDue } from '../commitment/index.js';
-import { recognizeIntentions } from '../intention/IntentionRecognition.js';
+import { intentionSignalSource, recognizeIntentions } from '../intention/IntentionRecognition.js';
 import { createHash } from 'node:crypto';
 import type { ProspectiveMemoryRecord, ProspectiveMemoryService } from '../prospective/index.js';
 import type { MemoryEvent } from '../types/index.js';
@@ -150,7 +150,12 @@ function openTentativeCommitment(
   const owner = role === 'assistant' || role === 'agent' ? 'agent' : 'user';
   const source = eventText(event.payload);
   const sourceCommitment = sourceBackedCommitments({ text: source, role, occurredAt: event.occurredAt, timeZone, owner, content }).length > 0;
-  const sourceIntention = sourceCommitment ? false : recognizeIntentions({ text: source, role, occurredAt: event.occurredAt }).length > 0;
+  const receiptKey = commitmentEvidenceKey(content);
+  const intentionMatches = sourceCommitment || !receiptKey ? [] : recognizeIntentions({ text: source, role, occurredAt: event.occurredAt }).filter((signal) => {
+    const clause = intentionSignalSource(signal);
+    return typeof clause === 'string' && commitmentEvidenceKey(clause).includes(receiptKey);
+  });
+  const sourceIntention = intentionMatches.length === 1;
   if (!sourceCommitment && !sourceIntention) return undefined;
   const commitmentId = `commitment-${createHash('sha256')
     .update(`${input.projectId}\u0000${input.sourceEventId}\u00000`)

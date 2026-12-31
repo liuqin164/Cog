@@ -35,4 +35,23 @@ describe('commitment eligibility in the first request tail', () => {
       await shell.stop();
     }
   }, 30_000);
+
+  test('an explicit commitment with a how-to question inside its object reaches the first request tail', async () => {
+    const at = Date.UTC(2026, 11, 11, 3);
+    const provider = new ScriptedProvider([{ text: '好。', toolCalls: [] }]);
+    const shell = makeShell(makeTempDir('commitment-eligibility-question-'), provider, { dream: NO_DREAM, timeZone: 'Asia/Tokyo' }, { now: () => at + 2_000 });
+    await shell.start();
+    try {
+      const turn = await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: 'seeded-question', turnId: 'question', userText: '我承诺明天研究如何修复接口。', assistantText: '好。', timestamp: at, timeZone: 'Asia/Tokyo' });
+      expect(turn.receipt?.kind).toBe('commitment');
+      shell.kernel.commitments.compile({ projectId: shell.config.projectId, now: at + 2_000 });
+      await shell.submit('列出所有承诺');
+      const prompt = lastPrompt(provider);
+      const tail = prompt.slice(prompt.indexOf('<open-commitments>'), prompt.indexOf('</open-commitments>'));
+      expect(tail).toContain('研究如何修复接口');
+      expect(tail).not.toContain('同名站点 Aster');
+    } finally {
+      await shell.stop();
+    }
+  }, 30_000);
 });

@@ -141,7 +141,7 @@ describe('commitment eligibility shared gate', () => {
     }
   });
 
-  test('old false COMMITMENT_OPENED gets one auditable eligibility correction, stays closed, and never rewrites raw history', async () => {
+  test('unreviewed old false COMMITMENT_OPENED rows stay unchanged and listed pending confirmation until manual cancel', async () => {
     const dir = makeTempDir('cogmem-commitment-correction-');
     const dbPath = join(dir, 'memory.sqlite');
     try {
@@ -189,31 +189,55 @@ describe('commitment eligibility shared gate', () => {
           version: 1,
         },
       });
-      const result = first.kernel.commitments.compile({ projectId: PROJECT, now: dueAt + 1_000 });
-      expect(result.closed).toBe(2);
-      const rows = first.kernel.commitments.list({ projectId: PROJECT, now: dueAt + 1_000 });
-      const legacy = rows.find((row) => row.commitmentId === oldId);
-      expect(legacy?.status).toBe('cancelled');
-      expect(legacy?.sourceRefs[0]!.eventId).toBe(eventId);
-      expect(rows.find((row) => row.commitmentId === oldTentativeId)?.status).toBe('cancelled');
+      const manual = first.kernel.recordRawEvent({
+        projectId: PROJECT,
+        threadId: 'manual',
+        sessionId: 'manual',
+        role: 'user',
+        content: '取消这条被误记的承诺记录。',
+        occurredAt: NOW + 500,
+      });
+      const result = first.kernel.commitments.compile({ projectId: PROJECT, now: NOW + 500 });
+      expect(result.closed).toBe(0);
+      let rows = first.kernel.commitments.list({ projectId: PROJECT, now: NOW + 500 });
+      const listed = rows.filter((row) => row.commitmentId === oldId || row.commitmentId === oldTentativeId);
+      expect(listed).toHaveLength(2);
+      expect(listed.every((row) => row.status === 'pending')).toBe(true);
+      expect(rows.find((row) => row.commitmentId === oldId)?.sourceRefs[0]!.eventId).toBe(eventId);
+      expect(rows.find((row) => row.commitmentId === oldId)?.confidence).toBe('explicit');
       expect(rows.find((row) => row.commitmentId === oldTentativeId)?.confidence).toBe('tentative');
-      expect(first.kernel.commitments.surfaceDue({ projectId: PROJECT, now: dueAt + 1_000 })).toEqual([]);
-      const audit = first.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldId });
-      const corrections = audit.filter((row) => row.eventType === 'COMMITMENT_CLOSED' && row.payload.reason === 'eligibility_correction');
-      expect(corrections).toHaveLength(1);
-      expect(corrections[0]!.payload.status).toBe('cancelled');
-      expect(first.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldTentativeId }).filter((row) => row.eventType === 'COMMITMENT_CLOSED' && row.payload.reason === 'eligibility_correction')).toHaveLength(1);
-      expect(audit.filter((row) => row.eventType === 'COMMITMENT_OPENED')).toHaveLength(1);
+      expect(first.kernel.commitments.surfaceDue({ projectId: PROJECT, now: NOW + 500 })).toEqual([]);
+      let audit = first.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldId });
+      expect(audit.map((row) => row.eventType)).toEqual(['COMMITMENT_OPENED']);
+      expect(first.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldTentativeId }).map((row) => row.eventType)).toEqual(['COMMITMENT_OPENED']);
       expect(first.kernel.eventStore.getEvent(eventId)).toBeTruthy();
-      first.kernel.commitments.compile({ projectId: PROJECT, now: dueAt + 2_000 });
+      first.kernel.commitments.compile({ projectId: PROJECT, now: NOW + 600 });
       first.kernel.close();
       const restarted = fresh(dbPath);
-      restarted.kernel.commitments.compile({ projectId: PROJECT, now: dueAt + 3_000 });
-      const auditAfter = restarted.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldId });
-      expect(auditAfter.filter((row) => row.eventType === 'COMMITMENT_CLOSED' && row.payload.reason === 'eligibility_correction')).toHaveLength(1);
-      expect(restarted.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldTentativeId }).filter((row) => row.eventType === 'COMMITMENT_CLOSED' && row.payload.reason === 'eligibility_correction')).toHaveLength(1);
-      expect(restarted.kernel.commitments.list({ projectId: PROJECT, now: dueAt + 3_000 }).find((row) => row.commitmentId === oldId)?.status).toBe('cancelled');
+      restarted.kernel.commitments.compile({ projectId: PROJECT, now: NOW + 700 });
+      rows = restarted.kernel.commitments.list({ projectId: PROJECT, now: NOW + 700 });
+      expect(rows.find((row) => row.commitmentId === oldId)?.status).toBe('pending');
+      expect(rows.find((row) => row.commitmentId === oldTentativeId)?.status).toBe('pending');
+      audit = restarted.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldId });
+      expect(audit.map((row) => row.eventType)).toEqual(['COMMITMENT_OPENED']);
+      expect(restarted.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldTentativeId }).map((row) => row.eventType)).toEqual(['COMMITMENT_OPENED']);
       expect(restarted.kernel.eventStore.getEvent(eventId)).toBeTruthy();
+      const cancelled = restarted.kernel.commitments.cancel({ projectId: PROJECT, commitmentId: oldId, evidenceEventId: manual.eventId, now: NOW + 800 });
+      expect(cancelled.status).toBe('cancelled');
+      audit = restarted.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldId });
+      expect(audit.map((row) => row.eventType)).toEqual(['COMMITMENT_OPENED', 'COMMITMENT_CLOSED']);
+      expect(audit[0]!.payload).toMatchObject({ content: '明天是否提交仍未知', openedAt: NOW });
+      expect(audit[1]!.payload).toMatchObject({ status: 'cancelled', closedAt: NOW + 800 });
+      const closeRefs = audit[1]!.payload.sourceRefs as Array<{ eventId?: string }>;
+      expect(closeRefs.some((ref) => ref.eventId === eventId)).toBe(true);
+      expect(closeRefs.some((ref) => ref.eventId === manual.eventId)).toBe(true);
+      expect(restarted.kernel.eventStore.getEvent(eventId)).toBeTruthy();
+      expect(restarted.kernel.eventStore.getEvent(manual.eventId)).toBeTruthy();
+      expect(restarted.kernel.commitments.list({ projectId: PROJECT, now: NOW + 800 }).find((row) => row.commitmentId === oldTentativeId)?.status).toBe('pending');
+      expect(restarted.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldTentativeId }).map((row) => row.eventType)).toEqual(['COMMITMENT_OPENED']);
+      restarted.kernel.commitments.compile({ projectId: PROJECT, now: NOW + 900 });
+      expect(restarted.kernel.commitments.audit({ projectId: PROJECT, commitmentId: oldId }).map((row) => row.eventType)).toEqual(['COMMITMENT_OPENED', 'COMMITMENT_CLOSED']);
+      expect(restarted.kernel.commitments.list({ projectId: PROJECT, now: NOW + 900 }).find((row) => row.commitmentId === oldId)?.status).toBe('cancelled');
     } finally {
       for (const kernel of kernels) kernel.close();
       rmSync(dir, { recursive: true, force: true });

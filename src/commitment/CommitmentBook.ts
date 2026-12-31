@@ -3,8 +3,7 @@ import type { EventStore } from '../store/EventStore.js';
 import { readStructuredRecords } from '../engine/StructuredExtractionStore.js';
 import { localDateFor, resolveTimeZone, zonedTime } from '../utils/LocalDateContext.js';
 import type { MemoryEvent, MemorySourceRef } from '../types/index.js';
-import { recognizeIntentions } from '../intention/IntentionRecognition.js';
-import { COMMITMENT_OWNERS, cancellationEvidence, commitmentContentCues, commitmentSignalSlot, completionEvidence, namedPeopleInText, parseCommitmentDue, recognizeCommitments, sharesCommitmentContent, sourceBackedCommitments, sourceExplicitUndertaking, type CommitmentConfidence, type CommitmentOwner, } from './CommitmentRecognition.js';
+import { COMMITMENT_OWNERS, cancellationEvidence, commitmentContentCues, commitmentSignalSlot, completionEvidence, namedPeopleInText, parseCommitmentDue, recognizeCommitments, sharesCommitmentContent, sourceBackedCommitments, type CommitmentConfidence, type CommitmentOwner, } from './CommitmentRecognition.js';
 export const COMMITMENT_CONTRACT_VERSION = 1;
 export const COMMITMENT_STATUSES = ['pending', 'due_soon', 'overdue', 'completed', 'cancelled'] as const;
 export type CommitmentStatus = (typeof COMMITMENT_STATUSES)[number];
@@ -214,9 +213,9 @@ export class CommitmentBook { private readonly events: EventStore;
   compile(input: CommitmentCompileInput): CommitmentCompileResult { const projectId = requiredText(input.projectId, 'project_id_required');
     const now = input.now ?? Date.now();
     const stored = this.states(projectId);
-    let closed = this.correctStoredEligibility(projectId, stored, now);
     const derived = this.derive(projectId, stored);
     let opened = 0;
+    let closed = 0;
     const openPromises = [...stored.values()]
       .filter((state) => state.base && !state.closed)
       .map((state) => state.base!);
@@ -600,26 +599,37 @@ export class CommitmentBook { private readonly events: EventStore;
     const structuredPromises = readStructuredRecords(this.events.getDatabase(), projectId, 'promise');
     for (let index = 0; index < structuredPromises.length; index += 1) {
       const record = structuredPromises[index]!;
-      if (!record.attached || !record.owner || !record.value.trim()) continue;
+      if (!record.attached || !record.owner || !record.value.trim() || record.evidenceEventIds.length === 0) continue;
+      const events: MemoryEvent[] = [];
+      let valid = true;
+      for (const eventId of record.evidenceEventIds) {
+        const event = this.events.getEvent(eventId);
+        if (!event || (event.projectId ?? '') !== projectId || metadataOf(event).memoryExcluded === true) { valid = false; break; }
+        events.push(event);
+      }
+      if (!valid) continue;
+      const backed = events.map((event) => {
+        const signals = sourceBackedCommitments({ text: textOf(event), role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone: this.events.getProjectTimeZone(), owner: record.owner, content: record.value });
+        return signals.length === 1 ? signals[0]! : null;
+      });
+      if (backed.some((signal) => signal === null)) continue;
+      const signatures = new Set(backed.map((signal) => JSON.stringify({ owner: signal!.owner, dueAt: signal!.dueAt ?? null, dueCondition: signal!.dueCondition ?? null, recipient: signal!.recipient ?? null, confidence: signal!.confidence })));
+      if (signatures.size !== 1) continue;
       if (derived.some((promise) => samePromiseContent(promise.content, record.value) || (promise.owner === record.owner && sharesCommitmentContent(promise.content, record.value)))) continue;
-      const eventId = record.evidenceEventIds[0];
-      const event = eventId ? this.events.getEvent(eventId) : undefined;
-      if (!event || metadataOf(event).memoryExcluded === true) continue;
-      const backing = sourceBackedCommitments({ text: textOf(event), role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone: this.events.getProjectTimeZone() }).find((signal) => signal.owner === record.owner && (samePromiseContent(signal.content, record.value) || sharesCommitmentContent(signal.content, record.value)));
-      if (!backing) continue;
-      const commitmentId = commitmentIdOf(projectId, event.eventId, 100 + index);
+      const backing = backed[0]!;
+      const commitmentId = commitmentIdOf(projectId, events[0]!.eventId, 100 + index);
       if (byId.has(commitmentId)) continue;
       const promise: DerivedCommitment = {
         commitmentId,
         owner: backing.owner,
-        ...(backing.owner === 'agent' ? { agentId: agentIdOf(event) } : {}),
+        ...(backing.owner === 'agent' ? { agentId: agentIdOf(events[0]!) } : {}),
         content: record.value.trim(),
         ...(backing.dueAt !== undefined ? { dueAt: backing.dueAt } : {}),
         ...(backing.dueCondition ? { dueCondition: backing.dueCondition } : {}),
         confidence: backing.confidence,
         ...(backing.recipient ? { recipient: backing.recipient } : {}),
-        sourceRefs: [refOf(event)],
-        openedAt: event.occurredAt,
+        sourceRefs: uniqRefs(events.map(refOf)),
+        openedAt: Math.min(...events.map((event) => event.occurredAt)),
       };
       derived.push(promise);
       byId.set(commitmentId, promise);
@@ -674,34 +684,6 @@ export class CommitmentBook { private readonly events: EventStore;
     return states;
   }
   private appendOpened(projectId: string, promise: DerivedCommitment, now: number): void { this.events.append({ streamId: `commitment:${promise.commitmentId}`, streamType: 'system', eventType: 'COMMITMENT_OPENED', projectId, sourceId: 'commitment', occurredAt: now, payload: { ...promise, projectId, version: 1 }, });
-  }
-  private correctStoredEligibility(projectId: string, stored: Map<string, StoredCommitment>, now: number): number { let corrected = 0;
-    const structuredPromises = readStructuredRecords(this.events.getDatabase(), projectId, 'promise');
-    const timeZone = this.events.getProjectTimeZone();
-    for (const state of stored.values()) { const base = state.base;
-      if (!base || state.closed) continue;
-      const sourceRef = base.sourceRefs.find((ref) => typeof ref.eventId === 'string' && ref.eventId.trim() !== '');
-      if (!sourceRef?.eventId) continue;
-      const event = this.events.getEvent(sourceRef.eventId);
-      if (!event || (event.projectId ?? '') !== projectId) continue;
-      const text = textOf(event);
-      const role = event.role ?? 'user';
-      const signals = recognizeCommitments({ text, role, occurredAt: event.occurredAt, timeZone });
-      const recognized = signals.some((signal) => signal.owner === base.owner && (samePromiseContent(signal.content, base.content) || sharesCommitmentContent(signal.content, base.content)))
-        || sourceExplicitUndertaking({ text, role, owner: base.owner, content: base.content });
-      const intention = !recognized && base.confidence === 'tentative' && recognizeIntentions({ text, role, occurredAt: event.occurredAt }).length > 0;
-      const attached = !recognized && structuredPromises.some((record) => record.attached && record.owner === base.owner && record.evidenceEventIds.includes(event.eventId)
-        && sourceBackedCommitments({ text, role, occurredAt: event.occurredAt, timeZone, owner: record.owner, content: record.value }).length > 0
-        && (samePromiseContent(record.value, base.content) || sharesCommitmentContent(record.value, base.content)));
-      if (recognized || intention || attached) continue;
-      const version = state.version + 1;
-      const closed = { status: 'cancelled' as const, at: now, sourceRefs: [...base.sourceRefs] };
-      this.events.append({ streamId: `commitment:${base.commitmentId}`, streamType: 'system', eventType: 'COMMITMENT_CLOSED', projectId, sourceId: 'commitment', occurredAt: now, payload: { commitmentId: base.commitmentId, projectId, status: 'cancelled', closedAt: now, sourceRefs: closed.sourceRefs, version, reason: 'eligibility_correction', correctedAt: now } });
-      state.closed = closed;
-      state.version = version;
-      corrected += 1;
-    }
-    return corrected;
   }
   private appendClosed( projectId: string, promise: BasePromise, closed: { status: 'completed' | 'cancelled'; at: number; sourceRefs: MemorySourceRef[] }, now: number, ): void { const version = (this.states(projectId).get(promise.commitmentId)?.version ?? 1) + 1;
     this.events.append({ streamId: `commitment:${promise.commitmentId}`, streamType: 'system', eventType: 'COMMITMENT_CLOSED', projectId, sourceId: 'commitment', occurredAt: now, payload: { commitmentId: promise.commitmentId, projectId, status: closed.status, closedAt: closed.at, sourceRefs: closed.sourceRefs, version, }, });

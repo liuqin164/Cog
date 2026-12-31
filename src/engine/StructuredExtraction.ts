@@ -531,12 +531,34 @@ export class StructuredExtractionService {
           if (isSensitiveValue(content)) continue;
           const owner = ownerRaw as StructuredOwner;
           const timeZone = this.eventStore.getProjectTimeZone();
-          const backingEvent = evidence.map((eventId) => allowed.get(eventId)!).find((event) => sourceBackedCommitments({ text: eventTextForMemory(event), role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone, owner, content }).length > 0);
-          if (!backingEvent) continue;
-          const backingSource = sourceBackedCommitments({ text: eventTextForMemory(backingEvent), role: backingEvent.role ?? 'user', occurredAt: backingEvent.occurredAt, timeZone, owner, content })[0]!;
-          const occurredAt = backingEvent.occurredAt;
+          const occurredAt = Math.min(...evidence.map((eventId) => allowed.get(eventId)!.occurredAt));
+          const backed = evidence.map((eventId) => {
+            const event = allowed.get(eventId)!;
+            const signals = sourceBackedCommitments({ text: eventTextForMemory(event), role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone, owner, content });
+            return signals.length === 1 ? { event, signal: signals[0]! } : null;
+          });
+          const signatures = new Set(backed.map((entry) => entry ? JSON.stringify({ owner: entry.signal.owner, dueAt: entry.signal.dueAt ?? null, dueCondition: entry.signal.dueCondition ?? null, recipient: entry.signal.recipient ?? null, confidence: entry.signal.confidence }) : ''));
+          if (backed.some((entry) => entry === null) || signatures.size !== 1) {
+            records.push({
+              id: recordId('promise', projectId, `${owner}:${content}`, evidence),
+              projectId,
+              kind: 'promise',
+              value: content,
+              aliases: [],
+              owner,
+              confidence,
+              evidenceEventIds: evidence,
+              occurredAt,
+              validFrom: occurredAt,
+              attached: false,
+              source: 'model',
+            });
+            continue;
+          }
+          const backing = backed[0]!;
+          const backingSource = backing.signal;
           records.push({
-            id: recordId('promise', projectId, `${owner}:${content}`, [backingEvent.eventId]),
+            id: recordId('promise', projectId, `${owner}:${content}`, evidence),
             projectId,
             kind: 'promise',
             value: content,
@@ -545,7 +567,7 @@ export class StructuredExtractionService {
             ...(backingSource.dueAt !== undefined ? { dueAt: backingSource.dueAt } : {}),
             ...(backingSource.dueCondition ? { dueCondition: backingSource.dueCondition } : {}),
             confidence,
-            evidenceEventIds: [backingEvent.eventId],
+            evidenceEventIds: evidence,
             occurredAt,
             validFrom: occurredAt,
             attached: true,
@@ -630,7 +652,7 @@ export class StructuredExtractionService {
       const key = record.kind === 'correction'
         ? `correction:${normalizeText(record.oldValue ?? '')}:${normalizeText(record.newValue ?? value)}`
         : record.kind === 'promise'
-          ? `promise:${record.owner}:${normalizeText(record.value)}`
+          ? `promise:${record.attached ? '' : 'unattached:'}${record.owner}:${normalizeText(record.value)}`
           : `${record.kind}:${normalizeText(value)}`;
       const current = merged.get(key);
       if (!current) {
@@ -671,7 +693,7 @@ export class StructuredExtractionService {
       record.subjectHints = [...hints].slice(0, 4);
     }
 
-    const kept = [...merged.values()].filter((record) => record.attached && record.confidence >= STRUCTURED_EXTRACTION_ATTACH_CONFIDENCE);
+    const kept = [...merged.values()].filter((record) => (record.attached || (record.kind === 'promise' && record.source === 'model')) && record.confidence >= STRUCTURED_EXTRACTION_ATTACH_CONFIDENCE);
     for (const correction of kept) {
       if (correction.kind !== 'correction' || !correction.oldValue || !correction.newValue) continue;
       if (correction.correctionKind !== 'location' && correction.correctionKind !== 'project' && correction.correctionKind !== 'attribute') continue;
@@ -684,7 +706,9 @@ export class StructuredExtractionService {
     }
     const recordKey = (record: StructuredExtractionRecord): string => record.kind === 'correction'
       ? `correction:${normalizeText(record.oldValue ?? '')}:${normalizeText(record.newValue ?? '')}`
-      : `${record.kind}:${record.owner ? `${record.owner}:` : ''}${normalizeText(record.value)}`;
+      : record.kind === 'promise'
+        ? `promise:${record.attached ? '' : 'unattached:'}${record.owner ? `${record.owner}:` : ''}${normalizeText(record.value)}`
+        : `${record.kind}:${record.owner ? `${record.owner}:` : ''}${normalizeText(record.value)}`;
     let finalRecords: StructuredExtractionRecord[];
     if (options.eventIds) {
       const touched = new Set(kept.flatMap((record) => record.evidenceEventIds));
