@@ -697,11 +697,6 @@ export class CommitmentBook { private readonly events: EventStore;
         if (!candidateProvenance) return true;
         const recipient = (backing.recipient ?? '').trim();
         const dueAt = backing.dueAt ?? undefined;
-        if (sharedSource) {
-          if (recipient && recipient !== candidateProvenance.recipient) return false;
-          if (dueAt !== undefined && dueAt !== candidateProvenance.dueAt) return false;
-          return true;
-        }
         const differentRecipient = Boolean(candidateProvenance.recipient && recipient && candidateProvenance.recipient !== recipient);
         const differentDue = typeof candidateProvenance.dueAt === 'number' && typeof dueAt === 'number' && candidateProvenance.dueAt !== dueAt;
         return !(differentRecipient || differentDue);

@@ -156,11 +156,11 @@ describe('probe group 1: stable identity and source-exact facts', () => {
     expect(rows[0]!.status).toBe('completed');
   });
 
-  test('substring fact with explicit different recipient is not swallowed by old closed state', async () => {
+  test('same-source fact with both explicit different recipients is not swallowed by old closed state', async () => {
     const { kernel, backend } = fresh();
-    const turn = await say(backend, '我答应交报告给许宁。', NOW + 1_000, 'substring');
+    const turn = await say(backend, '我答应交报告给唐叔。我答应交报告给许宁。', NOW + 1_000, 'substring');
     const eventId = turn.rawEventIds[0]!;
-    const oldContent = '我答应交报告';
+    const oldContent = '我答应交报告给唐叔';
     const newContent = '我答应交报告给许宁';
     const oldId = commitmentId(PROJECT, eventId, 102);
     seedOpened(kernel, oldId, eventId, oldContent, { recipient: '唐叔' });
