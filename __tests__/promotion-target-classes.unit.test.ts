@@ -39,7 +39,7 @@ test('every promotion target a real curator writes falls in one of the three id 
     agentId: 'openclaw',
     projectId: 'demo',
     sessionId: 'session-promotion-classes',
-    userText: 'CogMem 的记忆黑盒必须保留原话，不要丢掉 source locator，这是诊断问题的根因。',
+    userText: 'CogMem 的记忆黑盒必须保留原话，不要丢掉 source locator，这是排查问题的根因。',
     assistantText: '好，原始账本和 source locator 都留在候选里等治理。',
     ingestMode: 'raw_then_dream',
   });
