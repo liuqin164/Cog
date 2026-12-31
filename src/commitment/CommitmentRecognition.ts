@@ -11,6 +11,7 @@ interface ClauseSource { clause: string;
 const signalSlots = new WeakMap<CommitmentSignal, number>();
 const signalEligibility = new WeakMap<CommitmentSignal, boolean>();
 const signalSources = new WeakMap<CommitmentSignal, ClauseSource[]>();
+const signalCrossSentence = new WeakMap<CommitmentSignal, { due: boolean; condition: boolean }>();
 export function commitmentSignalSlot(signal: CommitmentSignal): number | undefined { return signalSlots.get(signal); }
 export interface CommitmentSignal { owner: CommitmentOwner;
   content: string;
@@ -442,19 +443,24 @@ export function recognizeCommitments(input: { text: string;
   const clauseSources = clauseSourcesOf(text);
   const clauses = clauseSources.map((source) => source.clause);
   let inheritedDay: string | undefined;
+  let inheritedDaySentenceIndex = -1;
   let inheritedCondition: string | undefined;
+  let inheritedConditionSentenceIndex = -1;
   let lastSignalIndex = -1;
   let lastSignalClause = -1;
   for (let index = 0; index < clauses.length; index += 1) { const clause = clauses[index]!;
+    const sentenceIndex = clauseSources[index]!.sentenceIndex;
     const priorCondition = inheritedCondition;
+    const priorConditionSentenceIndex = inheritedConditionSentenceIndex;
     inheritedCondition = undefined;
+    inheritedConditionSentenceIndex = -1;
     const prose = proseOf(clause);
     const previous = index > 0 ? clauses[index - 1]! : '';
     const merged = SUBJECTLESS_TIME.test(prose) && previous !== '' && !FUTURE.test(proseOf(previous)) && /\d/u.test(previous);
     const content = merged ? `${contentOf(previous)}，${contentOf(clause)}` : contentOf(clause);
     const ownDate = /(大后天|后天|明天|明早|明晚|今天|今晚|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|下个?月|月底|每天|每日|每周|每月|每年)/u.exec(prose)?.[1];
     const ownDay = /(大后天|后天|明天|明早|明晚|今天|今晚)/u.exec(prose)?.[1];
-    if (ownDay && roleOwner !== 'agent') inheritedDay = ownDay;
+    if (ownDay && roleOwner !== 'agent') { inheritedDay = ownDay; inheritedDaySentenceIndex = sentenceIndex; }
     const dueText = roleOwner === 'agent' ? prose : inheritedDay && !ownDate ? `${inheritedDay}${prose}` : prose;
     if (CORRECTION.test(prose)) continue;
     if (completedStatement(prose)) continue;
@@ -465,7 +471,7 @@ export function recognizeCommitments(input: { text: string;
     const clauseCondition = CONDITION.exec(dueText)?.[0];
     const conditionRemainder = clauseCondition === undefined ? 'x' : prose.replace(CONDITION, '').replace(TIME_HEAD, '').replace(/[我你您咱\s，,、等到]|明天|今天|后天|大后天|今晚|明早|明晚|上午|下午|晚上|早上|本周|这周|下周|月底|下个月/gu, '');
     const conditionOnly = clauseCondition !== undefined && /(?:后|以后|之后|的话)\s*$/u.test(prose) && conditionRemainder === '';
-    if (conditionOnly && !HYPOTHETICAL.test(prose) && index < clauses.length - 1) { inheritedCondition = clauseCondition; continue; }
+    if (conditionOnly && !HYPOTHETICAL.test(prose) && index < clauses.length - 1) { inheritedCondition = clauseCondition; inheritedConditionSentenceIndex = sentenceIndex; continue; }
     if (isRefused(screened) || (HYPOTHETICAL.test(screened) && !(roleOwner === 'user' && hypotheticalCondition(prose)))) continue;
     const effectiveCondition = (roleOwner === 'user' ? hypotheticalCondition(prose) : undefined) ?? (priorCondition && !CONDITION.test(dueText) ? priorCondition : undefined);
     const explicitFuture = /(?:明天|后天|下周|这周|本月|月底|下个月|今晚|明早|稍后|马上|待会|(?:这|本|下)(?:周|星期|礼拜)|\d{1,2}[:：]\d{2}|[一二三四五六七八九十两\d]{1,3}\s*点|上午|下午|早上|晚上)/u.test(prose); const pastMatch = /(?:整理|列|盘|订|收|核|清|做|写|交|发|寄|送|买|查|打|回|处理|改|修|看|读)(?:了|过)(?:一|下|完|好)?/u.exec(prose); const futureBefore = /(?:明天|后天|大后天|下周|下个月|月底|明早|明晚|稍后|马上|待会)/u.exec(prose); const priorModal = pastMatch !== null && /(?:(?:要|会|得)\s*(?:把|被|尽快|马上|先|再|赶紧|及时|发|回|交|提交|送|寄|转|做|弄|处理|安排|确认|联系|上传|准备|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|还|补|整理|放|接|看|取|拿|见|复查|体检|陪|带|办|去|来|给)|打算|准备|计划|答应|承诺|记得|提醒我|记着)/u.test(prose.slice(0, pastMatch.index)); const modalAfter = /(?:(?:要|会|得)\s*(?:把|被|尽快|马上|先|再|赶紧|及时|发|回|交|提交|送|寄|转|做|弄|处理|安排|确认|联系|上传|准备|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|还|补|整理|放|接|看|取|拿|见|复查|体检|陪|带|办|去|来|给)|打算|准备|计划|答应|承诺|记得|提醒我|记着)/u.test(prose); const futureObjectModal = /(?:明天|后天|大后天|下周|下个月|月底|明早|明晚|稍后|马上|待会)[^。；;]{0,8}(?:(?:要|会|得)\s*(?:把|被|尽快|马上|先|再|赶紧|及时|发|回|交|提交|送|寄|转|做|弄|处理|安排|确认|联系|上传|准备|签|订|约|问|查|修|改|写|跑|打|完成|跟进|催|提醒|通知|告诉|更新|还|补|整理|放|接|看|取|拿|见|复查|体检|陪|带|办|去|来|给)|打算|准备|计划)/u.test(prose); const pastActionStatement = pastMatch !== null && !(futureBefore && futureBefore.index <= pastMatch.index) && !priorModal && (!modalAfter || futureObjectModal); const pastInvitationNarration = /(?:请|邀)了[^。；;，,]{1,24}?(?:来|去)?(?:做|分享|示范|讲|教|帮忙)/u.test(prose) && !/(?:明天|后天|大后天|下周|下个月|月底|明早|明晚|稍后|马上|待会|今天|今晚|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天])/u.test(prose);
@@ -473,7 +479,7 @@ export function recognizeCommitments(input: { text: string;
     const ambiguousWeekday = !explicitFuture && /(?:(?:我|咱).{0,6}(?:周|星期)[一二三四五六日天].{0,10}在|(?:周|星期)[一二三四五六日天].{0,12}我在)/u.test(prose) && !/(?:(?:这|本|下)(?:周|星期|礼拜)|下周|月底|下个月|明天|后天|今晚|明早|打算|准备|计划|决定|安排|需要|必须|应该|提醒我|记得|答应|约|负责|要去|要在|要交|要做|要发|要写|要寄|要整理|要见|要开|得去|得在|得交|得做|得发|得写|得寄|得整理|会去|会在|会交|会做|会发|会写|会寄|会整理|会开|将在|去)/u.test(prose);
     if (roleOwner === 'user' && !recordRequest && (explicitPast || habitualStatement(prose) || ambiguousWeekday || pastActionStatement || pastInvitationNarration || (/(?:后来|最终|最后|结果|已经|刚才|刚刚)[^。！？]{0,30}(?:了|过)(?:[。！？]|$)/u.test(prose) && !/(?:明天|后天|大后天|下周|下个月|月底|明早|明晚|稍后|马上|待会)/u.test(prose)) || /(?:还是|仍然|照样|继续)(?:要|得|需要)?(?:做|进行|保留|执行)(?:的)?[。.!！]?$|(?:不是|并不是|并非).{0,8}(?:不用了|取消|不做了|算了)|(?:改到|改成|调到|改为|换到)[^。；;]{0,16}了[。.!！]?$/u.test(prose))) continue;
     const lead = /提前\s*(半|[\d一二三四五六七八九十两]+)\s*个?\s*(小时|分钟|分)(?:提醒|叫我|通知)/u.exec(prose);
-    const emit = (signal: CommitmentSignal): void => { signalSources.set(signal, merged && index > 0 ? [clauseSources[index - 1]!, clauseSources[index]!] : [clauseSources[index]!]); signalEligibility.set(signal, !eligibilityFailure(prose, signal.owner, signal.dueCondition)); out.push(signal); lastSignalIndex = out.length - 1; lastSignalClause = index; }; if (roleOwner === 'user' && /^(?:剩下的|剩余的|余下的|其余)/u.test(prose) && (ACTION.test(prose) || /付|报/u.test(prose)) && remainderUserOwned(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, ...(due.dueAt !== undefined ? { dueAt: due.dueAt } : {}), ...(due.dueCondition ? { dueCondition: due.dueCondition } : {}), confidence: due.dueCondition ? 'tentative' : 'explicit' }); continue; } if (roleOwner === 'user' && /^(?:剩下的|剩余的|余下的|其余)/u.test(prose)) continue; if (recordRequest && roleOwner === 'user') { const rr = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); if (rr.dueAt !== undefined && rr.dueAt > input.occurredAt) { emit({ owner: 'user', content, dueAt: rr.dueAt, confidence: 'explicit' }); continue; } }
+    const emit = (signal: CommitmentSignal): void => { signalSources.set(signal, merged && index > 0 ? [clauseSources[index - 1]!, clauseSources[index]!] : [clauseSources[index]!]); signalEligibility.set(signal, !eligibilityFailure(prose, signal.owner, signal.dueCondition)); signalCrossSentence.set(signal, { due: roleOwner === 'user' && !ownDate && Boolean(inheritedDay) && inheritedDaySentenceIndex !== sentenceIndex, condition: Boolean(priorCondition && priorConditionSentenceIndex !== sentenceIndex && effectiveCondition === priorCondition) }); out.push(signal); lastSignalIndex = out.length - 1; lastSignalClause = index; }; if (roleOwner === 'user' && /^(?:剩下的|剩余的|余下的|其余)/u.test(prose) && (ACTION.test(prose) || /付|报/u.test(prose)) && remainderUserOwned(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, ...(due.dueAt !== undefined ? { dueAt: due.dueAt } : {}), ...(due.dueCondition ? { dueCondition: due.dueCondition } : {}), confidence: due.dueCondition ? 'tentative' : 'explicit' }); continue; } if (roleOwner === 'user' && /^(?:剩下的|剩余的|余下的|其余)/u.test(prose)) continue; if (recordRequest && roleOwner === 'user') { const rr = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); if (rr.dueAt !== undefined && rr.dueAt > input.occurredAt) { emit({ owner: 'user', content, dueAt: rr.dueAt, confidence: 'explicit' }); continue; } }
     if (!(/(?:去年|昨年|一昨年|前年|行った|見た|観た|食べた|飲んだ|過ごした|手伝った|帰った|終わった|楽しかった)/u.test(prose) && !FUTURE.test(prose)) && roleOwner === 'user' && /大晦日|元旦|春节|(?<![\d一二三四五六七八九十百千万亿两几多数半])年内|年明け|仕事納め|来年早々/u.test(prose) && (ACTION.test(prose) || /大晦日|元旦|春节|仕事納め|年明け/u.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, dueAt: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) ? undefined : due.dueAt, dueCondition: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) ? 'holiday-relative' : due.dueCondition, confidence: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) || due.dueAt === undefined ? 'tentative' : 'explicit' }); continue; }
     if (roleOwner === 'user' && lead && previous) { const previousOwn = /(大后天|后天|明天|今天|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|下个?月|月底|每天|每日|每周|每月|每年)/u.exec(previous)?.[1];
       const previousDue = parseCommitmentDue(previousOwn === undefined && inheritedDay ? `${inheritedDay}${previous}` : previous, input.occurredAt, input.timeZone).dueAt;
@@ -532,8 +538,31 @@ export function sourceExplicitUndertaking(input: { text: string; role: MemoryEve
   if (input.owner === 'third-party') return new RegExp(`^(?:${THIRD_PARTY.source})`, 'iu').test(prose) || explicitOtherSubject(prose);
   return FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose);
 }
+export function commitmentSignalWithIndependentDue(signal: CommitmentSignal, occurredAt: number, timeZone?: string): CommitmentSignal {
+  const cross = signalCrossSentence.get(signal);
+  if (!cross || (!cross.due && !cross.condition)) return signal;
+  const sources = signalSources.get(signal) ?? [];
+  if (sources.length === 0) return signal;
+  const factSentenceIndex = Math.max(...sources.map((source) => source.sentenceIndex));
+  const ownText = sources.filter((source) => source.sentenceIndex === factSentenceIndex).map((source) => proseOf(source.clause)).join('，');
+  const ownDue = parseCommitmentDue(ownText, occurredAt, timeZone);
+  const clone: CommitmentSignal = { ...signal };
+  if (cross.due) {
+    if (ownDue.dueAt !== undefined) clone.dueAt = ownDue.dueAt; else delete clone.dueAt;
+  }
+  if (cross.condition) {
+    if (ownDue.dueCondition) clone.dueCondition = ownDue.dueCondition; else delete clone.dueCondition;
+  }
+  signalSources.set(clone, sources);
+  const slot = signalSlots.get(signal);
+  if (slot !== undefined) signalSlots.set(clone, slot);
+  const eligibility = signalEligibility.get(signal);
+  if (eligibility !== undefined) signalEligibility.set(clone, eligibility);
+  signalCrossSentence.set(clone, { due: false, condition: false });
+  return clone;
+}
 export function sourceBackedCommitments(input: { text: string; role: MemoryEventRole; occurredAt: number; timeZone?: string; owner?: CommitmentOwner; content?: string; }): CommitmentSignal[] {
-  const ownerFiltered = recognizeCommitments(input).filter((signal) => !input.owner || signal.owner === input.owner);
+  const ownerFiltered = recognizeCommitments(input).filter((signal) => !input.owner || signal.owner === input.owner).map((signal) => commitmentSignalWithIndependentDue(signal, input.occurredAt, input.timeZone));
   if (input.content === undefined) return ownerFiltered;
   const content = compactCommitmentText(normalizeAsrText(input.content));
   if (!content) return [];
@@ -545,7 +574,8 @@ export function sourceBackedCommitments(input: { text: string; role: MemoryEvent
   });
   if (matched.length === 1) return matched;
   if (matched.length > 1) return [];
-  if (input.owner && sourceExplicitUndertaking({ text: input.text, role: input.role, owner: input.owner, content: input.content })) return [{ owner: input.owner, content: input.content.trim(), confidence: 'explicit' }];
+  const fallbackOwner = input.owner ?? ownerFor(input.role);
+  if (sourceExplicitUndertaking({ text: input.text, role: input.role, owner: fallbackOwner, content: input.content })) return [{ owner: fallbackOwner, content: input.content.trim(), confidence: 'explicit' }];
   return [];
 }
 export function recognizeCommitment(input: { text: string;

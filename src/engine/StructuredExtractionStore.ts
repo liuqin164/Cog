@@ -131,11 +131,11 @@ export function replaceStructuredRecords(db: Database, projectId: string, record
   db.transaction(() => {
     if (replaceAll) db.query(`DELETE FROM memory_structured_extractions WHERE project_id=?`).run(projectId);
     else {
-      const touched = new Set(records.flatMap((record) => record.evidenceEventIds));
+      const keepIds = new Set(records.map((record) => record.id));
       const existing = readStructuredRecords(db, projectId);
       const remove = db.prepare(`DELETE FROM memory_structured_extractions WHERE id=? AND project_id=?`);
       for (const record of existing) {
-        if (record.evidenceEventIds.some((eventId) => touched.has(eventId))) remove.run(record.id, projectId);
+        if (!keepIds.has(record.id)) remove.run(record.id, projectId);
       }
     }
     for (const record of records) {

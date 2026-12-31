@@ -155,14 +155,16 @@ describe('commitment structural evidence binding', () => {
     kernel.commitments.compile({ projectId: PROJECT, now: NOW + 3_000 });
     const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 }).filter((row) => row.content.includes('方老师'));
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.commitmentId).toBe(commitmentId(PROJECT, evidence[0]!, 100));
+    const stableId = rows[0]!.commitmentId;
+    expect(stableId).not.toBe(commitmentId(PROJECT, evidence[0]!, 100));
+    expect(stableId).not.toBe(commitmentId(PROJECT, evidence[0]!, 101));
     expect(rows[0]!.sourceRefs.map((ref) => ref.eventId).sort()).toEqual(evidence.slice().sort());
     kernel.commitments.compile({ projectId: PROJECT, now: NOW + 4_000 });
     expect(kernel.commitments.list({ projectId: PROJECT, now: NOW + 4_000 }).filter((row) => row.content.includes('方老师')).map((row) => row.commitmentId))
-      .toEqual([commitmentId(PROJECT, evidence[0]!, 100)]);
+      .toEqual([stableId]);
   });
 
-  test('an earlier rejected model promise keeps the following attached promise 100+index slot', async () => {
+  test('a rejected model promise is skipped without creating a placeholder slot', async () => {
     const { kernel, backend } = fresh();
     const turn = await say(backend, '我答应帮方老师整理资料。', NOW + 1_000);
     const eventId = turn.rawEventIds[0]!;
@@ -177,16 +179,21 @@ describe('commitment structural evidence binding', () => {
         { owner: 'user', content: '我答应帮方老师整理资料', dueText: '', dueCondition: '', confidence: 0.9, evidenceEventIds: [eventId] },
       ],
     });
-    await kernel.extractStructuredMemories({ projectId: PROJECT, now: NOW + 2_000, eventIds: [eventId], generateText: async () => payload });
+    const result = await kernel.extractStructuredMemories({ projectId: PROJECT, now: NOW + 2_000, eventIds: [eventId], generateText: async () => payload });
+    expect(result.promises).toBe(1);
     const publicPromises = kernel.structuredExtractionRecords(PROJECT).filter((record) => record.kind === 'promise');
     expect(publicPromises).toHaveLength(1);
     expect(publicPromises[0]!.value).toBe('我答应帮方老师整理资料');
     expect(publicPromises[0]!.attached).toBe(true);
     kernel.commitments.compile({ projectId: PROJECT, now: NOW + 3_000 });
-    rows: {
-      const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 }).filter((row) => row.content.includes('方老师'));
-      expect(rows).toHaveLength(1);
-      expect(rows[0]!.commitmentId).toBe(commitmentId(PROJECT, eventId, 101));
-    }
+    const rows = kernel.commitments.list({ projectId: PROJECT, now: NOW + 3_000 }).filter((row) => row.content.includes('方老师'));
+    expect(rows).toHaveLength(1);
+    const stableId = rows[0]!.commitmentId;
+    expect(stableId).not.toBe(commitmentId(PROJECT, eventId, 100));
+    expect(stableId).not.toBe(commitmentId(PROJECT, eventId, 101));
+    await kernel.extractStructuredMemories({ projectId: PROJECT, now: NOW + 4_000, eventIds: [eventId], generateText: async () => payload });
+    kernel.commitments.compile({ projectId: PROJECT, now: NOW + 5_000 });
+    expect(kernel.commitments.list({ projectId: PROJECT, now: NOW + 5_000 }).filter((row) => row.content.includes('方老师')).map((row) => row.commitmentId))
+      .toEqual([stableId]);
   });
 });

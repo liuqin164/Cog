@@ -264,13 +264,40 @@ function parseModelJson(raw: string): Record<string, unknown> | undefined {
   const trimmed = raw.trim().replace(/^```(?:json)?\s*/iu, '').replace(/\s*```$/u, '');
   const start = trimmed.indexOf('{');
   const end = trimmed.lastIndexOf('}');
-  if (start < 0 || end <= start) return undefined;
+  if (start !== 0 || end !== trimmed.length - 1 || end <= start) return undefined;
   try {
-    const parsed = JSON.parse(trimmed.slice(start, end + 1)) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    const object = parsed as Record<string, unknown>;
+    if (object.schemaVersion !== 'memory_extraction.v1') return undefined;
+    return ['entities', 'locations', 'aliases', 'corrections', 'promises'].every((key) => Array.isArray(object[key])) ? object : undefined;
   } catch {
     return undefined;
   }
+}
+function uniqueSortedEvidence(evidence: readonly string[]): string[] {
+  return [...new Set(evidence.filter((eventId) => eventId.trim().length > 0))].sort();
+}
+function eventMetadata(event: MemoryEvent): Record<string, unknown> {
+  if (!event.payload || typeof event.payload !== 'object' || !('metadata' in event.payload)) return {};
+  const metadata = event.payload.metadata;
+  return metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata as Record<string, unknown> : {};
+}
+function eventAgentIdentity(event: MemoryEvent): string | undefined {
+  const named = eventMetadata(event).sourceAgent;
+  if (typeof named === 'string' && named.trim()) return named.trim();
+  const match = /^([A-Za-z][\w-]*):/.exec(event.sourceId ?? '');
+  return match?.[1];
+}
+function promiseMergeKey(record: StructuredExtractionRecord, meta?: { recipient: string; agentId: string }): string {
+  return JSON.stringify([
+    record.owner ?? '',
+    normalizeText(record.value),
+    record.dueAt ?? null,
+    record.dueCondition?.trim() ?? '',
+    meta?.recipient.trim() ?? '',
+    meta?.agentId ?? '',
+  ]);
 }
 
 function asItems(value: unknown): ModelItem[] {
@@ -318,9 +345,12 @@ export class StructuredExtractionService {
   async run(options: StructuredExtractionRunInput): Promise<StructuredExtractionRunResult> {
     const projectId = options.projectId;
     const now = options.now ?? Date.now();
+    const database = this.eventStore.getDatabase();
     const events = this.targetEvents(projectId, options.eventIds);
-    const existing = options.eventIds ? readStructuredRecords(this.eventStore.getDatabase(), projectId) : [];
+    const existing = readStructuredRecords(database, projectId);
     const records: StructuredExtractionRecord[] = [];
+    const processedPromiseEvents = new Set<string>();
+    const promiseMeta = new WeakMap<StructuredExtractionRecord, { recipient: string; agentId: string }>();
     let lowConfidenceDropped = 0;
     const aliasPairs: Array<{ canonical: string; alias: string; evidence: string[]; occurredAt: number; confidence: number; source: 'rule' | 'model' }> = [];
     const eventById = new Map(events.map((event) => [event.eventId, event]));
@@ -421,6 +451,7 @@ export class StructuredExtractionService {
         const modelRaw = rawResults[batchIndex] ?? '';
         const parsed = parseModelJson(modelRaw);
         if (!parsed) continue;
+        for (const event of batch) processedPromiseEvents.add(event.eventId);
         const allowed = new Map(batch.map((event) => [event.eventId, event]));
         const validEvidence = (item: ModelItem): string[] => asEvidence(item.evidenceEventIds).filter((eventId) => allowed.has(eventId));
         const addModelRecord = (item: ModelItem, kind: StructuredRecordKind, valueRaw: string, extra: Partial<StructuredExtractionRecord> = {}): void => {
@@ -531,34 +562,22 @@ export class StructuredExtractionService {
           if (isSensitiveValue(content)) continue;
           const owner = ownerRaw as StructuredOwner;
           const timeZone = this.eventStore.getProjectTimeZone();
-          const occurredAt = Math.min(...evidence.map((eventId) => allowed.get(eventId)!.occurredAt));
-          const backed = evidence.map((eventId) => {
+          const evidenceIds = uniqueSortedEvidence(evidence);
+          const eventAgents = new Set(evidenceIds.map((eventId) => eventAgentIdentity(allowed.get(eventId)!)));
+          if (owner === 'agent' && eventAgents.size !== 1) continue;
+          const agentId = owner === 'agent' ? [...eventAgents][0] ?? '' : '';
+          const occurredAt = Math.min(...evidenceIds.map((eventId) => allowed.get(eventId)!.occurredAt));
+          const backed = evidenceIds.map((eventId) => {
             const event = allowed.get(eventId)!;
             const signals = sourceBackedCommitments({ text: eventTextForMemory(event), role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone, owner, content });
             return signals.length === 1 ? { event, signal: signals[0]! } : null;
           });
-          const signatures = new Set(backed.map((entry) => entry ? JSON.stringify({ owner: entry.signal.owner, dueAt: entry.signal.dueAt ?? null, dueCondition: entry.signal.dueCondition ?? null, recipient: entry.signal.recipient ?? null, confidence: entry.signal.confidence }) : ''));
-          if (backed.some((entry) => entry === null) || signatures.size !== 1) {
-            records.push({
-              id: recordId('promise', projectId, `${owner}:${content}`, evidence),
-              projectId,
-              kind: 'promise',
-              value: content,
-              aliases: [],
-              owner,
-              confidence,
-              evidenceEventIds: evidence,
-              occurredAt,
-              validFrom: occurredAt,
-              attached: false,
-              source: 'model',
-            });
-            continue;
-          }
+          const signatures = new Set(backed.map((entry) => entry ? JSON.stringify({ owner: entry.signal.owner, dueAt: entry.signal.dueAt ?? null, dueCondition: entry.signal.dueCondition ?? null, recipient: entry.signal.recipient ?? null, confidence: entry.signal.confidence, agentId }) : ''));
+          if (backed.some((entry) => entry === null) || signatures.size !== 1) continue;
           const backing = backed[0]!;
           const backingSource = backing.signal;
-          records.push({
-            id: recordId('promise', projectId, `${owner}:${content}`, evidence),
+          const record: StructuredExtractionRecord = {
+            id: recordId('promise', projectId, `${owner}:${content}`, evidenceIds),
             projectId,
             kind: 'promise',
             value: content,
@@ -567,12 +586,14 @@ export class StructuredExtractionService {
             ...(backingSource.dueAt !== undefined ? { dueAt: backingSource.dueAt } : {}),
             ...(backingSource.dueCondition ? { dueCondition: backingSource.dueCondition } : {}),
             confidence,
-            evidenceEventIds: evidence,
+            evidenceEventIds: evidenceIds,
             occurredAt,
             validFrom: occurredAt,
             attached: true,
             source: 'model',
-          });
+          };
+          promiseMeta.set(record, { recipient: backingSource.recipient ?? '', agentId });
+          records.push(record);
         }
       }
     }
@@ -652,16 +673,23 @@ export class StructuredExtractionService {
       const key = record.kind === 'correction'
         ? `correction:${normalizeText(record.oldValue ?? '')}:${normalizeText(record.newValue ?? value)}`
         : record.kind === 'promise'
-          ? `promise:${record.attached ? '' : 'unattached:'}${record.owner}:${normalizeText(record.value)}`
+          ? `promise:${promiseMergeKey(record, promiseMeta.get(record))}`
           : `${record.kind}:${normalizeText(value)}`;
       const current = merged.get(key);
       if (!current) {
-        merged.set(key, { ...record, value, aliases: [...record.aliases], evidenceEventIds: [...record.evidenceEventIds] });
+        const stored = { ...record, value, aliases: [...record.aliases], evidenceEventIds: uniqueSortedEvidence(record.evidenceEventIds) };
+        if (record.kind === 'promise') {
+          const meta = promiseMeta.get(record);
+          if (meta) promiseMeta.set(stored, { ...meta });
+        }
+        merged.set(key, stored);
         continue;
       }
       current.confidence = Math.max(current.confidence, record.confidence);
       current.source = current.source === 'model' || record.source === 'model' ? 'model' : 'rule';
-      current.evidenceEventIds = Array.from(new Set([...current.evidenceEventIds, ...record.evidenceEventIds]));
+      current.evidenceEventIds = record.kind === 'promise'
+        ? uniqueSortedEvidence([...current.evidenceEventIds, ...record.evidenceEventIds])
+        : Array.from(new Set([...current.evidenceEventIds, ...record.evidenceEventIds]));
       current.aliases = Array.from(new Set([...current.aliases, ...record.aliases]));
       if (!current.entityKind && record.entityKind) current.entityKind = record.entityKind;
       current.occurredAt = Math.min(current.occurredAt, record.occurredAt);
@@ -693,7 +721,12 @@ export class StructuredExtractionService {
       record.subjectHints = [...hints].slice(0, 4);
     }
 
-    const kept = [...merged.values()].filter((record) => (record.attached || (record.kind === 'promise' && record.source === 'model')) && record.confidence >= STRUCTURED_EXTRACTION_ATTACH_CONFIDENCE);
+    for (const record of merged.values()) {
+      if (record.kind !== 'promise') continue;
+      record.evidenceEventIds = uniqueSortedEvidence(record.evidenceEventIds);
+      record.id = recordId('promise', projectId, `${record.owner ?? ''}:${record.value}`, record.evidenceEventIds);
+    }
+    const kept = [...merged.values()].filter((record) => record.attached && record.confidence >= STRUCTURED_EXTRACTION_ATTACH_CONFIDENCE);
     for (const correction of kept) {
       if (correction.kind !== 'correction' || !correction.oldValue || !correction.newValue) continue;
       if (correction.correctionKind !== 'location' && correction.correctionKind !== 'project' && correction.correctionKind !== 'attribute') continue;
@@ -706,19 +739,71 @@ export class StructuredExtractionService {
     }
     const recordKey = (record: StructuredExtractionRecord): string => record.kind === 'correction'
       ? `correction:${normalizeText(record.oldValue ?? '')}:${normalizeText(record.newValue ?? '')}`
-      : record.kind === 'promise'
-        ? `promise:${record.attached ? '' : 'unattached:'}${record.owner ? `${record.owner}:` : ''}${normalizeText(record.value)}`
-        : `${record.kind}:${record.owner ? `${record.owner}:` : ''}${normalizeText(record.value)}`;
-    let finalRecords: StructuredExtractionRecord[];
-    if (options.eventIds) {
-      const touched = new Set(kept.flatMap((record) => record.evidenceEventIds));
-      const preserved = existing.filter((record) => !record.evidenceEventIds.some((eventId) => touched.has(eventId)));
-      const preservedKeys = new Set(preserved.map(recordKey));
-      finalRecords = [...preserved, ...kept.filter((record) => !preservedKeys.has(recordKey(record)))];
-    } else {
-      finalRecords = kept;
+      : `${record.kind}:${record.owner ? `${record.owner}:` : ''}${normalizeText(record.value)}`;
+    const promiseMetaFor = (record: StructuredExtractionRecord): { recipient: string; agentId: string } => {
+      const cached = promiseMeta.get(record);
+      if (cached) return cached;
+      const ids = uniqueSortedEvidence(record.evidenceEventIds);
+      const evidenceEvents = ids.map((eventId) => this.eventStore.getEvent(eventId));
+      if (!record.owner || evidenceEvents.some((event) => !event || (event.projectId ?? '') !== projectId || eventMemoryExcluded(event))) {
+        return { recipient: '', agentId: '' };
+      }
+      const timeZone = this.eventStore.getProjectTimeZone();
+      const signals = evidenceEvents.map((event) => {
+        if (!event) return null;
+        const matches = sourceBackedCommitments({ text: eventTextForMemory(event), role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone, owner: record.owner, content: record.value });
+        return matches.length === 1 ? matches[0]! : null;
+      });
+      const recipient = signals.every((signal) => signal && signal.recipient === signals[0]?.recipient) ? signals[0]?.recipient ?? '' : '';
+      let agentId = '';
+      if (record.owner === 'agent') {
+        const identities = new Set(evidenceEvents.map((event) => event ? eventAgentIdentity(event) : undefined));
+        if (identities.size === 1) agentId = [...identities][0] ?? '';
+      }
+      return { recipient, agentId };
+    };
+    const keptEvidence = new Set(kept.flatMap((record) => record.evidenceEventIds));
+    const preservedNonPromises = options.eventIds
+      ? existing.filter((record) => record.kind !== 'promise' && !record.evidenceEventIds.some((eventId) => keptEvidence.has(eventId)))
+      : [];
+    const preservedPromises = existing.filter((record) => {
+      if (record.kind !== 'promise' || !record.attached) return false;
+      const ids = uniqueSortedEvidence(record.evidenceEventIds);
+      return ids.length > 0 && !ids.every((eventId) => processedPromiseEvents.has(eventId));
+    });
+    const preservedKeys = new Set(preservedNonPromises.map(recordKey));
+    const finalNonPromises = [
+      ...preservedNonPromises,
+      ...kept.filter((record) => record.kind !== 'promise' && !preservedKeys.has(recordKey(record))),
+    ];
+    const finalPromiseMap = new Map<string, { record: StructuredExtractionRecord; changed: boolean }>();
+    const newPromiseRecords = new Set(kept.filter((entry) => entry.kind === 'promise'));
+    for (const record of [...preservedPromises, ...newPromiseRecords]) {
+      const meta = promiseMetaFor(record);
+      const key = promiseMergeKey(record, meta);
+      const current = finalPromiseMap.get(key);
+      if (!current) {
+        const needsRewrite = newPromiseRecords.has(record);
+        const stored = needsRewrite ? { ...record, aliases: [...record.aliases], evidenceEventIds: uniqueSortedEvidence(record.evidenceEventIds) } : record;
+        if (needsRewrite) promiseMeta.set(stored, { ...meta });
+        finalPromiseMap.set(key, { record: stored, changed: needsRewrite });
+        continue;
+      }
+      current.record.confidence = Math.max(current.record.confidence, record.confidence);
+      current.record.source = current.record.source === 'model' || record.source === 'model' ? 'model' : 'rule';
+      current.record.evidenceEventIds = uniqueSortedEvidence([...current.record.evidenceEventIds, ...record.evidenceEventIds]);
+      current.record.aliases = Array.from(new Set([...current.record.aliases, ...record.aliases]));
+      current.record.occurredAt = Math.min(current.record.occurredAt, record.occurredAt);
+      current.record.validFrom = Math.min(current.record.validFrom, record.validFrom);
+      current.changed = true;
     }
-    replaceStructuredRecords(this.eventStore.getDatabase(), projectId, finalRecords, now, !options.eventIds);
+    const finalPromises = [...finalPromiseMap.values()].map((entry) => entry.record);
+    for (const entry of finalPromiseMap.values()) {
+      if (!entry.changed) continue;
+      entry.record.id = recordId('promise', projectId, `${entry.record.owner ?? ''}:${entry.record.value}`, entry.record.evidenceEventIds);
+    }
+    const finalRecords = [...finalNonPromises, ...finalPromises];
+    replaceStructuredRecords(database, projectId, finalRecords, now, !options.eventIds);
     this.apply(projectId, finalRecords, now);
     return {
       projectId,

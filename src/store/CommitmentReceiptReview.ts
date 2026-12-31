@@ -1,7 +1,6 @@
 import type { CommitmentEntry } from '../commitment/index.js';
 import { commitmentEvidenceKey, sourceBackedCommitments } from '../commitment/CommitmentRecognition.js';
-import { parseCommitmentDue } from '../commitment/index.js';
-import { intentionSignalSource, recognizeIntentions } from '../intention/IntentionRecognition.js';
+import { recognizeIntentions } from '../intention/IntentionRecognition.js';
 import { createHash } from 'node:crypto';
 import type { ProspectiveMemoryRecord, ProspectiveMemoryService } from '../prospective/index.js';
 import type { MemoryEvent } from '../types/index.js';
@@ -96,71 +95,123 @@ export interface CommitmentReceiptKernelPorts {
   review: { reviewCommitmentReceipt(input: CommitmentReceiptReviewInput): CandidateReviewRecord };
 }
 
+interface ReceiptTarget {
+  kind: 'commitment' | 'intention';
+  content: string;
+  owner: 'user' | 'agent' | 'third-party';
+  dueAt?: number;
+  dueCondition?: string;
+  recipient?: string;
+  agentId?: string;
+}
+function eventAgentId(event: MemoryEvent): string | undefined {
+  if (event.payload && typeof event.payload === 'object' && 'metadata' in event.payload) {
+    const metadata = event.payload.metadata;
+    if (metadata && typeof metadata === 'object' && 'sourceAgent' in metadata && typeof metadata.sourceAgent === 'string' && metadata.sourceAgent.trim()) {
+      return metadata.sourceAgent.trim();
+    }
+  }
+  const match = /^([A-Za-z][\w-]*):/.exec(event.sourceId ?? '');
+  return match?.[1];
+}
+function locateReceiptTarget(event: MemoryEvent, input: CommitmentReceiptReviewInput, timeZone?: string): ReceiptTarget | undefined {
+  const source = eventText(event.payload).trim();
+  if (!source) return undefined;
+  const role = event.role ?? 'user';
+  const wanted = input.content?.trim() ? commitmentEvidenceKey(input.content) : '';
+  const commitments = (wanted
+    ? sourceBackedCommitments({ text: source, role, occurredAt: event.occurredAt, timeZone, content: input.content! })
+    : sourceBackedCommitments({ text: source, role, occurredAt: event.occurredAt, timeZone }))
+    .filter((signal) => !wanted || commitmentEvidenceKey(signal.content) === wanted);
+  const intentions = recognizeIntentions({ text: source, role, occurredAt: event.occurredAt, timeZone })
+    .filter((signal) => !wanted || commitmentEvidenceKey(signal.content) === wanted);
+  if (commitments.length > 1 || intentions.length > 1) return undefined;
+  if (commitments.length === 1 && intentions.length === 0) {
+    const signal = commitments[0]!;
+    return {
+      kind: 'commitment', content: signal.content, owner: signal.owner, ...(signal.dueAt !== undefined ? { dueAt: signal.dueAt } : {}),
+      ...(signal.dueCondition ? { dueCondition: signal.dueCondition } : {}), ...(signal.recipient ? { recipient: signal.recipient } : {}),
+      ...(signal.owner === 'agent' ? { agentId: eventAgentId(event) } : {}),
+    };
+  }
+  if (intentions.length === 1 && commitments.length === 0) {
+    const signal = intentions[0]!;
+    const owner = role === 'assistant' || role === 'agent' ? 'agent' : 'user';
+    return {
+      kind: 'intention', content: signal.content, owner, ...(signal.dueAt !== undefined ? { dueAt: signal.dueAt } : {}),
+      ...(owner === 'agent' ? { agentId: eventAgentId(event) } : {}),
+    };
+  }
+  return undefined;
+}
+function findExactCommitment(
+  ports: CommitmentReceiptKernelPorts,
+  projectId: string,
+  sourceEventId: string,
+  target: ReceiptTarget,
+  now: number,
+): { status: 'unique'; entry: CommitmentEntry } | { status: 'none' | 'ambiguous' } {
+  const contentKey = commitmentEvidenceKey(target.content);
+  const matches = ports.commitments.list({ projectId, now }).filter((entry) =>
+    entry.sourceRefs.some((ref) => ref.eventId === sourceEventId)
+    && entry.owner === target.owner
+    && commitmentEvidenceKey(entry.content) === contentKey
+    && (entry.agentId ?? '') === (target.agentId ?? ''));
+  if (matches.length === 1) return { status: 'unique', entry: matches[0]! };
+  return { status: matches.length > 1 ? 'ambiguous' : 'none' };
+}
 export function reviewKernelCommitmentReceipt(
   ports: CommitmentReceiptKernelPorts,
   input: CommitmentReceiptReviewInput & { now?: number },
 ): { review: CandidateReviewRecord; commitment?: CommitmentEntry; intention?: ProspectiveMemoryRecord } {
   const event = ports.events.getEvent(input.sourceEventId);
   if (!event || event.projectId !== input.projectId) throw new Error('invalid_commitment_evidence');
-  const content = input.content ?? eventText(event.payload);
-  const review = ports.review.reviewCommitmentReceipt({ ...input, content });
   const now = input.now ?? Date.now();
-  if (input.action === 'confirm') {
-    ports.commitments.compile({ projectId: input.projectId, now });
-    const commitment = promiseFor(ports, input.projectId, input.sourceEventId, now)
-      ?? openTentativeCommitment(ports, input, event, content, now);
-    return { review, ...(commitment ? { commitment } : {}) };
-  }
+  const target = locateReceiptTarget(event, input, ports.events.getProjectTimeZone() ?? undefined);
+  const reviewContent = target?.content ?? input.content ?? eventText(event.payload);
+  const review = ports.review.reviewCommitmentReceipt({ ...input, content: reviewContent, ...(target?.dueAt !== undefined ? { dueAt: target.dueAt } : { dueAt: undefined }) });
   if (input.action === 'intention') {
-    const dueAt = input.dueAt ?? parseCommitmentDue(content, event.occurredAt, ports.events.getProjectTimeZone()).dueAt;
+    if (!target) return { review };
     const intention = ports.prospective.propose({
       projectId: input.projectId,
       candidateType: 'intention',
-      canonicalKey: input.sourceEventId,
-      title: content,
+      canonicalKey: `${input.sourceEventId}:${target.owner}:${commitmentEvidenceKey(target.content)}`,
+      title: target.content,
       evidenceEventIds: [input.sourceEventId],
       proposedBy: 'deterministic',
-      dueAt,
+      ...(target.dueAt !== undefined ? { dueAt: target.dueAt } : {}),
     });
     return { review, intention };
   }
+  if (!target) return { review };
   ports.commitments.compile({ projectId: input.projectId, now });
-  const commitment = promiseFor(ports, input.projectId, input.sourceEventId, now);
-  if (commitment) {
+  const found = findExactCommitment(ports, input.projectId, input.sourceEventId, target, now);
+  if (input.action === 'confirm') {
+    if (found.status === 'unique') return { review, commitment: found.entry };
+    if (found.status === 'ambiguous') return { review };
+    const commitment = openTentativeCommitment(ports, input, event, target, now);
+    return { review, ...(commitment ? { commitment } : {}) };
+  }
+  if (found.status === 'unique') {
     ports.commitments.cancel({
       projectId: input.projectId,
-      commitmentId: commitment.commitmentId,
+      commitmentId: found.entry.commitmentId,
       evidenceEventId: input.sourceEventId,
       now,
     });
   }
   return { review };
 }
-
 function openTentativeCommitment(
   ports: CommitmentReceiptKernelPorts,
   input: CommitmentReceiptReviewInput,
   event: MemoryEvent,
-  content: string,
+  target: ReceiptTarget,
   now: number,
 ): CommitmentEntry | undefined {
-  if (!content) return undefined;
-  const timeZone = ports.events.getProjectTimeZone();
-  const role = event.role ?? 'user';
-  const owner = role === 'assistant' || role === 'agent' ? 'agent' : 'user';
-  const source = eventText(event.payload);
-  const sourceCommitment = sourceBackedCommitments({ text: source, role, occurredAt: event.occurredAt, timeZone, owner, content }).length > 0;
-  const receiptKey = commitmentEvidenceKey(content);
-  const intentionMatches = sourceCommitment || !receiptKey ? [] : recognizeIntentions({ text: source, role, occurredAt: event.occurredAt }).filter((signal) => {
-    const clause = intentionSignalSource(signal);
-    return typeof clause === 'string' && commitmentEvidenceKey(clause).includes(receiptKey);
-  });
-  const sourceIntention = intentionMatches.length === 1;
-  if (!sourceCommitment && !sourceIntention) return undefined;
   const commitmentId = `commitment-${createHash('sha256')
-    .update(`${input.projectId}\u0000${input.sourceEventId}\u00000`)
+    .update(`${input.projectId}\u0000${input.sourceEventId}\u0000receipt-tentative\u0000${target.owner}\u0000${target.agentId ?? ''}\u0000${commitmentEvidenceKey(target.content)}`)
     .digest('hex').slice(0, 20)}`;
-  const due = parseCommitmentDue(content, event.occurredAt, timeZone);
   ports.events.append({
     streamId: `commitment:${commitmentId}`,
     streamType: 'system',
@@ -170,10 +221,12 @@ function openTentativeCommitment(
     occurredAt: now,
     payload: {
       commitmentId,
-      owner,
-      content,
-      dueAt: sourceCommitment ? input.dueAt ?? due.dueAt : undefined,
-      dueCondition: sourceCommitment ? due.dueCondition : undefined,
+      owner: target.owner,
+      content: target.content,
+      ...(target.agentId ? { agentId: target.agentId } : {}),
+      ...(target.dueAt !== undefined ? { dueAt: target.dueAt } : {}),
+      ...(target.dueCondition ? { dueCondition: target.dueCondition } : {}),
+      ...(target.recipient ? { recipient: target.recipient } : {}),
       confidence: 'tentative',
       sourceRefs: [{ eventId: event.eventId }],
       openedAt: event.occurredAt,
@@ -181,17 +234,8 @@ function openTentativeCommitment(
       version: 1,
     },
   });
-  return promiseFor(ports, input.projectId, input.sourceEventId, now);
-}
-
-function promiseFor(
-  ports: CommitmentReceiptKernelPorts,
-  projectId: string,
-  sourceEventId: string,
-  now: number,
-): CommitmentEntry | undefined {
-  return ports.commitments.list({ projectId, now })
-    .find((entry) => entry.sourceRefs.some((ref) => ref.eventId === sourceEventId));
+  const found = findExactCommitment(ports, input.projectId, input.sourceEventId, target, now);
+  return found.status === 'unique' ? found.entry : undefined;
 }
 
 function eventText(payload: unknown): string {

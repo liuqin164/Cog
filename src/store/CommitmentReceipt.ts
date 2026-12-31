@@ -1,4 +1,5 @@
 import { recognizeCommitments } from '../commitment/index.js';
+import { commitmentSignalWithIndependentDue } from '../commitment/CommitmentRecognition.js';
 import { recognizeIntentions } from '../intention/index.js';
 import type { MemoryEventRole } from '../types/index.js';
 import type {
@@ -126,12 +127,13 @@ export function buildAgentTurnReceipt(input: {
   sourceEventId: string;
 }): AgentTurnReceipt | undefined {
   const timeZone = input.timeZone ?? 'UTC';
-  const commitment = recognizeCommitments({
+  const recognized = recognizeCommitments({
     text: input.text,
     role: input.role,
     occurredAt: input.occurredAt,
     timeZone,
   })[0];
+  const commitment = recognized ? commitmentSignalWithIndependentDue(recognized, input.occurredAt, timeZone) : undefined;
   if (commitment) {
     return receiptOf({
       kind: 'commitment',

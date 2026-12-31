@@ -3,7 +3,7 @@ import type { EventStore } from '../store/EventStore.js';
 import { readStructuredRecords } from '../engine/StructuredExtractionStore.js';
 import { localDateFor, resolveTimeZone, zonedTime } from '../utils/LocalDateContext.js';
 import type { MemoryEvent, MemorySourceRef } from '../types/index.js';
-import { COMMITMENT_OWNERS, cancellationEvidence, commitmentContentCues, commitmentSignalSlot, completionEvidence, namedPeopleInText, parseCommitmentDue, recognizeCommitments, sharesCommitmentContent, sourceBackedCommitments, type CommitmentConfidence, type CommitmentOwner, } from './CommitmentRecognition.js';
+import { COMMITMENT_OWNERS, cancellationEvidence, commitmentContentCues, commitmentEvidenceKey, commitmentSignalSlot, commitmentSignalWithIndependentDue, completionEvidence, namedPeopleInText, parseCommitmentDue, recognizeCommitments, sharesCommitmentContent, sourceBackedCommitments, type CommitmentConfidence, type CommitmentOwner, } from './CommitmentRecognition.js';
 export const COMMITMENT_CONTRACT_VERSION = 1;
 export const COMMITMENT_STATUSES = ['pending', 'due_soon', 'overdue', 'completed', 'cancelled'] as const;
 export type CommitmentStatus = (typeof COMMITMENT_STATUSES)[number];
@@ -115,6 +115,17 @@ function requiredText(value: string | undefined, code: CommitmentErrorCode): str
 }
 function commitmentIdOf(projectId: string, eventId: string, index: number): string { const digest = createHash('sha256').update(`${projectId}\u0000${eventId}\u0000${index}`).digest('hex').slice(0, 20);
   return `commitment-${digest}`;
+}
+function structuredPromiseId(projectId: string, owner: CommitmentOwner, agentId: string | undefined, fact: string, evidence: readonly string[], dueAt: number | undefined, dueCondition: string, recipient: string): string {
+  const digest = createHash('sha256').update([
+    'structured-promise', projectId, owner, agentId ?? '', commitmentEvidenceKey(fact), [...new Set(evidence)].sort().join(','), dueAt ?? '', dueCondition, recipient,
+  ].join('\u0000')).digest('hex').slice(0, 20);
+  return `commitment-${digest}`;
+}
+function factTextCompatible(left: string, right: string): boolean {
+  const a = commitmentEvidenceKey(left);
+  const b = commitmentEvidenceKey(right);
+  return a === b || (a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a)));
 }
 function refOf(event: MemoryEvent): MemorySourceRef { return { eventId: event.eventId, eventType: event.rawEventType || event.eventType, sourceId: event.sourceId, role: event.role, threadId: event.threadId, sessionId: event.sessionId, turnId: event.turnId, threadSeq: event.threadSeq, turnSeq: event.turnSeq, eventOrdinal: event.eventOrdinal, };
 }
@@ -588,7 +599,8 @@ export class CommitmentBook { private readonly events: EventStore;
       if (typeof completes === 'string') { const target = byId.get(completes);
         if (target && !target.closed) { target.closed = { status: 'completed', at: event.occurredAt, sourceRefs: uniqRefs([...target.sourceRefs, refOf(event)]), };
         } }
-      const signals = event.role === 'system' || event.rawEventType === 'task_event' ? [] : recognizeCommitments({ text, role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone: this.events.getProjectTimeZone() });
+      const eventTimeZone = this.events.getProjectTimeZone();
+      const signals = event.role === 'system' || event.rawEventType === 'task_event' ? [] : recognizeCommitments({ text, role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone: eventTimeZone }).map((signal) => commitmentSignalWithIndependentDue(signal, event.occurredAt, eventTimeZone));
       signals.forEach((signal, index) => { if (signal.owner === 'third-party' && /(?:改到|改成|改期|推迟|延后|挪到|推后|延至)/u.test(text)) { const moved = derived.find((promise) => promise.owner === 'third-party' && !promise.closed && sharesCommitmentContent(promise.content, signal.content)); if (moved) { if (signal.dueAt !== undefined) { moved.dueAt = signal.dueAt; moved.rescheduledDueAt = signal.dueAt; moved.rescheduleEvidenceEventId = event.eventId; moved.rescheduleAt = event.occurredAt; } const nextContent = signal.content.replace(/^([\p{Script=Han}]{1,6}?)(?:又)?(?:说|称)?(?:改到|改成|改期到|推迟到|延后到|挪到|推后到|延至)/u, '$1答应'); if (nextContent && nextContent !== moved.content) moved.rescheduledContent = nextContent; return; } } const commitmentId = commitmentIdOf(projectId, event.eventId, commitmentSignalSlot(signal) ?? index);
         if (byId.has(commitmentId)) return;
         const promise: DerivedCommitment = { commitmentId, owner: signal.owner, agentId: signal.owner === 'agent' ? agentIdOf(event) : undefined, content: signal.content, recipient: signal.recipient, dueAt: signal.dueAt, dueCondition: signal.dueCondition, recurrenceDays: signal.recurrenceDays, recurrenceMonths: signal.recurrenceMonths, recurrenceYears: signal.recurrenceYears, recurrenceMonth: signal.recurrenceMonth, recurrenceDay: signal.recurrenceDay, relativeMinutes: signal.relativeMinutes, parentCommitmentId: typeof signal.leadFor === 'number' ? commitmentIdOf(projectId, event.eventId, signal.leadFor) : undefined, leadMs: signal.leadMs, confidence: signal.confidence, sourceRefs: [refOf(event)], openedAt: event.occurredAt, };
@@ -597,39 +609,54 @@ export class CommitmentBook { private readonly events: EventStore;
       });
     }
     const structuredPromises = readStructuredRecords(this.events.getDatabase(), projectId, 'promise');
-    for (let index = 0; index < structuredPromises.length; index += 1) {
-      const record = structuredPromises[index]!;
+    for (const record of structuredPromises) {
       if (!record.attached || !record.owner || !record.value.trim() || record.evidenceEventIds.length === 0) continue;
-      const events: MemoryEvent[] = [];
-      let valid = true;
-      for (const eventId of record.evidenceEventIds) {
-        const event = this.events.getEvent(eventId);
-        if (!event || (event.projectId ?? '') !== projectId || metadataOf(event).memoryExcluded === true) { valid = false; break; }
-        events.push(event);
-      }
-      if (!valid) continue;
-      const backed = events.map((event) => {
-        const signals = sourceBackedCommitments({ text: textOf(event), role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone: this.events.getProjectTimeZone(), owner: record.owner, content: record.value });
+      const evidenceIds = [...new Set(record.evidenceEventIds)].sort();
+      const events = evidenceIds.map((eventId) => this.events.getEvent(eventId));
+      if (events.some((event) => !event || (event.projectId ?? '') !== projectId || metadataOf(event).memoryExcluded === true)) continue;
+      const presentEvents = events.filter((event): event is MemoryEvent => Boolean(event));
+      const timeZone = this.events.getProjectTimeZone();
+      const backed = presentEvents.map((event) => {
+        const signals = sourceBackedCommitments({ text: textOf(event), role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone, owner: record.owner, content: record.value });
         return signals.length === 1 ? signals[0]! : null;
       });
       if (backed.some((signal) => signal === null)) continue;
-      const signatures = new Set(backed.map((signal) => JSON.stringify({ owner: signal!.owner, dueAt: signal!.dueAt ?? null, dueCondition: signal!.dueCondition ?? null, recipient: signal!.recipient ?? null, confidence: signal!.confidence })));
-      if (signatures.size !== 1) continue;
-      if (derived.some((promise) => samePromiseContent(promise.content, record.value) || (promise.owner === record.owner && sharesCommitmentContent(promise.content, record.value)))) continue;
       const backing = backed[0]!;
-      const commitmentId = commitmentIdOf(projectId, events[0]!.eventId, 100 + index);
+      const agentIds = backing.owner === 'agent' ? new Set(presentEvents.map((event) => agentIdOf(event))) : new Set<string | undefined>([undefined]);
+      if (backing.owner === 'agent' && (agentIds.size !== 1 || ![...agentIds][0])) continue;
+      const agentId = backing.owner === 'agent' ? [...agentIds][0]! : undefined;
+      const signatures = new Set(backed.map((signal) => JSON.stringify({ owner: signal!.owner, dueAt: signal!.dueAt ?? null, dueCondition: signal!.dueCondition ?? null, recipient: signal!.recipient ?? null, confidence: signal!.confidence, agentId })));
+      if (signatures.size !== 1) continue;
+      const factContent = record.value.trim();
+      const dueCondition = backing.dueCondition ?? '';
+      const recipient = backing.recipient ?? '';
+      const sourceOverlap = (sourceRefs: MemorySourceRef[]): boolean => sourceRefs.some((ref) => Boolean(ref.eventId) && evidenceIds.includes(ref.eventId!));
+      const sharedDerived = derived.some((promise) => {
+        if (!sourceOverlap(promise.sourceRefs) || promise.owner !== backing.owner || (promise.agentId ?? '') !== (agentId ?? '')) return false;
+        if ((promise.dueAt ?? null) !== (backing.dueAt ?? null) || (promise.dueCondition ?? '') !== dueCondition || (promise.recipient ?? '') !== recipient) return false;
+        return factTextCompatible(promise.content, factContent);
+      });
+      if (sharedDerived) continue;
+      const storedCandidates = [...stored.values()].filter((state) => {
+        const base = state.base;
+        if (!base || base.owner !== backing.owner || (base.agentId ?? '') !== (agentId ?? '')) return false;
+        const overlap = sourceOverlap(base.sourceRefs);
+        return commitmentEvidenceKey(base.content) === commitmentEvidenceKey(factContent) || (overlap && factTextCompatible(base.content, factContent));
+      });
+      if (storedCandidates.length > 0) continue;
+      const commitmentId = structuredPromiseId(projectId, backing.owner, agentId, factContent, evidenceIds, backing.dueAt, dueCondition, recipient);
       if (byId.has(commitmentId)) continue;
       const promise: DerivedCommitment = {
         commitmentId,
         owner: backing.owner,
-        ...(backing.owner === 'agent' ? { agentId: agentIdOf(events[0]!) } : {}),
-        content: record.value.trim(),
+        ...(backing.owner === 'agent' && agentId ? { agentId } : {}),
+        content: factContent,
         ...(backing.dueAt !== undefined ? { dueAt: backing.dueAt } : {}),
         ...(backing.dueCondition ? { dueCondition: backing.dueCondition } : {}),
         confidence: backing.confidence,
         ...(backing.recipient ? { recipient: backing.recipient } : {}),
-        sourceRefs: uniqRefs(events.map(refOf)),
-        openedAt: Math.min(...events.map((event) => event.occurredAt)),
+        sourceRefs: uniqRefs([...presentEvents].sort((left, right) => left.eventId.localeCompare(right.eventId)).map(refOf)),
+        openedAt: Math.min(...presentEvents.map((event) => event.occurredAt)),
       };
       derived.push(promise);
       byId.set(commitmentId, promise);
