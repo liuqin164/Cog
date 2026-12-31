@@ -142,7 +142,7 @@ export class MemoryFrameProjector {
         }
         for (const reference of frame.temporalReferences) {
           for (const [dayKey, sources] of this.evidenceLocalDateGroups(projectId, reference.evidenceEventIds)) {
-            const recordedAt = sources.reduce((earliest, source) => Math.min(earliest, source.occurredAt), frame.processor.generatedAt);
+            const recordedAt = sources.reduce((earliest, source) => Math.min(earliest, source.occurredAt), sources[0]!.occurredAt);
             const evidenceIds = sources.map((source) => source.eventId);
             const timeId = encodeAtlasNodeId('time', dayKey, projectId);
             const existingTime = this.atlasStore.getNodeIncludingInactive(timeId, projectId);

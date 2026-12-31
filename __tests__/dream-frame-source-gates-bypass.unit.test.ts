@@ -201,10 +201,13 @@ test('real Dream Atlas groups multi-day temporal evidence per source date and pr
     const day2 = `time:${PROJECT}:${NEXT_DATE}`;
     expect(kernel.memoryAtlasStore.getNode(day1, PROJECT)).toMatchObject({ nodeType: 'time', label: HOST_DATE });
     expect(kernel.memoryAtlasStore.getNode(day2, PROJECT)).toMatchObject({ nodeType: 'time', label: NEXT_DATE });
-    const supportRows = db.prepare(`SELECT node_id,evidence_event_ids_json FROM memory_atlas_supports WHERE source_type='frame' AND source_id=? AND node_id IN (?,?) ORDER BY node_id`).all(recorded.frameId!, day1, day2) as Array<{ node_id: string; evidence_event_ids_json: string }>;
-    expect(supportRows.map((row) => ({ nodeId: row.node_id, evidence: JSON.parse(row.evidence_event_ids_json) }))).toEqual([
-      { nodeId: day1, evidence: [first.eventId] },
-      { nodeId: day2, evidence: [second.eventId] },
+    const supportRows = db.prepare(`SELECT node_id,evidence_event_ids_json,payload_json FROM memory_atlas_supports WHERE source_type='frame' AND source_id=? AND node_id IN (?,?) ORDER BY node_id`).all(recorded.frameId!, day1, day2) as Array<{ node_id: string; evidence_event_ids_json: string; payload_json: string }>;
+    expect(supportRows.map((row) => {
+      const payload = JSON.parse(row.payload_json);
+      return { nodeId: row.node_id, evidence: JSON.parse(row.evidence_event_ids_json), occurredAt: typeof payload === 'object' && payload !== null && 'occurredAt' in payload ? payload.occurredAt : null };
+    })).toEqual([
+      { nodeId: day1, evidence: [first.eventId], occurredAt: first.occurredAt },
+      { nodeId: day2, evidence: [second.eventId], occurredAt: second.occurredAt },
     ]);
     const rawEdges = db.prepare(`SELECT source_id,target_id,evidence_event_ids_json FROM memory_edges WHERE project_id=? AND source_type='raw_event' AND relation_type='OCCURRED_ON' AND target_type='time' ORDER BY source_id`).all(PROJECT) as Array<{ source_id: string; target_id: string; evidence_event_ids_json: string }>;
     expect(rawEdges.map((row) => ({ sourceId: row.source_id, targetId: row.target_id, evidence: JSON.parse(row.evidence_event_ids_json) }))).toEqual([
