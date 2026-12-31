@@ -118,4 +118,25 @@ describe('same-name department qualifiers', () => {
       kernel.close();
     }
   });
+
+  test('qualifier-name tokens that segment as multi-character words still select exactly the qualified person', async () => {
+    const kernel = createMemoryKernel({ dbPath: ':memory:', projectTimeZone: 'UTC' });
+    const backend = new KernelAgentMemoryBackend(kernel, { agentId: AGENT });
+    try {
+      const gao = await seed(backend, '研发组高远负责青岚接口巡检风险排查，每周二提交进度。', T0, 'same-name-gao-dev');
+      const gaoOther = await seed(backend, '市场组高远负责青岚展位布置风险清单，周五汇报。', T0 + 1_000, 'same-name-gao-market');
+      const ouyang = await seed(backend, '研发组欧阳明负责青岚接口核算风险排查，每周二提交进度。', T0 + 2_000, 'same-name-ouyang-dev');
+      const ouyangOther = await seed(backend, '市场组欧阳明负责青岚物料归档风险清单，周五汇报。', T0 + 3_000, 'same-name-ouyang-market');
+
+      const gaoRecall = recall(backend, '研发组高远负责什么？', T0 + 10_000);
+      expect(gaoRecall.items.some((item) => item.sourceAnchor?.eventId === gao.rawEventIds[0])).toBe(true);
+      expect(gaoRecall.items.some((item) => item.sourceAnchor?.eventId === gaoOther.rawEventIds[0])).toBe(false);
+
+      const ouyangRecall = recall(backend, '研发组欧阳明负责什么？', T0 + 20_000);
+      expect(ouyangRecall.items.some((item) => item.sourceAnchor?.eventId === ouyang.rawEventIds[0])).toBe(true);
+      expect(ouyangRecall.items.some((item) => item.sourceAnchor?.eventId === ouyangOther.rawEventIds[0])).toBe(false);
+    } finally {
+      kernel.close();
+    }
+  });
 });

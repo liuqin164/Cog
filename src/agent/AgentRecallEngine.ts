@@ -2237,7 +2237,9 @@ export class AgentRecallEngine {
     core: { result: RecallCoreResult; suppressed: RecallTraceSuppression[] },
   ): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
     const queryText = this.effectiveQueryText(query);
+    if (!/\p{Script=Han}{1,4}组(?:的)?\p{Script=Han}{2,3}/u.test(queryText)) return core;
     const itemsBefore = core.result.items ?? [];
+    if (itemsBefore.length === 0) return core;
     const records = query.projectId ? readStructuredRecords(this.kernel.factStore.getDatabase(), query.projectId, 'entity') : [];
     const namesFor = (entity: string): string[] => {
       const names = new Set<string>([entity]);
@@ -2287,15 +2289,17 @@ export class AgentRecallEngine {
             break;
           }
         }
-        if (!entity) {
+        if (!entity && knownNames.length === 0) {
           const parts: string[] = [];
-          let nameIndex = nextWord.index;
+          let nameLength = 0;
+          let nameEnd = nextWord.index;
           let wordIndex = next;
-          while (wordIndex < words.length && parts.join('').length < 3) {
+          while (wordIndex < words.length) {
             const word = words[wordIndex]!;
-            if (word.index !== nameIndex || !isHanText(word.text) || word.text.length !== 1) break;
+            if (!isHanText(word.text) || nameLength + word.text.length > 3 || word.index !== nameEnd) break;
             parts.push(word.text);
-            nameIndex += word.text.length;
+            nameLength += word.text.length;
+            nameEnd += word.text.length;
             wordIndex += 1;
           }
           entity = parts.join('');
