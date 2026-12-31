@@ -146,6 +146,7 @@ test('prior context includes matching sealed frames with source refs', () => {
         confidence: 0.9,
         evidenceEventIds: ['evt-old'],
         processor: { promptVersion: 'v1', generatedAt: 500 },
+        status: 'active',
       }],
     },
   }, {

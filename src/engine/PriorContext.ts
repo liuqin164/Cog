@@ -81,7 +81,8 @@ export function readPriorContext(deps: PriorContextReaderDeps, query: PriorConte
         sessionId: event.sessionId,
       }],
     }));
-  const selectedFrames = (deps.frameStore?.list(query.projectId ?? '', { limit: 200 }) ?? [])
+  const selectedFrames = (deps.frameStore?.list(query.projectId ?? '', { statuses: ['active'], limit: 200 }) ?? [])
+    .filter((frame) => frame.status === 'active')
     .filter((frame) => frame.processor.generatedAt < query.asOf)
     .filter((frame) => {
       const text = frameText(frame).toLowerCase();

@@ -58,37 +58,29 @@ test('a preference and a relationship are relations a frame may carry', () => {
   }
 });
 
-test('a relation the model invented is kept as RELATED_TO instead of dropping the frame', () => {
+test('an unknown relation is rejected at save instead of being relabelled RELATED_TO', () => {
   const kernel = createKernel();
   try {
     const frame = frameWithRelations([
       { sourceFrameNodeId: 'n-actor', relationType: 'ADMIRES', targetFrameNodeId: 'n-entity' },
     ]);
-    const saved = kernel.memoryFrameStore.save({ frame, sourceFingerprint: 'fp', status: 'active' });
-    const rows = kernel.memoryFrameStore.getDatabase()
-      .prepare(`SELECT relation_type FROM memory_frame_relations WHERE frame_id=?`)
-      .all(saved.frameId) as Array<{ relation_type: string }>;
-    // The claim survives under the vocabulary's catch-all rather than failing
-    // validation and losing the whole reading.
-    expect(rows.map((row) => row.relation_type)).toEqual(['RELATED_TO']);
+    expect(() => kernel.memoryFrameStore.save({ frame, sourceFingerprint: 'fp', status: 'active' }))
+      .toThrow('invalid_memory_frame:invalid_memory_frame_relation:actor:ADMIRES:entity');
+    expect(kernel.memoryFrameStore.getDatabase().prepare('SELECT COUNT(*) AS count FROM memory_frames').get()).toEqual({ count: 0 });
   } finally {
     kernel.close();
   }
 });
 
-test('the reading path keeps a claim whose relation the vocabulary does not know', async () => {
-  // The processor validates what the model returned before anything stores it:
-  // if the rewrite did not happen there, one invented word would throw and lose
-  // the whole reading — which is what the vocabulary's catch-all exists for.
+test('the reading path rejects a claim whose relation the vocabulary does not know', async () => {
   const processor = new StructuredSemanticProcessor(async () => frameWithRelations([
     { sourceFrameNodeId: 'n-actor', relationType: 'ADMIRES', targetFrameNodeId: 'n-entity' },
   ]));
-  const frame = await processor.process({
+  await expect(processor.process({
     projectId: 'p',
     episodeId: 'ep-1',
     events: [{ eventId: 'evt-1', occurredAt: 0 } as never],
-  });
-  expect(frame.relations.map((relation) => relation.relationType)).toEqual(['RELATED_TO']);
+  })).rejects.toThrow('invalid_memory_frame_output:invalid_memory_frame_relation:actor:ADMIRES:entity');
 });
 
 test('the processor derives frame evidence from nested citations instead of dropping the frame', async () => {
@@ -144,19 +136,9 @@ test('the processor still rejects evidence the episode never supplied', async ()
   })).rejects.toThrow('memory_frame_evidence_scope_mismatch');
 });
 
-test('a known relation used between the wrong dimensions keeps the frame', async () => {
-  // Measured on the box: the model wrote `event -[INVOLVES]-> topic`, which the
-  // registry does not allow (INVOLVES takes an entity or an object), and the
-  // whole frame was rejected instead of the one claim being generalised —
-  // exactly what already happens for a relation the vocabulary never knew.
-  const kernel = createKernel();
-  try {
-    const frame = frameWithRelations([{ sourceFrameNodeId: 'n-event', relationType: 'INVOLVES', targetFrameNodeId: 'n-topic' }]);
-    const processor = new StructuredSemanticProcessor(async () => frame);
-    const processed = await processor.process({ projectId: 'p', episodeId: 'ep-1', episodeType: 'discussion', events: [{ eventId: 'evt-1', occurredAt: 0 } as never] });
-    expect(processed.relations.map((relation) => relation.relationType)).toEqual(['RELATED_TO']);
-    expect(validateMemoryFrame(processed).valid).toBe(true);
-  } finally {
-    kernel.close();
-  }
+test('a known relation used between the wrong dimensions is rejected', async () => {
+  const frame = frameWithRelations([{ sourceFrameNodeId: 'n-event', relationType: 'INVOLVES', targetFrameNodeId: 'n-topic' }]);
+  const processor = new StructuredSemanticProcessor(async () => frame);
+  await expect(processor.process({ projectId: 'p', episodeId: 'ep-1', episodeType: 'discussion', events: [{ eventId: 'evt-1', occurredAt: 0 } as never] }))
+    .rejects.toThrow('invalid_memory_frame_output:invalid_memory_frame_relation:event:INVOLVES:topic');
 });

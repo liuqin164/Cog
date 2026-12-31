@@ -1,7 +1,6 @@
 import type { MemoryEvent } from '../types/index.js';
 import type { MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
 import { validateMemoryFrame } from './MemoryFrameValidator.js';
-import { normalizeFrameRelations } from './RelationConstraintRegistry.js';
 import type { MemoryFrameV1 } from './MemoryFrameTypes.js';
 
 export interface StructuredSemanticProcessorInput { projectId: string; episodeId: string; events: MemoryEvent[]; episodeType?: MemoryFrameV1['episodeKind']; }
@@ -12,7 +11,7 @@ export class StructuredSemanticProcessor {
 
   async process(input: StructuredSemanticProcessorInput): Promise<MemoryFrameV1> {
     const allowed = new Set(input.events.map((event) => event.eventId));
-    const result = validateMemoryFrame(normalizeFrameEvidence(normalizeFrameRelations(await this.generate(input)), allowed), { taxonomy: this.taxonomy });
+    const result = validateMemoryFrame(normalizeFrameEvidence(await this.generate(input), allowed), { taxonomy: this.taxonomy, requireListedRelations: true });
     if (!result.valid || !result.frame) throw new Error(`invalid_memory_frame_output:${result.errors.join(',')}`);
     if (result.frame.projectId !== input.projectId || result.frame.episodeId !== input.episodeId) throw new Error('memory_frame_scope_mismatch');
     if (!result.frame.evidenceEventIds.every((id) => allowed.has(id))) throw new Error('memory_frame_evidence_scope_mismatch');

@@ -1,7 +1,7 @@
 import { RELATION_ENDPOINTS_TEXT } from './RelationConstraintRegistry.js';
 import { DEFAULT_TAXONOMY, type MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
 
-export const MEMORY_FRAME_PROMPT_VERSION = '3.7.4-v8';
+export const MEMORY_FRAME_PROMPT_VERSION = '3.7.4-v9';
 
 export function memoryFrameSystemPrompt(taxonomy: MemoryTaxonomy = DEFAULT_TAXONOMY): string {
   return `## 1. Role and task
@@ -25,10 +25,11 @@ Every frame has these top-level fields:
 - The frame must contain one node with dimension episode and one with dimension project.
 - Node objects carry exactly frameNodeId, dimension, label, confidence and evidenceEventIds.
 - Relation objects carry exactly sourceFrameNodeId, relationType, targetFrameNodeId, confidence and evidenceEventIds.
-- Temporal reference objects carry exactly label, occurredAt, confidence and evidenceEventIds.
+- Temporal reference objects carry exactly label, confidence and evidenceEventIds; keep the source time phrase verbatim, including planned/deadline/relative wording.
 - State transition objects carry exactly subjectFrameNodeId, from, to, confidence and evidenceEventIds.
 - Every confidence is a number from 0 to 1.
-- occurredAt and generatedAt are epoch milliseconds.
+- generatedAt is epoch milliseconds. Do not output occurredAt; recorded event time is host-derived, not a model-supplied date.
+- Never infer an occurrence date from planned, deadline, relative, or uncertain time; do not use OCCURRED_ON for such time, omit the edge and keep the raw phrase.
 - Relation source and target IDs must name nodes in nodes.
 - Preserve labels in their source language.
 - The processor field is an OBJECT, not a string: {"promptVersion": "${MEMORY_FRAME_PROMPT_VERSION}", "generatedAt": <epoch milliseconds>}.
@@ -59,7 +60,7 @@ Input:
 {"schemaVersion": "memory_frame.v1", "promptVersion": "${MEMORY_FRAME_PROMPT_VERSION}", "projectId": "proj-demo", "episodeId": "ep-demo-1", "episodeType": "planning", "events": [{"eventId": "evt-1", "role": "user", "occurredAt": 1735689600000, "text": "明天先把接口文档补齐，再开始发布。"}, {"eventId": "evt-2", "role": "assistant", "occurredAt": 1735689601000, "text": "好，明天上午先写接口文档。"}]}
 
 Example output:
-{"schemaVersion": "memory_frame.v1", "frameId": "frame:example-1", "projectId": "proj-demo", "episodeId": "ep-demo-1", "title": "发布前补齐接口文档", "summary": "用户计划在发布前一天补齐接口文档，助手确认次日上午先写文档。", "episodeKind": "planning", "nodes": [{"frameNodeId": "node-episode", "dimension": "episode", "label": "发布前准备", "confidence": 0.9, "evidenceEventIds": ["evt-1", "evt-2"]}, {"frameNodeId": "node-project", "dimension": "project", "label": "proj-demo", "confidence": 0.9, "evidenceEventIds": ["evt-1", "evt-2"]}, {"frameNodeId": "node-event", "dimension": "event", "label": "决定补齐接口文档", "confidence": 0.85, "evidenceEventIds": ["evt-1", "evt-2"]}, {"frameNodeId": "node-task", "dimension": "task", "label": "补齐接口文档", "confidence": 0.85, "evidenceEventIds": ["evt-1"]}], "relations": [{"sourceFrameNodeId": "node-episode", "relationType": "PART_OF_PROJECT", "targetFrameNodeId": "node-project", "confidence": 0.9, "evidenceEventIds": ["evt-1", "evt-2"]}, {"sourceFrameNodeId": "node-event", "relationType": "ADVANCES_TASK", "targetFrameNodeId": "node-task", "confidence": 0.8, "evidenceEventIds": ["evt-1"]}], "temporalReferences": [{"label": "明天上午", "occurredAt": 1735776000000, "confidence": 0.8, "evidenceEventIds": ["evt-2"]}], "stateTransitions": [], "confidence": 0.85, "evidenceEventIds": ["evt-1", "evt-2"], "processor": {"promptVersion": "${MEMORY_FRAME_PROMPT_VERSION}", "generatedAt": 1735689602000}}
+{"schemaVersion": "memory_frame.v1", "frameId": "frame:example-1", "projectId": "proj-demo", "episodeId": "ep-demo-1", "title": "发布前补齐接口文档", "summary": "用户计划在发布前一天补齐接口文档，助手确认次日上午先写文档。", "episodeKind": "planning", "nodes": [{"frameNodeId": "node-episode", "dimension": "episode", "label": "发布前准备", "confidence": 0.9, "evidenceEventIds": ["evt-1", "evt-2"]}, {"frameNodeId": "node-project", "dimension": "project", "label": "proj-demo", "confidence": 0.9, "evidenceEventIds": ["evt-1", "evt-2"]}, {"frameNodeId": "node-event", "dimension": "event", "label": "决定补齐接口文档", "confidence": 0.85, "evidenceEventIds": ["evt-1", "evt-2"]}, {"frameNodeId": "node-task", "dimension": "task", "label": "补齐接口文档", "confidence": 0.85, "evidenceEventIds": ["evt-1"]}], "relations": [{"sourceFrameNodeId": "node-episode", "relationType": "PART_OF_PROJECT", "targetFrameNodeId": "node-project", "confidence": 0.9, "evidenceEventIds": ["evt-1", "evt-2"]}, {"sourceFrameNodeId": "node-event", "relationType": "ADVANCES_TASK", "targetFrameNodeId": "node-task", "confidence": 0.8, "evidenceEventIds": ["evt-1"]}], "temporalReferences": [{"label": "明天上午", "confidence": 0.8, "evidenceEventIds": ["evt-2"]}], "stateTransitions": [], "confidence": 0.85, "evidenceEventIds": ["evt-1", "evt-2"], "processor": {"promptVersion": "${MEMORY_FRAME_PROMPT_VERSION}", "generatedAt": 1735689602000}}
 `;
 }
 

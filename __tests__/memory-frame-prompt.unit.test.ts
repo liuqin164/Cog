@@ -10,4 +10,8 @@ test('the frame prompt is sectioned and its example is a valid frame', () => {
   const frame = JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1));
   expect(validateMemoryFrame(frame).valid).toBe(true);
   expect(frame.processor.promptVersion).toBe(MEMORY_FRAME_PROMPT_VERSION);
+  expect(frame.temporalReferences[0]).toMatchObject({ label: '明天上午' });
+  expect(frame.temporalReferences[0]).not.toHaveProperty('occurredAt');
+  expect(MEMORY_FRAME_SYSTEM_PROMPT).not.toContain('1735776000000');
+  expect(MEMORY_FRAME_SYSTEM_PROMPT).toContain('Do not output occurredAt');
 });

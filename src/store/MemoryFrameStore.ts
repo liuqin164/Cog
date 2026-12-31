@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'bun:sqlite';
 import type { MemoryTaxonomy } from '../config/MemoryTaxonomy.js';
-import { normalizeFrameRelations } from '../semantic/RelationConstraintRegistry.js';
 import { invalidateMemoryEdgeSupportIds } from '../binding/MemoryEdgeMerge.js';
 import { validateMemoryFrame } from '../semantic/MemoryFrameValidator.js';
 import type { MemoryFrameStatus, MemoryFrameV1 } from '../semantic/MemoryFrameTypes.js';
@@ -21,8 +20,8 @@ export class MemoryFrameStore {
   save(input: MemoryFrameSaveInput): MemoryFrameV1 {
     const retryAttempt = (input as MemoryFrameSaveInput & { retryAttempt?: number }).retryAttempt ?? 0;
     const requestedStatus = input.status ?? input.frame.status ?? 'staged';
-    const frame = normalizeFrameRelations(input.frame);
-    const validation = validateMemoryFrame(frame, { allowEmptyEvidence: requestedStatus !== 'active' && frame.sourceAuthority === 'deterministic_fallback', taxonomy: this.taxonomy });
+    const frame = input.frame;
+    const validation = validateMemoryFrame(frame, { allowEmptyEvidence: requestedStatus !== 'active' && frame.sourceAuthority === 'deterministic_fallback', taxonomy: this.taxonomy, requireListedRelations: true });
     if (!validation.valid) throw new Error(`invalid_memory_frame:${validation.errors.join(',')}`);
     const now = input.now ?? Date.now();
     const status: MemoryFrameStatus = 'staged';

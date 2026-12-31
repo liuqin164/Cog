@@ -5,7 +5,7 @@ import { DEFAULT_TAXONOMY, type MemoryTaxonomy } from '../config/MemoryTaxonomy.
 
 export interface MemoryFrameValidationResult { valid: boolean; errors: string[]; frame?: MemoryFrameV1; }
 
-export function validateMemoryFrame(value: unknown, options: { allowEmptyEvidence?: boolean; taxonomy?: MemoryTaxonomy } = {}): MemoryFrameValidationResult {
+export function validateMemoryFrame(value: unknown, options: { allowEmptyEvidence?: boolean; taxonomy?: MemoryTaxonomy; requireListedRelations?: boolean } = {}): MemoryFrameValidationResult {
   const shapeError = memoryFrameShapeError(value);
   if (shapeError) return { valid: false, errors: [`invalid_memory_frame_shape:${shapeError}`] };
   const frame = value as MemoryFrameV1;
@@ -84,7 +84,10 @@ export function validateMemoryFrame(value: unknown, options: { allowEmptyEvidenc
   for (const relation of frame.relations) {
     const source = nodes.get(relation.sourceFrameNodeId); const target = nodes.get(relation.targetFrameNodeId);
     if (!source || !target) { errors.push('relation_node_missing'); continue; }
-    try { relationConstraintRegistry.validate(source.dimension, relation.relationType, target.dimension); } catch (error) { errors.push(error instanceof Error ? error.message : 'invalid_memory_frame_relation'); }
+    try {
+      if (options.requireListedRelations) relationConstraintRegistry.validateListed(source.dimension, relation.relationType, target.dimension);
+      else relationConstraintRegistry.validate(source.dimension, relation.relationType, target.dimension);
+    } catch (error) { errors.push(error instanceof Error ? error.message : 'invalid_memory_frame_relation'); }
     if (!relation.sourceFrameNodeId.trim() || !relation.targetFrameNodeId.trim() || !relation.relationType.trim() || relation.sourceFrameNodeId.length > idLimit || relation.targetFrameNodeId.length > idLimit || relation.relationType.length > idLimit) errors.push('invalid_relation_identity');
     if (!Number.isFinite(relation.confidence) || relation.confidence < 0 || relation.confidence > 1) errors.push('invalid_relation_confidence');
     if (!Array.isArray(relation.evidenceEventIds) || (!relation.evidenceEventIds.length && !options.allowEmptyEvidence) || invalidEvidence(relation.evidenceEventIds)) errors.push('relation_evidence_required');

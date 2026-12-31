@@ -17,38 +17,6 @@ const CONSTRAINTS: Endpoint[] = [
   ['actor', 'FAMILY_OF', 'actor'], ['actor', 'FAMILY_OF', 'entity'],
 ];
 
-function isKnownRelationType(relation: string): relation is MemoryRelationType {
-  return CONSTRAINTS.some(([, known]) => known === relation);
-}
-
-export function normalizeRelationType(relation: string): MemoryRelationType {
-  return isKnownRelationType(relation) ? relation : 'RELATED_TO';
-}
-
-export function normalizeFrameRelations<T>(frame: T): T {
-  const candidate = frame as { sourceAuthority?: string; nodes?: unknown; relations?: unknown } | null;
-  if (!candidate || typeof candidate !== 'object' || candidate.sourceAuthority !== 'processor' || !Array.isArray(candidate.relations)) return frame;
-  const dimensions = new Map<string, string>();
-  if (Array.isArray(candidate.nodes)) {
-    for (const node of candidate.nodes as Array<{ frameNodeId?: unknown; dimension?: unknown }>) {
-      if (node && typeof node.frameNodeId === 'string' && typeof node.dimension === 'string') dimensions.set(node.frameNodeId, node.dimension);
-    }
-  }
-  return {
-    ...candidate,
-    relations: candidate.relations.map((relation: { relationType?: unknown; sourceFrameNodeId?: unknown; targetFrameNodeId?: unknown }) => {
-      if (!relation || typeof relation !== 'object' || typeof relation.relationType !== 'string') return relation;
-      const relationType = normalizeRelationType(relation.relationType);
-      const source = typeof relation.sourceFrameNodeId === 'string' ? dimensions.get(relation.sourceFrameNodeId) : undefined;
-      const target = typeof relation.targetFrameNodeId === 'string' ? dimensions.get(relation.targetFrameNodeId) : undefined;
-      if (source && target && !relationConstraintRegistry.isAllowed(source as MemoryDimension, relationType, target as MemoryDimension)) {
-        return { ...relation, relationType: 'RELATED_TO' };
-      }
-      return { ...relation, relationType };
-    }),
-  } as T;
-}
-
 export const RELATION_ENDPOINTS_TEXT = CONSTRAINTS.map(([source, relation, target]) => `${source} -[${relation}]-> ${target}`).join('; ');
 
 export class RelationConstraintRegistry {
@@ -59,6 +27,14 @@ export class RelationConstraintRegistry {
 
   validate(source: MemoryDimension, relation: MemoryRelationType, target: MemoryDimension): void {
     if (!this.isAllowed(source, relation, target)) throw new Error(`invalid_memory_frame_relation:${source}:${relation}:${target}`);
+  }
+
+  isListed(source: MemoryDimension, relation: MemoryRelationType, target: MemoryDimension): boolean {
+    return CONSTRAINTS.some(([s, r, t]) => s === source && r === relation && t === target);
+  }
+
+  validateListed(source: MemoryDimension, relation: MemoryRelationType, target: MemoryDimension): void {
+    if (!this.isListed(source, relation, target)) throw new Error(`invalid_memory_frame_relation:${source}:${relation}:${target}`);
   }
 }
 

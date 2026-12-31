@@ -165,18 +165,14 @@ test('confirmed relationships coexist instead of superseding each other', () => 
   }
 });
 
-test('an unknown relation name survives review as RELATED_TO', () => {
+test('an unknown relation name is rejected before save instead of rewritten to RELATED_TO', () => {
   const kernel = createKernel();
   try {
     const evidence = seedEvent(kernel);
     const frame = frameWith(evidence, [{ sourceFrameNodeId: 'n-actor', relationType: 'ADMIRES', targetFrameNodeId: 'n-li' }]);
-    publish(kernel, frame as ReturnType<typeof frameWith>);
-    const candidate = kernel.listDreamCandidates({ projectId: 'p', candidateTypes: ['relations'], limit: 10 })[0]!;
-    expect(candidate.content).toMatchObject({ relationType: 'RELATED_TO', to: '李四' });
-    confirm(kernel, candidate.candidateId, 'evt-confirm-related', '对，我欣赏李四。');
-    const beliefs = kernel.beliefStore.findByCanonicalKey('用户|RELATED_TO|project|李四', 'p');
-    expect(beliefs).toHaveLength(1);
-    expect(beliefs[0]!.objectValue.raw).toBe('李四');
+    expect(() => publish(kernel, frame as ReturnType<typeof frameWith>))
+      .toThrow('invalid_memory_frame:invalid_memory_frame_relation:actor:ADMIRES:actor');
+    expect(kernel.listDreamCandidates({ projectId: 'p', candidateTypes: ['relations'], limit: 10 })).toHaveLength(0);
   } finally {
     kernel.close();
   }

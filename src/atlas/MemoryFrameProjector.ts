@@ -7,7 +7,6 @@ import { normalizeAlias } from '../semantic/CanonicalMemoryResolver.js';
 import { decodeAtlasNodeId, encodeAtlasNodeId, toAtlasNodeEndpoint } from './AtlasNodeIdCodec.js';
 import { invalidateMemoryEdgeSupportIds, mergeMemoryEdge, mergeMemoryValidityIntervals, reduceMemoryEdges, type MemoryEdgeMergeInput, type MemoryValidityInterval } from '../binding/MemoryEdgeMerge.js';
 import { memoryEdgeId } from '../binding/MemoryBindingIdentity.js';
-import { localDateFor } from '../utils/LocalDateContext.js';
 import { withConsolidationDisclosure } from './ConsolidationDisclosure.js';
 
 export interface MemoryFrameProjectionResult { frames: number; nodes: number; edges: number; needsReview: number; }
@@ -134,15 +133,16 @@ export class MemoryFrameProjector {
           edges += 1;
         }
         for (const reference of frame.temporalReferences) {
-          const localDate = this.evidenceLocalDate(reference.evidenceEventIds);
-          const dayKey = localDate ?? (reference.occurredAt == null ? normalizeAlias(reference.label) : localDateFor(reference.occurredAt, this.projectTimeZone));
+          const dayKey = this.evidenceLocalDate(reference.evidenceEventIds);
+          if (!dayKey) continue;
+          const recordedAt = this.evidenceTime(reference.evidenceEventIds, frame.processor.generatedAt);
           const timeId = encodeAtlasNodeId('time', dayKey, projectId);
           const existingTime = this.atlasStore.getNodeIncludingInactive(timeId, projectId);
           if (existingTime && !['active', 'weak'].includes(existingTime.status)) { blocked.add(timeId); continue; }
-          if (!existingTime) this.atlasStore.upsertDocument({ id: timeId, projectId, nodeType: 'time', sourceId: decodeAtlasNodeId(timeId, projectId)?.id ?? timeId, label: reference.label,
-            confidence: reference.confidence, supportCount: 1, status: 'active', occurredAt: reference.occurredAt,
+          if (!existingTime) this.atlasStore.upsertDocument({ id: timeId, projectId, nodeType: 'time', sourceId: decodeAtlasNodeId(timeId, projectId)?.id ?? timeId, label: dayKey,
+            confidence: reference.confidence, supportCount: 1, status: 'active', occurredAt: recordedAt,
             evidenceEventIds: reference.evidenceEventIds, metadata: { projection: 'memory_atlas.frame.v2', frameId: frame.frameId }, updatedAt: now });
-          this.contributeSupport(nodeSnapshots, timeId, frame, reference.evidenceEventIds, { label: reference.label, confidence: reference.confidence, occurredAt: reference.occurredAt, kind: 'time' });
+          this.contributeSupport(nodeSnapshots, timeId, frame, reference.evidenceEventIds, { label: dayKey, confidence: reference.confidence, occurredAt: recordedAt, kind: 'time' });
           const timeSources = reference.evidenceEventIds.filter((eventId) => this.isActiveEndpoint(projectId, `raw_event:${eventId}`)).map((eventId) => `raw_event:${eventId}`);
           if (!timeSources.length && this.isActiveEndpoint(projectId, `episode:${frame.episodeId}`)) timeSources.push(`episode:${frame.episodeId}`);
           for (const timeSource of timeSources) if (!blocked.has(timeId)) this.contributeEdge(edgeSnapshots, projectId, timeSource, timeId, { sourceFrameNodeId: timeSource, relationType: 'OCCURRED_ON', targetFrameNodeId: timeId, confidence: reference.confidence, evidenceEventIds: reference.evidenceEventIds }, frame, now);
