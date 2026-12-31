@@ -623,13 +623,28 @@ export class CommitmentBook { private readonly events: EventStore;
       });
     }
     const structuredPromises = readStructuredRecords(this.events.getDatabase(), projectId, 'promise');
+    const timeZone = this.events.getProjectTimeZone();
+    const provenanceOf = (sourceRefs: MemorySourceRef[], content: string, owner: CommitmentOwner): { recipient: string; dueAt: number | undefined } | undefined => {
+      const eventIds = [...new Set(sourceRefs.map((ref) => ref.eventId).filter((eventId): eventId is string => typeof eventId === 'string' && eventId.length > 0))].sort();
+      if (eventIds.length === 0) return undefined;
+      const sourceEvents = eventIds.map((eventId) => this.events.getEvent(eventId));
+      if (sourceEvents.some((event) => !event || (event.projectId ?? '') !== projectId || metadataOf(event).memoryExcluded === true)) return undefined;
+      const signals = sourceEvents.map((event) => sourceBackedCommitments({ text: textOf(event!), role: event!.role ?? 'user', occurredAt: event!.occurredAt, timeZone, owner, content }));
+      if (signals.some((entries) => entries.length !== 1)) return undefined;
+      const first = signals[0]![0]!;
+      const recipient = (first.recipient ?? '').trim();
+      const dueAt = first.dueAt ?? undefined;
+      for (const entries of signals) { const signal = entries[0]!;
+        if ((signal.recipient ?? '').trim() !== recipient || (signal.dueAt ?? undefined) !== dueAt) return undefined;
+      }
+      return { recipient, dueAt };
+    };
     for (const record of structuredPromises) {
       if (!record.attached || !record.owner || !record.value.trim() || record.evidenceEventIds.length === 0) continue;
       const evidenceIds = [...new Set(record.evidenceEventIds)].sort();
       const events = evidenceIds.map((eventId) => this.events.getEvent(eventId));
       if (events.some((event) => !event || (event.projectId ?? '') !== projectId || metadataOf(event).memoryExcluded === true)) continue;
       const presentEvents = events.filter((event): event is MemoryEvent => Boolean(event));
-      const timeZone = this.events.getProjectTimeZone();
       const backed = presentEvents.map((event) => {
         const signals = sourceBackedCommitments({ text: textOf(event), role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone, owner: record.owner, content: record.value });
         return signals.length === 1 ? signals[0]! : null;
@@ -673,9 +688,24 @@ export class CommitmentBook { private readonly events: EventStore;
         ...effectiveDerived,
         ...[...stored.values()].map((state) => state.base).filter((base): base is BasePromise => Boolean(base)),
       ];
-      const conflicts = sameFactCandidates.some((candidate) => candidate.owner === backing.owner
-        && (candidate.agentId ?? '') === (agentId ?? '')
-        && commitmentEvidenceKey(candidate.content) === exactFact);
+      const conflicts = sameFactCandidates.some((candidate) => {
+        if (candidate.owner !== backing.owner || (candidate.agentId ?? '') !== (agentId ?? '')) return false;
+        const candidateEvents = new Set(candidate.sourceRefs.map((ref) => ref.eventId).filter((eventId): eventId is string => Boolean(eventId)));
+        const sharedSource = evidenceIds.some((eventId) => candidateEvents.has(eventId));
+        if (!sharedSource && commitmentEvidenceKey(candidate.content) !== exactFact) return false;
+        const candidateProvenance = provenanceOf(candidate.sourceRefs, candidate.content, candidate.owner);
+        if (!candidateProvenance) return true;
+        const recipient = (backing.recipient ?? '').trim();
+        const dueAt = backing.dueAt ?? undefined;
+        if (sharedSource) {
+          if (recipient && recipient !== candidateProvenance.recipient) return false;
+          if (dueAt !== undefined && dueAt !== candidateProvenance.dueAt) return false;
+          return true;
+        }
+        const differentRecipient = Boolean(candidateProvenance.recipient && recipient && candidateProvenance.recipient !== recipient);
+        const differentDue = typeof candidateProvenance.dueAt === 'number' && typeof dueAt === 'number' && candidateProvenance.dueAt !== dueAt;
+        return !(differentRecipient || differentDue);
+      });
       if (conflicts) continue;
       const commitmentId = structuredPromiseId(projectId, backing.owner, agentId, factContent, evidenceIds, backing.dueAt, dueCondition, recipient);
       if (byId.has(commitmentId)) continue;
