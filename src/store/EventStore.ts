@@ -1751,7 +1751,7 @@ export class EventStore {
     return true;
   }
   private cleanupExcludedDerived(eventId: string): void {
-    this.db.prepare('DELETE FROM memory_event_embeddings WHERE event_id = ?').run(eventId);
+    if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_event_embeddings'").get()) this.db.prepare('DELETE FROM memory_event_embeddings WHERE event_id = ?').run(eventId);
     if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_action_frame_evidence'").get()) {
       const actionIds = this.db.prepare('SELECT DISTINCT action_id FROM memory_action_frame_evidence WHERE event_id = ?').all(eventId) as Array<{ action_id: string }>;
       this.db.prepare('DELETE FROM memory_action_frame_evidence WHERE event_id = ?').run(eventId);
