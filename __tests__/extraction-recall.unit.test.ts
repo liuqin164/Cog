@@ -93,7 +93,7 @@ describe('structured extraction and normalization', () => {
     const kernel = createMemoryKernel({ dbPath: ':memory:', projectTimeZone: 'UTC' });
     const backend = new KernelAgentMemoryBackend(kernel, { agentId: AGENT });
     try {
-      const plain = await seed(backend, '我们和 Atlas Lab 合作推进年度计划。', T0, 'model-plain');
+      const plain = await seed(backend, '我周五前把年度报告发出去。我们和 Atlas Lab 合作推进年度计划。', T0, 'model-plain');
       const secret = await seed(backend, '接口密钥是 API_KEY=verysecretapikey1234567890。', T0 + 60_000, 'model-secret');
       const excluded = await seed(backend, '别记这个：家里门锁密码是 zebra-9931。', T0 + 120_000, 'model-excluded');
       const plainId = plain.rawEventIds[0]!;

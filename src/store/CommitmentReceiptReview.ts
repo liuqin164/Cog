@@ -1,5 +1,7 @@
 import type { CommitmentEntry } from '../commitment/index.js';
+import { sourceBackedCommitments } from '../commitment/CommitmentRecognition.js';
 import { parseCommitmentDue } from '../commitment/index.js';
+import { recognizeIntentions } from '../intention/IntentionRecognition.js';
 import { createHash } from 'node:crypto';
 import type { ProspectiveMemoryRecord, ProspectiveMemoryService } from '../prospective/index.js';
 import type { MemoryEvent } from '../types/index.js';
@@ -143,10 +145,17 @@ function openTentativeCommitment(
   now: number,
 ): CommitmentEntry | undefined {
   if (!content) return undefined;
+  const timeZone = ports.events.getProjectTimeZone();
+  const role = event.role ?? 'user';
+  const owner = role === 'assistant' || role === 'agent' ? 'agent' : 'user';
+  const source = eventText(event.payload);
+  const sourceCommitment = sourceBackedCommitments({ text: source, role, occurredAt: event.occurredAt, timeZone, owner, content }).length > 0;
+  const sourceIntention = sourceCommitment ? false : recognizeIntentions({ text: source, role, occurredAt: event.occurredAt }).length > 0;
+  if (!sourceCommitment && !sourceIntention) return undefined;
   const commitmentId = `commitment-${createHash('sha256')
     .update(`${input.projectId}\u0000${input.sourceEventId}\u00000`)
     .digest('hex').slice(0, 20)}`;
-  const due = parseCommitmentDue(content, event.occurredAt, ports.events.getProjectTimeZone());
+  const due = parseCommitmentDue(content, event.occurredAt, timeZone);
   ports.events.append({
     streamId: `commitment:${commitmentId}`,
     streamType: 'system',
@@ -156,10 +165,10 @@ function openTentativeCommitment(
     occurredAt: now,
     payload: {
       commitmentId,
-      owner: event.role === 'assistant' || event.role === 'agent' ? 'agent' : 'user',
+      owner,
       content,
-      dueAt: input.dueAt ?? due.dueAt,
-      dueCondition: due.dueCondition,
+      dueAt: sourceCommitment ? input.dueAt ?? due.dueAt : undefined,
+      dueCondition: sourceCommitment ? due.dueCondition : undefined,
       confidence: 'tentative',
       sourceRefs: [{ eventId: event.eventId }],
       openedAt: event.occurredAt,

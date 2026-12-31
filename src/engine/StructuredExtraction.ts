@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mergeMemoryEdge } from '../binding/MemoryEdgeMerge.js';
-import { parseCommitmentDue } from '../commitment/CommitmentRecognition.js';
+import { sourceBackedCommitments } from '../commitment/CommitmentRecognition.js';
 import { eventMemoryExcluded } from '../agent/MemoryExclusion.js';
 import { eventHoldsSecretMark } from '../security/SecretMarks.js';
 import { eventHoldsLifeSensitivityMark } from '../security/LifeSensitivity.js';
@@ -529,21 +529,23 @@ export class StructuredExtractionService {
             continue;
           }
           if (isSensitiveValue(content)) continue;
-          const occurredAt = Math.min(...evidence.map((eventId) => allowed.get(eventId)!.occurredAt));
-          const dueText = asString(item.dueText);
-          const dueCondition = asString(item.dueCondition);
-          const parsedDue = parseCommitmentDue(dueText ? `${dueText} ${content}` : content, occurredAt, this.eventStore.getProjectTimeZone());
+          const owner = ownerRaw as StructuredOwner;
+          const timeZone = this.eventStore.getProjectTimeZone();
+          const backingEvent = evidence.map((eventId) => allowed.get(eventId)!).find((event) => sourceBackedCommitments({ text: eventTextForMemory(event), role: event.role ?? 'user', occurredAt: event.occurredAt, timeZone, owner, content }).length > 0);
+          if (!backingEvent) continue;
+          const backingSource = sourceBackedCommitments({ text: eventTextForMemory(backingEvent), role: backingEvent.role ?? 'user', occurredAt: backingEvent.occurredAt, timeZone, owner, content })[0]!;
+          const occurredAt = backingEvent.occurredAt;
           records.push({
-            id: recordId('promise', projectId, `${ownerRaw}:${content}`, evidence),
+            id: recordId('promise', projectId, `${owner}:${content}`, [backingEvent.eventId]),
             projectId,
             kind: 'promise',
             value: content,
             aliases: [],
-            owner: ownerRaw as StructuredOwner,
-            ...(parsedDue.dueAt !== undefined ? { dueAt: parsedDue.dueAt } : {}),
-            ...(dueCondition ?? parsedDue.dueCondition ? { dueCondition: dueCondition ?? parsedDue.dueCondition } : {}),
+            owner,
+            ...(backingSource.dueAt !== undefined ? { dueAt: backingSource.dueAt } : {}),
+            ...(backingSource.dueCondition ? { dueCondition: backingSource.dueCondition } : {}),
             confidence,
-            evidenceEventIds: evidence,
+            evidenceEventIds: [backingEvent.eventId],
             occurredAt,
             validFrom: occurredAt,
             attached: true,

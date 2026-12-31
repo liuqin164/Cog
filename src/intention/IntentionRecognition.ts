@@ -1,7 +1,7 @@
 import {
   parseCommitmentDue,
   recognizeCommitments,
-} from '../commitment/index.js';
+} from '../commitment/CommitmentRecognition.js';
 import type { MemoryEventRole } from '../types/index.js';
 export const INTENTION_ORIGINS = ['conversation', 'dream'] as const;
 export type IntentionOrigin = (typeof INTENTION_ORIGINS)[number];

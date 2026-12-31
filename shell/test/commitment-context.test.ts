@@ -218,7 +218,7 @@ describe('open commitments in the prompt', () => {
     const shell = makeShell(makeTempDir('commitment-content-mention-'), provider, { dream: NO_DREAM, timeZone: 'Asia/Shanghai' }, { now: () => at });
     await shell.start();
     try {
-      const own = await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: 'seeded-fang', turnId: 'mention-fang', userText: '我答应方老师，下周四前把珍本清单发过去。', assistantText: '好。', timestamp: at });
+      const own = await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: 'seeded-fang', turnId: 'mention-fang', userText: '我答应方老师，下周四前把珍本清单发过去并帮方老师整理资料。', assistantText: '好。', timestamp: at });
       const wang = await shell.backend.rememberTurnWithResult({ agentId: shell.config.agentId, projectId: shell.config.projectId, sessionId: 'seeded-wang', turnId: 'mention-wang', userText: '我答应王医生，帮方老师带材料。', assistantText: '好。', timestamp: at + 1000 });
       shell.kernel.commitments.compile({ projectId: shell.config.projectId, now: at + 2000 });
       shell.kernel.eventStore.append({

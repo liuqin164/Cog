@@ -4,6 +4,9 @@ import { localDateFor, nextCivilDate, resolveTimeZone, zonedTime } from '../util
 export const COMMITMENT_OWNERS = ['user', 'agent', 'third-party'] as const;
 export type CommitmentOwner = (typeof COMMITMENT_OWNERS)[number];
 export type CommitmentConfidence = 'explicit' | 'tentative';
+const signalSlots = new WeakMap<CommitmentSignal, number>();
+const signalEligibility = new WeakMap<CommitmentSignal, boolean>();
+export function commitmentSignalSlot(signal: CommitmentSignal): number | undefined { return signalSlots.get(signal); }
 export interface CommitmentSignal { owner: CommitmentOwner;
   content: string;
   recipient?: string;
@@ -31,6 +34,14 @@ const HYPOTHETICAL = /(如果|要是|假如|万一|倘若|一旦|若能|if\s+)/i
 const HEDGE = /(可能|也许|说不定|大概|估计|或许|应该|不确定|不一定|说不准|可能性|尽量|不记得|没记住|记不清|maybe|perhaps|たぶん|おそらく|かもしれ|でしょう|probably|might|may\b)/i;
 const HABIT = /(一般|通常|每次|总是|平时|从不|默认|usually|always|every\s+time)/i;
 const NEGATION = /(不会|不打算|不准备|没打算|没(?:时间|空|精力)|不用|不需要|没法|不能|不想|不去|没有(?:存|记|找到|查|看|印象)|won't|will\s+not|しません|しない|ません|ない|not\s+going\s+to)/i;
+const UNCERTAINTY = /(?:未知|未定|待定|暂定|再议|待议|看情况|以后再说|回头再说|改天再说|未确定|未决定|不明确|未明确|尚未(?:做)?(?:决定|确定)|还没(?:有)?(?:决定|确定|定)|没有(?:最终)?(?:决定|确定|定)|没(?:决定|确定|定)|未明|不清楚|不知道|尚无(?:结论|决定|定论)|unknown|unclear|undecided|tbd)/iu;
+const INTERROGATIVE_MARKER = /(?:是否|能否|可否|能不能|可不可以|要不要|会不会|该不该|是不是|有没有|行不行|对不对|怎么样|如何|好不好|whether)|([\p{Script=Han}]{1,2})(?:不|没)\1/iu;
+const DISCUSSION_CUE = /(?:讨论|商量|聊聊?|谈一谈|谈谈|研究|评估|考虑|权衡)/u;
+const EXPLICIT_UNDERTAKING_CUE = /(?:答应|承诺|保证|说好|讲好|约好|提醒我|记一下|记下|记着|记住|安排)/u;
+const NEGATED_UNDERTAKING = /(?:并?(?:不|没有|没|未)|别|勿|无|并非|尚未|未曾|不再|不会|不能|不要|拒绝|否认)(?:会|曾|再|要|有|打算)?\s*(?:答应|承诺|保证|说好|讲好|约好)/u;
+const REPORTED_SPEECH = /(?:^|[：:，,；;]\s*)(?:他|她|他们|她们|有人|别人|对方|客服|同事|朋友|供应商|房东|商家|银行|平台|卖家|买家|领导|经理|邻居|家人|爸|妈|哥|姐|弟|妹)[^，,。；;！!？?\n]{0,4}(?:说|讲|称|表示|提及|引用|转述|引述|复述|援引|回应|回复|告诉)/u;
+const HEARSAY = /(?:^|[：:，,；;]\s*)(?:听说|据说|转述|引用)/u;
+const NEGATED_ACTION = new RegExp(`(?:并?(?:不|没有|没|未)|别|勿|无|并非|尚未|未曾|不再|不会|不能|不要|无法|未能|拒绝|否认)(?:再|会|要|能|想|打算|准备|去|来|马上|先)?(?:(?!的话|之后|以后|[，,。；;！!？?\\n]).){0,6}(?:${ACTION.source})`, 'iu');
 const WISH = /(希望|但愿|要是能|想(?:要|去|把)?|wish|hope)/i;
 const CORRECTION = /(不对|说错|记错|弄错|搞错|我改过来|更正(?:一下|刚才)|纠正(?:一下|刚才))/u;
 const REQUEST = /(需要你|要你|请你|麻烦你|求你|^给我(?!们))/u;
@@ -148,6 +159,15 @@ function proseOf(clause: string): string { return clause
     .replace(/"[^"]*"/gu, '');
 }
 function isQuestion(clause: string): boolean { const text = clause.replace(/https?:\/\/[!-~]+/giu, ''); if (/[？?]/.test(text) || /(吗|呢|么|か)\s*$/.test(text)) return true; if (QUESTION_START.test(text) && !/(?:怎|什么|哪|谁|为什么|几时|多少|如何|要不要|能不能|可不可以|是不是|好不好|该不该|有没有|行不行|对不对|几(?:点|号|份|时|次)|几个(?![^，。；;！？!?]{0,8}内)|几[天周月年](?!内))/u.test(text) && /(?:后|以后|之后|的话)\s*[，,]?\s*我/u.test(text)) return false; return QUESTION_START.test(text); }
+function eligibilityFailure(prose: string, owner: CommitmentOwner, conditional?: string): boolean {
+  const negated = NEGATED_ACTION.test(prose) && !(conditional && /(?:没|未|不)/u.test(conditional));
+  return INTERROGATIVE_MARKER.test(prose)
+    || UNCERTAINTY.test(prose)
+    || negated
+    || (DISCUSSION_CUE.test(prose) && !EXPLICIT_UNDERTAKING_CUE.test(prose))
+    || (owner !== 'third-party' && REPORTED_SPEECH.test(prose))
+    || HEARSAY.test(prose);
+}
 function isRefused(clause: string): boolean { return isQuestion(clause)
     || REQUEST.test(clause)
     || RECALL_DISCLAIMER.test(clause)
@@ -438,7 +458,7 @@ export function recognizeCommitments(input: { text: string;
     const ambiguousWeekday = !explicitFuture && /(?:(?:我|咱).{0,6}(?:周|星期)[一二三四五六日天].{0,10}在|(?:周|星期)[一二三四五六日天].{0,12}我在)/u.test(prose) && !/(?:(?:这|本|下)(?:周|星期|礼拜)|下周|月底|下个月|明天|后天|今晚|明早|打算|准备|计划|决定|安排|需要|必须|应该|提醒我|记得|答应|约|负责|要去|要在|要交|要做|要发|要写|要寄|要整理|要见|要开|得去|得在|得交|得做|得发|得写|得寄|得整理|会去|会在|会交|会做|会发|会写|会寄|会整理|会开|将在|去)/u.test(prose);
     if (roleOwner === 'user' && !recordRequest && (explicitPast || habitualStatement(prose) || ambiguousWeekday || pastActionStatement || pastInvitationNarration || (/(?:后来|最终|最后|结果|已经|刚才|刚刚)[^。！？]{0,30}(?:了|过)(?:[。！？]|$)/u.test(prose) && !/(?:明天|后天|大后天|下周|下个月|月底|明早|明晚|稍后|马上|待会)/u.test(prose)) || /(?:还是|仍然|照样|继续)(?:要|得|需要)?(?:做|进行|保留|执行)(?:的)?[。.!！]?$|(?:不是|并不是|并非).{0,8}(?:不用了|取消|不做了|算了)|(?:改到|改成|调到|改为|换到)[^。；;]{0,16}了[。.!！]?$/u.test(prose))) continue;
     const lead = /提前\s*(半|[\d一二三四五六七八九十两]+)\s*个?\s*(小时|分钟|分)(?:提醒|叫我|通知)/u.exec(prose);
-    const emit = (signal: CommitmentSignal): void => { out.push(signal); lastSignalIndex = out.length - 1; lastSignalClause = index; }; if (roleOwner === 'user' && /^(?:剩下的|剩余的|余下的|其余)/u.test(prose) && (ACTION.test(prose) || /付|报/u.test(prose)) && remainderUserOwned(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, ...(due.dueAt !== undefined ? { dueAt: due.dueAt } : {}), ...(due.dueCondition ? { dueCondition: due.dueCondition } : {}), confidence: due.dueCondition ? 'tentative' : 'explicit' }); continue; } if (roleOwner === 'user' && /^(?:剩下的|剩余的|余下的|其余)/u.test(prose)) continue; if (recordRequest && roleOwner === 'user') { const rr = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); if (rr.dueAt !== undefined && rr.dueAt > input.occurredAt) { emit({ owner: 'user', content, dueAt: rr.dueAt, confidence: 'explicit' }); continue; } }
+    const emit = (signal: CommitmentSignal): void => { signalEligibility.set(signal, !eligibilityFailure(prose, signal.owner, signal.dueCondition)); out.push(signal); lastSignalIndex = out.length - 1; lastSignalClause = index; }; if (roleOwner === 'user' && /^(?:剩下的|剩余的|余下的|其余)/u.test(prose) && (ACTION.test(prose) || /付|报/u.test(prose)) && remainderUserOwned(prose)) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, ...(due.dueAt !== undefined ? { dueAt: due.dueAt } : {}), ...(due.dueCondition ? { dueCondition: due.dueCondition } : {}), confidence: due.dueCondition ? 'tentative' : 'explicit' }); continue; } if (roleOwner === 'user' && /^(?:剩下的|剩余的|余下的|其余)/u.test(prose)) continue; if (recordRequest && roleOwner === 'user') { const rr = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); if (rr.dueAt !== undefined && rr.dueAt > input.occurredAt) { emit({ owner: 'user', content, dueAt: rr.dueAt, confidence: 'explicit' }); continue; } }
     if (!(/(?:去年|昨年|一昨年|前年|行った|見た|観た|食べた|飲んだ|過ごした|手伝った|帰った|終わった|楽しかった)/u.test(prose) && !FUTURE.test(prose)) && roleOwner === 'user' && /大晦日|元旦|春节|(?<![\d一二三四五六七八九十百千万亿两几多数半])年内|年明け|仕事納め|来年早々/u.test(prose) && (ACTION.test(prose) || /大晦日|元旦|春节|仕事納め|年明け/u.test(prose))) { const due = parseCommitmentDue(dueText, input.occurredAt, input.timeZone); emit({ owner: 'user', content, dueAt: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) ? undefined : due.dueAt, dueCondition: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) ? 'holiday-relative' : due.dueCondition, confidence: /(?:元旦|春节|新年|年[初中底])[^。；，,]*?(?:后|前)?(?:第一个|首个|头一个)?工作日|元旦后|春节前|年前弄完|年底前/u.test(prose) || due.dueAt === undefined ? 'tentative' : 'explicit' }); continue; }
     if (roleOwner === 'user' && lead && previous) { const previousOwn = /(大后天|后天|明天|今天|下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天]|下个?月|月底|每天|每日|每周|每月|每年)/u.exec(previous)?.[1];
       const previousDue = parseCommitmentDue(previousOwn === undefined && inheritedDay ? `${inheritedDay}${previous}` : previous, input.occurredAt, input.timeZone).dueAt;
@@ -477,7 +497,41 @@ export function recognizeCommitments(input: { text: string;
     } }
   let cursor = 0;
   for (const signal of out) { const at = text.indexOf(signal.content, cursor); if (at >= 0) cursor = at + signal.content.length; signal.recipient ??= recipientOf(signal.content, at < 0 ? '' : leadBefore(text, at), signal.owner); }
-  return out.filter((signal) => !/^(?:(?:明天|今天|后天|下周|这周|回头|以后|改天|待会|稍后|晚点|等会)\s*)?(?:继续|再说|再聊|再弄|再看|看看|处理|弄|做|写|说)\s*(?:吧|啊|了)?$/u.test(signal.content.trim()) && !(/(?:提醒我|记着|记一下|记下|记住|帮我记)/u.test(signal.content) && signal.owner === 'user' && signal.dueAt !== undefined && /(?:下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天])/u.test(signal.content) && !/(?:\d{1,2}\s*[:：]\s*\d{2}|[一二三四五六七八九十两\d]+\s*点|分钟|小时|上午|下午|早上|中午|晚上|凌晨)/u.test(signal.content)) && !/(?:后|之后|完(?:了)?|完成|结束)(?:会)?\s*(?:告诉你|跟你说|和你说|同你说|通知你|说一声|讲一声|告诉你一声|跟你讲|汇报|回报)/u.test(signal.content));
+  const historicallyFiltered = out.filter((signal) => !/^(?:(?:明天|今天|后天|下周|这周|回头|以后|改天|待会|稍后|晚点|等会)\s*)?(?:继续|再说|再聊|再弄|再看|看看|处理|弄|做|写|说)\s*(?:吧|啊|了)?$/u.test(signal.content.trim()) && !(/(?:提醒我|记着|记一下|记下|记住|帮我记)/u.test(signal.content) && signal.owner === 'user' && signal.dueAt !== undefined && /(?:下周|这周|本周|周[一二三四五六日天]|星期[一二三四五六日天])/u.test(signal.content) && !/(?:\d{1,2}\s*[:：]\s*\d{2}|[一二三四五六七八九十两\d]+\s*点|分钟|小时|上午|下午|早上|中午|晚上|凌晨)/u.test(signal.content)) && !/(?:后|之后|完(?:了)?|完成|结束)(?:会)?\s*(?:告诉你|跟你说|和你说|同你说|通知你|说一声|讲一声|告诉你一声|跟你讲|汇报|回报)/u.test(signal.content));
+  historicallyFiltered.forEach((signal, index) => signalSlots.set(signal, index));
+  return historicallyFiltered.filter((signal) => signalEligibility.get(signal) !== false);
+}
+function compactCommitmentText(value: string): string { return value.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); }
+export function sourceExplicitUndertaking(input: { text: string; role: MemoryEventRole; owner: CommitmentOwner; content: string; }): boolean {
+  const compactContent = compactCommitmentText(input.content);
+  if (!compactContent) return false;
+  const source = compactCommitmentText(input.text);
+  if (!source.includes(compactContent) && !sharesCommitmentContent(input.text, input.content)) return false;
+  const roleOwner = ownerFor(input.role);
+  if (input.owner === 'user' && roleOwner !== 'user') return false;
+  if (input.owner === 'agent' && roleOwner !== 'agent') return false;
+  for (const clause of clausesOf(normalizeAsrText(input.text))) {
+    const prose = proseOf(clause);
+    if (!EXPLICIT_UNDERTAKING_CUE.test(prose) || NEGATED_UNDERTAKING.test(prose) || eligibilityFailure(prose, input.owner)) continue;
+    if (input.owner === 'third-party') {
+      if (/(?:他|她|他们|她们|客服|对方|供应商|房东|同事|朋友|商家|银行|平台|卖家|买家)[^，,。；;！!？?\n]{0,4}(?:答应|承诺|保证|说好|讲好|约好)/u.test(prose) || explicitOtherSubject(prose)) return true;
+      continue;
+    }
+    if (FIRST_PERSON.test(prose) || FIRST_PERSON_PLURAL.test(prose) || FIRST_PERSON_ENGLISH.test(prose)) return true;
+  }
+  return false;
+}
+export function sourceBackedCommitments(input: { text: string; role: MemoryEventRole; occurredAt: number; timeZone?: string; owner?: CommitmentOwner; content?: string; }): CommitmentSignal[] {
+  const source = compactCommitmentText(input.text);
+  const content = input.content === undefined ? undefined : compactCommitmentText(input.content);
+  if (input.content !== undefined && !content) return [];
+  const matched = recognizeCommitments(input).filter((signal) => {
+    if (input.owner && signal.owner !== input.owner) return false;
+    if (content !== undefined && !source.includes(content) && !sharesCommitmentContent(signal.content, input.content ?? '')) return false;
+    return true;
+  });
+  if (matched.length === 0 && input.owner && input.content && sourceExplicitUndertaking({ text: input.text, role: input.role, owner: input.owner, content: input.content })) return [{ owner: input.owner, content: input.content.trim(), confidence: 'explicit' }];
+  return matched;
 }
 export function recognizeCommitment(input: { text: string;
   role: MemoryEventRole;
