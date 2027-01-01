@@ -107,14 +107,11 @@ const QUERY_EXPANSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
 const BACK_REFERENCE_ANCHOR_TTL_MS = 30 * 60_000;
 const PULSE2_MAX_ITEMS = 2;
 const PULSE2_TOKEN_BUDGET = 320;
-const PULSE2_TIME_NEAR_DAYS = 2;
 const PULSE2_OVERHEAD_TOKENS = 24;
 const PULSE2_FACET_EDGE_LIMIT = 2000;
 const PULSE2_NEIGHBOR_SCAN_LIMIT = 128;
 const PULSE2_EDGE_WEIGHTS = {
   sameDay: 1,
-  nearbyDay: 0.55,
-  nearbyDayStepDecay: 0.15,
   entity: 0.8,
   topic: 0.7,
   place: 0.85,
@@ -1005,16 +1002,7 @@ export class AgentRecallEngine {
   private pulse2EdgeInfo(relation: string, facetId: string, projectId: string, seedAt?: number, neighborAt?: number): Pulse2EdgeInfo | undefined {
     const timePrefix = `time:${projectId}:`;
     if (facetId.startsWith(timePrefix)) {
-      const value = facetId.slice(timePrefix.length);
       if (relation === 'OCCURRED_ON') return { relation, facetId, facetKind: 'time', weight: PULSE2_EDGE_WEIGHTS.sameDay };
-      if (relation === 'OCCURRED_IN' && /^\d{4}-\d{2}$/u.test(value)) {
-        if (seedAt !== undefined && neighborAt !== undefined && seedAt > 0 && neighborAt > 0) {
-          const dayDiff = Math.floor(Math.abs(neighborAt - seedAt) / 86_400_000);
-          if (dayDiff > PULSE2_TIME_NEAR_DAYS) return undefined;
-          return { relation, facetId, facetKind: 'time', weight: PULSE2_EDGE_WEIGHTS.nearbyDay * (1 - PULSE2_EDGE_WEIGHTS.nearbyDayStepDecay * dayDiff) };
-        }
-        return { relation, facetId, facetKind: 'time', weight: PULSE2_EDGE_WEIGHTS.nearbyDay };
-      }
       return undefined;
     }
     if (relation === 'INVOLVES_ENTITY' && facetId.startsWith('entity:')) return { relation, facetId, facetKind: 'entity', weight: PULSE2_EDGE_WEIGHTS.entity };
@@ -2237,9 +2225,9 @@ export class AgentRecallEngine {
     core: { result: RecallCoreResult; suppressed: RecallTraceSuppression[] },
   ): { result: RecallCoreResult; suppressed: RecallTraceSuppression[] } {
     const queryText = this.effectiveQueryText(query);
-    const qualifiers = [...queryText.matchAll(/([\p{Script=Han}]{1,4}组)(?:的)?([\p{Script=Han}]{2,3})/gu)]
-      .map((match) => ({ group: match[1]!, entity: match[2]! }));
-    if (qualifiers.length === 0) return core;
+    if (!/\p{Script=Han}{1,4}组(?:的)?\p{Script=Han}{2,3}/u.test(queryText)) return core;
+    const itemsBefore = core.result.items ?? [];
+    if (itemsBefore.length === 0) return core;
     const records = query.projectId ? readStructuredRecords(this.kernel.factStore.getDatabase(), query.projectId, 'entity') : [];
     const namesFor = (entity: string): string[] => {
       const names = new Set<string>([entity]);
@@ -2249,16 +2237,83 @@ export class AgentRecallEngine {
       }
       return [...names];
     };
-    const items = (core.result.items ?? []).filter((item) => qualifiers.every(({ group, entity }) => {
+    const isHanText = (value: string): boolean => /^[\p{Script=Han}]+$/u.test(value);
+    const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+    const qualifiersIn = (text: string, knownNames: readonly string[]): Array<{ group: string; entity: string }> => {
+      const words = [...segmenter.segment(text)]
+        .filter((part) => part.isWordLike)
+        .map((part) => ({ text: part.segment, index: part.index }));
+      const found: Array<{ group: string; entity: string }> = [];
+      for (let i = 0; i < words.length; i += 1) {
+        if (words[i]!.text !== '组' || i === 0) continue;
+        const previous = words[i - 1]!;
+        if (!isHanText(previous.text) || previous.text.length > 4) continue;
+        const groupParts = [previous.text];
+        let groupLength = previous.text.length;
+        let cursor = i - 2;
+        if (previous.text.length === 1) {
+          while (cursor >= 0) {
+            const candidate = words[cursor]!;
+            if (!isHanText(candidate.text) || groupLength + candidate.text.length > 4) break;
+            if (candidate.index + candidate.text.length !== words[cursor + 1]!.index) break;
+            groupParts.unshift(candidate.text);
+            groupLength += candidate.text.length;
+            cursor -= 1;
+          }
+        }
+        const group = `${groupParts.join('')}组`;
+        const groupEnd = words[i]!.index + words[i]!.text.length;
+        let next = i + 1;
+        if (words[next]?.text === '的' && words[next].index === groupEnd) next += 1;
+        const nextWord = words[next];
+        if (!nextWord) continue;
+        const gap = text.slice(groupEnd, nextWord.index);
+        if (!/^的?$/u.test(gap)) continue;
+        const afterNameStart = text.slice(nextWord.index);
+        let entity = '';
+        for (const name of [...knownNames].sort((left, right) => right.length - left.length)) {
+          if (afterNameStart.startsWith(name)) {
+            entity = name;
+            break;
+          }
+        }
+        if (!entity && knownNames.length === 0) {
+          const parts: string[] = [];
+          let nameLength = 0;
+          let nameEnd = nextWord.index;
+          let wordIndex = next;
+          while (wordIndex < words.length) {
+            const word = words[wordIndex]!;
+            if (!isHanText(word.text) || nameLength + word.text.length > 3 || word.index !== nameEnd) break;
+            parts.push(word.text);
+            nameLength += word.text.length;
+            nameEnd += word.text.length;
+            wordIndex += 1;
+          }
+          entity = parts.join('');
+        }
+        if (!isHanText(entity) || entity.length < 2 || entity.length > 3) continue;
+        found.push({ group, entity });
+      }
+      return found;
+    };
+    const seedQualifiers = itemsBefore.flatMap((item) => qualifiersIn(String(item.text ?? ''), []));
+    const knownNames = [...new Set([
+      ...records.flatMap((record) => [record.value, ...record.aliases]),
+      ...seedQualifiers.map((entry) => entry.entity),
+    ].filter((name) => isHanText(name) && name.length >= 2 && name.length <= 3))];
+    const qualifiers = qualifiersIn(queryText, knownNames);
+    if (qualifiers.length === 0) return core;
+    const items = itemsBefore.filter((item) => qualifiers.every(({ group, entity }) => {
       const names = namesFor(entity);
       if (!names.some((name) => item.text.includes(name))) return true;
-      const groups = [...item.text.matchAll(/([\p{Script=Han}]{1,4}组)(?:的)?([\p{Script=Han}]{2,3})/gu)]
-        .filter((match) => names.includes(match[2]!))
-        .map((match) => match[1]!);
+      const groups = [...new Set(qualifiersIn(item.text, knownNames)
+        .filter((entry) => names.includes(entry.entity))
+        .map((entry) => entry.group))];
       if (groups.length === 0) return false;
       return groups.includes(group);
     }));
-    if (items.length === (core.result.items ?? []).length) return core;
+    if (items.length === itemsBefore.length) return core;
     return { result: { ...core.result, items }, suppressed: core.suppressed };
   }
   private queryExpansionTexts(queryPlan: AgentRecallQueryPlan, query: AgentRecallQuery): string[] {
