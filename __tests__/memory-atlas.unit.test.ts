@@ -580,7 +580,7 @@ test('graph explore projects internal action edges after noisy adjacent edges', 
     }
     db.prepare(`UPDATE memory_atlas_documents SET memory_kind='action', support_count=999 WHERE project_id='cogmem' AND node_id IN (?, ?)`)
       .run(`entity:${hermesEntityId}`, 'time:cogmem:2025');
-    const explore = kernel.graphExplore('Hermes 去年配置操作', { projectId: 'cogmem', limit: 30 });
+    const explore = kernel.graphExplore('Hermes 去年配置操作', { projectId: 'cogmem', limit: 30, now: Date.UTC(2026, 5, 21) });
     const action = explore.nodes.find((node) => node.nodeType === 'action');
     expect(explore.nodes.length).toBe(30);
     expect(action).toBeDefined();
