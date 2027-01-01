@@ -96,6 +96,7 @@ export interface AgentRecallQuery {
   pulse2?: boolean;
   recordBackReferenceAnchor?: boolean;
   readOnly?: boolean;
+  deferAtlasHeat?: boolean;
 }
 export interface AgentRecallSourceAnchor {
   eventId?: string;

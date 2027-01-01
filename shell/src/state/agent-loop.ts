@@ -557,6 +557,9 @@ export class AgentRuntime {
               streamed,
             };
           }
+          if (turn.stopReason !== 'error' && turn.stopReason !== 'aborted' && !turn.error) {
+            await this.options.bus.emit('provider_request_succeeded', { type: 'provider_request_succeeded', turnIndex, attempt }, { runId: input.runId });
+          }
           const flushTail = markupGuard.flush();
           if (flushTail) {
             draft.content += flushTail;

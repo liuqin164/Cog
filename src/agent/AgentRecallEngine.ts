@@ -516,7 +516,7 @@ export class AgentRecallEngine {
       .join(' ');
   }
   private touchAtlasRecallHits(query: AgentRecallQuery, result: AgentRecallResult): void {
-    if (query.readOnly || !query.projectId) return;
+    if (query.readOnly || query.deferAtlasHeat || !query.projectId) return;
     const nodeIds = new Set<string>();
     for (const item of result.items) {
       if (!item.canonicalId) continue;

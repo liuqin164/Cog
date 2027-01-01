@@ -1,4 +1,4 @@
-import { renderBrowseStub, type AgentRecallItem, type KernelAgentMemoryBackend, type SessionContextAssembly, type SessionContextItem, type SessionContextLane, type SessionDigestEntry } from 'cogmem'; import { accessSync, constants as fsConstants, readdirSync, statSync } from 'node:fs'; import { join } from 'node:path';
+import { renderBrowseStub, type AgentRecallItem, type KernelAgentMemoryBackend, type MemoryKernel, type SessionContextAssembly, type SessionContextItem, type SessionContextLane, type SessionDigestEntry } from 'cogmem'; import { accessSync, constants as fsConstants, readdirSync, statSync } from 'node:fs'; import { join } from 'node:path';
 import type { AgentMessage } from '../state/agent-loop.ts';
 import { accountRequest, TOOL_RESULT_RESERVE, type ToolDeclaration } from '../state/context-budget.ts';
 import type { NativePlugin } from './host.ts';
@@ -32,13 +32,14 @@ export interface SessionContextPluginConfig {
 export function sessionContextPlugin(config: SessionContextPluginConfig): NativePlugin {
   return {
     name: 'session-context',
-    inject: ['eventBus', 'memory'],
+    inject: ['eventBus', 'memory', 'kernel'],
     provide: ['session-context'],
     apply(ctx) {
       const backend = ctx.getService<KernelAgentMemoryBackend>('memory');
       let pendingBlock = '';
+      const heatedAtlasIds = new Map<string, Set<string>>();
       let turn:
-        | { runId?: string; seq: number; query?: string; scopeKey: string; recent: string[]; recall: SessionContextItem[]; sediment: SessionContextItem[]; toolNames: string[]; assembly: SessionContextAssembly; pendingBlock: string; stablePrompt: string }
+        | { runId?: string; seq: number; query?: string; scopeKey: string; recent: string[]; recall: SessionContextItem[]; sediment: SessionContextItem[]; toolNames: string[]; assembly: SessionContextAssembly; pendingBlock: string; stablePrompt: string; atlasIdsByItem: Map<string, Set<string>>; deliveredAtlasIds: string[] }
         | undefined;
       const assemble = (recall: SessionContextItem[], recent: string[], runId?: string, cachedDigest?: SessionContextAssembly['digest'], query?: string, toolNames?: readonly string[], toolTokens = 0, model?: string, sediment: SessionContextItem[] = []): SessionContextAssembly => {
         const factor = config.calibrationFactor?.(model) ?? 1;
@@ -100,6 +101,7 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
             if (turn.recent.join('\n') !== recent.join('\n') || turn.toolNames.join(',') !== toolNames.join(',')) {
               const assembly = assemble(turn.recall, recent, busCtx?.runId, turn.assembly.digest, query, toolNames, toolTokens, model, turn.sediment);
               turn.assembly = assembly;
+              turn.deliveredAtlasIds = deliveredAtlasCanonicalIds(assembly, turn.atlasIdsByItem);
               turn.recent = recent;
               turn.toolNames = toolNames;
               turn.stablePrompt = accept(assembly);
@@ -112,34 +114,46 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
             };
           }
           const stableLaneLines = [...config.pinned(), ...config.profile()].flatMap((entry) => entry.split('\n')).map((entry) => entry.replace(/\s+/gu, ' ').trim()).filter(Boolean);
-          const recall = query
+          const recallResult = query
             ? backend.recall({
                 agentId: config.agentId,
                 projectId: config.projectId,
                 workspaceId, ...(config.workspaceId ? {} : { includeLegacyUnlabelledWorkspace: true }),
                 query,
                 recordBackReferenceAnchor: true,
+                deferAtlasHeat: true,
                 excludeSessionId: config.sessionId,
                 excludeSessionTailTurns: config.tailTurns,
                 limit: typeof config.recallLimit === 'function' ? config.recallLimit() : config.recallLimit ?? 3,
                 ...(typeof config.candidateBudget === 'function' ? { candidateBudget: config.candidateBudget() } : {}),
                 ...config.clock(),
                 includeProfileLane: false,
-              }).items
-                .filter((item) => !item.sourceAnchor?.eventId || !excludedRecall.has(item.sourceAnchor.eventId))
-                .filter((item) => { const pulse2 = item.pulseTrace?.some((entry) => entry.pulse === 2) === true; const text = item.text.replace(/\s+/gu, ' ').trim(); if (!pulse2 || text.length < 8) return true; return !stableLaneLines.some((line) => { const idx = line.indexOf(text); if (idx < 0) return false; const before = idx === 0 ? '' : line[idx - 1]!; const after = idx + text.length >= line.length ? '' : line[idx + text.length]!; return !/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after); }); })
-                .map((item) => toContextItem(item, config.dataDir))
-            : [];
+              })
+            : undefined;
+          const atlasIdsByItem = new Map<string, Set<string>>();
+          const recall = (recallResult?.items ?? [])
+            .filter((item) => !item.sourceAnchor?.eventId || !excludedRecall.has(item.sourceAnchor.eventId))
+            .filter((item) => { const pulse2 = item.pulseTrace?.some((entry) => entry.pulse === 2) === true; const text = item.text.replace(/\s+/gu, ' ').trim(); if (!pulse2 || text.length < 8) return true; return !stableLaneLines.some((line) => { const idx = line.indexOf(text); if (idx < 0) return false; const before = idx === 0 ? '' : line[idx - 1]!; const after = idx + text.length >= line.length ? '' : line[idx + text.length]!; return !/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after); }); })
+            .map((item) => {
+              const contextItem = toContextItem(item, config.dataDir);
+              if (item.canonicalId && item.tags.some((tag) => tag === 'atlas_node' || tag === 'facet_graph' || tag === 'atlas_path')) {
+                const ids = atlasIdsByItem.get(contextItem.id) ?? new Set<string>();
+                ids.add(item.canonicalId);
+                atlasIdsByItem.set(contextItem.id, ids);
+              }
+              return contextItem;
+            });
           const sedEnabled = typeof config.sedimentEnabled === 'function' ? config.sedimentEnabled() : (config.sedimentEnabled ?? true);
           const sediment = sedEnabled && (backend as any).sediments ? (backend as any).sediments({ projectId: config.projectId, query, limit: typeof config.recallLimit === 'function' ? config.recallLimit() : config.recallLimit ?? 3 }) : [];
           const assembly = assemble(recall, recent, busCtx?.runId, undefined, query, toolNames, toolTokens, model, sediment);
+          const deliveredAtlasIds = deliveredAtlasCanonicalIds(assembly, atlasIdsByItem);
           const stablePrompt = accept(assembly);
           const finalRevision = 'memoryScopeRevision' in backend && typeof backend.memoryScopeRevision === 'function'
             ? backend.memoryScopeRevision()
             : '';
           const finalScopeKey = `${config.projectId}\u0000${workspaceId}\u0000${config.sessionId}\u0000${finalRevision}\u0000${excludedIds.join('\u0000')}`;
           turn = busCtx?.runId
-            ? { runId: busCtx.runId, seq, query, scopeKey: finalScopeKey, recent, recall, sediment, toolNames, assembly, pendingBlock, stablePrompt }
+            ? { runId: busCtx.runId, seq, query, scopeKey: finalScopeKey, recent, recall, sediment, toolNames, assembly, pendingBlock, stablePrompt, atlasIdsByItem, deliveredAtlasIds }
             : undefined;
           return {
             ...request,
@@ -163,8 +177,38 @@ export function sessionContextPlugin(config: SessionContextPluginConfig): Native
         };
         return index >= 0 ? [...messages.slice(0, index), block, ...messages.slice(index)] : [...messages, block];
       });
+      ctx.on('provider_request_succeeded', (event: { turnIndex?: number } | undefined, busCtx?: { runId?: string }) => {
+        if (event?.turnIndex !== 1 || !busCtx?.runId || !turn || turn.runId !== busCtx.runId) return;
+        const heated = heatedAtlasIds.get(busCtx.runId) ?? new Set<string>();
+        const nodeIds = turn.deliveredAtlasIds.filter((id) => !heated.has(id));
+        if (nodeIds.length === 0) return;
+        const kernel = ctx.getService<MemoryKernel>('kernel');
+        try {
+          kernel.touchMemoryAtlas({ projectId: config.projectId, nodeIds, reason: 'recall_hit', query: String(turn.query ?? '') });
+          for (const id of nodeIds) heated.add(id);
+          heatedAtlasIds.set(busCtx.runId, heated);
+        } catch (error) {
+          kernel.pipelineMetrics.recordNonFatal('memory_atlas_recall_touch_failed', {
+            projectId: config.projectId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      });
+      ctx.on('agent_end', (_event: unknown, busCtx?: { runId?: string }) => {
+        if (busCtx?.runId) heatedAtlasIds.delete(busCtx.runId);
+      });
     },
   };
+}
+function deliveredAtlasCanonicalIds(assembly: SessionContextAssembly, atlasIdsByItem: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+  const delivered = new Set<string>();
+  for (const lane of assembly.lanes) {
+    if (lane.stable || lane.status !== 'included') continue;
+    for (const item of lane.items) {
+      for (const canonicalId of atlasIdsByItem.get(item.id) ?? []) delivered.add(canonicalId);
+    }
+  }
+  return [...delivered];
 }
 function newestUserIndex(messages: readonly AgentMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
