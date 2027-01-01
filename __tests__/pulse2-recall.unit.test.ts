@@ -131,3 +131,46 @@ test('a Pulse2 neighbor correction replaces its superseded Pulse1 seed', () => {
     f.kernel.close();
   }
 });
+
+test('month OCCURRED_IN does not inject date-adjacent neighbors while OCCURRED_ON same-day and explicit date lookup remain', () => {
+  const f = fixture();
+  try {
+    const project = 'pdate';
+    const month = '2027-03';
+    const year = '2027';
+    f.facet(project, 'time', month, month);
+    f.facet(project, 'time', year, year);
+    const seed = f.raw(project, SEED, BASE);
+    f.addEpisode(project, `${project}-A`, seed.eventId, BASE);
+    f.edge(project, 'episode', `${project}-A`, 'OCCURRED_IN', 'time', month, 0.9);
+    f.edge(project, 'episode', `${project}-A`, 'OCCURRED_IN', 'time', year, 0.9);
+    const neighbor = f.raw(project, '出门前把备用电池放进相机包侧袋。', BASE + 86_400_000);
+    f.addEpisode(project, `${project}-B`, neighbor.eventId, BASE + 86_400_000);
+    f.edge(project, 'episode', `${project}-B`, 'OCCURRED_IN', 'time', month, 0.9);
+    f.edge(project, 'episode', `${project}-B`, 'OCCURRED_IN', 'time', year, 0.9);
+    f.store.markProjectionClean(project);
+    const on = f.backend.recall({ projectId: project, agentId: 'a', query: QUERY, limit: 3, now: f.now });
+    expect(on.items.map((item) => item.text)).toEqual([SEED]);
+    expect(on.items.some((item) => item.pulseTrace?.some((entry) => entry.pulse === 2))).toBe(false);
+    const db = f.kernel.factStore.getDatabase();
+    expect(db.prepare('SELECT COUNT(*) AS count FROM memory_edges WHERE project_id=? AND relation_type=? AND target_id=?').get(project, 'OCCURRED_IN', year)).toEqual({ count: 2 });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM memory_edges WHERE project_id=? AND relation_type=? AND target_id=?').get(project, 'OCCURRED_IN', month)).toEqual({ count: 2 });
+    const dated = f.backend.recall({ projectId: project, agentId: 'a', query: '2027年3月6日我的原话是什么', limit: 3, now: f.now });
+    expect(dated.items.some((item) => item.text === SEED)).toBe(true);
+    const dayProject = 'pday';
+    f.facet(dayProject, 'time', DAY, DAY);
+    const daySeed = f.raw(dayProject, SEED, BASE);
+    f.addEpisode(dayProject, `${dayProject}-A`, daySeed.eventId, BASE);
+    f.edge(dayProject, 'episode', `${dayProject}-A`, 'OCCURRED_ON', 'time', DAY, 0.9);
+    const dayNeighbor = f.raw(dayProject, '出门前把备用电池放进相机包侧袋。', BASE + 5 * 3_600_000);
+    f.addEpisode(dayProject, `${dayProject}-B`, dayNeighbor.eventId, BASE + 5 * 3_600_000);
+    f.edge(dayProject, 'episode', `${dayProject}-B`, 'OCCURRED_ON', 'time', DAY, 0.9);
+    f.store.markProjectionClean(dayProject);
+    const dayRecall = f.backend.recall({ projectId: dayProject, agentId: 'a', query: QUERY, limit: 3, now: f.now });
+    expect(dayRecall.items.map((item) => item.text)).toEqual([SEED, '出门前把备用电池放进相机包侧袋。']);
+    expect(dayRecall.items[1]?.whyMatched).toContain('pulse2_atlas:OCCURRED_ON');
+    expect(dayRecall.items[1]?.whyMatched).toContain('association=same_day');
+  } finally {
+    f.kernel.close();
+  }
+});

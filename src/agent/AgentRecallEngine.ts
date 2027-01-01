@@ -107,14 +107,11 @@ const QUERY_EXPANSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
 const BACK_REFERENCE_ANCHOR_TTL_MS = 30 * 60_000;
 const PULSE2_MAX_ITEMS = 2;
 const PULSE2_TOKEN_BUDGET = 320;
-const PULSE2_TIME_NEAR_DAYS = 2;
 const PULSE2_OVERHEAD_TOKENS = 24;
 const PULSE2_FACET_EDGE_LIMIT = 2000;
 const PULSE2_NEIGHBOR_SCAN_LIMIT = 128;
 const PULSE2_EDGE_WEIGHTS = {
   sameDay: 1,
-  nearbyDay: 0.55,
-  nearbyDayStepDecay: 0.15,
   entity: 0.8,
   topic: 0.7,
   place: 0.85,
@@ -1005,16 +1002,7 @@ export class AgentRecallEngine {
   private pulse2EdgeInfo(relation: string, facetId: string, projectId: string, seedAt?: number, neighborAt?: number): Pulse2EdgeInfo | undefined {
     const timePrefix = `time:${projectId}:`;
     if (facetId.startsWith(timePrefix)) {
-      const value = facetId.slice(timePrefix.length);
       if (relation === 'OCCURRED_ON') return { relation, facetId, facetKind: 'time', weight: PULSE2_EDGE_WEIGHTS.sameDay };
-      if (relation === 'OCCURRED_IN' && /^\d{4}-\d{2}$/u.test(value)) {
-        if (seedAt !== undefined && neighborAt !== undefined && seedAt > 0 && neighborAt > 0) {
-          const dayDiff = Math.floor(Math.abs(neighborAt - seedAt) / 86_400_000);
-          if (dayDiff > PULSE2_TIME_NEAR_DAYS) return undefined;
-          return { relation, facetId, facetKind: 'time', weight: PULSE2_EDGE_WEIGHTS.nearbyDay * (1 - PULSE2_EDGE_WEIGHTS.nearbyDayStepDecay * dayDiff) };
-        }
-        return { relation, facetId, facetKind: 'time', weight: PULSE2_EDGE_WEIGHTS.nearbyDay };
-      }
       return undefined;
     }
     if (relation === 'INVOLVES_ENTITY' && facetId.startsWith('entity:')) return { relation, facetId, facetKind: 'entity', weight: PULSE2_EDGE_WEIGHTS.entity };
